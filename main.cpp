@@ -9,7 +9,9 @@
 // ║  script'lerden (Scripts/) gelir, sahneler arası geçişi script'ler yapar. ║
 // ╚══════════════════════════════════════════════════════════════════════════╝
 
-#define SDL_MAIN_HANDLED
+#ifndef SDL_MAIN_HANDLED   // CMake de tanımlar
+  #define SDL_MAIN_HANDLED
+#endif
 #ifndef EDITOR_BUILD
   #define EDITOR_BUILD 1   // CMake verilmediyse geliştirme varsayılanı
 #endif

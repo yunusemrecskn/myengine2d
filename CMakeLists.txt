@@ -109,10 +109,11 @@ find_package(box2d CONFIG REQUIRED)
 # GLM yalnız başlık dosyalarıdır; hedefi varsa (vcpkg, Homebrew) bağlanır.
 find_package(glm CONFIG QUIET)
 
+# SDL2main bağlanmaz: bütün programlar (editör, testler, araçlar) kendi
+# main()'ini tanımlar ve SDL_MAIN_HANDLED ile SDL'nin main'i SDL_main'e
+# çevirmesi kapatılır (bkz. MyEngineRuntime tanımları). Windows'ta testlerdeki
+# "int main()" aksi halde SDL_main imzasıyla çakışıp bağlanamıyordu.
 set(MYENGINE_SDL_LIBS)
-if(TARGET SDL2::SDL2main)
-    list(APPEND MYENGINE_SDL_LIBS SDL2::SDL2main)
-endif()
 if(TARGET SDL2::SDL2)
     list(APPEND MYENGINE_SDL_LIBS SDL2::SDL2)
 elseif(TARGET SDL2::SDL2-static)
@@ -268,6 +269,7 @@ endif()
 
 # ---- Render backends --------------------------------------------------------
 target_compile_definitions(MyEngineRuntime PUBLIC
+    SDL_MAIN_HANDLED
     MYENGINE_HAS_OPENGL=$<IF:$<BOOL:${MYENGINE_ENABLE_OPENGL}>,1,0>
     MYENGINE_HAS_METAL=$<IF:$<BOOL:${MYENGINE_ENABLE_METAL}>,1,0>
     MYENGINE_HAS_VULKAN=$<IF:$<BOOL:${MYENGINE_ENABLE_VULKAN}>,1,0>
