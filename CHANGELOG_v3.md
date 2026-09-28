@@ -1,0 +1,746 @@
+# DEĞİŞİKLİK GÜNLÜĞÜ — 2D Game Engine v3 / v3.5 (Bitirme II — Final)
+
+---
+
+# v3.10 — YENİ EDİTÖR GÖRÜNÜMÜ, CANLI TEMALAR, SEZGİSEL SAHNE DÜZENLEME
+
+## 🎨 Görünüm
+
+- **Tek satırlık başlık:** Logo · Dosya Düzen Görünüm Yardım · sahne çipi (▾
+  projedeki sahneler) | ortada Oynat ▾ · Duraklat · Tek kare | sağda Geri al ·
+  Yinele · Kaydet ▾. Ayrı menü çubuğu ve araç çubuğu tek satırda birleşti.
+  Menüler tıklayınca açılır, biri açıkken diğerinin üstüne gelmek geçiş yapar.
+- **Kart düzeni:** Başlık, sol etkinlik çubuğu ve durum çubuğu uygulamanın
+  zemin rengindedir; paneller bunun içinde yuvarlak köşeli kartlar olarak durur.
+- **Dolgulu eylem düğmeleri:** Oynat yeşil, Durdur kırmızı. Kaydet,
+  kaydedilmemiş değişiklik varken temanın aksan rengiyle dolar.
+- **Canlı ve ayırt edilebilir temalar:** Her temanın zemin tonları da kendi
+  renginde (Grafit, Gece Yarısı, Okyanus, Orman, Neon, Aydınlık, Gün Batımı).
+  Her temanın ikinci bir canlı rengi var (logo, kaydedilmemiş işareti, galeri).
+- **Tema galerisi:** ⚙ ve Görünüm ▸ Tema, her temayı kendi renkleriyle çizilmiş
+  küçük bir editör önizlemesi olarak gösterir. Tıklamak listeyi kapatmaz,
+  temalar yan yana denenebilir.
+- **Açık tema düzeltmesi:** Açık temada giriş alanları ve düğmeler zeminle aynı
+  renkteydi, özellikle pencerelerde görünmüyordu. Artık bir ton koyu çiziliyor.
+- **Sahne ızgarası ve kamera çerçevesi** temaya uyuyor (açık temada koyu
+  ızgara, kamera çerçevesi aksan renginde).
+
+## 🧩 Sahne düzenleme
+
+- **Sahnede araç kutusu (sol üst):** Seç, Taşı, Döndür, Ölçekle, Mıknatıs ▾ ve
+  **+ Ekle**. Araçlar başlıktan sahnenin üstüne taşındı; oynarken gizlenir.
+- **Sağ tık menüsü:** Sahnede sağ tıklamak (sürüklemeden) o noktaya hazır nesne
+  ekler: sprite, metin, ekran metni, kamera, fizik kutusu, zemin, tetik alanı,
+  parçacık, tilemap. Bir nesnenin üstünde sağ tıklayınca Çoğalt, Odaklan,
+  Prefab olarak kaydet ve Sil çıkar. Sağ ya da orta tuşla sürüklemek kaydırır.
+- **Üzerine gelince çerçeve:** İmlecin altındaki nesnenin çerçevesi belirir.
+  Seçili nesnenin çerçevesi temanın aksan renginde çizilir.
+- **Daha doğru seçim:** Döndürülmüş sprite'lar, metinler, ekran metinleri (HUD),
+  çarpıştırıcılar ve tilemap'ler kapladıkları alandan seçilir. Eşit katmanda
+  küçük nesne öne geçer (büyük zeminin üstündeki para seçilebilir).
+- **Görünmeyen nesnelere ikon:** Kamera, boş nesne, ses, parçacık yayıcı
+  sahnede küçük bir ikonla görünür ve ikonundan seçilir.
+- **Boş sahne kartı:** Kamera dışında nesne yoksa sahnenin ortasında ne
+  yapılacağını söyleyen bir kart ve **Nesne ekle** düğmesi çıkar.
+- **Görünüm ▾ sağ altta:** Yakınlaştırma ve görünüm seçenekleri üst köşelerdeki
+  oyun yazılarını (skor, can) örtmesin diye sağ alt köşeye taşındı.
+- **Oynarken çerçeve:** Oynat modunda sahnenin çevresinde kırmızı (duraklatınca
+  kehribar) ince bir çerçeve, değişikliklerin kalıcı olmadığını hatırlatır.
+
+## 🎬 Sahne oluşturma
+
+- **Yeni Sahne penceresi (`Ctrl/⌘+N`):** Ad ve dört şablon: Boş sahne,
+  Platform (yerçekimi, zemin, fizik kutusu), Kuşbakışı (yerçekimi yok, oyuncu),
+  Menü ekranı (başlık ve bilgi yazısı). Sahne hemen projeye kaydedilir ve açılır.
+  Projenin ilk sahnesi otomatik olarak başlangıç sahnesi olur.
+- **Sahnesiz proje:** Sahne dosyası olmayan bir proje açılınca Yeni Sahne
+  penceresi kendiliğinden gelir.
+- **Sahne ayarları Inspector'da:** Hiçbir nesne seçili değilken Inspector
+  sahnenin kendisini gösterir: ad, başlangıç sahnesi, yerçekimi (Platform · Ay ·
+  Yok hazır değerleri), müzik ve kamera uyarısı. Ayrı "Sahne Ayarları" penceresi
+  kalktı.
+- `Ctrl/⌘+O` başlıktaki sahne listesini açar (README'de vardı, kodda yoktu).
+
+## 🧾 Inspector
+
+- **Renk alanı:** Dört sayı kutusu yerine alanı kaplayan bir renk çubuğu ve
+  onaltılık değer. Tıklayınca renk seçici açılır, saydamlık damalı zeminde görünür.
+- **Aynala:** Onay kutuları yerine iki aç/kapa düğmesi (Yatay · Dikey).
+- Inspector sütunu daha geniş (yerleşim sürümü 3: eski kayıtlı düzen bir kez
+  yenisiyle değişir).
+
+## 🧹 Kaldırılanlar / sadeleşenler
+
+- Ayrı menü çubuğu, "Araçlar" menüsü, "Yol ile aç" ve Sahne Ayarları penceresi
+  kalktı. Tiled içe aktarma **Dosya** menüsüne taşındı; **Çık** eklendi.
+- Komut paletindeki stres testi komutları kalktı. Stres testi Profiler panelinde.
+- Durum çubuğu rozeti "EDIT" yerine "DÜZENLEME".
+
+## 🛠️ Düzeltmeler
+
+- Oynarken editör kapanırsa (ya da otomasyon çıkışında) gizli `.editor_play/`
+  klasörü proje kökünde kalıyordu. Artık kapanışta da siliniyor.
+- Proje dosyası listesinin önbelleği ImGui saatine bağlıydı. Arayüzsüz
+  kullanımda çöküyordu, proje değişince de birkaç saniye eski listeyi
+  gösteriyordu.
+
+## 🪟 Windows: çift tıklamayla aç, tek zip ile paylaş
+
+- **`MyEngine.bat`:** macOS'taki `MyEngine.command`'ın karşılığı. Visual Studio
+  C++ araçlarını bulur (yoksa `winget` ile Build Tools kurmayı önerir),
+  bağımlılıkları sürümü sabit vcpkg ile kurar, editörü derleyip bağımsız başlatır
+  ve günlüğü `build\windows\MyEngine.log`'a yazar.
+- **`Paketle-Windows.bat`:** Release derler ve `dist\MyEngine2D-Windows-x64.zip`
+  üretir: exe, bütün DLL'ler, Visual C++ çalışma zamanı, proje içeriği ve
+  `BENIOKU.txt`. Açan kişinin hiçbir şey kurması gerekmez.
+- **`vcpkg.json`:** SDL2, GLEW, GLM, Box2D. vcpkg `2026.07.29` etiketine
+  sabitlendi; sürümler macOS'takilerle aynı (Box2D 3.1.1, GLEW 2.3.1, GLM 1.0.3).
+- **CMake:** Araç zinciri verilmezse vcpkg'yi kendisi bulur. Windows için
+  kurulum kuralları (`cmake --install` taşınabilir klasör üretir) eklendi.
+  Visual Studio'da F5 editörü proje kökünde açar. Release'te konsol penceresi
+  açılmaz.
+- **Düzeltme (MSVC):** Kaynaklar `/utf-8` olmadan sistem kod sayfasıyla
+  okunuyordu; Türkçe arayüz metinleri (Ş, Ğ, İ...) Windows derlemesinde
+  bozuluyordu.
+- **GitHub Actions (`.github/workflows/windows.yml`):** Her gönderimde Windows'ta
+  derler, testleri çalıştırır ve paketi indirilebilir yapar. Mac'ten Windows
+  paketi almanın yolu budur.
+- Proje paneli ve dışa aktarma, geliştirme dosyalarını (`vcpkg.json`,
+  `CMakePresets.json`, `dist\`, `.exe`) göstermez ve oyuna kopyalamaz.
+
+## 🔬 Görsel doğrulama kancaları
+
+Ekran görüntüsü otomasyonu için (`MYENGINE_EDITOR_NO_PERSIST=1` ile):
+`MYENGINE_EDITOR_THEME` (grafit, midnight, ocean, forest, neon, light, sunset),
+`MYENGINE_EDITOR_SELECT` (nesne adı), `MYENGINE_EDITOR_SCENE` (sahne dosyası) ve
+`MYENGINE_EDITOR_FOCUS` için yeni değerler: newscene, play, settings,
+menu-file, menu-edit, menu-view, menu-help.
+
+## ✅ Testler
+
+- `scene_correctness` 50 → 58 kontrol. Her sahne şablonu kaydedilip aynı
+  nesnelerle geri yükleniyor ve birincil kamerası var. Nesne şablonları
+  istenen noktada ve doğru bileşenlerle oluşuyor. Toplam 235 kontrol.
+
+---
+
+# v3.9 — RENDER PERFORMANSI VE SADE EDİTÖR
+
+## ⚡ Render performansı
+
+Batch'leme ve culling zaten vardı; kalan maliyet sprite başına CPU işinde,
+batch başına sürücü çağrılarında ve vertex bant genişliğindeydi. Üçü de
+ölçülerek azaltıldı. Görsel sonuç ve üç backend arasındaki bayt eşitliği korundu.
+
+- **Quad başına tek instance:** 4 × 40 B vertex yerine 64 B'lık `QuadInstance`
+  (merkez, 2×2 eksen matrisi, UV dikdörtgeni, dört RGBA8 köşe rengi). Köşeleri
+  vertex shader üretir. Yazılan veri %60 azaldı; tek yol ve tek pipeline
+  gradient, çizgi, aynalama ve X/Y eğimini de kapsıyor.
+- **Matrissiz 2D yol:** Dönüşsüz sprite matris kurmaz, dönüşlü sprite tek
+  sin/cos ile çizilir (`Renderer/QuadMath.h`). Eskiden yalnız ölçekli bir
+  sprite bile tam mat4 zincirinden geçiyordu. Debug çizgileri de bu yolu kullanır.
+- **Çizim döngüsü:** Katman kovaları bileşen işaretçisi tutar (sprite başına
+  iki sparse-set araması kalktı). Tilemap'ler karede bir kez kovalanır, görüş
+  kutusu bir kez hesaplanır, doku yuvası önbelleklenir.
+- **OpenGL:** Halka vertex buffer'ı (400 KB'lık tamponu her batch'te yeniden
+  ayırmak yerine), doku/program/VAO/uniform durum önbelleği.
+- **Metal:** Kare başına büyüyebilen instance arenası (batch başına ayrı buffer
+  yerine), toplu doku bağlama, PSO takibi.
+- **Vulkan:** Aynı doku kümesi için ortak descriptor set, instance arenası,
+  yalnız değişen durumun bağlanması.
+- **Düzeltme (Vulkan):** Karede 512'den fazla batch olunca fazlası sessizce
+  çizilmiyordu (24 dokulu 10.000 sprite'lık sahnenin ~%11'i eksikti). Descriptor
+  havuzları artık gerektikçe büyüyor.
+- **Ölçüm (Apple M4, Release, orijinal renderer'a karşı, 3 tur medyanı):**
+
+  | Senaryo | OpenGL kare süresi | Sahne CPU (GL / Metal / Vulkan) |
+  |---|---|---|
+  | 10.000 sprite | 0,42 → 0,32 ms | −44% / −21% / −32% |
+  | 10.000 ölçekli | 0,50 → 0,28 ms | −70% / −54% / −55% |
+  | 10.000 dönen | 0,55 → 0,27 ms | −70% / −57% / −43% |
+  | 24 dokulu 10.000 | 8,47 → 2,85 ms | −72% / −33% / −49% |
+  | 200×200 tilemap | 0,71 → 0,41 ms | −49% / −28% / −19% |
+  | 10.000 parçacık | 0,34 → 0,26 ms | −58% / −43% / −42% |
+  | collider çizgileri | 0,71 → 0,37 ms | −57% / −40% / −37% |
+
+  Metal ve Vulkan'da (VSync kapalı, pencereli) kare süresi büyük ölçüde
+  drawable/present beklemesiyle sınırlıdır; kazanç CPU sütunundadır.
+- **Görsel eşdeğerlik:** Renkler RGBA8'e paketlendiği için pikseller en fazla
+  1/255 değişebilir; `rhi_parity` üç backend'de bayt bayt aynı kalır.
+- **`SceneRenderer`:** Sahne çizimi `Application`'dan ayrı bir birime taşındı;
+  `Application::renderSceneTo` ince bir sarmalayıcıdır.
+- **`MyEngineRenderBench`:** Aynı yolu 8 deterministik senaryoyla üç backend'de
+  ölçer, son kareleri PNG yazar ve `compare` ile piksel farkını raporlar.
+- **Profiler:** Sahne CPU süresi grafiği ve batch'in neden bölündüğü
+  (quad kapasitesi / 16 doku yuvası).
+
+## 🧭 Sade editör
+
+- **Yeni yerleşim:** Solda Hiyerarşi, ortada Sahne · Oyun · Kod, altta
+  Proje · Konsol, sağda Inspector. Eski kayıtlı düzen bir kez yenisiyle
+  değiştirilir (`layoutVersion`).
+- **Sol etkinlik çubuğu:** Sahne, Oyun, Kod, Dosyalar, Konsol, Performans ve
+  Tile Paleti tek tıkla öne gelir; görünür olan panel aksan şeridiyle
+  işaretlenir. En altta Ayarlar (tema, yerleşim, kısayollar).
+- **Açılır listeli düğmeler:** Oynat ▾ (oyun kuralları, müzik, yerçekimi),
+  Kaydet ▾ (prefab, dışa aktarma), Mıknatıs ▾ (kenetleme adımları). Sahne
+  görünümünün sağ üstünde yakınlaştırma ve **Görünüm ▾** (ızgara, collider,
+  kamera çerçevesi, yakınlaştırma ön ayarları).
+- **Daha az kalabalık:** Ana paneller kapatılamaz (kaybolan Hiyerarşi derdi
+  bitti). Sekme çubuklarında menü üçgeni ve fazladan çarpı yok, çarpı yalnız
+  aktif ya da üzerine gelinen sekmede. Araç çubuğundaki Proje, ayrı Durdur ve
+  FPS düğmeleri kalktı; menüler 7'den 5'e indi ("Pencere" ve "Oyun" dağıtıldı).
+  Durum çubuğunda FPS'e tıklamak Profiler'ı açar.
+- **Proje paneli:** Gezinme, konum, arama ve eylemler tek satırda.
+- **Düzeltme:** Retro kod fontlarında (ör. PxPlus IBM VGA) olmayan ş, ı, ğ, İ,
+  "—" glifleri konsolda "?" görünüyordu. Arayüz fontu artık yedek olarak
+  birleştiriliyor.
+- **Düzeltme:** `MYENGINE_EDITOR_NO_PERSIST` açıkken ImGui çalışma dizinindeki
+  `imgui.ini`'yi okuyup yazıyordu; artık hiçbir yerleşim dosyasına dokunulmuyor.
+
+## 🎮 Motor oyundan bağımsız: her oyunu taşıyabilir
+
+Coin/platform demosunun kuralları, HUD'u, sahneleri ve müziği motora, editöre ve
+oyun çalıştırıcısına gömülüydü; dışa aktarılan her oyun aslında o demoydu. Artık
+motor hiçbir oyunu tanımıyor: bir oyun = sahne dosyaları + `Scripts/` + `project.json`.
+
+- **Genel oyun çalıştırıcısı (`GameRuntime`):** Projenin başlangıç sahnesini
+  (`project.json` → `"startScene"`, yoksa projedeki ilk sahne) ya da dışa
+  aktarılan paketin `game_boot.json` sahnesini açar. Menü atlama gibi oyuna özgü
+  seçenekler kalktı.
+- **Sahne geçişleri (oyunda ve editörün Oynat modunda aynı):** `loadScene`,
+  `pushScene` / `popScene` (üst üste sahneler: duraklatma, envanter),
+  `reloadScene`; isteğe bağlı kararma efekti. Açılamayan bir sahne dosyası
+  mevcut sahneyi bozmaz; Durdur süren geçişleri iptal eder.
+- **`GameData`:** Sahneler arası anahtar-değer deposu (skor, can, bölüm).
+  Editörde her Oynat'ta sıfırlanır.
+- **Sahne ayarları:** Yerçekimi ve müzik editörün değil sahnenin ayarıdır ve
+  sahne dosyasına yazılır (`"settings"`); eski sahneler varsayılanlarla açılır.
+- **Ekrana sabit metin (HUD):** Metin bileşeninde "Ekrana sabit" + ekran köşesi.
+- **Script yardımcıları:** `overlaps(...)` ile basit tetik alanları ve sahne
+  geçişi kısayolları.
+- **Örnek oyun script'lere taşındı:** `Menu.json` → `level1.json` →
+  `GameOver.json`, üstüne `Pause.json`; kurallar `CoinScript`, `DeathZoneScript`,
+  `LevelScript`, `HudScript`, `MenuScript`, `GameOverScript`, `PauseScript`,
+  `BoxScript`'te. Eski `Game/`, `Scenes/`, `JsonLevelScene` ve `EditorPlayScene`
+  kaldırıldı.
+- **Editörde ESC oyuna ait:** Oynat modundan ESC ile çıkılmıyordu; artık oyunun
+  duraklatma menüsü çalışır, çıkış `F5` / Durdur ile.
+
+## 🗂️ Editörde sahne yönetimi
+
+- Araç çubuğunda **sahne adı ▾**: projedeki tüm sahneler, yeni sahne (kamerasıyla
+  birlikte), farklı kaydet, başlangıç sahnesi yap, sahne ayarları.
+- Kaydedilmemiş değişiklik varken sahne değiştirmek "Kaydet ve geç / Kaydetmeden
+  geç / İptal" diye sorar (eskiden yalnız durum çubuğunda uyarı çıkıyordu).
+- Dosya menüsündeki "yol ile aç" artık açık sahnenin kayıt yolunu değiştirmiyor.
+
+## 🖥️ Konsol
+
+- Konsol, kod editöründe seçilen fonttan bağımsız, okunaklı bir eşit genişlikli
+  fontla (JetBrains Mono, 14 pt) çizilir; zaman damgası soluk, mesaj öne çıkar.
+
+## ✅ Testler
+
+- `scene_correctness` 22 → 50 kontrol (sahne ayarları, HUD metni, GameData,
+  sahne geçişleri, proje ayarları).
+- Yeni `demo_game` hedefi: örnek oyun gerçek script'leriyle pencere açmadan
+  baştan sona oynanır (20 kontrol). Toplam 227 kontrol.
+
+---
+
+# v3.8 — SCRIPT AKIŞI, macOS BAŞLATICI VE KOD FONTU
+
+Bu sürümün tek amacı motoru kullanan kişinin arka planla uğraşmasını
+bitirmekti: script eklemek için kayıt listesine dokunmak, motoru açmak için
+terminal komutu ezberlemek ve kodu oransal bir arayüz fontuyla okumak
+gerekmiyor.
+
+## Script yazma — kayıt işi kalktı
+
+- **Otomatik kayıt:** `Scripts/` klasöründeki her `.cpp` derlemeye kendiliğinden
+  girer ve dosyanın sonundaki `MYENGINE_REGISTER_SCRIPT(Sinif, "Ad")` satırı
+  scripti motora tanıtır. `main.cpp`'deki elle `registerScript` çağrıları
+  kaldırıldı; yeni script eklemek için motor kaynağına dokunmak gerekmiyor.
+- Örnek scriptler (`Player`, `Coin`, `FollowCamera`, `MenuLogo`) `.h`'ten
+  `.cpp`'ye taşındı ve kendi kayıtlarını yapıyor.
+- **Şablon:** proje panelinde **Yeni ▸ Oyun scripti...** dosyayı `Scripts/`
+  altında `onCreate`/`onUpdate`/`onDestroy` iskeleti ve hazır kayıt satırıyla
+  oluşturur. Ad Türkçe harf içerse bile geçerli bir sınıf adı üretilir; iletişim
+  kutusu dosyanın nereye gideceğini ve listede hangi adla görüneceğini önceden
+  gösterir.
+- `ScriptRegistry` fabrika haritası fonksiyon içi static'e alındı (statik
+  başlatma sırası güvenliği) ve `getNames()` artık alfabetik sıralı döner.
+- **Düzeltme:** `bindTo`, fabrika iterator'ünü `destroyInstance`'tan önce
+  alıyordu; `onDestroy` içinden yeni bir script kaydedilirse harita rehash olup
+  iterator geçersizleşebiliyordu. Arama artık sonlandırmadan sonra yapılır.
+
+## macOS başlatıcı
+
+- `MyEngine.command` Finder'dan çift tıklanır: projeyi yapılandırır, derler ve
+  editörü açar.
+- Motor artık Terminal'den **bağımsız** başlar (`nohup` + `disown`); açılış
+  penceresini kapatmak editörü kapatmaz. Günlükler
+  `build/<ön ayar>/MyEngine.log` dosyasına yazılır.
+- Motor açılır açılmaz kapanırsa betik günlüğün son satırlarını gösterip bekler.
+- Günlük çıktısı satır tamponlu hale getirildi; dosyaya yazarken de
+  `tail -f` ile canlı izlenebilir.
+
+## Kod editörü ve proje paneli
+
+- Kod artık **eşit genişlikli** bir yüzle çizilir (`Assets/fonts/Mono.ttf`,
+  yoksa macOS'ta Menlo / Windows'ta Consolas / Linux'ta DejaVu Sans Mono).
+  Anahtar sözcükler ve önişlemci satırları **kalın** gösterilir. Renkli katman
+  ilerlemeyi her zaman normal yüzden ölçer; imleç ve seçim metinden kaymaz.
+- **Düzeltme:** eksik bir font dosyasında ImGui `nullptr` döndürmeyip assert
+  attığı için yedek font listesi çalışmıyordu; adaylar artık önce diskte
+  aranıyor.
+- Proje panelinde C++ dosyaları `script` / `başlık` etiketi ve kendi `< >`
+  ikonuyla görünür; shader dosyaları `shader` etiketi alır. Bu motorda
+  karşılığı olmayan `.lua` etiketi kaldırıldı.
+- Derleme araçları (`compile_shaders.sh`, `rhi_parity.sh`) `Scripts/`
+  klasöründen `tools/` klasörüne alındı — `Scripts/` yalnız oyun kodu içerir.
+  `tools/` ve `MyEngine.command` içerik panelinde gizlenir.
+
+## Arayüz metinleri ve okunabilirlik
+
+- **Kalın harfler artık bulanık değil:** kod fontu `PixelSnapH` ile yüklenir,
+  her glifin ilerlemesi tam piksele oturur ve metnin başlangıcı tam piksele
+  yuvarlanır. Alt-piksel konumlandırma kapandığı için oversampling de 1'e
+  çekildi. Kalın gövdeler bu kaymayı en çok belli eden yerdi.
+- **Konsol zaman damgası** `[%7.2f]` biçimindeydi; ilk saniyelerde parantezin
+  içi boşlukla doluyordu. Yerine sabit genişlikli `[dk:sn.salise]` geldi ve
+  günlük listesi eşit genişlikli yüzle çizilerek sütunlar hizalandı.
+- **"Yapıştır / Snap"** düğmesi yeniden adlandırıldı: *yapıştırmak* panoyla
+  ilgili bir eylemdir, buradaki iş ızgaraya kenetlemedir. Düğme, menü öğesi,
+  ayar alanları ve kısayol listesi **"Izgaraya kenetle"** terimiyle birleştirildi.
+## Kod editörü görünümü
+
+- **Renk şemaları:** One Dark, Dracula, Monokai, Solarized Dark, Nord, Gruvbox
+  Dark, GitHub Light ve Solarized Light. Sözdizimi renkleri artık kaynakta
+  sabit değil, `Editor/CodeTheme.h` içinde veri; metin alanının zemini, seçim
+  rengi, imleç ve satır numarası oluğu da şemadan gelir. Seçim listesinde her
+  adın yanında o şemanın kendi renklerinden bir örnek görünür.
+- **Font seçimi:** Kod Editörü ▸ **Görünüm** menüsünden font ve punto seçilir.
+  Katalog diskten taranır; yalnız gerçekten VAR olan fontlar listelenir.
+  `Assets/fonts/` klasörüne atılan her `.ttf`/`.otf` listeye kendiliğinden
+  girer (`X-Regular` / `X-Bold` çifti eşlenir).
+- **Gömülü fontlar:** JetBrains Mono, Fira Code, Source Code Pro ve Cascadia
+  Code normal + kalın yüzleriyle `Assets/fonts/` altına eklendi (SIL OFL 1.1
+  lisans dosyalarıyla, Inter'de olduğu gibi).
+- Şema, font ve punto kullanıcı ayarlarında saklanır. Punto kaydırıcısı
+  sürüklenirken her karede dosya yazılmaz; kayıt etkileşim bitince yapılır.
+  Font değişimi atlasa yeni bir yüz eklediği için kare ortasında değil, bir
+  sonraki karenin başında uygulanır.
+
+## Retro görünüm
+
+- **Üç monokrom şema:** CRT Yeşil Fosfor (#33FF33), CRT Kehribar (#FFB000) ve
+  Monokrom. Tek hüzme rengi, üç parlaklık kademesi — dönemin monitörlerinin
+  yapabildiği tek ayrım buydu; kalın yüz desteği bunu okunur kılıyor. İmleç de
+  şemanın hüzme rengini alır, beyaz imleç tek renkli görüntüyü bozmaz.
+- **Üç retro font:** VT323 (DEC terminal), PxPlus IBM VGA 8×16 (MS-DOS metin
+  modu) ve Fixedsys Excelsior. Ayrıca IBM Plex Mono eklendi. Retro fontların
+  kalın yüzü yoktur; katalog bunu listede belirtir.
+
+## İkonlar
+
+Araç çubuğu ikonları ortak bir çizim sistemine taşındı. Eskiden her ikon kendi
+ölçü ve kalınlığıyla çiziliyordu, yan yana dizilince eğri büğrü duruyorlardı:
+
+- **Ortak ızgara:** koordinatlar ±10 birimlik kutuda (24×24 tasarım ızgarası).
+  Önceden biri `s*0.62`, öbürü `s*1.05` ile çiziliyor, optik boyutlar tutmuyordu.
+- **Tek kalınlık:** hepsi `th`. Önceden `th*0.8` ile `th*2.6` arası değişiyordu.
+- **Yuvarlak uç ve köşe:** her düğüme `th/2` yarıçaplı dolu daire konur.
+  ImDrawList'in gönye birleşimi keskin açılarda sivri çıkıntı yapıyor, düz
+  uçlar köşelerde boşluk bırakıyordu.
+- **Daireler otomatik segment sayısıyla** çizilir; elle verilen 14/16/20 köşeli
+  daireler yakından çokgen gibi görünüyordu.
+- **Düzeltme:** imleç (Cursor) ikonu içbükey bir çokgeni `AddConvexPolyFilled`
+  ile dolduruyordu — bu fonksiyon içbükey girdide bozuk üçgenler üretir.
+  `AddConcavePolyFilled`'e geçildi.
+- **Ok uçları dolu üçgen yerine gövdeyle aynı kalınlıkta çizgi** oldu. Dolu
+  üçgen, çizgi kalınlığının yanında cılız kalıyor ve Move/Rotate/Refresh/
+  Undo/Redo ikonlarında ok yönü hiç okunmuyordu. Kol uzunluğu da kritik çıktı:
+  çizgi kalınlığı bu ızgarada ~2.2 birime denk geliyor, kollar 4-5 birimken ok
+  ucu tıknaz bir kütleye dönüşüyordu. 6.5-8 birim (çizgiyle ~3:1) oranı ok
+  ucunu gerçekten ok gibi gösteriyor.
+- **Yay ucundaki oklar** (Rotate, Refresh) yayın tam bittiği noktaya
+  konuyordu; kolların yarısı yayın altında kalıp tanınmaz bir çıkıntı
+  oluşturuyordu. Uç artık teğet yönünde biraz ileri taşınıyor ve yayın o
+  ucuna yuvarlak kapak konmuyor.
+- **İçe/dışa aktarma ikonları** birbirinin aynası değildi: dışa aktarmada ok
+  gövdesi tepsinin İÇİNE sarkıyor, tepsiler farklı yükseklikteydi. İkisi de
+  Lucide oranlarına göre yeniden çizildi.
+- **Taşı** ikonunda gövdeler kısa, ok uçları büyüktü; dört ok birbirine değip
+  kapalı bir baklava şekli oluşturuyordu. Gövdeler artık uçlara kadar gider.
+- **Geri Al ve Yinele birbirinden ayırt edilemiyordu** — ikisi de yalnız bir
+  yaydı. Artık düz gövde + yarım tur dönüş + ok ucu ile çizilir ve birbirinin
+  aynası olur.
+- **Ölçek** ikonu çift yönlü köşegen ok oldu (evrensel "yeniden boyutlandır").
+- Grid, Folder, File, Home, Trash, Save, Camera gibi ikonlar Lucide/Feather
+  çizgisine yakın, daha okunur geometrilerle yeniden çizildi.
+- **Devre dışı düğmelerin ikonları lekeli görünüyordu.** Yeni ikonlar yuvarlak
+  uç ve köşe için çizgi + düğüm dairelerinin üst üste binmesiyle oluşuyor;
+  devre dışı durumda renk alfa 0.45 ile veriliyordu ve her örtüşme iki kez
+  harmanlanıp koyu topaklar bırakıyordu (en çok Geri düğmesinde, proje
+  kökündeyken). Soluk görünüm artık alfayla değil, rengi panel zeminine
+  harmanlayarak elde ediliyor; ikon tam opak ve tekdüze çiziliyor.
+  `DrawIcon` başlığına da bu koşul yazıldı.
+- Doğrulama için `tools/icons_preview.cpp` eklendi: ikonları pencere açmadan
+  PNG'ye basar, böylece geometri gözle denetlenebilir.
+
+## Düzeltmeler
+
+- **Kalın harfler Retina'da bulanıktı.** Asıl neden PixelSnapH değil, ImGui'nin
+  rasterizasyon yoğunluğunu YALNIZ push edilmiş font için güncellemesiydi
+  (`imgui.cpp`: `g.Font->CurrentRasterizerDensity = g.FontRasterizerDensity`).
+  Kalın yüz hiç push edilmiyor, doğrudan `AddText`'e veriliyordu; bu yüzden
+  1.0 yoğunlukta pişip 2× büyütülüyordu. Yoğunluk artık her karede geçerli
+  değere eşitleniyor — pencere farklı ölçekli bir ekrana taşınsa bile doğru.
+- **Panel sekmelerinde kapatma çarpısı yoktu.** Proje, Hiyerarşi, Inspector,
+  Viewport ve Kod Editörü pencereleri `ImGui::Begin` çağrısına bir `p_open`
+  işaretçisi vermiyordu; Konsol/Profiler/Tile Paleti veriyordu. Artık **her**
+  panelin sekmesinde çarpı var. Kapatılan panel **Pencere** menüsünden geri
+  getirilir; görünürlükler kullanıcı ayarlarında saklanır.
+- **Paneller gerektiğinde kendiliğinden geri gelir.** Bir nesne seçmek
+  Inspector'ı, bir dosya açmak Kod Editörü'nü, Ctrl+P Proje panelini, Play
+  Viewport'u açar. Odaklanma istekleri panelin görünürlük bayrağını çizimden
+  ÖNCE açar — aksi halde `SetWindowFocus` o kare hiç çizilmemiş bir pencereye
+  gider ve sessizce hiçbir şey yapmazdı.
+- **Kod Editörü panelinin sekmesinde kapatma çarpısı yoktu.** Pencere
+  `ImGui::Begin("Kod Editörü")` ile açılıyordu; Konsol, Profiler ve Tile
+  Paleti'nin aksine bir `p_open` işaretçisi verilmiyordu, bu yüzden dock
+  sekmesinde çarpı hiç çizilmiyordu. Panel artık diğerleriyle aynı davranır:
+  çarpıyla kapanır, **Görünüm ▸ Ana paneller ▸ Kod Editörü** ile geri gelir.
+- **Belge sekmelerinde kapatma çarpısı gizleniyordu.** ImGui'de
+  "kaydedilmemiş belge" noktası çarpıyla aynı yeri kullanır ve ona önceliklidir;
+  kirli sekmelerde çarpı ancak hover'da beliriyordu. İşaret başlığın içine
+  (`dosya.cpp •`) alındı, çarpı her sekmede kalıcı görünür yapıldı
+  (`TabCloseButtonMinWidthSelected/Unselected = -1`).
+- Konsol günlüğü kod fontunu hizalama için kullanır ama puntosunu miras almaz;
+  kod editörü 26 puntoya çıkarıldığında günlük okunaklı boyutta kalır.
+
+- **Türkçe karakterler:** motorda ve editörde kullanıcıya görünen 114 metin
+  ASCII'ye düşürülmüş halde yazılmıştı (`Oto-kaydir`, `Pencere acildi`,
+  `Uyari`, `Baslangic sahnesi bos`, dışa aktarılan oyunun `BENIOKU.txt`
+  dosyası dahil). Tümü düzeltildi. Komut paletinin arama anahtarları, kasıtlı
+  olarak ASCII bırakıldı: kullanıcı Türkçe karakter yazmadan da arayabilsin.
+
+---
+
+# v3.5 — EDİTÖR ARAYÜZ YENİLEMESİ + OYUN DIŞA AKTARMA
+
+Kullanıcı geri bildirimiyle editör baştan ele alındı: metin butonların yerini
+**vektör-ikonlu profesyonel araç çubuğu** aldı, temalar gerçekten hissedilir
+hale getirildi ve motora endüstri standardı iki yetenek eklendi: **tek tıkla
+.exe dışa aktarma** ve **Oyun Önizleme** paneli.
+
+## 🎨 Editör Arayüzü — baştan
+
+- **Araç çubuğu (vektör ikonlu):** Play/Pause/Step/Stop, gizmo modları
+  (imleç/taşı/döndür/ölçek), snap mıknatısı, ızgara/collider/kamera-çerçevesi
+  toggle'ları, geri al/yinele, kaydet (kirli-nokta göstergeli), dışa aktar.
+  20 ikonun TAMAMI `ImDrawList` primitifleriyle anlık çizilir
+  (`Editor/EditorWidgets`): ikon fontu/atlası yok, her DPI'da keskin, tema
+  aksan rengini otomatik alır. Oynatma grubu gerçekten ortalanır; aktif
+  durumlar renk kodludur (Play=yeşil, Pause=amber, Stop=kırmızı).
+- **Durum çubuğu (alt şerit):** solda mod rozeti (EDIT / OYNANIYOR /
+  DURAKLATILDI) + durum mesajı; sağda canlı metrikler: FPS, çizim/quad,
+  culled, entity, zoom. Editörün "nabzı" artık hep görünür.
+- **Tema sistemi güçlendirildi:** yeni nötr **Grafit (turkuaz)** teması
+  eklendi (6 tema). Tema değişimi artık ANINDA hissedilir: odaklı panel
+  başlığı, hiyerarşi/menü seçimi, aktif sekmenin üst çizgisi ve tüm araç
+  çubuğu ikon vurguları AKSAN rengine bağlandı — sadece arka plan tonu değil.
+- **Viewport rozeti:** oynatma sırasında sol-üstte OYNANIYOR/DURAKLATILDI
+  kapsülü — hangi modda olduğun asla belirsiz değil.
+- Play/Stop **menü çubuğundan kaldırıldı** ("`> Play`" metin butonları tarih
+  oldu); menüde artık yalnız menü var. Yardım > **Hakkında/Kısayollar**
+  penceresi eklendi.
+
+## ⏸️ Duraklat + Kare-Kare Çalıştırma (F6 / F7)
+
+- **Pause (F6):** simülasyon donar, çizim sürer — Box2D dünyasını "dondurup"
+  inceleyebilirsin. Motor tarafında tek bayrak: `Application::m_scenePaused`
+  aktif sahnenin `onUpdate`'ini keser.
+- **Step (F7):** duraklatılmışken sahneyi SABİT 1/60 sn ilerletir —
+  "şu çarpışma tam hangi karede oluyor?" sorusunun deterministik cevabı.
+
+## 📦 OYUN DIŞA AKTARMA (.exe) — `Dosya > Oyunu Dışa Aktar`
+
+Godot/GameMaker'ın kullandığı **runtime-kopyalama** yaklaşımı: yeni exe
+derlenmez, çünkü çalışan motor exe'sinin kendisi zaten oyunun runtime'ıdır.
+
+- Diyalog: hedef klasör, exe adı, pencere başlığı, başlangıç sahnesi,
+  çözünürlük, **tam ekran**, **menüyü atla (direkt oyna)**.
+- `GameExporter` şunları üretir: `<Oyun>.exe` (çalışan exe'nin kopyası,
+  Linux'ta +x izni) · yanındaki `.dll`'ler (SDL2, glew) · TÜM oyun varlıkları
+  klasör yapısı korunarak (json/tmj/png/wav/ttf... — build/, vendor/, docs/
+  gibi geliştirme klasörleri atlanır, kendi çıktısına özyinelemez) ·
+  `game_boot.json` · oynayana `BENIOKU.txt`.
+- **`game_boot.json` = kimlik dosyası:** exe açılışta yanında bu dosyayı
+  görürse EDİTÖRÜ DEĞİL OYUNU başlatır (başlık/çözünürlük/tam ekran/sahne
+  oradan gelir). Klasörü zip'le, paylaş; oynayan çift tıklar — editör asla
+  açılmaz.
+- Motor desteği: `AppConfig.fullscreen` + `SDL_WINDOW_FULLSCREEN_DESKTOP`,
+  `registerContent(levelPath)` parametreli sahne kaydı, `GameApp` boot ayarlı
+  başlatma (menülü/menüsüz).
+- **15 dosya-sistemi testi** (`tests/test_exporter.cpp`): yapı, izinler,
+  atlama kuralları, boot içeriği, üzerine-yazma — tamamı geçiyor.
+
+## 🎮 Oyun Önizleme Paneli (Unity 'Game view')
+
+- Düzenlerken **primary kameranın canlı görüntüsü** ayrı panelde: editör
+  kamerası nerede olursa olsun, oyuncunun TAM OLARAK ne göreceğini yan
+  sekmede izlersin. Panel boyutu = oyuncunun çözünürlüğü (köşede etiketli).
+- İkinci framebuffer'a `renderSceneTo(..., nullptr)` ile çizilir — mevcut
+  render yoluna sıfır özel durum eklendi.
+
+## 📁 v3.5 yeni dosyaları
+- `Editor/EditorWidgets.h / .cpp` — vektör ikon kütüphanesi + ToolButton/Badge
+- `Editor/GameExporter.h / .cpp` — dışa aktarma motoru
+- `tests/test_exporter.cpp` — 15 exporter testi
+
+---
+
+
+Bu sürüm, v2'deki editör iskeletini **tam teşekküllü bir oyun editörüne** dönüştürür:
+tilemap sistemi + Tiled içe aktarma, parçacık sistemi, sınırsıza yakın undo/redo,
+transform gizmo'su, sürükle-bırak iş akışı, prefab desteği, konsol ve profiler
+panelleri, frustum culling. Panel sayısı 4 → **7**, headless test sayısı 0 → **45**.
+
+---
+
+## 🆕 YENİ: Tilemap Sistemi + Tiled İçe Aktarma
+
+Plandaki "Tiled ile harita düzenleme, motorun bu haritaları import etmesi" maddesinin
+tam karşılığı — üstüne motor İÇİNDE boyama da eklendi:
+
+- **`TilemapComponent`** — ızgara tabanlı harita: tileset dokusu, sütun/satır sayısı,
+  hücre boyutu, `width×height` gid dizisi (satır 0 = üst), katman, tint, collider bayrağı.
+  `transform.position` haritanın SOL-ÜST köşesidir (Tiled ile aynı köken).
+- **`TilemapRenderer`** — kameranın gördüğü hücre aralığını hesaplar ve **yalnız
+  görünür hücreleri** batch'e yazar. 200×200'lük haritada (40.000 hücre) ekranda
+  ~600 hücre varsa 600 quad çizilir; kalan 39.400 hücre CPU/GPU'ya hiç dokunmaz.
+- **Greedy collider üretimi** — Play başlarken dolu hücreler önce satırda, sonra
+  dikeyde birleştirilerek EN AZ SAYIDA dikdörtgene indirgenir; her dikdörtgen tek
+  statik Box2D gövdesi olur. Örnek haritada 68 dolu hücre → **14 collider** (~5×
+  azalma). Hem fizik hızlanır hem hücre dikişlerine takılma (ghost collision) biter.
+- **`TiledImporter`** — Tiled Map Editor'ün `.tmj` (JSON) dosyalarını okur:
+  - CSV kodlu tile katmanları; gömülü tileset **veya** harici `.tsj`.
+  - Her görünür katman ayrı Tilemap entity'si olur (sıra korunur, opaklık → tint.a).
+  - Tiled flip bayrakları (üst 3 bit) temizlenir; `firstgid` → yerel gid çevrimi.
+  - Katman özel özelliği **`colliders` (bool)**: `false` ise o katman için collider
+    üretilmez → çalı/bayrak gibi dekor katmanları oyuncuyu engellemez.
+  - base64 veri ve `.tsx` (XML) tileset **anlaşılır Türkçe hata mesajıyla** reddedilir
+    ("Tiled'da Tile Layer Format: CSV seçin" gibi).
+- **Tile Paleti paneli** — tileset'i kare kare gösterir; kareye tıkla → viewport'ta
+  **sol tıkla boya**, Shift/silgi ile sil, fırça 1-4 hücre. Harita boyutu içerik
+  korunarak yeniden boyutlandırılır. Her fırça darbesi TEK undo adımıdır.
+- **Örnekler:** `ornekler/tileset_ornek.png` (8 kare: çim, toprak, taş, tuğla, altın,
+  çalı, diken, bayrak) + `ornekler/ornek_harita.tmj` (26×12, 2 katmanlı mini
+  platformer — Araçlar menüsünden tek tıkla içe aktarılır).
+
+## 🆕 YENİ: Parçacık Sistemi
+
+- **`ParticleEmitterComponent`** — havuzlanmış CPU parçacıkları: yayma hızı, ömür
+  aralığı, hız aralığı, yerçekimi, boyut/renk geçişi (doğum → ölüm lineer), doku,
+  katman, EDIT önizleme bayrağı, `autoDestroy` (tek seferlik FX'ler kendini siler).
+- **`ParticleSystem`** — parçacık başına heap/sanal çağrı yok; ölüm swap-pop O(1);
+  parçacıklar Renderer2D batch'ine yazılır → **10.000 parçacık 1-2 draw call**.
+- **`spawnBurst()`** — tek satırlık patlama FX'i. Demo oyunda **coin toplanınca
+  altın parçacık patlaması** artık bununla yapılıyor.
+- Inspector'da tüm alanlar + **"Patlat (40 parçacık)"** test düğmesi + canlı sayaç.
+- EDIT modunda sahnenin geri kalanı donuk kalırken parçacıklar **önizlenir**
+  (Görünüm menüsünden kapatılabilir). Hiyerarşi > sağ tık > "Parçacık Yayıcı"
+  hazır alev preset'iyle gelir.
+
+## 🆕 YENİ: Undo / Redo (Ctrl+Z / Ctrl+Y)
+
+- **`EditorHistory`** — her düzenlemeden sonra sahnenin JSON anlık görüntüsü alınır;
+  64 adım, içerik karşılaştırmalı (aynı içerik ikinci kez kaydedilmez).
+- Otomatik yakalama noktaları: Inspector alan düzenlemesi bittiğinde, gizmo
+  sürüklemesi bırakıldığında, serbest taşıma bırakıldığında, tile fırça darbesi
+  bittiğinde, hiyerarşide oluştur/sil/çoğalt, sürükle-bırak işlemleri, Tiled içe
+  aktarma. **Kullanıcının tek bir "işlem" olarak algıladığı şey tek undo adımıdır.**
+- Snapshot yaklaşımı bilinçli tercih: serializer zaten var → geri alma ~80 satır ve
+  HER editör özelliğini otomatik kapsıyor (komut deseninin "her işleme ayrı undo
+  kodu yaz" maliyeti yok). Sahneler küçük (10-100 KB) → 64 adım birkaç MB.
+- Stres modunda (>5000 entity) otomatik kayıt askıya alınır — MB'larca JSON
+  dump'ının takılma yaratması engellenir (durum çubuğunda bildirilir).
+
+## 🆕 YENİI: Transform Gizmo'su (Q/W/E/R)
+
+- **Taşı (W)** — kırmızı X oku, yeşil Y oku, turuncu merkez (serbest);
+  **Döndür (E)** — halka + açı ibresi; **Ölçek (R)** — eksen uçlarında kareler
+  (tek eksen) + merkez (uniform); **Q** — gizmo kapalı.
+- Tutamaçlar `1/zoom` ile ölçeklenir → **ekranda hep aynı boyutta** görünürler.
+- **Snap:** Düzen menüsünden aç/kapa + adım (px) ve açı (°) ayarı; **Ctrl basılı
+  tutmak snap'i geçici tersine çevirir** (Unity/Blender alışkanlığı).
+- Gizmo'ya tıklamak asla altındaki nesneyi seçmez (öncelik sıralı girdi yönetimi).
+
+## 🆕 YENİ: Konsol + Profiler Panelleri
+
+- **Konsol** — `Log` sistemine sink kancası eklendi; TÜM `LOG_INFO/WARN/ERROR`
+  çağrıları (doku yükleme, sahne kaydetme, importer uyarıları...) editör içinde
+  canlı görünür. Seviye filtreleri (sayaçlı), metin arama, otomatik kaydırma,
+  2000 satır halka tamponu.
+- **Profiler** — son 240 frame'in **frame süresi** ve **draw call** grafikleri
+  (min/ort/maks). Anlık FPS yanıltır; takılmalar ancak grafikte görünür — "10.000
+  sprite'ta çizgi düz" iddiasının kanıtı bu paneldir. Culled sayacı da burada.
+
+## 🆕 YENİ: Sürükle-Bırak İş Akışı
+
+Proje panelindeki **her dosya sürükle-bırak kaynağıdır**:
+
+| Sürüklenen | Viewport'a bırakınca |
+|---|---|
+| `.png / .jpg` | **Gerçek boyutunda** sprite entity (yeni `AssetManager::getTextureSize`) |
+| `.prefab.json` | Prefab örneği, bırakılan noktada |
+| `.tmj` | Tiled haritası içe aktarılır |
+| `.json` | Sahne açılır |
+| `.wav / .mp3 / .ogg` | `playOnStart` açık AudioSource entity'si |
+
+Ayrıca görseller Inspector'daki **doku yolu alanlarına** da bırakılabilir
+(Sprite, Tilemap tileset'i, ParticleEmitter dokusu).
+
+## 🆕 YENİ: Prefab Sistemi
+
+- **Dosya > Seçiliyi Prefab Olarak Kaydet** → `<isim>.prefab.json` (tek entity,
+  tüm bileşenleriyle).
+- Proje panelinde `[prefab]` etiketi; **çift tık** veya **viewport'a sürükle** →
+  sahneye yeni örnek. Bir kez kur, her sahnede yeniden kullan.
+
+## 🆕 YENİ: Editör Yaşam Kalitesi
+
+- **Ctrl+D** çoğalt (tüm bileşenler kopyalanır, isim "(kopya)", konum kaydırılır,
+  kopyanın kamerası primary yapılmaz) · **Del** sil · **F** seçiliye odaklan.
+- Hiyerarşide **arama kutusu** + sağ tık **Çoğalt** + yeni preset'ler
+  (Parçacık Yayıcı, Tilemap 16×8).
+- **Kirli sahne takibi:** kaydedilmemiş değişiklik varken pencere başlığında **●**;
+  çıkışta sahne de "Kaydet ve Çık" listesine girer (v2'de yalnız kod dosyalarıydı).
+- **Kamera çerçevesi** — primary oyun kamerasının Play'de göreceği alan viewport'ta
+  ince beyaz çerçeveyle gösterilir (Görünüm menüsünden kapatılabilir).
+- **Araçlar > Stres Testi** — tek tıkla 2.500 / 10.000 renkli sprite üretir;
+  Profiler + Culled sayacıyla performans CANLI gösterilir; tek tıkla temizlenir.
+- Tilemap seçiliyken turuncu çerçeve TÜM haritayı sarar; tilemap gövdesine
+  tıklamak haritayı seçer (boyamaya hızlı geçiş).
+- İstatistik paneline **Culled / Parçacık / Geçmiş derinliği** satırları eklendi.
+- Yeni paneller dock yerleşimine sekmeli eklenir: Tile Paleti ↔ Inspector,
+  Profiler ↔ İstatistik, Konsol ↔ Kod Editörü.
+
+## ⚡ PERFORMANS: Frustum Culling
+
+- `Application::renderSceneTo` artık kameranın dünya-AABB'sini hesaplar (ters VP
+  ile NDC köşeleri) ve **görüş dışındaki sprite'lar batch'e hiç girmez**
+  (konservatif yarıçap: en büyük yarı-kenar × √2, her rotasyonu kapsar).
+- Tilemap zaten hücre aralığı bazlı cull ediyor; ikisinin toplamı
+  `Application::s_lastCulled` sayacında (İstatistik + Profiler panelleri okur).
+- Katman içi çizim sırası netleşti: **tilemap (zemin) → sprite'lar → parçacıklar**.
+
+## 🔧 DÜZELTMELER ve İYİLEŞTİRMELER
+
+- **Serializer artık BAYT-KARARLI:** `serialize(deserialize(s)) == s` garanti.
+  Üç kök neden giderildi: (1) entt view'ları ters oluşturma sırasında dolaştığı
+  için her kaydet→yükle→kaydet döngüsü entity dizisini TERS ÇEVİRİYORDU — artık
+  handle'a göre deterministik sıralanıyor; (2) geçici entt handle'ı olan `id`
+  alanı dosyadan kaldırıldı (geri okunmuyordu, diff gürültüsüydü); (3) sahne adı
+  yüklemede geri yükleniyor (`Scene::setName` eklendi). Somut faydası: Ctrl+Z
+  sonrası "hayalet değişiklik" kaydı kalmadı, kayıt dosyalarında diff gürültüsü yok.
+- **Serializer yeniden yapılandırıldı:** `entityToJson`/`entityFromJson` tek çift
+  fonksiyonda toplandı — kaydet/yükle/çoğalt/prefab/undo BEŞİ de aynı kodu
+  paylaşır; yeni bileşen desteği tek yere eklenir. Yeni API:
+  `serializeToString / deserializeFromString / duplicateEntity /
+  saveEntityAsPrefab / instantiatePrefab`.
+- **UV dikey ekseni (stbi flip) düzeltmesi:** motor dokuları
+  `stbi_set_flip_vertically_on_load(true)` ile yükler → GL'de v=0 görselin
+  ALTIDIR. Tilemap çizimi ve Tile Paleti bu konvansiyona göre yazıldı (tileset'in
+  görsel üst satırı hem haritada hem palette doğru görünür). Not: çok satırlı
+  `SpriteAnimation` sheet'lerinde satırlar aynı nedenle ALTTAN sayılır; mevcut
+  demo tek satırlı sheet'ler kullandığından davranış değişmedi, konvansiyon
+  README'de belgelendi.
+- **`Log` sistemine sink kancası** — davranış birebir eski (stdout/stderr), artı
+  editör konsolu dinleyebiliyor (`Log::setSink`).
+- **`AssetManager::getTextureSize`** — GL'den doku boyutu sorgusu (sürükle-bırak
+  sprite'ları gerçek boyutunda açılsın diye).
+- Sahne dosyaları girintili (`dump(2)`), undo anlık görüntüleri kompakt (`dump()`).
+
+## 📁 Yeni dosyalar
+
+- `Systems/ParticleSystem.h / .cpp` — parçacık simülasyonu + burst FX
+- `Renderer/TilemapRenderer.h / .cpp` — tilemap çizimi + greedy collider üretimi
+- `Assets/TiledImporter.h / .cpp` — Tiled `.tmj` içe aktarıcı
+- `Core/Log.cpp` — sink'li log deposu (Log.h yeniden yazıldı)
+- `Editor/EditorHistory.h` — snapshot tabanlı undo/redo
+- `Editor/Gizmo.h / .cpp` — taşı/döndür/ölçek tutamaçları
+- `Editor/ConsolePanel.h / .cpp` — log konsolu
+- `Editor/ProfilerPanel.h` — frame/draw-call grafikleri (header-only)
+- `Editor/TilePalettePanel.h / .cpp` — tileset paleti + harita araçları
+- `ornekler/tileset_ornek.png`, `ornekler/ornek_harita.tmj` — hazır örnekler
+- `docs/MIMARI.md` — katman diyagramı + tasarım kararları
+- Visual Studio proje dosyaları güncellendi (yeni "Systems" filtresiyle).
+
+## ✅ Testler
+
+`tests/test_v3.cpp` — GL bağlamı gerektirmeyen **45 mantık testi**, tamamı geçiyor:
+serializer round-trip (bayt-eşitlik dahil), duplicate, EditorHistory
+(undo/redo/dedupe/redo-temizleme), Tilemap resize, greedy meshing (12 hücre → 3
+collider, 64×96 birleşik kutu doğrulaması), TiledImporter (flip bayrağı, opaklık,
+gizli katman, `colliders` özelliği), ParticleSystem yaşam döngüsü
+(yayma hızı, havuz sınırı, autoDestroy).
+
+---
+
+# v3.7 — Çok Backend'li Render (OpenGL · Metal · Vulkan)
+
+Motor artık tek bir grafik API'sine bağlı değil. Çizim işi **RHI** (Render
+Hardware Interface) adı verilen ince bir soyutlamanın arkasına alındı; oyun,
+sahne, editör ve script kodunun tek satırı bile hangi API'nin çalıştığını
+bilmiyor.
+
+## Yeni
+
+- **`Renderer/RHI/` — GraphicsDevice arayüzü ve üç somut backend**
+  - `GLDevice` — OpenGL 3.3 Core (macOS'ta 4.1 Core)
+  - `MetalDevice` — Apple Metal (Objective-C++; MSL shader'ları çalışma anında
+    derlenir, çevrimdışı `metal` araç zinciri gerekmez)
+  - `VulkanDevice` — Vulkan 1.3 (`VK_KHR_dynamic_rendering`; macOS'ta MoltenVK).
+    SPIR-V shader'ları kaynak ağacında gömülü tutulur, derleme için `glslc`
+    gerekmez.
+- **Çalışma anında backend seçimi** — `MYENGINE_RHI=opengl|metal|vulkan`
+  ortam değişkeni, `AppConfig::backend` ya da platform varsayılanı
+  (macOS: Metal). Seçilen backend kurulamazsa otomatik olarak OpenGL'e düşer
+  (`AppConfig::allowBackendFallback` ile kapatılabilir).
+- **Görsel eşitlik güvencesi** — `MyEngineRhiParity` aracı aynı deterministik
+  sahneyi her backend'de offscreen bir hedefe çizer; `scripts/rhi_parity.sh`
+  çıktıları karşılaştırır. Üç backend **byte-byte aynı** PNG üretir.
+- **Ekran görüntüsü (F12)** — pencere içeriği RHI üzerinden doğrudan GPU'dan
+  okunup PNG'ye yazılır; işletim sistemi ekran kaydı izni gerekmez.
+  `ScreenCapture::saveRenderTarget()` ile offscreen hedefler de yazılabilir.
+- Editör **İstatistik** panelinde aktif backend ve GPU adı gösteriliyor.
+
+## Düzeltmeler
+
+- **Proje paneli motorun kaynak ağacını listeliyordu.** Panel bir oyun
+  penceresi olduğu halde `Core/`, `Renderer/`, `main.cpp`, `CMakeLists.txt`
+  gibi motor dosyalarını gösteriyordu. Artık kök seviyede yalnızca projenin
+  kendi klasör, sahne, varlık ve scriptleri listeleniyor; motor dosyaları
+  "Motor dosyaları" anahtarıyla istendiğinde açılabiliyor.
+- **Undo/redo bozuk bir snapshot'ta geçmişi kaybediyordu.** `apply()`
+  başarısız olduğunda adım zaten yığından çıkarılmış oluyor ve redo yığınında
+  mevcut durumun kopyası kalıyordu. Yığınlar artık ancak uygulama başarılı
+  olduktan sonra güncelleniyor.
+- **Editör ImGui geçişinde mantıksal pencere boyutunu kullanıyordu**;
+  Retina/HiDPI ekranlarda viewport gerçek drawable boyutuna göre ayarlanıyor.
+- Hedef hazır değilken (swapchain yeniden kuruluyor, sıfır boyutlu pencere)
+  ana döngü CPU'yu boşa tüketiyordu; kare atlandığında kısa bekleme eklendi.
+- Windows proje dosyası (`.vcxproj` / `.filters`) yeni kaynakları içermiyordu.
+- Motor kaynaklarındaki derleyici uyarıları sıfırlandı (30 → 0).
+
+## Notlar
+
+- Vertex düzeni üç backend'in shader'ında elle tekrarlandığı için
+  `RHITypes.h` içindeki `static_assert`'ler düzeni derleme zamanında kilitler.
+- Metal ve Vulkan'da derinlik aralığı ve Y ekseni yönü OpenGL'den farklıdır;
+  dönüşüm shader'da (`flipY` + z yeniden eşleme) yapılır, böylece motor
+  matematiği ve editör viewport'unun UV'leri her backend'de aynı kalır.

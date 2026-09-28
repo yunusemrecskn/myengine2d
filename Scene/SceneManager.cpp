@@ -1,0 +1,195 @@
+#include "Scene/SceneManager.h"
+#include "Scene/RuntimeScene.h"
+#include "Core/Types.h"
+#include <algorithm>
+
+std::unordered_map<std::string, SceneFactory> SceneManager::s_factories;
+std::stack<std::shared_ptr<Scene>>            SceneManager::s_stack;
+std::vector<SceneManager::PendingAction>      SceneManager::s_pending;
+SceneManager::Transition                      SceneManager::s_transition;
+
+void SceneManager::registerScene(const std::string& name, SceneFactory factory) {
+    s_factories[name] = std::move(factory);
+    LOG_INFO("Scene registered: " << name);
+}
+
+// NOT: Push/pop/replace anında uygulanmaz; frame sonunda processPending()
+// tarafından uygulanır. Böylece sahne kendi onUpdate'inden "replace" çağırsa bile
+// mevcut güncelleme güvenli şekilde biter.
+
+void SceneManager::push(const std::string& name) {
+    s_pending.push_back(makeAction(ActionType::Push, name));
+}
+
+void SceneManager::pushScene(std::shared_ptr<Scene> scene) {
+    PendingAction a;
+    a.type = ActionType::PushExisting;
+    a.scenePtr = std::move(scene);
+    s_pending.push_back(std::move(a));
+}
+
+void SceneManager::pop() {
+    s_pending.push_back(makeAction(ActionType::Pop, {}));
+}
+
+void SceneManager::replace(const std::string& name) {
+    s_pending.push_back(makeAction(ActionType::Replace, name));
+}
+
+void SceneManager::clear() {
+    // Temizleme kendinden önce kuyruğa girmiş geçişleri geçersiz kılar:
+    // aksi halde Durdur'dan hemen sonra bekleyen bir loadScene yeni bir
+    // sahne (ve müziğini) başlatırdı.
+    s_pending.clear();
+    s_transition = {};
+    s_pending.push_back(makeAction(ActionType::Clear, {}));
+}
+
+void SceneManager::loadScene(const std::string& path, float fadeSeconds) {
+    if (path.empty()) {
+        LOG_WARN("SceneManager::loadScene: boş yol");
+        return;
+    }
+    if (fadeSeconds <= 0.f) {
+        s_pending.push_back(makeAction(ActionType::LoadFile, path));
+        return;
+    }
+    // Süren bir geçiş varken gelen ikinci istek yok sayılır: aynı karede
+    // hem "kazandın" hem "öldün" tetiklenirse sahne iki kez değişmesin.
+    if (s_transition.phase != Transition::Phase::None) return;
+    s_transition.phase  = Transition::Phase::Out;
+    s_transition.t      = 0.f;
+    s_transition.half   = fadeSeconds * 0.5f;
+    s_transition.target = path;
+}
+
+void SceneManager::pushSceneFile(const std::string& path) {
+    s_pending.push_back(makeAction(ActionType::PushFile, path));
+}
+
+void SceneManager::reloadScene(float fadeSeconds) {
+    const std::string path = currentScenePath();
+    if (path.empty()) {
+        LOG_WARN("SceneManager::reloadScene: açık sahne bir dosyadan gelmiyor");
+        return;
+    }
+    loadScene(path, fadeSeconds);
+}
+
+std::string SceneManager::currentScenePath() {
+    if (s_stack.empty()) return {};
+    if (auto* runtime = dynamic_cast<RuntimeScene*>(s_stack.top().get()))
+        return runtime->sourcePath();
+    return {};
+}
+
+void SceneManager::update(float dt) {
+    Transition& tr = s_transition;
+    if (tr.phase == Transition::Phase::None) return;
+    tr.t += dt;
+    if (tr.t < tr.half) return;
+    if (tr.phase == Transition::Phase::Out) {
+        // Ekran tam karardı: sahneyi değiştir, açılma aşamasına geç.
+        s_pending.push_back(makeAction(ActionType::LoadFile, tr.target));
+        tr.phase = Transition::Phase::In;
+        tr.t = 0.f;
+    } else {
+        tr = {};
+    }
+}
+
+float SceneManager::transitionAlpha() {
+    const Transition& tr = s_transition;
+    if (tr.phase == Transition::Phase::None || tr.half <= 0.f) return 0.f;
+    const float k = std::clamp(tr.t / tr.half, 0.f, 1.f);
+    return tr.phase == Transition::Phase::Out ? k : 1.f - k;
+}
+
+bool SceneManager::isTransitioning() {
+    return s_transition.phase != Transition::Phase::None;
+}
+
+Scene* SceneManager::getCurrent() {
+    if (s_stack.empty()) return nullptr;
+    return s_stack.top().get();
+}
+
+size_t SceneManager::getStackSize() {
+    return s_stack.size();
+}
+
+void SceneManager::processPending() {
+    for (const auto& action : s_pending) {
+        switch (action.type) {
+
+        case ActionType::Push: {
+            auto it = s_factories.find(action.sceneName);
+            if (it == s_factories.end()) {
+                LOG_ERROR("Scene not registered: " << action.sceneName);
+                break;
+            }
+            s_stack.push(it->second());
+            LOG_INFO("Scene pushed: " << action.sceneName
+                     << " (stack size: " << s_stack.size() << ")");
+            break;
+        }
+
+        case ActionType::PushExisting: {
+            if (action.scenePtr) {
+                s_stack.push(action.scenePtr);
+                LOG_INFO("Scene pushed (existing) (stack size: " << s_stack.size() << ")");
+            }
+            break;
+        }
+
+        case ActionType::Pop: {
+            if (s_stack.empty()) {
+                LOG_WARN("SceneManager::pop() on empty stack");
+                break;
+            }
+            s_stack.pop();
+            LOG_INFO("Scene popped (stack size: " << s_stack.size() << ")");
+            break;
+        }
+
+        case ActionType::Replace: {
+            auto it = s_factories.find(action.sceneName);
+            if (it == s_factories.end()) {
+                LOG_ERROR("Scene not registered: " << action.sceneName);
+                break;
+            }
+            if (!s_stack.empty()) s_stack.pop();
+            s_stack.push(it->second());
+            LOG_INFO("Scene replaced with: " << action.sceneName);
+            break;
+        }
+
+        case ActionType::Clear: {
+            while (!s_stack.empty()) s_stack.pop();
+            LOG_INFO("Scene stack cleared");
+            break;
+        }
+
+        case ActionType::LoadFile: {
+            // Yeni sahne ÖNCE kurulur: dosya bozuksa eski sahne yerinde kalır.
+            auto scene = std::make_shared<RuntimeScene>(action.sceneName);
+            if (!scene->isLoaded()) break;
+            while (!s_stack.empty()) s_stack.pop();
+            s_stack.push(std::move(scene));
+            LOG_INFO("Sahne açıldı: " << action.sceneName);
+            break;
+        }
+
+        case ActionType::PushFile: {
+            auto scene = std::make_shared<RuntimeScene>(action.sceneName,
+                                                        /*applyMusic=*/false);
+            if (!scene->isLoaded()) break;
+            s_stack.push(std::move(scene));
+            LOG_INFO("Sahne üstüne açıldı: " << action.sceneName
+                     << " (stack size: " << s_stack.size() << ")");
+            break;
+        }
+        }
+    }
+    s_pending.clear();
+}

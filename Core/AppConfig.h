@@ -1,0 +1,45 @@
+#pragma once
+#include <optional>
+#include <string>
+#include "Renderer/RHI/RHITypes.h"
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  AppConfig — Uygulama / pencere konfigürasyonu (RUNTIME)
+//
+//  Eskiden Core/Types.h içinde `namespace Config { constexpr ... }` vardı.
+//  Sorun: constexpr olduğu için 3. bir kullanıcı pencere boyutunu/başlığını
+//  DEĞİŞTİREMİYORDU — motor kaynağını düzenlemek zorundaydı.
+//
+//  Artık kullanıcı kendi değerlerini verip Application'a geçer:
+//
+//      AppConfig cfg;
+//      cfg.title  = "Benim Oyunum";
+//      cfg.width  = 1920;
+//      cfg.height = 1080;
+//      cfg.vsync  = true;
+//      cfg.backend = RenderBackend::Vulkan;   // boş bırakılırsa otomatik
+//      MyApp app(cfg);
+//      app.run();
+//
+//  Hiç vermezse varsayılanlar kullanılır.
+// ══════════════════════════════════════════════════════════════════════════════
+struct AppConfig {
+    std::string title  = "2D Game Engine";
+    int         width  = 1280;
+    int         height = 720;
+    bool        vsync  = false;
+    bool        fullscreen = false;   // borderless tam ekran (masaüstü çözünürlüğü)
+
+    // ── Render backend seçimi ────────────────────────────────────────────
+    // Boş  → platformun varsayılanı (macOS: Metal, diğerleri: OpenGL).
+    // Ortam degiskeni MYENGINE_RHI veya `--rhi=<backend>` argümanı bunu ezer.
+    std::optional<RenderBackend> backend;
+
+    // İstenen backend kurulamazsa OpenGL'e düş (kapatılırsa hata verip çıkar).
+    bool allowBackendFallback = true;
+
+    // Genişletme alanı (motor destekledikçe kullanılır):
+    // bool resizable  = true;
+    // int  msaaSamples = 0;
+    // std::string assetRoot = "assets/";
+};

@@ -1,0 +1,109 @@
+#define _CRT_SECURE_NO_WARNINGS
+#include "Editor/ConsolePanel.h"
+#include "Editor/EditorWidgets.h"
+#include <imgui.h>
+#include <SDL2/SDL.h>
+#include <algorithm>
+#include <cstring>
+
+// ════════════════════════════════════════════════════════════════════════════
+void ConsolePanel::attach() {
+    Log::setSink([this](Log::Level lvl, const std::string& msg) {
+        add(lvl, msg);
+    });
+    add(Log::Level::Info, "Konsol bağlı — motor logları burada görünür.");
+}
+
+void ConsolePanel::detach() { Log::setSink(nullptr); }
+
+void ConsolePanel::clear() {
+    m_items.clear();
+    m_counts[0] = m_counts[1] = m_counts[2] = 0;
+}
+
+void ConsolePanel::add(Log::Level lvl, const std::string& msg) {
+    m_items.push_back({ lvl, msg, SDL_GetTicks() });
+    m_counts[(int)lvl]++;
+    while (m_items.size() > MAX_ITEMS) {
+        m_counts[(int)m_items.front().lvl]--;
+        m_items.pop_front();
+    }
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+void ConsolePanel::draw(bool* open) {
+    if (open && !*open) return;
+    ImGui::Begin("Konsol", open);
+
+    // ── Araç çubuğu ─────────────────────────────────────────────────────
+    if (ImGui::SmallButton("Temizle")) clear();
+    ImGui::SameLine();
+
+    static const ImVec4 kCol[3] = {
+        { 0.75f, 0.78f, 0.82f, 1.f },   // Info  — gri
+        { 0.98f, 0.80f, 0.30f, 1.f },   // Warn  — sarı
+        { 0.96f, 0.42f, 0.38f, 1.f },   // Error — kırmızı
+    };
+    static const char* kName[3] = { "Bilgi", "Uyarı", "Hata" };
+
+    for (int i = 0; i < 3; i++) {
+        char lbl[48];
+        std::snprintf(lbl, sizeof(lbl), "%s (%d)###lvl%d", kName[i], m_counts[i], i);
+        ImGui::PushStyleColor(ImGuiCol_Text,
+            m_show[i] ? kCol[i] : ImVec4(0.45f, 0.45f, 0.45f, 1.f));
+        if (ImGui::SmallButton(lbl)) m_show[i] = !m_show[i];
+        ImGui::PopStyleColor();
+        ImGui::SameLine();
+    }
+
+    ImGui::Checkbox("Oto-kaydır", &m_autoScroll);
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(-1.f);
+    ImGui::InputTextWithHint("##confilter", "Ara...", m_filter, sizeof(m_filter));
+
+    ImGui::Separator();
+
+    // ── Log listesi ─────────────────────────────────────────────────────
+    ImGui::BeginChild("##conscroll", ImVec2(0, 0), false,
+                      ImGuiWindowFlags_HorizontalScrollbar);
+
+    // Günlük kendi okunaklı, eşit genişlikli yüzüyle çizilir (varsayılan
+    // JetBrains Mono): zaman sütunu hizalı kalır ve kod editöründe seçilen
+    // yüz ya da punto konsolu etkilemez. Font yoksa arayüz fontuna düşer.
+    ImFont* const logFont = EditorUI::ConsoleFont();
+    ImGui::PushFont(logFont, 14.f);
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing,
+                        ImVec2(ImGui::GetStyle().ItemSpacing.x, 4.f));
+    const ImVec4 timeCol = ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled);
+
+    const bool filtering = m_filter[0] != '\0';
+    std::string needle = m_filter;
+    std::transform(needle.begin(), needle.end(), needle.begin(), ::tolower);
+
+    for (const auto& it : m_items) {
+        if (!m_show[(int)it.lvl]) continue;
+        if (filtering) {
+            std::string low = it.msg;
+            std::transform(low.begin(), low.end(), low.begin(), ::tolower);
+            if (low.find(needle) == std::string::npos) continue;
+        }
+        // Sabit genişlikli dk:sn.salise — "%7.2f" biçimi ilk saniyelerde
+        // köşeli parantezin içini boşlukla doldurup dengesiz görünüyordu.
+        // Zaman damgası soluk, mesaj seviye renginde: göz önce mesajı okur.
+        const unsigned int ms = it.timeMs;
+        ImGui::TextColored(timeCol, "%02u:%02u.%02u",
+                           ms / 60000u, (ms / 1000u) % 60u, (ms / 10u) % 100u);
+        ImGui::SameLine(0.f, 10.f);
+        ImGui::PushStyleColor(ImGuiCol_Text, kCol[(int)it.lvl]);
+        ImGui::TextWrapped("%s", it.msg.c_str());
+        ImGui::PopStyleColor();
+    }
+
+    if (m_autoScroll && ImGui::GetScrollY() >= ImGui::GetScrollMaxY() - 4.f)
+        ImGui::SetScrollHereY(1.0f);
+
+    ImGui::PopStyleVar();
+    ImGui::PopFont();
+    ImGui::EndChild();
+    ImGui::End();
+}

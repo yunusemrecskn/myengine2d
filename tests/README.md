@@ -1,0 +1,82 @@
+# Başlıksız testler
+
+Motorun otomatik testleri CMake ve CTest üzerinden derlenip çalıştırılır. Elle hazırlanmış tekil `g++` komutları yerine bu akış kullanılmalıdır; böylece üretim hedefiyle aynı bağımlılık ve derleyici ayarları uygulanır.
+
+## Test hedefleri
+
+| CTest adı | Çalıştırılabilir hedef | Güncel kontrol sayısı | Ana kapsam |
+|---|---|---:|---|
+| `engine_core` | `MyEngineCoreTests` | 61 | Entity/scene verisi, serileştirme, history, tilemap, parçacık, input edge, fizik sensörleri, quad köşe matematiği ve instance/RGBA8 düzeni |
+| `game_exporter` | `MyEngineExporterTests` | 21 | Proje kökü, varlık toplama, atlama kuralları, runtime, boot bilgisi, izinler ve yol taşması reddi |
+| `gameplay_layer` | `MyEngineGameplayTests` | 75 | Matematik/rastgele yardımcıları, InputMap, sinyal, timer, tween, gruplar, fizik sorguları ve kamera |
+| `scene_correctness` | `MyEngineSceneCorrectnessTests` | 58 | Script yaşam döngüsü, geç bağlama, ses/parçacık serileştirmesi, geçersiz JSON, atomik kayıt, sahne ayarları ve HUD metni, sahne geçişleri (üste açma, kararma, iptal), GameData, proje ayarları ve editörün sahne/nesne şablonları (kaydet-yükle, kamera, yerleşim) |
+| `demo_game` | `MyEngineDemoGameTests` | 20 | Örnek oyun `Scripts/` ile derlenir ve proje kökünde pencere açmadan oynanır: menü → bölüm → para → kazanma/kaybetme → sonuç, duraklatma |
+
+Bu sürümde toplam 235 kontrol vardır. Sayılar yeni regresyon testleri eklendikçe artabilir; doğrulamada CTest’in çıkış kodu esas alınır.
+
+## macOS preset akışı
+
+Vulkan bağımlılıkları kurulmadıysa yapılandırırken Vulkan arka ucunu kapatın:
+
+```bash
+cmake --preset mac-debug -DMYENGINE_ENABLE_VULKAN=OFF
+cmake --build --preset mac-debug --parallel
+ctest --preset mac-debug
+```
+
+## Windows / Visual Studio preset akışı
+
+Bağımlılıkları vcpkg ile sağlıyorsanız toolchain dosyasını yapılandırmaya verin:
+
+```powershell
+cmake --preset windows-vs2022 -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" -DMYENGINE_ENABLE_VULKAN=OFF
+cmake --build --preset windows-debug --parallel
+ctest --preset windows-debug
+```
+
+Vulkan SDK kuruluysa `MYENGINE_ENABLE_VULKAN=OFF` seçeneği kaldırılabilir.
+
+## Preset kullanmadan çalıştırma
+
+```bash
+cmake -S . -B build/test -DCMAKE_BUILD_TYPE=Debug -DMYENGINE_ENABLE_VULKAN=OFF -DBUILD_TESTING=ON
+cmake --build build/test --parallel
+ctest --test-dir build/test --output-on-failure
+```
+
+Çok yapılandırmalı bir üreticide, örneğin Visual Studio’da, yapılandırmayı ayrıca belirtin:
+
+```powershell
+cmake --build build/test --config Debug --parallel
+ctest --test-dir build/test -C Debug --output-on-failure
+```
+
+## Tek bir test grubunu çalıştırma
+
+CTest adını düzenli ifadeyle filtreleyebilirsiniz:
+
+```bash
+ctest --test-dir build/test -R game_exporter --output-on-failure
+```
+
+Preset yapısında aynı filtre geçerlidir:
+
+```bash
+ctest --preset mac-debug -R scene_correctness --output-on-failure
+```
+
+Hata ayrıntısını artırmak için `ctest` komutuna `-V` ekleyin. Test programlarını doğrudan çalıştırmak mümkündür, ancak CI ve yerel tam doğrulama için CTest tercih edilmelidir.
+
+## RHI görüntü karşılaştırması
+
+`MyEngineRhiParity` grafik bağlamı ve kullanılabilir sürücü gerektirdiği için varsayılan başlıksız CTest grubuna kayıtlı değildir. OpenGL, Metal veya Vulkan çıktılarını aynı makinede karşılaştırmak için depo kökünden şu aracı kullanın:
+
+```bash
+./tools/rhi_parity.sh
+```
+
+Bu kontrolün geçerli olması için karşılaştırılan arka uçların derlenmiş ve o sistemde çalışabilir olması gerekir.
+
+## Render ölçümü ve görsel eşdeğerlik
+
+`MyEngineRenderBench` bir test değil ölçüm aracıdır ve CTest'e kayıtlı değildir (`MYENGINE_BUILD_BENCH`, varsayılan açık; Release preset'inde de derlenir). Render yolunda değişiklik yaparken önce ve sonra `--shots` ile son kareleri yazıp `compare` moduyla karşılaştırın; ayrıntılar kök README'nin "Render ölçüm aracı" bölümündedir.

@@ -1,0 +1,22 @@
+# ── Derleme ve paket çıktıları ─────────────────────────────────────────────
+build/
+dist/
+out/
+x64/
+.vs/
+CMakeUserPresets.json
+*.vcxproj.user
+
+# Editörün "Oyunu dışa aktar" çıktısı
+export/
+
+# ── Editör ve çalışma zamanı artıkları ─────────────────────────────────────
+.editor_play/
+imgui.ini
+*.log
+/game_boot.json
+
+# ── İşletim sistemi ────────────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+desktop.ini

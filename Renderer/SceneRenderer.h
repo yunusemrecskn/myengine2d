@@ -1,0 +1,39 @@
+#pragma once
+#include <glm/glm.hpp>
+
+class Scene;
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  SceneRenderer — Bir sahnenin tek karelik çizimi
+//
+//  Kamera VP'si → görüş AABB'si → sprite culling → katman kovaları → her
+//  katmanda tilemap, sprite ve parçacıklar → dünya içi metin → (F1) debug.
+//
+//  Eskiden Application::renderSceneTo'nun gövdesiydi. Ayrı bir birim olması
+//  pencere/uygulama olmadan (ör. MyEngineRenderBench) aynı yolun ölçülmesini
+//  sağlar; Application::renderSceneTo artık buna ince bir sarmalayıcıdır.
+//
+//  Renderer2D başlatılmış ve bir render hedefi bağlı olmalıdır. Fonksiyon kendi
+//  beginScene/endScene çiftini açar ve kapatır.
+// ══════════════════════════════════════════════════════════════════════════════
+class SceneRenderer {
+public:
+    struct Options {
+        // nullptr → sahnenin primary kamerası kullanılır (yoksa çizim yapılmaz).
+        const glm::mat4* overrideViewProj = nullptr;
+        // Fizik collider'larını ve hızlarını çiz (F1 debug görünümü).
+        bool drawColliders = false;
+        // != nullptr ise bu karede cull edilen sprite + tilemap hücresi sayısı
+        // üstüne EKLENİR (sıfırlamak çağıranın işidir).
+        int* culledOut = nullptr;
+    };
+
+    // Çizim yapıldıysa true (kamera bulunamadıysa false). Ekrana sabit
+    // metinler (TextComponent::screenSpace) width × height hedefine göre
+    // sahnenin üstüne çizilir.
+    static bool render(Scene& scene, int width, int height, const Options& options);
+
+    // Sahne geçişinin kararma perdesi: hedefin tamamını alpha opaklıkta siyahla
+    // örter (SceneManager::transitionAlpha). alpha <= 0 ise hiçbir şey yapmaz.
+    static void drawFadeOverlay(float alpha);
+};

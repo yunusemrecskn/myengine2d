@@ -1,0 +1,114 @@
+#pragma once
+#include "Renderer/RHI/RHITypes.h"
+#include <cstdint>
+#include <memory>
+#include <vector>
+
+struct SDL_Window;
+struct ImDrawData;
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  GraphicsDevice — RHI (Render Hardware Interface)
+//
+//  Motorun GPU ile konuştuğu TEK arayüz. Üç somut uygulaması var:
+//      • GLDevice     — OpenGL 3.3 / 4.1 Core   (Windows, Linux, macOS)
+//      • MetalDevice  — Apple Metal             (macOS)
+//      • VulkanDevice — Vulkan 1.0+ / MoltenVK  (Windows, Linux, macOS)
+//
+//  ── Kare (frame) yaşam döngüsü ───────────────────────────────────────────
+//      beginFrame()                  // swapchain/drawable edin
+//        bindRenderTarget(fbo)       // hedefi değiştir (0 = pencere)
+//        clear(r,g,b,a)              // hedefi temizle
+//        submitBatch(desc)           // bir draw call
+//        ...
+//      endFrame()                    // submit + present
+//
+//  Metal/Vulkan'da "render pass" kavramı vardır; clear bir pass yükleme
+//  eylemidir. Bu yüzden pass'ler TEMBEL (lazy) açılır: bindRenderTarget yalnız
+//  hedefi işaretler, gerçek pass ilk clear/submitBatch çağrısında başlar.
+//  OpenGL'de bu ayrım görünmez — aynı kod her üç backend'de de doğru çalışır.
+// ══════════════════════════════════════════════════════════════════════════════
+class GraphicsDevice {
+public:
+    virtual ~GraphicsDevice() = default;
+
+    virtual RenderBackend backend() const = 0;
+    // Sürücü/GPU adı — log ve editör "Hakkında" panelinde gösterilir.
+    virtual const char*   deviceName() const = 0;
+
+    // ── Yaşam döngüsü ────────────────────────────────────────────────────
+    virtual bool init(SDL_Window* window, bool vsync) = 0;
+    virtual void shutdown() = 0;
+
+    // Pencere yeniden boyutlandı — swapchain/drawable yeniden kurulur.
+    virtual void onResize(int drawableWidth, int drawableHeight) = 0;
+
+    // false dönerse kare atlanmalıdır (ör. swapchain yeniden kuruluyor,
+    // pencere simge durumunda). Bu durumda endFrame ÇAĞRILMAZ.
+    virtual bool beginFrame() = 0;
+    virtual void endFrame() = 0;
+
+    // ── Hedef / durum ────────────────────────────────────────────────────
+    virtual void bindRenderTarget(RenderTargetHandle target) = 0;
+    virtual void clear(float r, float g, float b, float a) = 0;
+    virtual void setViewport(int x, int y, int width, int height) = 0;
+
+    // ── Doku ─────────────────────────────────────────────────────────────
+    virtual TextureHandle createTexture(const TextureDesc& desc) = 0;
+    virtual void          destroyTexture(TextureHandle texture) = 0;
+    virtual bool          getTextureSize(TextureHandle texture,
+                                         int& width, int& height) const = 0;
+
+    // ── Offscreen render hedefi (editör viewport'u) ──────────────────────
+    virtual RenderTargetHandle createRenderTarget(int width, int height) = 0;
+    virtual void               destroyRenderTarget(RenderTargetHandle target) = 0;
+    virtual TextureHandle      renderTargetTexture(RenderTargetHandle target) const = 0;
+
+    // Hedefin renk ekini CPU'ya RGBA8 olarak okur (satır 0 = ALT satır, yani
+    // OpenGL düzeni — üç backend de aynı düzeni döndürür). Ekran görüntüsü ve
+    // backend'ler arası görsel eşitlik testi için kullanılır.
+    virtual bool readRenderTarget(RenderTargetHandle target,
+                                  std::vector<unsigned char>& outRGBA,
+                                  int& outWidth, int& outHeight) = 0;
+
+    // Ekran görüntüsü. Backbuffer'ın doğru okunma ANI backend'e göre değişir
+    // (GL'de swap'ten önce, Metal/Vulkan'da submit tamamlandıktan sonra), bu
+    // yüzden istek işaretlenir ve gerçek yakalama endFrame içinde yapılır.
+    // Sonuç endFrame'den SONRA fetchCapture ile alınır.
+    virtual void requestBackbufferCapture() = 0;
+    virtual bool fetchCapture(std::vector<unsigned char>& outRGBA,
+                              int& outWidth, int& outHeight) = 0;
+
+    // ── Çizim ────────────────────────────────────────────────────────────
+    virtual void submitBatch(const BatchDrawDesc& desc) = 0;
+
+    // ── Dear ImGui köprüsü ───────────────────────────────────────────────
+    // Backend'e uygun imgui_impl_* arka ucunu kurar/kapatır. SDL2 platform
+    // arka ucu çağıran tarafından yönetilir; burada yalnız renderer kısmı var.
+    virtual bool imguiInit() = 0;
+    virtual void imguiShutdown() = 0;
+    virtual void imguiNewFrame() = 0;
+    virtual void imguiRenderDrawData(ImDrawData* drawData) = 0;
+    // ImGui::Image() için doku kimliği. GL'de doku adı, Metal'de MTLTexture*,
+    // Vulkan'da VkDescriptorSet olur — çağıran bunu bilmek zorunda değildir.
+    virtual ImGuiTextureID imguiTextureID(TextureHandle texture) = 0;
+};
+
+namespace RHI {
+
+// Bu backend için SDL_CreateWindow'a eklenmesi gereken bayraklar
+// (SDL_WINDOW_OPENGL / SDL_WINDOW_METAL / SDL_WINDOW_VULKAN).
+std::uint32_t windowFlagsFor(RenderBackend backend);
+
+// İstenen backend'i oluşturur. Kullanılamıyorsa nullptr döner
+// (çağıran OpenGL'e düşebilir).
+std::unique_ptr<GraphicsDevice> createDevice(RenderBackend backend);
+
+// ── Global erişim ────────────────────────────────────────────────────────
+// Motor tek bir cihazla çalışır. Window::init cihazı kurar ve buraya yazar.
+GraphicsDevice* device();
+void            setDevice(GraphicsDevice* dev);
+// Cihaz kurulmuş mu? (Headless testler cihazsız çalışır.)
+inline bool     hasDevice() { return device() != nullptr; }
+
+}  // namespace RHI

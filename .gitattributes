@@ -1,0 +1,31 @@
+# Metin dosyaları depoda LF saklanır; her işletim sistemi kendi satır sonuyla açar.
+* text=auto
+
+# Windows'a özgü dosyalar her yerde CRLF kalır (cmd ve Visual Studio için).
+*.bat              text eol=crlf
+*.cmd              text eol=crlf
+*.ps1              text eol=crlf
+*.sln              text eol=crlf
+*.vcxproj          text eol=crlf
+*.vcxproj.filters  text eol=crlf
+tools/windows/*.txt text eol=crlf
+
+# Unix betikleri her yerde LF kalır.
+*.sh      text eol=lf
+*.command text eol=lf
+
+# Font lisansları bayt bayt korunur.
+Assets/fonts/*.txt -text
+
+# İkili varlıklar
+*.png  binary
+*.jpg  binary
+*.jpeg binary
+*.bmp  binary
+*.ico  binary
+*.wav  binary
+*.mp3  binary
+*.ogg  binary
+*.ttf  binary
+*.otf  binary
+*.ttc  binary

@@ -1,0 +1,1066 @@
+{
+  "entities": [
+    {
+      "BoxCollider": {
+        "density": 1.0,
+        "friction": 0.5,
+        "isSensor": true,
+        "offset": [
+          0.0,
+          0.0
+        ],
+        "restitution": 0.0,
+        "size": [
+          4000.0,
+          60.0
+        ]
+      },
+      "RigidBody": {
+        "angularDamping": 0.10000000149011612,
+        "bullet": false,
+        "fixedRotation": false,
+        "gravityScale": 1.0,
+        "linearDamping": 0.0,
+        "type": "Static"
+      },
+      "Tag": {
+        "name": "DeathZone"
+      },
+      "Transform": {
+        "position": [
+          0.0,
+          -300.0,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "id": 15
+    },
+    {
+      "BoxCollider": {
+        "density": 1.0,
+        "friction": 0.5,
+        "isSensor": true,
+        "offset": [
+          0.0,
+          0.0
+        ],
+        "restitution": 0.0,
+        "size": [
+          22.0,
+          22.0
+        ]
+      },
+      "RigidBody": {
+        "angularDamping": 0.10000000149011612,
+        "bullet": false,
+        "fixedRotation": false,
+        "gravityScale": 1.0,
+        "linearDamping": 0.0,
+        "type": "Static"
+      },
+      "Script": {
+        "name": "Coin"
+      },
+      "Sprite": {
+        "color": [
+          1.0,
+          0.8500000238418579,
+          0.20000000298023224,
+          1.0
+        ],
+        "flipX": false,
+        "flipY": false,
+        "layer": 2,
+        "size": [
+          22.0,
+          22.0
+        ],
+        "texturePath": "",
+        "uvOffset": [
+          0.0,
+          0.0
+        ],
+        "uvSize": [
+          1.0,
+          1.0
+        ]
+      },
+      "Tag": {
+        "name": "Coin"
+      },
+      "Transform": {
+        "position": [
+          -480.0,
+          -150.0,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          4659.185546875
+        ],
+        "scale": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "id": 14
+    },
+    {
+      "BoxCollider": {
+        "density": 1.0,
+        "friction": 0.5,
+        "isSensor": true,
+        "offset": [
+          0.0,
+          0.0
+        ],
+        "restitution": 0.0,
+        "size": [
+          22.0,
+          22.0
+        ]
+      },
+      "RigidBody": {
+        "angularDamping": 0.10000000149011612,
+        "bullet": false,
+        "fixedRotation": false,
+        "gravityScale": 1.0,
+        "linearDamping": 0.0,
+        "type": "Static"
+      },
+      "Script": {
+        "name": "Coin"
+      },
+      "Sprite": {
+        "color": [
+          1.0,
+          0.8500000238418579,
+          0.20000000298023224,
+          1.0
+        ],
+        "flipX": false,
+        "flipY": false,
+        "layer": 2,
+        "size": [
+          22.0,
+          22.0
+        ],
+        "texturePath": "",
+        "uvOffset": [
+          0.0,
+          0.0
+        ],
+        "uvSize": [
+          1.0,
+          1.0
+        ]
+      },
+      "Tag": {
+        "name": "Coin"
+      },
+      "Transform": {
+        "position": [
+          600.0,
+          0.0,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          6173.9091796875
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "id": 13
+    },
+    {
+      "BoxCollider": {
+        "density": 1.0,
+        "friction": 0.5,
+        "isSensor": true,
+        "offset": [
+          0.0,
+          0.0
+        ],
+        "restitution": 0.0,
+        "size": [
+          22.0,
+          22.0
+        ]
+      },
+      "RigidBody": {
+        "angularDamping": 0.10000000149011612,
+        "bullet": false,
+        "fixedRotation": false,
+        "gravityScale": 1.0,
+        "linearDamping": 0.0,
+        "type": "Static"
+      },
+      "Script": {
+        "name": "Coin"
+      },
+      "Sprite": {
+        "color": [
+          1.0,
+          0.8500000238418579,
+          0.20000000298023224,
+          1.0
+        ],
+        "flipX": false,
+        "flipY": false,
+        "layer": 2,
+        "size": [
+          22.0,
+          22.0
+        ],
+        "texturePath": "",
+        "uvOffset": [
+          0.0,
+          0.0
+        ],
+        "uvSize": [
+          1.0,
+          1.0
+        ]
+      },
+      "Tag": {
+        "name": "Coin"
+      },
+      "Transform": {
+        "position": [
+          360.0,
+          70.0,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          6173.9091796875
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "id": 12
+    },
+    {
+      "BoxCollider": {
+        "density": 1.0,
+        "friction": 0.5,
+        "isSensor": true,
+        "offset": [
+          0.0,
+          0.0
+        ],
+        "restitution": 0.0,
+        "size": [
+          22.0,
+          22.0
+        ]
+      },
+      "RigidBody": {
+        "angularDamping": 0.10000000149011612,
+        "bullet": false,
+        "fixedRotation": false,
+        "gravityScale": 1.0,
+        "linearDamping": 0.0,
+        "type": "Static"
+      },
+      "Script": {
+        "name": "Coin"
+      },
+      "Sprite": {
+        "color": [
+          1.0,
+          0.8500000238418579,
+          0.20000000298023224,
+          1.0
+        ],
+        "flipX": false,
+        "flipY": false,
+        "layer": 2,
+        "size": [
+          22.0,
+          22.0
+        ],
+        "texturePath": "",
+        "uvOffset": [
+          0.0,
+          0.0
+        ],
+        "uvSize": [
+          1.0,
+          1.0
+        ]
+      },
+      "Tag": {
+        "name": "Coin"
+      },
+      "Transform": {
+        "position": [
+          80.0,
+          0.0,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          6173.9091796875
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "id": 11
+    },
+    {
+      "BoxCollider": {
+        "density": 1.0,
+        "friction": 0.5,
+        "isSensor": true,
+        "offset": [
+          0.0,
+          0.0
+        ],
+        "restitution": 0.0,
+        "size": [
+          22.0,
+          22.0
+        ]
+      },
+      "RigidBody": {
+        "angularDamping": 0.10000000149011612,
+        "bullet": false,
+        "fixedRotation": false,
+        "gravityScale": 1.0,
+        "linearDamping": 0.0,
+        "type": "Static"
+      },
+      "Script": {
+        "name": "Coin"
+      },
+      "Sprite": {
+        "color": [
+          1.0,
+          0.8500000238418579,
+          0.20000000298023224,
+          1.0
+        ],
+        "flipX": false,
+        "flipY": false,
+        "layer": 2,
+        "size": [
+          22.0,
+          22.0
+        ],
+        "texturePath": "",
+        "uvOffset": [
+          0.0,
+          0.0
+        ],
+        "uvSize": [
+          1.0,
+          1.0
+        ]
+      },
+      "Tag": {
+        "name": "Coin"
+      },
+      "Transform": {
+        "position": [
+          -200.0,
+          -70.0,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          4959.0751953125
+        ],
+        "scale": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "id": 10
+    },
+    {
+      "BoxCollider": {
+        "density": 0.4000000059604645,
+        "friction": 0.5,
+        "isSensor": false,
+        "offset": [
+          0.0,
+          0.0
+        ],
+        "restitution": 0.20000000298023224,
+        "size": [
+          30.0,
+          30.0
+        ]
+      },
+      "RigidBody": {
+        "angularDamping": 0.5,
+        "bullet": false,
+        "fixedRotation": false,
+        "gravityScale": 1.0,
+        "linearDamping": 0.20000000298023224,
+        "type": "Dynamic"
+      },
+      "Sprite": {
+        "color": [
+          0.3499999940395355,
+          0.550000011920929,
+          0.949999988079071,
+          1.0
+        ],
+        "flipX": false,
+        "flipY": false,
+        "layer": 2,
+        "size": [
+          30.0,
+          30.0
+        ],
+        "texturePath": "",
+        "uvOffset": [
+          0.0,
+          0.0
+        ],
+        "uvSize": [
+          1.0,
+          1.0
+        ]
+      },
+      "Tag": {
+        "name": "Box"
+      },
+      "Transform": {
+        "position": [
+          -19.93537139892578,
+          -165.00709533691406,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0009107647347263992
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "id": 9
+    },
+    {
+      "BoxCollider": {
+        "density": 0.4000000059604645,
+        "friction": 0.5,
+        "isSensor": false,
+        "offset": [
+          0.0,
+          0.0
+        ],
+        "restitution": 0.20000000298023224,
+        "size": [
+          30.0,
+          30.0
+        ]
+      },
+      "RigidBody": {
+        "angularDamping": 0.5,
+        "bullet": false,
+        "fixedRotation": false,
+        "gravityScale": 1.0,
+        "linearDamping": 0.20000000298023224,
+        "type": "Dynamic"
+      },
+      "Sprite": {
+        "color": [
+          0.3499999940395355,
+          0.8500000238418579,
+          0.3499999940395355,
+          1.0
+        ],
+        "flipX": false,
+        "flipY": false,
+        "layer": 2,
+        "size": [
+          30.0,
+          30.0
+        ],
+        "texturePath": "",
+        "uvOffset": [
+          0.0,
+          0.0
+        ],
+        "uvSize": [
+          1.0,
+          1.0
+        ]
+      },
+      "Tag": {
+        "name": "Box"
+      },
+      "Transform": {
+        "position": [
+          -59.93537139892578,
+          -165.00709533691406,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.000909465947188437
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "id": 8
+    },
+    {
+      "BoxCollider": {
+        "density": 0.4000000059604645,
+        "friction": 0.5,
+        "isSensor": false,
+        "offset": [
+          0.0,
+          0.0
+        ],
+        "restitution": 0.20000000298023224,
+        "size": [
+          30.0,
+          30.0
+        ]
+      },
+      "RigidBody": {
+        "angularDamping": 0.5,
+        "bullet": false,
+        "fixedRotation": false,
+        "gravityScale": 1.0,
+        "linearDamping": 0.20000000298023224,
+        "type": "Dynamic"
+      },
+      "Sprite": {
+        "color": [
+          0.8500000238418579,
+          0.3499999940395355,
+          0.3499999940395355,
+          1.0
+        ],
+        "flipX": false,
+        "flipY": false,
+        "layer": 2,
+        "size": [
+          30.0,
+          30.0
+        ],
+        "texturePath": "",
+        "uvOffset": [
+          0.0,
+          0.0
+        ],
+        "uvSize": [
+          1.0,
+          1.0
+        ]
+      },
+      "Tag": {
+        "name": "Box"
+      },
+      "Transform": {
+        "position": [
+          -99.93536376953125,
+          -165.00709533691406,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0009106114157475531
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "id": 7
+    },
+    {
+      "BoxCollider": {
+        "density": 1.0,
+        "friction": 0.699999988079071,
+        "isSensor": false,
+        "offset": [
+          0.0,
+          0.0
+        ],
+        "restitution": 0.0,
+        "size": [
+          160.0,
+          20.0
+        ]
+      },
+      "RigidBody": {
+        "angularDamping": 0.10000000149011612,
+        "bullet": false,
+        "fixedRotation": false,
+        "gravityScale": 1.0,
+        "linearDamping": 0.0,
+        "type": "Static"
+      },
+      "Sprite": {
+        "color": [
+          0.30000001192092896,
+          0.44999998807907104,
+          0.550000011920929,
+          1.0
+        ],
+        "flipX": false,
+        "flipY": false,
+        "layer": 1,
+        "size": [
+          160.0,
+          20.0
+        ],
+        "texturePath": "",
+        "uvOffset": [
+          0.0,
+          0.0
+        ],
+        "uvSize": [
+          1.0,
+          1.0
+        ]
+      },
+      "Tag": {
+        "name": "Platform"
+      },
+      "Transform": {
+        "position": [
+          600.0,
+          -40.0,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "id": 6
+    },
+    {
+      "BoxCollider": {
+        "density": 1.0,
+        "friction": 0.699999988079071,
+        "isSensor": false,
+        "offset": [
+          0.0,
+          0.0
+        ],
+        "restitution": 0.0,
+        "size": [
+          200.0,
+          20.0
+        ]
+      },
+      "RigidBody": {
+        "angularDamping": 0.10000000149011612,
+        "bullet": false,
+        "fixedRotation": false,
+        "gravityScale": 1.0,
+        "linearDamping": 0.0,
+        "type": "Static"
+      },
+      "Sprite": {
+        "color": [
+          0.30000001192092896,
+          0.44999998807907104,
+          0.550000011920929,
+          1.0
+        ],
+        "flipX": false,
+        "flipY": false,
+        "layer": 1,
+        "size": [
+          200.0,
+          20.0
+        ],
+        "texturePath": "",
+        "uvOffset": [
+          0.0,
+          0.0
+        ],
+        "uvSize": [
+          1.0,
+          1.0
+        ]
+      },
+      "Tag": {
+        "name": "Platform"
+      },
+      "Transform": {
+        "position": [
+          360.0,
+          30.0,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "id": 5
+    },
+    {
+      "BoxCollider": {
+        "density": 1.0,
+        "friction": 0.699999988079071,
+        "isSensor": false,
+        "offset": [
+          0.0,
+          0.0
+        ],
+        "restitution": 0.0,
+        "size": [
+          180.0,
+          20.0
+        ]
+      },
+      "RigidBody": {
+        "angularDamping": 0.10000000149011612,
+        "bullet": false,
+        "fixedRotation": false,
+        "gravityScale": 1.0,
+        "linearDamping": 0.0,
+        "type": "Static"
+      },
+      "Sprite": {
+        "color": [
+          0.30000001192092896,
+          0.44999998807907104,
+          0.550000011920929,
+          1.0
+        ],
+        "flipX": false,
+        "flipY": false,
+        "layer": 1,
+        "size": [
+          180.0,
+          20.0
+        ],
+        "texturePath": "",
+        "uvOffset": [
+          0.0,
+          0.0
+        ],
+        "uvSize": [
+          1.0,
+          1.0
+        ]
+      },
+      "Tag": {
+        "name": "Platform"
+      },
+      "Transform": {
+        "position": [
+          80.0,
+          -40.0,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "id": 4
+    },
+    {
+      "BoxCollider": {
+        "density": 1.0,
+        "friction": 0.699999988079071,
+        "isSensor": false,
+        "offset": [
+          0.0,
+          0.0
+        ],
+        "restitution": 0.0,
+        "size": [
+          200.0,
+          20.0
+        ]
+      },
+      "RigidBody": {
+        "angularDamping": 0.10000000149011612,
+        "bullet": false,
+        "fixedRotation": false,
+        "gravityScale": 1.0,
+        "linearDamping": 0.0,
+        "type": "Static"
+      },
+      "Sprite": {
+        "color": [
+          0.30000001192092896,
+          0.44999998807907104,
+          0.550000011920929,
+          1.0
+        ],
+        "flipX": false,
+        "flipY": false,
+        "layer": 1,
+        "size": [
+          200.0,
+          20.0
+        ],
+        "texturePath": "",
+        "uvOffset": [
+          0.0,
+          0.0
+        ],
+        "uvSize": [
+          1.0,
+          1.0
+        ]
+      },
+      "Tag": {
+        "name": "Platform"
+      },
+      "Transform": {
+        "position": [
+          -200.0,
+          -110.0,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "id": 3
+    },
+    {
+      "BoxCollider": {
+        "density": 1.0,
+        "friction": 0.699999988079071,
+        "isSensor": false,
+        "offset": [
+          0.0,
+          0.0
+        ],
+        "restitution": 0.0,
+        "size": [
+          1400.0,
+          40.0
+        ]
+      },
+      "RigidBody": {
+        "angularDamping": 0.10000000149011612,
+        "bullet": false,
+        "fixedRotation": false,
+        "gravityScale": 1.0,
+        "linearDamping": 0.0,
+        "type": "Static"
+      },
+      "Sprite": {
+        "color": [
+          0.3499999940395355,
+          0.25,
+          0.18000000715255737,
+          1.0
+        ],
+        "flipX": false,
+        "flipY": false,
+        "layer": 1,
+        "size": [
+          1400.0,
+          40.0
+        ],
+        "texturePath": "",
+        "uvOffset": [
+          0.0,
+          0.0
+        ],
+        "uvSize": [
+          1.0,
+          1.0
+        ]
+      },
+      "Tag": {
+        "name": "Platform"
+      },
+      "Transform": {
+        "position": [
+          0.0,
+          -200.0,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "id": 2
+    },
+    {
+      "BoxCollider": {
+        "density": 1.0,
+        "friction": 0.20000000298023224,
+        "isSensor": false,
+        "offset": [
+          0.0,
+          0.0
+        ],
+        "restitution": 0.0,
+        "size": [
+          40.0,
+          40.0
+        ]
+      },
+      "RigidBody": {
+        "angularDamping": 0.10000000149011612,
+        "bullet": true,
+        "fixedRotation": true,
+        "gravityScale": 1.0,
+        "linearDamping": 0.0,
+        "type": "Dynamic"
+      },
+      "Script": {
+        "name": "Player"
+      },
+      "Sprite": {
+        "color": [
+          0.949999988079071,
+          0.8500000238418579,
+          0.550000011920929,
+          1.0
+        ],
+        "flipX": false,
+        "flipY": false,
+        "layer": 3,
+        "size": [
+          40.0,
+          40.0
+        ],
+        "texturePath": "container.jpg",
+        "uvOffset": [
+          0.0,
+          0.0
+        ],
+        "uvSize": [
+          1.0,
+          1.0
+        ]
+      },
+      "Tag": {
+        "name": "Player"
+      },
+      "Transform": {
+        "position": [
+          -173.4285888671875,
+          -80.00284576416016,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "id": 1
+    },
+    {
+      "Camera": {
+        "far": 1.0,
+        "near": -1.0,
+        "primary": true,
+        "zoom": 1.0
+      },
+      "Script": {
+        "name": "FollowCamera"
+      },
+      "Tag": {
+        "name": "Camera"
+      },
+      "Transform": {
+        "position": [
+          -173.42881774902344,
+          -80.00273132324219,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "id": 0
+    }
+  ],
+  "name": "Game"
+}

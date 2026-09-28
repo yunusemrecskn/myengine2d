@@ -1,0 +1,449 @@
+// ══════════════════════════════════════════════════════════════════════════
+//  test_gameplay.cpp — Oyun katmanı testleri (pencere/GPU GEREKTİRMEZ)
+//
+//  Kapsam: isimli girdi eylemleri, gruplar, zamanlayıcılar, tween'ler,
+//  sinyaller/olay veriyolu, matematik yardımcıları, çarpışma katmanları,
+//  fizik sorguları (ışın/örtüşme/zemin) ve kamera takip/sınır/sarsıntı.
+// ══════════════════════════════════════════════════════════════════════════
+#include "Core/Input.h"
+#include "Core/InputMap.h"
+#include "Core/MathUtils.h"
+#include "Core/Random.h"
+#include "Core/Signal.h"
+#include "ECS/Components.h"
+#include "Physics/PhysicsQuery.h"
+#include "Physics/PhysicsWorld.h"
+#include "Scene/EventBus.h"
+#include "Scene/Scene.h"
+#include "Scene/Timers.h"
+#include "Scene/TweenManager.h"
+
+#include <SDL2/SDL.h>
+#include <cmath>
+#include <cstdio>
+#include <string>
+
+static int g_pass = 0, g_fail = 0;
+#define CHECK(cond, name) do { \
+    if (cond) { g_pass++; printf("  [PASS] %s\n", name); } \
+    else      { g_fail++; printf("  [FAIL] %s  (satir %d)\n", name, __LINE__); } \
+} while(0)
+
+static bool nearly(float a, float b, float eps = 0.001f) {
+    return std::fabs(a - b) <= eps;
+}
+
+// Sahneyi n kere sabit adımla ilerletir.
+static void advance(Scene& scene, float dt, int steps) {
+    for (int i = 0; i < steps; ++i) scene.onUpdate(dt);
+}
+
+int main() {
+    printf("=== Oyun katmani testleri ===\n");
+
+    // ── 1) Matematik yardımcıları ───────────────────────────────────────
+    printf("\n[1] Math\n");
+    {
+        CHECK(nearly(Math::moveToward(0.f, 10.f, 3.f), 3.f), "moveToward adim atar");
+        CHECK(nearly(Math::moveToward(0.f, 2.f, 5.f), 2.f), "moveToward hedefi asmaz");
+        CHECK(nearly(Math::moveToward(10.f, 0.f, 4.f), 6.f), "moveToward geri yonde calisir");
+        // 350° → 10° arasi kisa yol +20°'dir, -340° degil.
+        CHECK(nearly(Math::angleDelta(350.f, 10.f), 20.f), "angleDelta kisa yolu secer");
+        CHECK(nearly(Math::lerpAngle(350.f, 10.f, 0.5f), 360.f), "lerpAngle sarmayi asar");
+        CHECK(nearly(Math::remap(5.f, 0.f, 10.f, 0.f, 100.f), 50.f), "remap dogru olcekler");
+        CHECK(nearly(Math::wrap(-90.f, 360.f), 270.f), "wrap negatifi sarar");
+        CHECK(nearly(Math::snapped(37.f, 16.f), 32.f), "snapped izgaraya oturtur");
+        CHECK(Math::normalizedOrZero({0.f, 0.f}) == glm::vec2(0.f),
+              "normalizedOrZero sifirda NaN uretmez");
+        CHECK(Math::aabbOverlap({0,0},{10,10},{15,0},{10,10}), "aabbOverlap kesisimi bulur");
+        CHECK(!Math::aabbOverlap({0,0},{10,10},{25,0},{10,10}), "aabbOverlap ayrigi reddeder");
+    }
+
+    // ── 2) Random determinizmi ──────────────────────────────────────────
+    printf("\n[2] Random\n");
+    {
+        Random::seed(1234);
+        const int a1 = Random::range(0, 1000), a2 = Random::range(0, 1000);
+        Random::seed(1234);
+        const int b1 = Random::range(0, 1000), b2 = Random::range(0, 1000);
+        CHECK(a1 == b1 && a2 == b2, "ayni seed ayni diziyi uretir");
+
+        bool inRange = true;
+        for (int i = 0; i < 200; ++i) {
+            const float v = Random::range(-5.f, 5.f);
+            if (v < -5.f || v > 5.f) inRange = false;
+        }
+        CHECK(inRange, "range sinirlar icinde kalir");
+
+        bool insideCircle = true;
+        for (int i = 0; i < 200; ++i)
+            if (glm::length(Random::insideCircle(3.f)) > 3.0001f) insideCircle = false;
+        CHECK(insideCircle, "insideCircle yaricapi asmaz");
+    }
+
+    // ── 3) İsimli girdi eylemleri ───────────────────────────────────────
+    printf("\n[3] InputMap\n");
+    {
+        InputMap::clearAll();
+        InputMap::bindKey("test_jump", SDLK_SPACE);
+        InputMap::bindKey("test_left", SDLK_a);
+        InputMap::bindKey("test_right", SDLK_d);
+        CHECK(InputMap::hasAction("test_jump"), "eylem kaydedilir");
+
+        // Ayni tusu iki kez baglamak yinelenen giris uretmemeli.
+        InputMap::bindKey("test_jump", SDLK_SPACE);
+        CHECK(InputMap::bindingsOf("test_jump")->size() == 1,
+              "ayni baglama iki kez eklenmez");
+
+        auto sendKey = [](SDL_Keycode key, bool down) {
+            SDL_Event e{};
+            e.type = down ? SDL_KEYDOWN : SDL_KEYUP;
+            e.key.keysym.sym = key;
+            e.key.repeat = 0;
+            Input::processEvent(e);
+        };
+
+        Input::beginFrame();
+        sendKey(SDLK_SPACE, true);
+        CHECK(Input::action("test_jump").pressed(), "eylem 'bu kare basildi' verir");
+        CHECK(Input::action("test_jump").held(), "eylem basili gorunur");
+
+        Input::beginFrame();   // yeni kare: artik 'pressed' degil
+        CHECK(!Input::action("test_jump").pressed(), "pressed sonraki karede duser");
+        CHECK(Input::action("test_jump").held(), "held basili kaldikca surer");
+
+        Input::beginFrame();
+        sendKey(SDLK_SPACE, false);
+        CHECK(Input::action("test_jump").released(), "birakma yakalanir");
+
+        Input::beginFrame();
+        sendKey(SDLK_d, true);
+        CHECK(nearly(Input::axis("test_left", "test_right"), 1.f), "axis pozitif yon");
+        sendKey(SDLK_a, true);
+        CHECK(nearly(Input::axis("test_left", "test_right"), 0.f),
+              "iki yon birlikte sifirlanir");
+
+        // Kaydet/yukle round-trip
+        Input::beginFrame();
+        sendKey(SDLK_a, false); sendKey(SDLK_d, false);
+        const std::string path = "test_input_map.json";
+        CHECK(InputMap::save(path), "girdi haritasi kaydedilir");
+        InputMap::clearAll();
+        CHECK(!InputMap::hasAction("test_jump"), "clearAll temizler");
+        CHECK(InputMap::load(path), "girdi haritasi yuklenir");
+        CHECK(InputMap::hasAction("test_jump") &&
+              InputMap::bindingsOf("test_jump")->front().code == SDLK_SPACE,
+              "yuklenen baglama korunur");
+        std::remove(path.c_str());
+
+        InputMap::clearAll();
+        InputMap::setupDefaults();
+        CHECK(InputMap::hasAction("jump") && InputMap::hasAction("move_left"),
+              "setupDefaults makul eylemleri kurar");
+    }
+
+    // ── 4) Sinyaller ve olay veriyolu ───────────────────────────────────
+    printf("\n[4] Signal / EventBus\n");
+    {
+        Signal<int> sig;
+        int total = 0, onceCount = 0;
+        const SignalConnection a = sig.connect([&](int v) { total += v; });
+        sig.connectOnce([&](int) { ++onceCount; });
+
+        sig.emit(5);
+        sig.emit(5);
+        CHECK(total == 10, "connect her yayinda calisir");
+        CHECK(onceCount == 1, "connectOnce yalniz bir kez calisir");
+
+        sig.disconnect(a);
+        sig.emit(5);
+        CHECK(total == 10, "disconnect dinleyiciyi susturur");
+
+        // Yayin SIRASINDA baglanti eklemek cokmemeli.
+        Signal<> reentrant;
+        int calls = 0;
+        reentrant.connect([&] { ++calls; reentrant.connect([&] { ++calls; }); });
+        reentrant.emit();
+        reentrant.emit();
+        CHECK(calls >= 2, "yayin sirasinda baglanti eklemek guvenli");
+
+        struct Damaged { int amount; };
+        EventBus bus;
+        int received = 0;
+        bus.on<Damaged>([&](const Damaged& e) { received += e.amount; });
+        bus.emit(Damaged{7});
+        CHECK(received == 7, "EventBus tipli olayi tasir");
+
+        struct Unheard { int x; };
+        bus.emit(Unheard{1});   // dinleyicisi yok — cokmemeli
+        CHECK(bus.listenerCount<Unheard>() == 0, "dinleyicisiz olay guvenli");
+    }
+
+    // ── 5) Zamanlayıcılar ───────────────────────────────────────────────
+    printf("\n[5] Timers\n");
+    {
+        Scene scene("Timers");
+        int oneShot = 0, repeats = 0;
+
+        scene.after(0.5f, [&] { ++oneShot; });
+        const TimerHandle repeating = scene.every(0.25f, [&] { ++repeats; });
+
+        advance(scene, 1.f / 60.f, 20);          // ~0.33 sn
+        CHECK(oneShot == 0, "tek seferlik sayac erken calismaz");
+        CHECK(repeats == 1, "tekrarlayan sayac ilk periyotta calisir");
+
+        advance(scene, 1.f / 60.f, 20);          // ~0.66 sn toplam
+        CHECK(oneShot == 1, "tek seferlik sayac zamaninda calisir");
+
+        advance(scene, 1.f / 60.f, 60);          // ~1.66 sn toplam
+        CHECK(oneShot == 1, "tek seferlik sayac TEKRAR calismaz");
+        CHECK(repeats >= 5, "tekrarlayan sayac calismaya devam eder");
+
+        const int before = repeats;
+        scene.cancelTimer(repeating);
+        advance(scene, 1.f / 60.f, 60);
+        CHECK(repeats == before, "cancel sayaci durdurur");
+
+        // Sahibi yok edilen sayac calismamali.
+        Entity owner = scene.createEntity("Gecici");
+        int orphan = 0;
+        scene.after(0.2f, [&] { ++orphan; }, owner.getHandle());
+        scene.destroyEntity(owner);
+        advance(scene, 1.f / 60.f, 30);
+        CHECK(orphan == 0, "sahibi yok edilen sayac iptal olur");
+
+        // Geri cagri icinden yeni sayac eklemek guvenli olmali.
+        int chained = 0;
+        scene.after(0.05f, [&] {
+            ++chained;
+            scene.after(0.05f, [&] { ++chained; });
+        });
+        advance(scene, 1.f / 60.f, 30);
+        CHECK(chained == 2, "sayac icinden sayac eklenebilir");
+    }
+
+    // ── 6) Tween'ler ────────────────────────────────────────────────────
+    printf("\n[6] Tween\n");
+    {
+        Scene scene("Tween");
+        Entity e = scene.createEntity("Hedef");
+        auto& t = e.getComponent<TransformComponent>();
+        t.position = {0.f, 0.f, 0.f};
+
+        bool completed = false;
+        scene.tween(e.getHandle())
+             .ease(Tween::Ease::Linear)
+             .onComplete([&] { completed = true; })
+             .moveTo({100.f, 0.f}, 1.f);
+
+        advance(scene, 1.f / 60.f, 30);          // ~yarisi
+        CHECK(t.position.x > 30.f && t.position.x < 70.f, "tween ortada ilerler");
+        CHECK(!completed, "tween erken bitmez");
+
+        advance(scene, 1.f / 60.f, 40);
+        CHECK(nearly(t.position.x, 100.f, 0.5f), "tween hedefe varir");
+        CHECK(completed, "onComplete cagrilir");
+
+        // Gecikme
+        Entity d = scene.createEntity("Gecikmeli");
+        auto& dt2 = d.getComponent<TransformComponent>();
+        dt2.position = {0.f, 0.f, 0.f};
+        scene.tween(d.getHandle()).delay(0.5f).ease(Tween::Ease::Linear)
+             .moveTo({50.f, 0.f}, 0.5f);
+        advance(scene, 1.f / 60.f, 20);          // ~0.33 sn: hala gecikmede
+        CHECK(nearly(dt2.position.x, 0.f, 0.01f), "delay tween'i bekletir");
+        advance(scene, 1.f / 60.f, 70);
+        CHECK(nearly(dt2.position.x, 50.f, 0.5f), "gecikmeli tween tamamlanir");
+
+        // Sarsinti bittiginde TAM olarak eski konuma donmeli.
+        Entity s = scene.createEntity("Sarsilan");
+        auto& st = s.getComponent<TransformComponent>();
+        st.position = {25.f, 40.f, 0.f};
+        scene.tween(s.getHandle()).shake(10.f, 0.3f);
+        advance(scene, 1.f / 60.f, 40);
+        CHECK(nearly(st.position.x, 25.f, 0.001f) && nearly(st.position.y, 40.f, 0.001f),
+              "shake bitince konum aynen geri gelir");
+
+        // Hedef yok edilirse tween sessizce iptal olmali.
+        Entity doomed = scene.createEntity("Yokolan");
+        scene.tween(doomed.getHandle()).moveTo({999.f, 0.f}, 1.f);
+        scene.destroyEntity(doomed);
+        advance(scene, 1.f / 60.f, 10);
+        CHECK(scene.tweens().activeCount() == 0, "yok edilen entity'nin tween'i temizlenir");
+    }
+
+    // ── 7) Gruplar ──────────────────────────────────────────────────────
+    printf("\n[7] Gruplar\n");
+    {
+        Scene scene("Gruplar");
+        Entity a = scene.createEntity("A");
+        Entity b = scene.createEntity("B");
+        Entity c = scene.createEntity("C");
+        scene.addToGroup(a.getHandle(), "enemy");
+        scene.addToGroup(b.getHandle(), "enemy");
+        scene.addToGroup(b.getHandle(), "flying");
+        scene.addToGroup(c.getHandle(), "pickup");
+
+        CHECK(scene.findAllInGroup("enemy").size() == 2, "grup uyeleri bulunur");
+        CHECK(scene.findAllInGroup("flying").size() == 1, "coklu grup uyeligi calisir");
+        CHECK(scene.isInGroup(b.getHandle(), "enemy"), "isInGroup dogrular");
+        CHECK(!scene.isInGroup(c.getHandle(), "enemy"), "isInGroup yanlisi eler");
+
+        scene.addToGroup(a.getHandle(), "enemy");   // tekrar ekleme
+        CHECK(scene.findAllInGroup("enemy").size() == 2, "ayni gruba iki kez eklenmez");
+
+        scene.removeFromGroup(b.getHandle(), "enemy");
+        CHECK(scene.findAllInGroup("enemy").size() == 1, "gruptan cikarma calisir");
+        CHECK(scene.findFirstInGroup("pickup").isValid(), "findFirstInGroup calisir");
+        CHECK(!scene.findFirstInGroup("yok").isValid(), "olmayan grup bos doner");
+
+        // forEachInGroup icinden silmek guvenli olmali.
+        Entity d = scene.createEntity("D");
+        scene.addToGroup(d.getHandle(), "temizlik");
+        scene.addToGroup(c.getHandle(), "temizlik");
+        int visited = 0;
+        scene.forEachInGroup("temizlik", [&](Entity e) {
+            ++visited;
+            scene.destroyEntity(e);
+        });
+        CHECK(visited == 2, "forEachInGroup tum uyeleri gezer");
+        CHECK(scene.findAllInGroup("temizlik").empty(), "gezerken silmek guvenli");
+
+        // Tag ile coklu arama
+        Entity c1 = scene.createEntity("Coin");
+        Entity c2 = scene.createEntity("Coin");
+        (void)c1; (void)c2;
+        CHECK(scene.findAllByTag("Coin").size() == 2, "findAllByTag hepsini bulur");
+    }
+
+    // ── 8) Fizik sorguları + çarpışma katmanları ────────────────────────
+    printf("\n[8] Fizik sorgulari\n");
+    {
+        Scene scene("Fizik");
+
+        // Zemin: genis statik platform, y = -20 civari (ust yuzey y = 0)
+        Entity ground = scene.createEntity("Zemin");
+        ground.getComponent<TransformComponent>().position = {0.f, -20.f, 0.f};
+        auto& gb = ground.addComponent<RigidBodyComponent>();
+        gb.type = RigidBodyComponent::BodyType::Static;
+        auto& gc = ground.addComponent<BoxColliderComponent>();
+        gc.size = {400.f, 40.f};
+        gc.categoryBits = CollisionLayer::Ground;
+
+        // Oyuncu: zeminin hemen ustunde (yari yukseklik 16 → merkez y = 16)
+        Entity player = scene.createEntity("Oyuncu");
+        player.getComponent<TransformComponent>().position = {0.f, 16.f, 0.f};
+        auto& pb = player.addComponent<RigidBodyComponent>();
+        pb.type = RigidBodyComponent::BodyType::Dynamic;
+        pb.fixedRotation = true;
+        auto& pc = player.addComponent<BoxColliderComponent>();
+        pc.size = {32.f, 32.f};
+        pc.categoryBits = CollisionLayer::Player;
+
+        // Sensor bir coin oyuncunun HAVADAKI kopyasinin altinda dursun.
+        Entity coin = scene.createEntity("Coin");
+        coin.getComponent<TransformComponent>().position = {200.f, 100.f, 0.f};
+        auto& cb = coin.addComponent<RigidBodyComponent>();
+        cb.type = RigidBodyComponent::BodyType::Static;
+        auto& cc = coin.addComponent<BoxColliderComponent>();
+        cc.size = {22.f, 22.f};
+        cc.isSensor = true;
+        cc.categoryBits = CollisionLayer::Pickup;
+
+        Entity flyer = scene.createEntity("Havadaki");
+        flyer.getComponent<TransformComponent>().position = {200.f, 132.f, 0.f};
+        auto& fb = flyer.addComponent<RigidBodyComponent>();
+        fb.type = RigidBodyComponent::BodyType::Static;
+        auto& fc = flyer.addComponent<BoxColliderComponent>();
+        fc.size = {32.f, 32.f};
+        fc.categoryBits = CollisionLayer::Player;
+
+        scene.enablePhysics({0.f, -600.f});
+
+        CHECK(Physics::isOnFloor(scene, player.getHandle()),
+              "isOnFloor zemindeki oyuncuyu bulur");
+        CHECK(!Physics::isOnFloor(scene, flyer.getHandle()),
+              "isOnFloor havadaki nesneyi zeminde saymaz (sensor coin sayilmaz)");
+
+        // Isin: oyuncudan asagi → zemine carpmali
+        auto down = Physics::raycastIgnoring(scene, {0.f, 16.f}, {0.f, -10.f},
+                                             player.getHandle());
+        CHECK(down && down.entity == ground.getHandle(), "raycast zemini bulur");
+
+        // Isin baslangic entity'sini yok sayar
+        auto self = Physics::raycast(scene, {0.f, 16.f}, {0.f, -10.f});
+        CHECK(self.hit, "raycast bir seye carpar");
+
+        // Katman maskesi: yalniz Pickup arayan isin zemini gormemeli
+        auto pickupOnly = Physics::raycastIgnoring(
+            scene, {0.f, 16.f}, {0.f, -10.f}, player.getHandle(),
+            CollisionLayer::Pickup);
+        CHECK(!pickupOnly.hit, "maske istenmeyen katmani eler");
+
+        // Ortusme sorgulari
+        auto near = Physics::overlapCircle(scene, {200.f, 100.f}, 40.f);
+        bool foundCoin = false;
+        for (auto e : near) if (e == coin.getHandle()) foundCoin = true;
+        CHECK(foundCoin, "overlapCircle yakindaki nesneyi bulur");
+
+        auto far = Physics::overlapCircle(scene, {2000.f, 2000.f}, 20.f);
+        CHECK(far.empty(), "overlapCircle uzakta bos doner");
+
+        auto box = Physics::overlapBox(scene, {0.f, -20.f}, {50.f, 50.f});
+        bool foundGround = false;
+        for (auto e : box) if (e == ground.getHandle()) foundGround = true;
+        CHECK(foundGround, "overlapBox zemini bulur");
+
+        auto pickupsOnly = Physics::overlapCircle(scene, {200.f, 100.f}, 60.f,
+                                                  CollisionLayer::Pickup);
+        CHECK(pickupsOnly.size() == 1 && pickupsOnly.front() == coin.getHandle(),
+              "overlap maskesi yalniz istenen katmani doner");
+    }
+
+    // ── 9) Kamera: takip, sınır, sarsıntı ───────────────────────────────
+    printf("\n[9] Kamera\n");
+    {
+        Scene scene("Kamera");
+        Entity player = scene.createEntity("Player");
+        player.getComponent<TransformComponent>().position = {500.f, 0.f, 0.f};
+
+        Entity camera = scene.createEntity("Kamera");
+        auto& cam = camera.addComponent<CameraComponent>();
+        cam.primary = true;
+        cam.followTag = "Player";
+        cam.followSmoothing = 0.1f;
+        auto& camT = camera.getComponent<TransformComponent>();
+        camT.position = {0.f, 0.f, 0.f};
+
+        advance(scene, 1.f / 60.f, 120);
+        CHECK(nearly(camT.position.x, 500.f, 1.f), "kamera hedefe yakinsar");
+
+        // Grup adiyla da takip edilebilmeli
+        cam.followTag = "hedefGrubu";
+        Entity other = scene.createEntity("Diger");
+        other.getComponent<TransformComponent>().position = {-300.f, 0.f, 0.f};
+        scene.addToGroup(other.getHandle(), "hedefGrubu");
+        advance(scene, 1.f / 60.f, 150);
+        CHECK(nearly(camT.position.x, -300.f, 2.f), "kamera grup adiyla da takip eder");
+
+        // Sinirlar
+        cam.useLimits = true;
+        cam.limits = {-100.f, -100.f, 100.f, 100.f};
+        advance(scene, 1.f / 60.f, 60);
+        CHECK(camT.position.x >= -100.f - 0.01f, "kamera sinirlarin disina cikmaz");
+
+        // Sarsinti sonlanmali
+        cam.followTag.clear();
+        cam.useLimits = false;
+        camT.position = {0.f, 0.f, 0.f};
+        scene.shakeCamera(20.f, 0.2f);
+        advance(scene, 1.f / 60.f, 5);
+        CHECK(cam.shakeTimer > 0.f, "shakeCamera sarsintiyi baslatir");
+        advance(scene, 1.f / 60.f, 40);
+        CHECK(cam.shakeTimer <= 0.f && nearly(cam.shakeStrength, 0.f),
+              "sarsinti sure sonunda biter");
+    }
+
+    printf("\n=== SONUC: %d PASS / %d FAIL ===\n", g_pass, g_fail);
+    return g_fail == 0 ? 0 : 1;
+}

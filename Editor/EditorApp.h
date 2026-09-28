@@ -1,0 +1,271 @@
+#pragma once
+#include "Application.h"
+#include "Renderer/Framebuffer.h"
+#include "Editor/SceneHierarchyPanel.h"
+#include "Editor/InspectorPanel.h"
+#include "Editor/AssetPanel.h"
+#include "Editor/CodeEditorPanel.h"
+#include "Editor/EditorTheme.h"
+#include "Editor/EditorHistory.h"
+#include "Editor/Gizmo.h"
+#include "Editor/ConsolePanel.h"
+#include "Editor/ProfilerPanel.h"
+#include "Editor/TilePalettePanel.h"
+#include "Editor/EntityTemplates.h"
+#include "Physics/PhysicsWorld.h"
+#include <entt/entt.hpp>
+#include <glm/glm.hpp>
+#include <memory>
+#include <string>
+#include <vector>
+
+class Scene;
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  EditorApp — Dear ImGui tabanlı görsel editör
+//
+//  Düzen:
+//    • Başlık (tek satır) — Dosya/Düzen/Görünüm/Yardım · sahne ▾ | Oynat ▾ ·
+//                           Duraklat · Tek kare | Geri al · Yinele · Kaydet ▾
+//    • Sol etkinlik çubuğu — Sahne, Oyun, Kod, Dosyalar, Konsol, Performans,
+//                           Tile Paleti; en altta ⚙ (tema galerisi, yerleşim)
+//    • Hiyerarşi | Sahne · Oyun · Kod | Inspector; altta Proje · Konsol
+//    • Sahne görünümü — sol üstte araç kutusu (Q/W/E/R, kenetleme, + Ekle),
+//                       sağ altta yakınlaştırma + Görünüm ▾, sağ tık menüsü
+//
+//  Seçim yokken Inspector sahnenin ayarlarını gösterir. Yeni sahneler
+//  şablondan (EntityTemplates) oluşturulur ve hemen projeye kaydedilir.
+//
+//  UNDO/REDO: her düzenleme sonrası sahnenin JSON anlık görüntüsü alınır
+//  (EditorHistory). Ctrl+Z / Ctrl+Y, 64 adım, içerik-karşılaştırmalı dedupe.
+//
+//  Kısayollar: F5 Play/Stop · Ctrl+S kaydet · Ctrl+N yeni sahne · Ctrl+O sahne
+//  listesi · Ctrl+Z/Y geri al/yinele · Ctrl+D çoğalt · Del sil · F seçiliye
+//  odaklan · Q/W/E/R gizmo modu · Ctrl (basılı tut) snap'i geçici tersine
+//  çevirir · F1 collider görünümü.
+//
+//  İki mod:
+//    • EDIT — fizik/script durur; parçacıklar istenirse önizlenir.
+//    • PLAY — sahne geçici JSON'a yazılır, TAZE kopya çalışır; Stop'ta
+//             editör sahnesi olduğu gibi durur (hiç ellenmemiştir).
+// ══════════════════════════════════════════════════════════════════════════════
+class EditorApp : public Application {
+public:
+    using Application::Application;
+
+    // Alt sınıf burada font + script + (opsiyonel) sahne kaydını yapar.
+    virtual void onRegisterContent() {}
+
+protected:
+    void onInit() override;
+    void onUpdate(float dt) override;
+    void onRender() override;
+    void onShutdown() override;
+    bool onEvent(const SDL_Event& e) override;
+
+private:
+    // ── UI çizimi (parça parça) ─────────────────────────────────────────
+    void handleEditorShortcuts();
+    void drawViewport();
+    void setupDockLayout(unsigned int dockspaceId);
+    void drawThemeMenu();                     // "Tema" alt menüsü (galeri)
+    void drawThemeGallery();                  // tema kartları (her tema kendi renkleriyle)
+    void drawGradientBackground(float vw, float vh);
+    void drawImportTilemapPopup();            // Dosya > Tiled haritası içe aktar
+    void drawToolbar();                       // başlık: menüler + oynatma + sahne + kaydet
+    void drawActivityBar(float height);       // sol dikey gezinme çubuğu
+    void drawViewportOverlay();               // Sahne panelinin "Görünüm ▾" katmanı
+    void drawSceneTools();                    // Sahne panelinde sol üst araç kutusu
+    void drawViewportContextMenu();           // Sahnede sağ tık: buraya ekle / nesne
+    void drawViewportEmptyHint();             // boş sahnede yol gösteren ipucu
+    // Dünya noktasındaki en üstteki nesne (sprite, metin, collider, kamera...).
+    entt::entity pickEntityAt(const glm::vec2& world) const;
+    // Katmanlar bu karede bu dikdörtgeni kaplar: altındaki tıklamalar sahneye
+    // geçmez (bir sonraki karede kontrol edilir).
+    void addViewOverlayRect(ImVec2 mn, ImVec2 mx);
+    bool mouseOverViewOverlay() const;
+    // Hazır nesneyi verilen noktada (kenetleme açıksa ızgaraya oturtarak) ekler.
+    void spawnTemplate(EntityTemplates::Kind kind, glm::vec2 at);
+    void drawStatusBar();                     // v3.5: alt durum çubuğu
+    void drawGameView();                      // v3.5: Oyun Önizleme paneli
+    void drawExportPopup();                   // v3.5: exe dışa aktarma
+    void drawAboutPopup();
+    void drawCommandPalette();
+    void requestQuit();
+    void drawQuitConfirmPopup();
+
+    // ── Play / Stop ──────────────────────────────────────────────────────
+    void startPlay();
+    void stopPlay();
+
+    // ── v3: düzenleme eylemleri ──────────────────────────────────────────
+    bool pushHistory(bool force = false);     // sahneyi geçmişe kaydet (+dirty)
+    void doUndo();
+    void doRedo();
+    void duplicateSelected();                 // Ctrl+D
+    void deleteSelected();                    // Del
+    void focusSelected();                     // F — kamerayı seçiliye getir
+    void saveScene();                         // Ctrl+S ortak yolu
+    // force=false iken kaydedilmemiş değişiklik varsa açmaz; kullanıcıya
+    // sormak için requestOpenScene / requestNewScene kullanılır.
+    void openScene(const std::string& path, bool force = false);  // + geçmişi sıfırla
+    void newScene(bool force = false);        // "Yeni Sahne" penceresini açar
+    // Şablondan sahne kurar, projeye <name>.json olarak kaydeder ve açar.
+    bool createScene(const std::string& name, int templateKind);
+    // Inspector'da sahne ayarlarını göster (seçimi bırakır, Inspector'ı öne alır).
+    void showSceneSettings();
+    // Diskte olmayan, yalnız kameralı bir sahneyle başlar (sahnesiz proje).
+    void loadBlankScene();
+
+    // ── Sahne yönetimi (araç çubuğundaki sahne listesi) ─────────────────
+    void requestOpenScene(const std::string& path);  // gerekirse "kaydet?" sorar
+    void requestNewScene();
+    void refreshSceneList();
+    std::string relativeToProject(const std::string& path) const;
+    void drawSceneSwitchPopup();
+    void drawSaveAsPopup();
+    void drawNewScenePopup();
+    void markDirty(bool dirty);               // pencere başlığına ● ekler/siler
+    void persistEditorPreferences() const;    // proje, tema ve panel görünürlüğü
+    // Kod fontunu katalogdan uygular. false: uygun font yok, arayüz fontuna düşüldü.
+    bool applyCodeFont(int catalogIndex, float size);
+    void applyPendingCodeFont();              // kare açılmadan önce çağrılır
+    void spawnStressTest(int count);          // Araçlar > stres testi
+    void clearStressTest();
+    void handleViewportDrop(const std::string& path, const glm::vec2& world);
+    void paintTiles(const glm::vec2& world, bool erase);
+    void savePrefabOfSelected();
+
+    // ── Yardımcılar ──────────────────────────────────────────────────────
+    glm::mat4 editorViewProj(float vpW, float vpH) const;
+    glm::vec2 screenToWorld(const glm::vec2& localPx) const;
+    glm::vec2 worldToScreen(const glm::vec2& world) const;   // ekran (ImGui) koordinatı
+
+    // ── Durum ─────────────────────────────────────────────────────────────
+    std::shared_ptr<Scene> m_editScene;
+    Framebuffer m_fbo;
+    SceneHierarchyPanel m_hierarchy;
+    InspectorPanel      m_inspector;
+    AssetPanel          m_assets;
+    CodeEditorPanel     m_code;
+    ConsolePanel        m_console;
+    ProfilerPanel       m_profiler;
+    TilePalettePanel    m_tiles;
+    EditorHistory       m_history;
+    Gizmo               m_gizmo;
+    entt::entity        m_selected = entt::null;
+
+    // Ana çalışma panelleri (Sahne, Hiyerarşi, Inspector, Proje) her zaman
+    // yerleşimdedir ve kapatılamaz: kaybolan bir Hiyerarşi'yi menüde aramak
+    // gerekmez. İkincil panellerin görünürlüğü aşağıdaki m_show* bayraklarıdır.
+
+    // Kod editörü görünümü. Font değişimi atlası büyüttüğü için kare
+    // ortasında değil, bir sonraki karenin başında uygulanır.
+    int  m_pendingCodeFont = -1;
+    bool m_prefsDirty = false;
+    CodeTheme::Id m_lastCodeTheme = CodeTheme::Id::OneDark;
+
+    bool  m_playing    = false;
+    bool  m_paused     = false;   // v3.5: PLAY duraklatıldı (çizim sürer)
+    bool  m_stepOnce   = false;   // v3.5: duraklatılmışken 1 kare ilerle
+    bool  m_firstFrame = true;
+    bool  m_resetLayout = false;
+    bool  m_focusProjectPanel = false;
+    bool  m_focusProfilerPanel = false;
+    bool  m_focusViewportPanel = false;
+    bool  m_focusCodePanel = false;
+    // Etkinlik çubuğundan gelen genel odak isteği (pencere adı); paneller
+    // çizildikten sonra uygulanır.
+    const char* m_focusRequest = nullptr;
+    // Sahne görünümü katmanlarının (araç kutusu, Görünüm ▾) ekran
+    // dikdörtgenleri: bir önceki kareninkiler tıklama kontrolünde kullanılır.
+    std::vector<glm::vec4> m_viewOverlayRects, m_viewOverlayRectsNext;
+    // Sahnede sağ tık menüsü: tıklanan dünya noktası ve altındaki nesne.
+    glm::vec2    m_ctxWorld{ 0.f, 0.f };
+    entt::entity m_ctxEntity = entt::null;
+    bool         m_ctxPressed = false;   // sağ tuş sahnede basıldı
+    bool         m_leftPressInView = false;  // sol tuş sahnede basıldı (taşıma)
+    bool         m_midPressInView = false;   // orta tuş sahnede basıldı (kaydırma)
+
+    EditorTheme::Id m_theme = EditorTheme::Id::Grafit;
+    bool m_showGradient = true;
+    bool m_openSettings = false;              // ayarlar (dişli) listesini aç
+    int  m_openHeaderMenu = -1;               // başlık menüsünü aç (0 Dosya … 3 Yardım)
+    bool m_openSceneList = false;             // Ctrl/⌘+O: başlıktaki sahne listesini aç
+
+    // Çıkış onayı
+    bool m_quitRequested = false;
+    bool m_openQuitPopup = false;
+
+    // Serbest editör kamerası
+    glm::vec2 m_camPos = { 0.f, 0.f };
+    float     m_zoom   = 1.f;
+
+    // Viewport durumu
+    glm::vec2 m_viewportSize = { 1280.f, 720.f };
+    bool      m_viewportHovered = false;
+    bool      m_viewportVisible = true;    // dock sekmesi gerçekten çiziliyor mu?
+    glm::vec2 m_viewportTopLeft = { 0.f, 0.f };
+    glm::mat4 m_lastEditVP = glm::mat4(1.f);
+
+    // v3: düzenleme/oturum durumu
+    bool  m_dirty            = false;   // kaydedilmemiş sahne değişikliği
+    bool  m_wasUsingUI       = false;   // ImGui etkileşimi bitti → history push
+    bool  m_dragMoved        = false;   // serbest sürükleme oldu → bırakınca push
+    bool  m_paintedThisDrag  = false;   // tile boyandı → bırakınca push
+    bool  m_snap             = false;   // ızgaraya yapış (Ctrl geçici tersler)
+    float m_snapMove         = 16.f;
+    float m_snapAngle        = 15.f;
+    bool  m_particlePreview  = true;    // EDIT modunda parçacık önizleme
+    bool  m_showCamPreview   = true;    // primary kameranın çerçevesi
+    bool  m_showConsole      = true;    // alt çalışma alanının varsayılan sekmesi
+    bool  m_showProfiler     = false;   // ikincil paneller gerektiğinde açılır
+    bool  m_showTiles        = false;
+    bool  m_showCode         = false;
+    bool  m_openImportPopup  = false;
+    char  m_importBuf[260]   = "ornekler/ornek_harita.tmj";
+
+    // v3.5: Oyun Önizleme (Unity 'Game view' — primary kameranın canlı görüntüsü)
+    bool        m_showGameView  = true;
+    bool        m_gameViewVisible = false; // gizli dock sekmesi için pahalı FBO'yu atla
+    Framebuffer m_gameFbo;
+    glm::vec2   m_gameViewSize  = { 640.f, 360.f };
+
+    // v3.5: dışa aktarma iletişim kutusu durumu
+    bool m_openExportPopup = false;
+    bool m_openAboutPopup  = false;
+    bool m_openCommandPalette = false;
+    int  m_commandSelection = 0;
+    char m_commandFilter[128]{};
+    char m_expDir[260]  = "export/Oyunum";
+    char m_expName[64]  = "Oyunum";
+    char m_expTitle[96] = "Harika Oyunum";
+    char m_expScene[260] = "";
+    int  m_expW = 1600, m_expH = 900;
+    bool m_expFull = false;
+
+    // Ayarlar
+    bool        m_playMusic    = false;   // Oynat modunda sahne müziği çalsın mı
+    bool        m_showGrid     = true;
+    std::string m_scenePath    = "level1.json";
+    std::string m_projectRoot  = ".";
+    std::string m_status       = "Hazır";
+    std::string m_imguiIniPath;
+
+    // Oynat modu düzenlenen sahneyi bu klasöre (proje kökünde, gizli) aynı
+    // dosya adıyla yazar ve oradan açar; Durdur'da klasör silinir.
+    static constexpr const char* kPlayTempDir = ".editor_play";
+
+    // ── Sahne yönetimi ───────────────────────────────────────────────────
+    std::vector<std::string> m_sceneList;          // proje köküne göreli
+    bool        m_sceneListDirty = true;
+    std::string m_startScene;                      // project.json başlangıç sahnesi
+    std::string m_pendingScenePath;                // onay bekleyen geçiş
+    bool        m_pendingNewScene = false;
+    bool        m_openSceneSwitchPopup = false;
+    bool        m_openSaveAsPopup = false;
+    char        m_saveAsName[128] = "";
+    bool        m_openNewScenePopup = false;
+    char        m_newSceneName[128] = "";
+    int         m_newSceneKind = 0;
+};

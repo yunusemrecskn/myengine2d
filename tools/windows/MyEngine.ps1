@@ -1,0 +1,287 @@
+﻿<#
+    MyEngine 2D — Windows başlatıcı ve paketleyici
+
+    Çift tıklama için kök klasördeki .bat dosyaları bu betiği çağırır:
+        MyEngine.bat          → editörü derler ve açar (Debug)
+        Paketle-Windows.bat   → Release derler, dist\MyEngine2D-Windows-x64.zip üretir
+
+    Komut isteminden:
+        powershell -ExecutionPolicy Bypass -File tools\windows\MyEngine.ps1 -Mode run
+        powershell -ExecutionPolicy Bypass -File tools\windows\MyEngine.ps1 -Mode package
+        powershell -ExecutionPolicy Bypass -File tools\windows\MyEngine.ps1 -Mode test
+
+    Gerekenler: Visual Studio 2022 (veya 2019/2026) "Desktop development with C++"
+    ya da yalnız Build Tools. Yoksa betik winget ile kurmayı önerir.
+
+    İlk çalıştırmada bağımlılıklar (SDL2, GLEW, GLM, Box2D) sabit sürümlü vcpkg
+    ile %LOCALAPPDATA%\MyEngine\vcpkg altına kurulur; bu birkaç dakika sürer.
+    Sonraki açılışlar yalnız değişen dosyaları derler.
+#>
+[CmdletBinding()]
+param(
+    [ValidateSet('run', 'package', 'test')]
+    [string]$Mode = 'run',
+
+    [ValidateSet('', 'Debug', 'Release')]
+    [string]$Config = '',
+
+    # Pencere sonunda Enter beklemez ve soru sormaz (CI, otomasyon).
+    [switch]$NoPause
+)
+
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'   # Invoke-WebRequest ilerleme çubuğu çok yavaşlatır
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+
+# Bağımlılık sürümleri her makinede aynı olsun diye vcpkg bir sürüm etiketine
+# sabitlenir (SDL2 2.32, GLEW 2.3.1, GLM 1.0.3, Box2D 3.1.1).
+$VcpkgTag   = '2026.07.29'
+$ProjectDir = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+$BuildDir   = Join-Path $ProjectDir 'build\windows'
+$DistDir    = Join-Path $ProjectDir 'dist'
+$PackageName = 'MyEngine2D'
+
+if (-not $Config) {
+    $Config = if ($Mode -eq 'package') { 'Release' } else { 'Debug' }
+}
+if ($env:MYENGINE_CONFIG) { $Config = $env:MYENGINE_CONFIG }
+
+# ── Yardımcılar ────────────────────────────────────────────────────────────
+function Write-Step([string]$Text) {
+    Write-Host ''
+    Write-Host "==> $Text" -ForegroundColor Cyan
+}
+
+function Wait-ForUser {
+    if (-not $NoPause) {
+        Write-Host ''
+        [void](Read-Host "Bu pencereyi kapatmak için Enter'a basın")
+    }
+}
+
+function Stop-WithError([string]$Message) {
+    Write-Host ''
+    Write-Host "MyEngine: $Message" -ForegroundColor Red
+    Wait-ForUser
+    exit 1
+}
+
+function Invoke-Native([string]$File, [string[]]$Arguments, [string]$What) {
+    & $File @Arguments
+    if ($LASTEXITCODE -ne 0) {
+        Stop-WithError "$What başarısız oldu (çıkış kodu $LASTEXITCODE). Ayrıntı yukarıdaki çıktıda."
+    }
+}
+
+function Find-VisualStudio {
+    $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+    if (-not (Test-Path $vswhere)) { return $null }
+    # C++ araçları kurulu en yeni Visual Studio / Build Tools.
+    $query = { param($Name)
+        $value = & $vswhere -latest -products * `
+            -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property $Name
+        if ($LASTEXITCODE -ne 0 -or -not $value) { return '' }
+        return (@($value)[0]).Trim()
+    }
+    $path = & $query 'installationPath'
+    if (-not $path) { return $null }
+    return [pscustomobject]@{
+        installationPath    = $path
+        installationVersion = & $query 'installationVersion'
+        displayName         = & $query 'displayName'
+    }
+}
+
+function Get-Generator($vs) {
+    switch ([int]($vs.installationVersion.Split('.')[0])) {
+        16 { return 'Visual Studio 16 2019' }
+        17 { return 'Visual Studio 17 2022' }
+        18 { return 'Visual Studio 18 2026' }
+        default { return $null }   # CMake bildiği en yeni sürümü seçer
+    }
+}
+
+function Find-CMake($vs) {
+    # Visual Studio'nun kendi CMake'i, o sürümün üretecini her zaman tanır.
+    $bundled = Join-Path $vs.installationPath `
+        'Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe'
+    if (Test-Path $bundled) { return $bundled }
+    $onPath = Get-Command cmake -ErrorAction SilentlyContinue
+    if ($onPath) { return $onPath.Source }
+    return $null
+}
+
+# ── 1) Visual Studio C++ araçları ──────────────────────────────────────────
+Set-Location $ProjectDir
+Write-Host "MyEngine 2D — $Mode ($Config)" -ForegroundColor White
+
+Write-Step 'Visual Studio C++ araçları aranıyor'
+$vs = Find-VisualStudio
+if (-not $vs) {
+    Write-Host 'Visual Studio C++ derleme araçları bulunamadı.' -ForegroundColor Yellow
+    Write-Host 'Gerekli olan: Visual Studio 2022 Community (ücretsiz) içinde'
+    Write-Host '"Desktop development with C++" iş yükü ya da yalnız Build Tools.'
+    $winget = Get-Command winget -ErrorAction SilentlyContinue
+    if ($winget -and -not $NoPause) {
+        $answer = Read-Host 'Visual Studio Build Tools 2022 şimdi kurulsun mu? (E/H)'
+        if ($answer -match '^[EeYy]') {
+            & winget install --id Microsoft.VisualStudio.2022.BuildTools -e `
+                --accept-package-agreements --accept-source-agreements `
+                --override '--passive --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended'
+            $vs = Find-VisualStudio
+        }
+    }
+    if (-not $vs) {
+        Stop-WithError ('Visual Studio C++ araçları yok. Kurduktan sonra bu dosyayı yeniden çalıştırın: ' +
+                        'https://visualstudio.microsoft.com/downloads/')
+    }
+}
+Write-Host "Bulundu: $($vs.displayName) ($($vs.installationVersion))"
+
+$cmake = Find-CMake $vs
+if (-not $cmake) {
+    Stop-WithError ('CMake bulunamadı. Visual Studio Installer''da "C++ CMake tools for Windows" ' +
+                    'bileşenini ekleyin ya da https://cmake.org adresinden CMake kurun.')
+}
+$generator = Get-Generator $vs
+
+# ── 2) vcpkg (bağımlılık yöneticisi) ───────────────────────────────────────
+Write-Step 'Bağımlılık yöneticisi (vcpkg) hazırlanıyor'
+$ownVcpkg = -not $env:MYENGINE_VCPKG_ROOT
+$VcpkgRoot = if ($ownVcpkg) { Join-Path $env:LOCALAPPDATA 'MyEngine\vcpkg' } else { $env:MYENGINE_VCPKG_ROOT }
+$marker = Join-Path $VcpkgRoot '.myengine-vcpkg-tag'
+$toolchain = Join-Path $VcpkgRoot 'scripts\buildsystems\vcpkg.cmake'
+
+# Betiğin kendi kurduğu vcpkg başka bir sürümdeyse yenilenir.
+if ($ownVcpkg -and (Test-Path $VcpkgRoot)) {
+    $installedTag = if (Test-Path $marker) { (Get-Content $marker -Raw).Trim() } else { '' }
+    if ($installedTag -ne $VcpkgTag) {
+        Write-Host "vcpkg $VcpkgTag sürümüne güncelleniyor..."
+        Remove-Item -Recurse -Force $VcpkgRoot
+    }
+}
+
+if (-not (Test-Path $toolchain)) {
+    if (-not $ownVcpkg) { Stop-WithError "MYENGINE_VCPKG_ROOT geçerli bir vcpkg klasörü değil: $VcpkgRoot" }
+    New-Item -ItemType Directory -Force -Path (Split-Path $VcpkgRoot) | Out-Null
+    $git = Get-Command git -ErrorAction SilentlyContinue
+    if ($git) {
+        Write-Host "vcpkg $VcpkgTag indiriliyor (git)..."
+        Invoke-Native $git.Source @('clone', '--depth', '1', '--branch', $VcpkgTag,
+                                    'https://github.com/microsoft/vcpkg.git', $VcpkgRoot) 'vcpkg indirme'
+    } else {
+        Write-Host "vcpkg $VcpkgTag indiriliyor (zip)..."
+        $zip = Join-Path $env:TEMP "vcpkg-$VcpkgTag.zip"
+        $unpack = Join-Path $env:TEMP "vcpkg-$VcpkgTag"
+        Invoke-WebRequest -UseBasicParsing -OutFile $zip `
+            -Uri "https://github.com/microsoft/vcpkg/archive/refs/tags/$VcpkgTag.zip"
+        if (Test-Path $unpack) { Remove-Item -Recurse -Force $unpack }
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        [System.IO.Compression.ZipFile]::ExtractToDirectory($zip, $unpack)
+        Move-Item (Join-Path $unpack "vcpkg-$VcpkgTag") $VcpkgRoot
+        Remove-Item -Recurse -Force $unpack, $zip
+    }
+    Set-Content -Path $marker -Value $VcpkgTag -Encoding ASCII
+}
+
+if (-not (Test-Path (Join-Path $VcpkgRoot 'vcpkg.exe'))) {
+    Invoke-Native (Join-Path $VcpkgRoot 'bootstrap-vcpkg.bat') @('-disableMetrics') 'vcpkg kurulumu'
+}
+$env:VCPKG_ROOT = $VcpkgRoot
+$env:VCPKG_DISABLE_METRICS = '1'
+
+# ── 3) CMake yapılandırma ──────────────────────────────────────────────────
+Write-Step 'Proje yapılandırılıyor (ilk seferde bağımlılıklar derlenir, birkaç dakika sürebilir)'
+$cache = Join-Path $BuildDir 'CMakeCache.txt'
+if ($generator -and (Test-Path $cache)) {
+    # Visual Studio sürümü değiştiyse eski yapılandırma yeni üreteçle çakışır.
+    $line = Select-String -Path $cache -Pattern '^CMAKE_GENERATOR:INTERNAL=(.*)$' | Select-Object -First 1
+    if ($line -and $line.Matches[0].Groups[1].Value -ne $generator) {
+        Write-Host 'Visual Studio sürümü değişmiş; eski yapılandırma siliniyor.'
+        Remove-Item -Force $cache
+        Remove-Item -Recurse -Force (Join-Path $BuildDir 'CMakeFiles') -ErrorAction SilentlyContinue
+    }
+}
+
+$withTests = if ($Mode -eq 'test') { 'ON' } else { 'OFF' }
+$configureArgs = @(
+    '-S', $ProjectDir, '-B', $BuildDir, '-A', 'x64',
+    "-DCMAKE_TOOLCHAIN_FILE=$toolchain",
+    '-DVCPKG_TARGET_TRIPLET=x64-windows',
+    '-DMYENGINE_BUILD_EDITOR=ON',
+    "-DBUILD_TESTING=$withTests",
+    "-DMYENGINE_BUILD_BENCH=$withTests"
+)
+if ($generator) { $configureArgs = @('-G', $generator) + $configureArgs }
+Invoke-Native $cmake $configureArgs 'CMake yapılandırması'
+
+# ── 4) Derleme ─────────────────────────────────────────────────────────────
+Write-Step "Derleniyor ($Config)"
+$buildArgs = @('--build', $BuildDir, '--config', $Config, '--parallel')
+if ($Mode -ne 'test') { $buildArgs += @('--target', 'MyEngine') }
+Invoke-Native $cmake $buildArgs 'Derleme'
+
+$exe = Join-Path $BuildDir "$Config\MyEngine.exe"
+if (-not (Test-Path $exe)) { Stop-WithError "Derlenen uygulama bulunamadı: $exe" }
+
+switch ($Mode) {
+    'run' {
+        # Editör bu pencereden BAĞIMSIZ, gizli bir komut işlemcisi altında
+        # başlar; günlükler dosyaya yazılır. Bu pencereyi kapatmak editörü
+        # kapatmaz.
+        Write-Step 'Editör açılıyor'
+        $log = Join-Path $BuildDir 'MyEngine.log'
+        Set-Content -Path $log -Value $null
+        $cmdLine = '/d /c ""{0}" > "{1}" 2>&1"' -f $exe, $log
+        $proc = Start-Process -FilePath $env:ComSpec -ArgumentList $cmdLine `
+            -WorkingDirectory $ProjectDir -WindowStyle Hidden -PassThru
+        Start-Sleep -Seconds 3
+        if ($proc.HasExited) {
+            Write-Host ''
+            Write-Host 'MyEngine açılır açılmaz kapandı. Günlüğün son satırları:' -ForegroundColor Red
+            Get-Content -Path $log -Encoding UTF8 -Tail 25 -ErrorAction SilentlyContinue
+            Stop-WithError 'Editör başlatılamadı.'
+        }
+        Write-Host ''
+        Write-Host 'MyEngine 2D açıldı (bu pencereden bağımsız çalışıyor).' -ForegroundColor Green
+        Write-Host "Günlük: $log"
+        Write-Host 'Bu pencereyi kapatabilirsiniz; editör açık kalır.'
+        if (-not $NoPause) { Start-Sleep -Seconds 4 }
+    }
+
+    'package' {
+        Write-Step 'Paket hazırlanıyor'
+        $stage = Join-Path $DistDir $PackageName
+        if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
+        Invoke-Native $cmake @('--install', $BuildDir, '--config', $Config, '--prefix', $stage) 'Paket kurulumu'
+        foreach ($required in @('MyEngine.exe', 'SDL2.dll', 'project.json')) {
+            if (-not (Test-Path (Join-Path $stage $required))) {
+                Stop-WithError "Pakette $required eksik; kurulum kurallarını kontrol edin."
+            }
+        }
+
+        $zip = Join-Path $DistDir "$PackageName-Windows-x64.zip"
+        if (Test-Path $zip) { Remove-Item -Force $zip }
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        # Zip içinde tek bir MyEngine2D klasörü olur: açınca dosyalar dağılmaz.
+        [System.IO.Compression.ZipFile]::CreateFromDirectory(
+            $stage, $zip, [System.IO.Compression.CompressionLevel]::Optimal, $true)
+
+        $sizeMb = [math]::Round((Get-Item $zip).Length / 1MB, 1)
+        Write-Host ''
+        Write-Host "Paket hazır: $zip ($sizeMb MB)" -ForegroundColor Green
+        Write-Host 'Ekip arkadaşınız zip''i açıp MyEngine2D\MyEngine.exe dosyasına çift tıklar.'
+        Write-Host 'Hiçbir şey kurmasına gerek yoktur (ayrıntılar pakette BENIOKU.txt).'
+        if (-not $NoPause) { Start-Process explorer.exe -ArgumentList "/select,`"$zip`"" }
+        Wait-ForUser
+    }
+
+    'test' {
+        Write-Step 'Testler çalıştırılıyor'
+        $ctest = Join-Path (Split-Path $cmake) 'ctest.exe'
+        Invoke-Native $ctest @('--test-dir', $BuildDir, '-C', $Config, '--output-on-failure') 'Testler'
+        Write-Host ''
+        Write-Host 'Bütün testler geçti.' -ForegroundColor Green
+        Wait-ForUser
+    }
+}

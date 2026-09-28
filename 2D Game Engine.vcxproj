@@ -1,0 +1,239 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|Win32">
+      <Configuration>Debug</Configuration>
+      <Platform>Win32</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|Win32">
+      <Configuration>Release</Configuration>
+      <Platform>Win32</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Debug|x64">
+      <Configuration>Debug</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <VCProjectVersion>18.0</VCProjectVersion>
+    <Keyword>Win32Proj</Keyword>
+    <ProjectGuid>{58db1c27-a6e5-40d2-97cc-8cdead3d1b66}</ProjectGuid>
+    <RootNamespace>2D Game Engine</RootNamespace>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+    <ProjectName>2D Game Engine</ProjectName>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'" Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <UseDebugLibraries>true</UseDebugLibraries>
+    <PlatformToolset>v145</PlatformToolset>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|Win32'" Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <PlatformToolset>v145</PlatformToolset>
+    <WholeProgramOptimization>true</WholeProgramOptimization>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <UseDebugLibraries>true</UseDebugLibraries>
+    <PlatformToolset>v145</PlatformToolset>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <PlatformToolset>v145</PlatformToolset>
+    <WholeProgramOptimization>true</WholeProgramOptimization>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <ImportGroup Label="ExtensionSettings">
+  </ImportGroup>
+  <ImportGroup Label="Shared">
+  </ImportGroup>
+  <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+  </ImportGroup>
+  <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+  </ImportGroup>
+  <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+  </ImportGroup>
+  <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+  </ImportGroup>
+  <PropertyGroup Label="UserMacros" />
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">
+    <ClCompile>
+      <WarningLevel>Level3</WarningLevel>
+      <SDLCheck>true</SDLCheck>
+      <PreprocessorDefinitions>WIN32;_DEBUG;_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <ConformanceMode>true</ConformanceMode>
+      <LanguageStandard>stdcpp20</LanguageStandard>
+    </ClCompile>
+    <Link>
+      <SubSystem>Console</SubSystem>
+      <GenerateDebugInformation>true</GenerateDebugInformation>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">
+    <ClCompile>
+      <WarningLevel>Level3</WarningLevel>
+      <FunctionLevelLinking>true</FunctionLevelLinking>
+      <IntrinsicFunctions>true</IntrinsicFunctions>
+      <SDLCheck>true</SDLCheck>
+      <PreprocessorDefinitions>WIN32;NDEBUG;_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <ConformanceMode>true</ConformanceMode>
+      <LanguageStandard>stdcpp20</LanguageStandard>
+    </ClCompile>
+    <Link>
+      <SubSystem>Console</SubSystem>
+      <GenerateDebugInformation>true</GenerateDebugInformation>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
+    <ClCompile>
+      <WarningLevel>Level3</WarningLevel>
+      <SDLCheck>true</SDLCheck>
+      <PreprocessorDefinitions>_DEBUG;_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <ConformanceMode>true</ConformanceMode>
+      <LanguageStandard>stdcpp20</LanguageStandard>
+      <AdditionalIncludeDirectories>$(ProjectDir);$(ProjectDir)Core;$(ProjectDir)ECS;$(ProjectDir)Scene;$(ProjectDir)Renderer;$(ProjectDir)vendor;$(ProjectDir)vendor/imgui;$(ProjectDir)vendor/imgui/backends;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+    <Link>
+      <SubSystem>Console</SubSystem>
+      <GenerateDebugInformation>true</GenerateDebugInformation>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+    <ClCompile>
+      <WarningLevel>Level3</WarningLevel>
+      <FunctionLevelLinking>true</FunctionLevelLinking>
+      <IntrinsicFunctions>true</IntrinsicFunctions>
+      <SDLCheck>true</SDLCheck>
+      <PreprocessorDefinitions>NDEBUG;_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <ConformanceMode>true</ConformanceMode>
+      <LanguageStandard>stdcpp20</LanguageStandard>
+      <AdditionalIncludeDirectories>$(ProjectDir);$(ProjectDir)Core;$(ProjectDir)ECS;$(ProjectDir)Scene;$(ProjectDir)Renderer;$(ProjectDir)vendor;$(ProjectDir)vendor/imgui;$(ProjectDir)vendor/imgui/backends;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+    <Link>
+      <SubSystem>Console</SubSystem>
+      <GenerateDebugInformation>true</GenerateDebugInformation>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClCompile Include="Application.cpp" />
+    <ClCompile Include="Assets\TiledImporter.cpp" />
+    <ClCompile Include="Editor\EditorWidgets.cpp" />
+    <ClCompile Include="Editor\GameExporter.cpp" />
+    <ClCompile Include="Core\Log.cpp" />
+    <ClCompile Include="Editor\ConsolePanel.cpp" />
+    <ClCompile Include="Editor\Gizmo.cpp" />
+    <ClCompile Include="Editor\TilePalettePanel.cpp" />
+    <ClCompile Include="Renderer\TilemapRenderer.cpp" />
+    <ClCompile Include="Systems\ParticleSystem.cpp" />
+    <ClCompile Include="Assets\AssetManager.cpp" />
+    <ClCompile Include="Audio\AudioEngine.cpp" />
+    <ClCompile Include="Core\Input.cpp" />
+    <ClCompile Include="Core\Window.cpp" />
+    <ClCompile Include="ECS\ScriptRegistry.cpp" />
+    <ClCompile Include="main.cpp" />
+    <ClCompile Include="Physics\PhysicsWorld.cpp" />
+    <ClCompile Include="Renderer\DebugDraw.cpp" />
+    <ClCompile Include="Renderer\Font.cpp" />
+    <ClCompile Include="Renderer\Renderer2D.cpp" />
+    <ClCompile Include="Renderer\SceneRenderer.cpp" />
+    <ClCompile Include="Renderer\ScreenCapture.cpp" />
+    <ClCompile Include="Renderer\RHI\GraphicsDevice.cpp" />
+    <ClCompile Include="Renderer\RHI\GLDevice.cpp" />
+    <ClCompile Include="Renderer\RHI\VulkanDevice.cpp" />
+    <ClCompile Include="Scene\Scene.cpp" />
+    <ClCompile Include="Scene\SceneManager.cpp" />
+    <ClCompile Include="Scene\GameData.cpp" />
+    <ClCompile Include="Scene\RuntimeScene.cpp" />
+    <ClCompile Include="Scene\ProjectSettings.cpp" />
+    <ClCompile Include="Scene\SceneSerializer.cpp" />
+    <ClCompile Include="Editor\EditorApp.cpp" />
+    <ClCompile Include="Editor\SceneHierarchyPanel.cpp" />
+    <ClCompile Include="Editor\EntityTemplates.cpp" />
+    <ClCompile Include="Editor\InspectorPanel.cpp" />
+    <ClCompile Include="Renderer\Framebuffer.cpp" />
+    <ClCompile Include="vendor\imgui\imgui.cpp" />
+    <ClCompile Include="vendor\imgui\imgui_draw.cpp" />
+    <ClCompile Include="vendor\imgui\imgui_tables.cpp" />
+    <ClCompile Include="vendor\imgui\imgui_widgets.cpp" />
+    <ClCompile Include="vendor\imgui\imgui_demo.cpp" />
+    <ClCompile Include="vendor\imgui\backends\imgui_impl_sdl2.cpp" />
+    <ClCompile Include="vendor\imgui\backends\imgui_impl_opengl3.cpp" />
+    <ClCompile Include="Editor\AssetPanel.cpp" />
+    <ClCompile Include="Editor\CodeEditorPanel.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="Renderer\ScreenCapture.h" />
+    <ClInclude Include="Renderer\RHI\RHITypes.h" />
+    <ClInclude Include="Renderer\RHI\GraphicsDevice.h" />
+    <ClInclude Include="Renderer\RHI\GLDevice.h" />
+    <ClInclude Include="Renderer\RHI\VulkanDevice.h" />
+    <ClInclude Include="Application.h" />
+    <ClInclude Include="Assets\TiledImporter.h" />
+    <ClInclude Include="Editor\EditorWidgets.h" />
+    <ClInclude Include="Editor\GameExporter.h" />
+    <ClInclude Include="Editor\ConsolePanel.h" />
+    <ClInclude Include="Editor\EditorHistory.h" />
+    <ClInclude Include="Editor\Gizmo.h" />
+    <ClInclude Include="Editor\ProfilerPanel.h" />
+    <ClInclude Include="Editor\TilePalettePanel.h" />
+    <ClInclude Include="Renderer\TilemapRenderer.h" />
+    <ClInclude Include="Systems\ParticleSystem.h" />
+    <ClInclude Include="Assets\AssetManager.h" />
+    <ClInclude Include="Audio\AudioEngine.h" />
+    <ClInclude Include="Core\AppConfig.h" />
+    <ClInclude Include="Core\Input.h" />
+    <ClInclude Include="Core\Log.h" />
+    <ClInclude Include="Core\Tween.h" />
+    <ClInclude Include="Core\Types.h" />
+    <ClInclude Include="Core\Window.h" />
+    <ClInclude Include="ECS\Components.h" />
+    <ClInclude Include="ECS\ScriptRegistry.h" />
+    <ClInclude Include="Engine.h" />
+    <ClInclude Include="Physics\PhysicsHelpers.h" />
+    <ClInclude Include="Physics\PhysicsWorld.h" />
+    <ClInclude Include="Renderer\DebugDraw.h" />
+    <ClInclude Include="Renderer\Font.h" />
+    <ClInclude Include="Renderer\Renderer2D.h" />
+    <ClInclude Include="Renderer\SceneRenderer.h" />
+    <ClInclude Include="Renderer\QuadMath.h" />
+    <ClInclude Include="Scene\Scene.h" />
+    <ClInclude Include="Scene\SceneManager.h" />
+    <ClInclude Include="Scene\GameData.h" />
+    <ClInclude Include="Scene\RuntimeScene.h" />
+    <ClInclude Include="Scene\ProjectSettings.h" />
+    <ClInclude Include="Scene\SceneSerializer.h" />
+    <ClInclude Include="Scripts\CoinScript.h" />
+    <ClInclude Include="Scripts\FollowCameraScript.h" />
+    <ClInclude Include="Scripts\MenuLogoScript.h" />
+    <ClInclude Include="Scripts\PlayerScript.h" />
+    <ClInclude Include="Editor\EditorApp.h" />
+    <ClInclude Include="Editor\SceneHierarchyPanel.h" />
+    <ClInclude Include="Editor\EntityTemplates.h" />
+    <ClInclude Include="Editor\InspectorPanel.h" />
+    <ClInclude Include="Renderer\Framebuffer.h" />
+    <ClInclude Include="Editor\AssetPanel.h" />
+    <ClInclude Include="Editor\CodeEditorPanel.h" />
+    <ClInclude Include="Editor\EditorTheme.h" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="level1.json" />
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <ImportGroup Label="ExtensionTargets">
+  </ImportGroup>
+</Project>

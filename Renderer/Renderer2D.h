@@ -1,0 +1,165 @@
+#pragma once
+#include <glm/glm.hpp>
+#include <string>
+#include <array>
+#include <cstdint>
+#include "Renderer/RHI/RHITypes.h"
+
+class Font;
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  Renderer2D — Batch Renderer
+//
+//  Eski immediate-mode (her sprite = 1 draw call) yerine batch mimarisi:
+//  • Tek büyük buffer'a binlerce quad yazılır — quad başına TEK instance
+//    (64 bayt, bkz. QuadInstance); köşeleri vertex shader üretir
+//  • 16'ya kadar farklı texture aynı batch'te kullanılabilir (multi-sampler)
+//  • beginScene ↔ endScene arası sprite'lar toplanır, endScene'de flush olur
+//  • Batch dolunca (MAX_QUADS veya 16 texture) otomatik flush → yeni batch
+//
+//  Draw call sayısı 10000'den birkaç taneye düşer → 10x-50x performans artışı.
+//
+//  v3.7: Sınıf artık doğrudan OpenGL çağırmaz. Batch'leme (vertex yazma, doku
+//  slot yönetimi, culling) CPU tarafında burada kalır; GPU işini aktif
+//  GraphicsDevice yapar. Aynı kod OpenGL, Metal ve Vulkan üzerinde çalışır.
+// ══════════════════════════════════════════════════════════════════════════════
+
+class Renderer2D {
+public:
+    static constexpr size_t MAX_QUADS = RHI::kMaxQuadsPerBatch;
+    static constexpr size_t MAX_TEXTURES = RHI::kMaxBatchTextures;
+
+    static void init();
+    static void shutdown();
+
+    // ── Frame / sahne yönetimi ──────────────────────────────────────────
+    static void beginScene(const glm::mat4& viewProjection);
+    static void endScene();     // Batch'i flush eder (tek draw call)
+    static void clear(float r = 0.1f, float g = 0.1f, float b = 0.15f, float a = 1.f);
+
+    // ── Çizim komutları (batch'e ekler) ─────────────────────────────────
+    static void drawQuad(const glm::vec3& position,
+        const glm::vec2& size,
+        const glm::vec4& color = { 1,1,1,1 });
+
+    // Köşe-renkli quad (gradient). 4 köşe rengi: sol-alt, sağ-alt, sağ-üst, sol-üst.
+    // Editör viewport'unun gradient arka planı bunu kullanır.
+    static void drawQuadGradient(const glm::vec3& center, const glm::vec2& size,
+        const glm::vec4& cBL, const glm::vec4& cBR,
+        const glm::vec4& cTR, const glm::vec4& cTL);
+
+    // Hızlı path — rotation yoksa doğrudan pozisyon+boyutla vertex yazar.
+    // Matris çarpımı yapmaz, ~3-4x daha hızlıdır.
+    static void drawSpriteFast(const glm::vec3& centerPos,
+        const glm::vec2& size,
+        unsigned int     textureID,
+        const glm::vec4& color = { 1,1,1,1 },
+        const glm::vec2& uvOffset = { 0,0 },
+        const glm::vec2& uvSize = { 1,1 });
+
+    // 2D dönüşlü/ölçekli sprite — matris kurmadan, tek sin/cos ile köşe hesabı.
+    // signedSize ölçeği içerir; negatif bileşen aynalar (matris yoluyla aynı).
+    // Yalnız Z dönüşü olan her sprite için drawSprite(mat4) yerine bu kullanılır.
+    static void drawSpriteRotated(const glm::vec3& center,
+        const glm::vec2& signedSize,
+        float            rotationRad,
+        unsigned int     textureID,
+        const glm::vec4& color = { 1,1,1,1 },
+        const glm::vec2& uvOffset = { 0,0 },
+        const glm::vec2& uvSize = { 1,1 });
+
+    // Tam transform matrisi ile sprite (X/Y eğimi dahil genel durum)
+    static void drawSprite(const glm::mat4& transform,
+        unsigned int     textureID,
+        const glm::vec4& color = { 1,1,1,1 },
+        const glm::vec2& uvOffset = { 0,0 },
+        const glm::vec2& uvSize = { 1,1 });
+
+    // ── Text ────────────────────────────────────────────────────────────
+    static void drawText(const Font& font,
+        const std::string& text,
+        const glm::vec2& position,
+        const glm::vec4& color = { 1,1,1,1 },
+        float scale = 1.f);
+
+    static void drawTextScreen(const Font& font,
+        const std::string& text,
+        const glm::vec2& screenPos,
+        const glm::vec4& color = { 1,1,1,1 },
+        float scale = 1.f,
+        float screenW = 1280.f,
+        float screenH = 720.f);
+
+    // ── Texture yükleme ─────────────────────────────────────────────────
+    static unsigned int loadTexture(const std::string& path);
+
+    // Ham piksel verisinden doku oluşturur (Font atlası, prosedürel dokular).
+    static unsigned int createTexture(const void* pixels, int width, int height,
+                                      int channels,
+                                      TextureFilter filter = TextureFilter::LinearMipmap);
+    static void         destroyTexture(unsigned int textureID);
+
+    // Geçerli sahne VP'sinden hesaplanan görünür dünya dikdörtgenine göre
+    // eksen hizalı bir quad görünür mü? Parçacık gibi yüksek adetli çağıranlar
+    // batch'e vertex yazmadan önce ucuz bir CPU culling yapabilir.
+    static bool isQuadVisible(const glm::vec2& center, const glm::vec2& size);
+
+    // beginScene'de ters VP'den hesaplanan görünür dünya dikdörtgeni
+    // { minX, minY, maxX, maxY }. VP dejenereyse false döner (culling yapılmamalı).
+    static bool getViewBounds(glm::vec4& out);
+
+    // ── İstatistikler ────────────────────────────────────────────────────
+    struct Stats {
+        unsigned int drawCalls = 0;
+        unsigned int quadCount = 0;
+        // Batch'in neden bölündüğü: quad kapasitesi mi, 16 doku yuvası mı?
+        // (endScene / ekran metni gibi açık flush'lar sayılmaz.)
+        unsigned int flushQuadFull    = 0;
+        unsigned int flushTextureFull = 0;
+        // SceneRenderer::render'da geçen CPU süresi (culling + vertex üretimi
+        // + GPU'ya gönderim). Bir karede birden çok sahne çizimi toplanır.
+        float        sceneCpuMs = 0.f;
+    };
+    static Stats getStats();
+    static void  resetStats();
+    static void  addSceneCpuTime(float ms) { s_stats.sceneCpuMs += ms; }
+
+    // Editör/araçlar: slot-0 beyaz doku (dokusuz renkli quad çizimi için)
+    static unsigned int getWhiteTextureID() { return s_whiteTexture; }
+
+    // Renderer başlatıldı mı? (Headless testler cihazsız çalışır.)
+    static bool isInitialized() { return s_initialized; }
+
+private:
+    static void startBatch();
+    static void flushBatch();
+    static int  getTextureSlot(unsigned int textureID); // -1 dönerse batch dolu
+    // Bir quad için yer ayırır: gerekirse flush eder, doku yuvasını döndürür.
+    static int  reserveQuad(unsigned int textureID);
+    // Ayrılmış yere instance yazar. Düz renkli quad'da dört köşe aynı renktir.
+    static void pushInstance(const glm::vec3& center, const glm::vec4& axes,
+                             const glm::vec2& uvOffset, const glm::vec2& uvSize,
+                             std::uint32_t colorBL, std::uint32_t colorBR,
+                             std::uint32_t colorTR, std::uint32_t colorTL,
+                             int texSlot);
+
+    static TextureHandle s_whiteTexture;
+    static bool          s_initialized;
+
+    // Batch state — instance düzeni RHI ile paylaşılır (Renderer/RHI/RHITypes.h)
+    static QuadInstance* s_instanceBuffer;  // CPU buffer, flush'ta GPU'ya yüklenir
+    static QuadInstance* s_instancePtr;     // Yazma cursor'u
+    static size_t      s_quadCount;
+
+    static std::array<TextureHandle, MAX_TEXTURES> s_textureSlots; // 0'ıncı = white
+    static size_t      s_textureSlotCount;
+    // Son istenen doku ve yuvası — art arda aynı doku (tilemap, parçacık,
+    // yazı) en yaygın durumdur; doğrusal yuva taramasını atlar.
+    static TextureHandle s_lastSlotTexture;
+    static int           s_lastSlot;
+
+    static glm::mat4 s_viewProjection;
+    static glm::vec4 s_viewBounds; // minX, minY, maxX, maxY
+    static bool      s_hasViewBounds;
+    static Stats     s_stats;
+};

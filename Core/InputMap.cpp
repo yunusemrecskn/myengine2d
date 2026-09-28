@@ -1,0 +1,307 @@
+#include "Core/InputMap.h"
+#include "Core/Log.h"
+#include "nlohmann/json.hpp"
+
+#include <fstream>
+#include <algorithm>
+
+using json = nlohmann::json;
+
+namespace {
+// Eylem sırası kullanıcıya gösterilirken kararlı olsun diye ekleme sırasını
+// da saklıyoruz (unordered_map tek başına rastgele sıra verirdi).
+std::unordered_map<std::string, std::vector<InputMap::Binding>> g_actions;
+std::vector<std::string> g_order;
+
+std::vector<InputMap::Binding>& ensure(const std::string& action) {
+    auto it = g_actions.find(action);
+    if (it == g_actions.end()) {
+        g_order.push_back(action);
+        return g_actions[action];
+    }
+    return it->second;
+}
+
+const char* padButtonName(int button) {
+    switch (button) {
+    case SDL_CONTROLLER_BUTTON_A:             return "Pad A";
+    case SDL_CONTROLLER_BUTTON_B:             return "Pad B";
+    case SDL_CONTROLLER_BUTTON_X:             return "Pad X";
+    case SDL_CONTROLLER_BUTTON_Y:             return "Pad Y";
+    case SDL_CONTROLLER_BUTTON_BACK:          return "Pad Back";
+    case SDL_CONTROLLER_BUTTON_START:         return "Pad Start";
+    case SDL_CONTROLLER_BUTTON_LEFTSHOULDER:  return "Pad LB";
+    case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: return "Pad RB";
+    case SDL_CONTROLLER_BUTTON_DPAD_UP:       return "Pad Yukarı";
+    case SDL_CONTROLLER_BUTTON_DPAD_DOWN:     return "Pad Aşağı";
+    case SDL_CONTROLLER_BUTTON_DPAD_LEFT:     return "Pad Sol";
+    case SDL_CONTROLLER_BUTTON_DPAD_RIGHT:    return "Pad Sag";
+    default:                                  return "Pad ?";
+    }
+}
+
+const char* padAxisName(int axis) {
+    switch (axis) {
+    case SDL_CONTROLLER_AXIS_LEFTX:        return "Sol Cubuk X";
+    case SDL_CONTROLLER_AXIS_LEFTY:        return "Sol Cubuk Y";
+    case SDL_CONTROLLER_AXIS_RIGHTX:       return "Sag Cubuk X";
+    case SDL_CONTROLLER_AXIS_RIGHTY:       return "Sag Cubuk Y";
+    case SDL_CONTROLLER_AXIS_TRIGGERLEFT:  return "Sol Tetik";
+    case SDL_CONTROLLER_AXIS_TRIGGERRIGHT: return "Sag Tetik";
+    default:                               return "Eksen ?";
+    }
+}
+
+const char* kindKey(InputMap::Binding::Kind kind) {
+    switch (kind) {
+    case InputMap::Binding::Kind::Key:         return "key";
+    case InputMap::Binding::Kind::MouseButton: return "mouse";
+    case InputMap::Binding::Kind::PadButton:   return "pad";
+    case InputMap::Binding::Kind::PadAxis:     return "axis";
+    }
+    return "key";
+}
+
+bool parseKind(const std::string& text, InputMap::Binding::Kind& out) {
+    if (text == "key")   { out = InputMap::Binding::Kind::Key;         return true; }
+    if (text == "mouse") { out = InputMap::Binding::Kind::MouseButton; return true; }
+    if (text == "pad")   { out = InputMap::Binding::Kind::PadButton;   return true; }
+    if (text == "axis")  { out = InputMap::Binding::Kind::PadAxis;     return true; }
+    return false;
+}
+
+// Aynı kaynağı iki kez bağlamak sessiz bir hata kaynağıdır; ekleme öncesi bak.
+bool alreadyBound(const std::vector<InputMap::Binding>& list,
+                  const InputMap::Binding& candidate) {
+    for (const InputMap::Binding& b : list)
+        if (b.kind == candidate.kind && b.code == candidate.code &&
+            (b.kind != InputMap::Binding::Kind::PadAxis ||
+             b.axisDirection == candidate.axisDirection))
+            return true;
+    return false;
+}
+
+void addBinding(const std::string& action, const InputMap::Binding& binding) {
+    std::vector<InputMap::Binding>& list = ensure(action);
+    if (!alreadyBound(list, binding)) list.push_back(binding);
+}
+}  // namespace
+
+namespace InputMap {
+
+void addAction(const std::string& action) { ensure(action); }
+
+void bindKey(const std::string& action, SDL_Keycode key) {
+    Binding b; b.kind = Binding::Kind::Key; b.code = static_cast<int>(key);
+    addBinding(action, b);
+}
+
+void bindMouseButton(const std::string& action, int button) {
+    Binding b; b.kind = Binding::Kind::MouseButton; b.code = button;
+    addBinding(action, b);
+}
+
+void bindPadButton(const std::string& action, int button) {
+    Binding b; b.kind = Binding::Kind::PadButton; b.code = button;
+    addBinding(action, b);
+}
+
+void bindPadAxis(const std::string& action, int axis, float direction,
+                 float deadZone) {
+    Binding b;
+    b.kind = Binding::Kind::PadAxis;
+    b.code = axis;
+    b.axisDirection = direction >= 0.f ? 1.f : -1.f;
+    b.deadZone = deadZone;
+    addBinding(action, b);
+}
+
+void clearAction(const std::string& action) {
+    auto it = g_actions.find(action);
+    if (it != g_actions.end()) it->second.clear();
+}
+
+void eraseAction(const std::string& action) {
+    g_actions.erase(action);
+    g_order.erase(std::remove(g_order.begin(), g_order.end(), action), g_order.end());
+}
+
+void clearAll() { g_actions.clear(); g_order.clear(); }
+
+bool hasAction(const std::string& action) { return g_actions.count(action) != 0; }
+
+std::vector<std::string> actionNames() { return g_order; }
+
+const std::vector<Binding>* bindingsOf(const std::string& action) {
+    auto it = g_actions.find(action);
+    return it == g_actions.end() ? nullptr : &it->second;
+}
+
+std::string describe(const Binding& binding) {
+    switch (binding.kind) {
+    case Binding::Kind::Key: {
+        const char* name = SDL_GetKeyName(static_cast<SDL_Keycode>(binding.code));
+        return (name && *name) ? name : "Bilinmeyen tus";
+    }
+    case Binding::Kind::MouseButton:
+        switch (binding.code) {
+        case SDL_BUTTON_LEFT:   return "Fare Sol";
+        case SDL_BUTTON_RIGHT:  return "Fare Sag";
+        case SDL_BUTTON_MIDDLE: return "Fare Orta";
+        default:                return "Fare " + std::to_string(binding.code);
+        }
+    case Binding::Kind::PadButton:
+        return padButtonName(binding.code);
+    case Binding::Kind::PadAxis:
+        return std::string(padAxisName(binding.code)) +
+               (binding.axisDirection >= 0.f ? " +" : " -");
+    }
+    return "?";
+}
+
+std::string describeAction(const std::string& action) {
+    const std::vector<Binding>* list = bindingsOf(action);
+    if (!list || list->empty()) return "(bagli degil)";
+    std::string out;
+    for (const Binding& b : *list) {
+        if (!out.empty()) out += ", ";
+        out += describe(b);
+    }
+    return out;
+}
+
+void setupDefaults() {
+    // Zaten tanımlı eylemler EZİLMEZ: kullanıcı kendi haritasını kurduysa
+    // (ya da input.json yüklendiyse) burası hiçbir şeyi bozmaz.
+    auto define = [](const std::string& name, auto&& binder) {
+        if (hasAction(name)) return;
+        addAction(name);
+        binder(name);
+    };
+
+    // ── Arayüz gezinme ──────────────────────────────────────────────────
+    define("ui_left", [](const std::string& a) {
+        bindKey(a, SDLK_LEFT);  bindPadButton(a, SDL_CONTROLLER_BUTTON_DPAD_LEFT);
+        bindPadAxis(a, SDL_CONTROLLER_AXIS_LEFTX, -1.f);
+    });
+    define("ui_right", [](const std::string& a) {
+        bindKey(a, SDLK_RIGHT); bindPadButton(a, SDL_CONTROLLER_BUTTON_DPAD_RIGHT);
+        bindPadAxis(a, SDL_CONTROLLER_AXIS_LEFTX, 1.f);
+    });
+    define("ui_up", [](const std::string& a) {
+        bindKey(a, SDLK_UP);    bindPadButton(a, SDL_CONTROLLER_BUTTON_DPAD_UP);
+        bindPadAxis(a, SDL_CONTROLLER_AXIS_LEFTY, -1.f);
+    });
+    define("ui_down", [](const std::string& a) {
+        bindKey(a, SDLK_DOWN);  bindPadButton(a, SDL_CONTROLLER_BUTTON_DPAD_DOWN);
+        bindPadAxis(a, SDL_CONTROLLER_AXIS_LEFTY, 1.f);
+    });
+    define("ui_accept", [](const std::string& a) {
+        bindKey(a, SDLK_RETURN); bindKey(a, SDLK_SPACE);
+        bindPadButton(a, SDL_CONTROLLER_BUTTON_A);
+    });
+    define("ui_cancel", [](const std::string& a) {
+        bindKey(a, SDLK_ESCAPE); bindPadButton(a, SDL_CONTROLLER_BUTTON_B);
+    });
+
+    // ── Oyun ────────────────────────────────────────────────────────────
+    define("move_left", [](const std::string& a) {
+        bindKey(a, SDLK_a); bindKey(a, SDLK_LEFT);
+        bindPadButton(a, SDL_CONTROLLER_BUTTON_DPAD_LEFT);
+        bindPadAxis(a, SDL_CONTROLLER_AXIS_LEFTX, -1.f);
+    });
+    define("move_right", [](const std::string& a) {
+        bindKey(a, SDLK_d); bindKey(a, SDLK_RIGHT);
+        bindPadButton(a, SDL_CONTROLLER_BUTTON_DPAD_RIGHT);
+        bindPadAxis(a, SDL_CONTROLLER_AXIS_LEFTX, 1.f);
+    });
+    define("move_up", [](const std::string& a) {
+        bindKey(a, SDLK_w); bindKey(a, SDLK_UP);
+        bindPadAxis(a, SDL_CONTROLLER_AXIS_LEFTY, -1.f);
+    });
+    define("move_down", [](const std::string& a) {
+        bindKey(a, SDLK_s); bindKey(a, SDLK_DOWN);
+        bindPadAxis(a, SDL_CONTROLLER_AXIS_LEFTY, 1.f);
+    });
+    define("jump", [](const std::string& a) {
+        bindKey(a, SDLK_SPACE); bindKey(a, SDLK_w);
+        bindPadButton(a, SDL_CONTROLLER_BUTTON_A);
+    });
+    define("fire", [](const std::string& a) {
+        bindKey(a, SDLK_j); bindMouseButton(a, SDL_BUTTON_LEFT);
+        bindPadAxis(a, SDL_CONTROLLER_AXIS_TRIGGERRIGHT, 1.f, 0.5f);
+    });
+    define("pause", [](const std::string& a) {
+        bindKey(a, SDLK_ESCAPE); bindPadButton(a, SDL_CONTROLLER_BUTTON_START);
+    });
+}
+
+bool save(const std::string& path) {
+    json out = json::object();
+    json actions = json::object();
+    for (const std::string& name : g_order) {
+        auto it = g_actions.find(name);
+        if (it == g_actions.end()) continue;
+        json list = json::array();
+        for (const Binding& b : it->second) {
+            json entry;
+            entry["type"] = kindKey(b.kind);
+            entry["code"] = b.code;
+            if (b.kind == Binding::Kind::Key)
+                entry["name"] = SDL_GetKeyName(static_cast<SDL_Keycode>(b.code));
+            if (b.kind == Binding::Kind::PadAxis) {
+                entry["direction"] = b.axisDirection;
+                entry["deadZone"]  = b.deadZone;
+            }
+            list.push_back(entry);
+        }
+        actions[name] = list;
+    }
+    out["version"] = 1;
+    out["actions"] = actions;
+
+    std::ofstream file(path);
+    if (!file) {
+        LOG_ERROR("Girdi haritası yazılamadı: " << path);
+        return false;
+    }
+    file << out.dump(2) << '\n';
+    LOG_INFO("Girdi haritası kaydedildi: " << path);
+    return true;
+}
+
+bool load(const std::string& path) {
+    std::ifstream file(path);
+    if (!file) return false;   // dosya yoksa sessizce varsayılanlarda kal
+
+    json in;
+    try { file >> in; }
+    catch (const std::exception& ex) {
+        LOG_ERROR("Girdi haritası okunamadı (" << path << "): " << ex.what());
+        return false;
+    }
+    if (!in.is_object() || !in.contains("actions") || !in["actions"].is_object()) {
+        LOG_ERROR("Girdi haritası biçimi geçersiz: " << path);
+        return false;
+    }
+
+    clearAll();
+    for (auto& [name, list] : in["actions"].items()) {
+        addAction(name);
+        if (!list.is_array()) continue;
+        for (const json& entry : list) {
+            if (!entry.is_object()) continue;
+            Binding b;
+            if (!parseKind(entry.value("type", std::string{"key"}), b.kind)) continue;
+            b.code = entry.value("code", 0);
+            b.axisDirection = entry.value("direction", 1.f) >= 0.f ? 1.f : -1.f;
+            b.deadZone = entry.value("deadZone", 0.35f);
+            addBinding(name, b);
+        }
+    }
+    LOG_INFO("Girdi haritası yüklendi: " << path
+             << " (" << g_order.size() << " eylem)");
+    return true;
+}
+
+}  // namespace InputMap

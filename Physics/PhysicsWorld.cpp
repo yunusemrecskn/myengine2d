@@ -1,0 +1,332 @@
+#include "Physics/PhysicsWorld.h"
+#include "Scene/Scene.h"
+#include "ECS/Components.h"
+#include "Core/Types.h"
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <utility>
+#include <vector>
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  Box2D v3 notları:
+//  - Tüm "Id" tipleri by-value geçilir (b2WorldId, b2BodyId, b2ShapeId).
+//  - userData için b2BodyDef::userData (void*) kullanılır; entity'i pointer gibi kaydediyoruz.
+//  - Contact listener yok: her step sonrası b2World_GetContactEvents() ile olayları çekeriz.
+// ══════════════════════════════════════════════════════════════════════════════
+
+// Entity -> void* (userData) - handle'ı 64-bit pointer slot'una sığdır
+static inline void* entityToUserData(entt::entity e) {
+    return reinterpret_cast<void*>(static_cast<std::uintptr_t>(e));
+}
+static inline entt::entity userDataToEntity(void* ud) {
+    return static_cast<entt::entity>(reinterpret_cast<std::uintptr_t>(ud));
+}
+
+// ──────────────────────────────────────────────────────────────────────────────
+PhysicsWorld::PhysicsWorld() {
+    b2WorldDef def = b2DefaultWorldDef();
+    def.gravity = { 0.f, -9.81f };
+    // NOT: workerCount > 1 için enqueueTask/finishTask callbacks gerekir
+    // (thread pool implementasyonu). Tek-thread de yeterince hızlı bu demo için.
+    m_worldId = b2CreateWorld(&def);
+    LOG_INFO("PhysicsWorld (Box2D v3) created.");
+}
+
+PhysicsWorld::~PhysicsWorld() {
+    // Heap'te tuttuğumuz b2BodyId/b2ShapeId handle'larını temizle
+    if (m_scene) {
+        auto& reg = m_scene->getRegistry();
+        reg.view<RigidBodyComponent>().each([](auto& rb) {
+            if (rb.runtimeBody) {
+                delete static_cast<b2BodyId*>(rb.runtimeBody);
+                rb.runtimeBody = nullptr;
+            }
+            });
+        reg.view<BoxColliderComponent>().each([](auto& col) {
+            if (col.runtimeFixture) {
+                delete static_cast<b2ShapeId*>(col.runtimeFixture);
+                col.runtimeFixture = nullptr;
+            }
+            });
+        reg.view<CircleColliderComponent>().each([](auto& col) {
+            if (col.runtimeFixture) {
+                delete static_cast<b2ShapeId*>(col.runtimeFixture);
+                col.runtimeFixture = nullptr;
+            }
+            });
+    }
+
+    if (B2_IS_NON_NULL(m_worldId)) {
+        b2DestroyWorld(m_worldId);
+        m_worldId = b2_nullWorldId;
+    }
+    LOG_INFO("PhysicsWorld destroyed.");
+}
+
+void PhysicsWorld::setGravity(const glm::vec2& g) {
+    // g piksel/s² biriminde → metre/s² çevir
+    b2World_SetGravity(m_worldId, { g.x / PIXELS_PER_METER, g.y / PIXELS_PER_METER });
+}
+
+// ──────────────────────────────────────────────────────────────────────────────
+void PhysicsWorld::bindScene(Scene* scene) {
+    if (!scene) {
+        LOG_WARN("PhysicsWorld::bindScene null scene ignored.");
+        return;
+    }
+    m_scene = scene;
+
+    auto& reg = scene->getRegistry();
+    auto view = reg.view<TransformComponent, RigidBodyComponent>();
+    for (auto e : view) {
+        createBodyForEntity(e);
+    }
+
+    LOG_INFO("PhysicsWorld bound to scene: " << scene->getName());
+}
+
+// ──────────────────────────────────────────────────────────────────────────────
+void PhysicsWorld::createBodyForEntity(entt::entity e) {
+    if (!m_scene || !B2_IS_NON_NULL(m_worldId)) return;
+    auto& reg = m_scene->getRegistry();
+    if (!reg.valid(e) ||
+        !reg.all_of<TransformComponent, RigidBodyComponent>(e)) return;
+    auto& t = reg.get<TransformComponent>(e);
+    auto& rb = reg.get<RigidBodyComponent>(e);
+
+    // Inspector veya spawn kodu aynı entity için tekrar çağırabilir. Geçerli
+    // gövde zaten varsa ikinci bir Box2D gövdesi üretme.
+    if (rb.runtimeBody) {
+        auto* existing = static_cast<b2BodyId*>(rb.runtimeBody);
+        if (b2Body_IsValid(*existing)) return;
+        delete existing;
+        rb.runtimeBody = nullptr;
+        if (auto* col = reg.try_get<BoxColliderComponent>(e)) {
+            delete static_cast<b2ShapeId*>(col->runtimeFixture);
+            col->runtimeFixture = nullptr;
+        }
+        if (auto* col = reg.try_get<CircleColliderComponent>(e)) {
+            delete static_cast<b2ShapeId*>(col->runtimeFixture);
+            col->runtimeFixture = nullptr;
+        }
+    }
+
+    // Body tanımı
+    b2BodyDef bd = b2DefaultBodyDef();
+    switch (rb.type) {
+    case RigidBodyComponent::BodyType::Static:    bd.type = b2_staticBody;    break;
+    case RigidBodyComponent::BodyType::Dynamic:   bd.type = b2_dynamicBody;   break;
+    case RigidBodyComponent::BodyType::Kinematic: bd.type = b2_kinematicBody; break;
+    }
+    bd.position = toMetersVec(glm::vec2{ t.position.x, t.position.y });
+    bd.rotation = b2MakeRot(glm::radians(t.rotation.z));
+    bd.fixedRotation = rb.fixedRotation;
+    bd.gravityScale = rb.gravityScale;
+    bd.linearDamping = rb.linearDamping;
+    bd.angularDamping = rb.angularDamping;
+    bd.isBullet = rb.bullet;
+    bd.userData = entityToUserData(e);
+
+    b2BodyId body = b2CreateBody(m_worldId, &bd);
+    if (!b2Body_IsValid(body)) {
+        LOG_ERROR("Box2D body could not be created for entity "
+                  << static_cast<std::uint32_t>(e));
+        return;
+    }
+    rb.runtimeBody = new b2BodyId(body);
+
+    const float scaleX = std::max(std::abs(t.scale.x), 0.0001f);
+    const float scaleY = std::max(std::abs(t.scale.y), 0.0001f);
+
+    // Box collider
+    if (reg.all_of<BoxColliderComponent>(e)) {
+        auto& col = reg.get<BoxColliderComponent>(e);
+
+        b2ShapeDef sd = b2DefaultShapeDef();
+        sd.density = std::max(0.f, col.density);
+        sd.material.friction = std::max(0.f, col.friction);
+        sd.material.restitution = std::clamp(col.restitution, 0.f, 1.f);
+        // Contact event'lerini HER ZAMAN aç: çarpışma callback'lerinin
+        // enablePhysics'ten önce mi sonra mı kaydedildiği fark etmez (sıra
+        // tuzağı yok). step() zaten handler yoksa erken çıkar — boşa iş olmaz.
+        sd.enableContactEvents = true;
+        sd.enableSensorEvents = true;
+        sd.isSensor = col.isSensor;
+        // Çarpışma katmanları: iki şekil ancak KARŞILIKLI olarak birbirinin
+        // maskesindeyse temas eder (bkz. CollisionLayer).
+        sd.filter.categoryBits = col.categoryBits;
+        sd.filter.maskBits     = col.maskBits;
+
+        const float hx = std::max(std::abs(col.size.x) * scaleX * 0.5f /
+                                  PIXELS_PER_METER, 0.0001f);
+        const float hy = std::max(std::abs(col.size.y) * scaleY * 0.5f /
+                                  PIXELS_PER_METER, 0.0001f);
+        const b2Vec2 center = { col.offset.x * scaleX / PIXELS_PER_METER,
+                                col.offset.y * scaleY / PIXELS_PER_METER };
+        b2Polygon box = b2MakeOffsetBox(hx, hy, center, b2Rot_identity);
+
+        b2ShapeId shape = b2CreatePolygonShape(body, &sd, &box);
+        col.runtimeFixture = new b2ShapeId(shape);
+    }
+
+    // Circle collider
+    if (reg.all_of<CircleColliderComponent>(e)) {
+        auto& col = reg.get<CircleColliderComponent>(e);
+
+        b2ShapeDef sd = b2DefaultShapeDef();
+        sd.density = std::max(0.f, col.density);
+        sd.material.friction = std::max(0.f, col.friction);
+        sd.material.restitution = std::clamp(col.restitution, 0.f, 1.f);
+        sd.enableContactEvents = true;   // her zaman aç (box ile aynı gerekçe)
+        sd.enableSensorEvents = true;
+        sd.isSensor = col.isSensor;
+        sd.filter.categoryBits = col.categoryBits;
+        sd.filter.maskBits     = col.maskBits;
+
+        b2Circle circle;
+        circle.center = { col.offset.x * scaleX / PIXELS_PER_METER,
+                          col.offset.y * scaleY / PIXELS_PER_METER };
+        circle.radius = std::max(std::abs(col.radius) * std::max(scaleX, scaleY) /
+                                 PIXELS_PER_METER, 0.0001f);
+
+        b2ShapeId shape = b2CreateCircleShape(body, &sd, &circle);
+        col.runtimeFixture = new b2ShapeId(shape);
+    }
+}
+
+// ──────────────────────────────────────────────────────────────────────────────
+void PhysicsWorld::step(float dt) {
+    if (!m_scene) return;
+
+    // "Spiral of death" koruması
+    if (!std::isfinite(dt) || dt <= 0.f) return;
+    dt = std::min(dt, 0.1f);
+
+    m_accumulator += dt;
+    int stepCount = 0;
+    while (m_accumulator >= FIXED_TIMESTEP && stepCount < MAX_STEPS_PER_FRAME) {
+        b2World_Step(m_worldId, FIXED_TIMESTEP, SUB_STEP_COUNT);
+        // Box2D event dizileri yalnız son step'e aittir. Her sabit adımın
+        // hemen ardından okumazsak düşük FPS'te begin/end olayları kaybolur.
+        processCollisionEvents();
+        m_accumulator -= FIXED_TIMESTEP;
+        stepCount++;
+    }
+    if (m_accumulator >= FIXED_TIMESTEP) {
+        m_accumulator = 0.f;
+    }
+
+    // Box2D → ECS transform sync
+    // Optimizasyonlar:
+    //   1. Static body'leri atla (zaten hareket etmiyor, her zaman atlandı)
+    //   2. Sleeping body'leri atla — Box2D kendi otomatik uyku sistemi var
+    //      Uyuyan cisimler için hem simülasyon hem sync gereksiz iş yaratır
+    //   3. Transform'u sadece gerçekten değişmişse yaz (çok küçük optimizasyon
+    //      ama 1000+ entity'de cache-friendly)
+    auto& reg = m_scene->getRegistry();
+    auto view = reg.view<TransformComponent, RigidBodyComponent>();
+    for (auto e : view) {
+        auto& rb = view.get<RigidBodyComponent>(e);
+        if (rb.type == RigidBodyComponent::BodyType::Static) continue;
+        if (!rb.runtimeBody) continue;
+
+        b2BodyId body = *static_cast<b2BodyId*>(rb.runtimeBody);
+        if (!b2Body_IsValid(body)) continue;
+
+        // Sleeping body — simüle edilmiyor, pozisyon değişmiyor, sync'e gerek yok
+        if (!b2Body_IsAwake(body)) continue;
+
+        auto& t = view.get<TransformComponent>(e);
+        b2Vec2 pos = b2Body_GetPosition(body);
+        t.position.x = toPixels(pos.x);
+        t.position.y = toPixels(pos.y);
+        if (!rb.fixedRotation) {
+            b2Rot rot = b2Body_GetRotation(body);
+            t.rotation.z = glm::degrees(b2Rot_GetAngle(rot));
+        }
+    }
+}
+
+// ──────────────────────────────────────────────────────────────────────────────
+void PhysicsWorld::processCollisionEvents() {
+    // Handler yoksa event queue'yu okumaya bile girme — büyük sahnelerde
+    // b2World_GetContactEvents pahalı bir kopya yapıyor
+    if (!m_onBegin && !m_onEnd) return;
+
+    std::vector<CollisionInfo> begins;
+    std::vector<CollisionInfo> ends;
+
+    auto appendPair = [](std::vector<CollisionInfo>& destination,
+                         b2ShapeId shapeA, b2ShapeId shapeB) {
+        if (!b2Shape_IsValid(shapeA) || !b2Shape_IsValid(shapeB)) return;
+        const b2BodyId bodyA = b2Shape_GetBody(shapeA);
+        const b2BodyId bodyB = b2Shape_GetBody(shapeB);
+        if (!b2Body_IsValid(bodyA) || !b2Body_IsValid(bodyB)) return;
+        destination.push_back({
+            userDataToEntity(b2Body_GetUserData(bodyA)),
+            userDataToEntity(b2Body_GetUserData(bodyB))
+        });
+    };
+
+    const b2ContactEvents contacts = b2World_GetContactEvents(m_worldId);
+    if (m_onBegin) {
+        begins.reserve(static_cast<std::size_t>(contacts.beginCount));
+        for (int i = 0; i < contacts.beginCount; ++i)
+            appendPair(begins, contacts.beginEvents[i].shapeIdA,
+                       contacts.beginEvents[i].shapeIdB);
+    }
+    if (m_onEnd) {
+        ends.reserve(static_cast<std::size_t>(contacts.endCount));
+        for (int i = 0; i < contacts.endCount; ++i)
+            appendPair(ends, contacts.endEvents[i].shapeIdA,
+                       contacts.endEvents[i].shapeIdB);
+    }
+
+    // Sensor'lar contact event üretmez; ayrı event akışını birleştiriyoruz.
+    const b2SensorEvents sensors = b2World_GetSensorEvents(m_worldId);
+    if (m_onBegin) {
+        begins.reserve(begins.size() + static_cast<std::size_t>(sensors.beginCount));
+        for (int i = 0; i < sensors.beginCount; ++i)
+            appendPair(begins, sensors.beginEvents[i].sensorShapeId,
+                       sensors.beginEvents[i].visitorShapeId);
+    }
+    if (m_onEnd) {
+        ends.reserve(ends.size() + static_cast<std::size_t>(sensors.endCount));
+        for (int i = 0; i < sensors.endCount; ++i)
+            appendPair(ends, sensors.endEvents[i].sensorShapeId,
+                       sensors.endEvents[i].visitorShapeId);
+    }
+
+    // Önce Box2D'nin geçici event dizilerinden kopyaladık; callback artık
+    // entity/body silse bile diziyi iterasyon sırasında geçersiz kılmaz.
+    if (m_onBegin) for (const CollisionInfo& info : begins) m_onBegin(info);
+    if (m_onEnd) for (const CollisionInfo& info : ends) m_onEnd(info);
+}
+
+// ── Tekil gövde yıkımı ───────────────────────────────────────────────────
+// Box2D v3'te b2DestroyBody, gövdeye bağlı shape'leri de yok eder; bizim
+// görevimiz heap'te tuttuğumuz Id handle'larını serbest bırakıp component
+// işaretçilerini sıfırlamak. (Bkz: Bitirme I'de tespit edilen coin bug'ı.)
+void PhysicsWorld::destroyBody(entt::entity e) {
+    if (!m_scene) return;
+    auto& reg = m_scene->getRegistry();
+
+    if (auto* rb = reg.try_get<RigidBodyComponent>(e)) {
+        if (rb->runtimeBody) {
+            b2BodyId* id = static_cast<b2BodyId*>(rb->runtimeBody);
+            if (b2Body_IsValid(*id))
+                b2DestroyBody(*id);
+            delete id;
+            rb->runtimeBody = nullptr;
+        }
+    }
+    if (auto* bc = reg.try_get<BoxColliderComponent>(e)) {
+        delete static_cast<b2ShapeId*>(bc->runtimeFixture);
+        bc->runtimeFixture = nullptr;
+    }
+    if (auto* cc = reg.try_get<CircleColliderComponent>(e)) {
+        delete static_cast<b2ShapeId*>(cc->runtimeFixture);
+        cc->runtimeFixture = nullptr;
+    }
+}

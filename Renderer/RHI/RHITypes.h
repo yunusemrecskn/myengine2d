@@ -1,0 +1,123 @@
+#pragma once
+#include <glm/glm.hpp>
+#include <cstddef>
+#include <cstdint>
+#include <string>
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  RHITypes — Backend'den bağımsız render tipleri
+//
+//  Motor kodu (Renderer2D, Font, AssetManager, Editor) artık doğrudan OpenGL
+//  çağırmaz; buradaki tipler + GraphicsDevice arayüzü üzerinden konuşur.
+//  Böylece aynı 2D batch mimarisi OpenGL / Metal / Vulkan üzerinde çalışır.
+// ══════════════════════════════════════════════════════════════════════════════
+
+enum class RenderBackend {
+    OpenGL,
+    Metal,
+    Vulkan,
+};
+
+// Doku tanıtıcısı. Motorun geri kalanı bunu opak bir sayı olarak taşır.
+// OpenGL backend'inde bu doğrudan GL texture name'idir; Metal/Vulkan
+// backend'lerinde device içindeki tabloya işaret eden sentetik bir ID'dir.
+// 0 daima "doku yok" anlamına gelir.
+using TextureHandle = unsigned int;
+inline constexpr TextureHandle kInvalidTexture = 0;
+
+// Dear ImGui'nin doku kimliği (ImTextureID = ImU64). RHI başlıklarının imgui.h
+// içermemesi için burada eşdeğer tipi kullanıyoruz.
+using ImGuiTextureID = unsigned long long;
+
+// Render hedefi (offscreen). 0 = pencerenin backbuffer'ı.
+using RenderTargetHandle = unsigned int;
+inline constexpr RenderTargetHandle kDefaultRenderTarget = 0;
+
+// Doku örnekleme modu — pixel-art için Nearest, UI/foto için Linear.
+enum class TextureFilter {
+    Nearest,
+    Linear,
+    LinearMipmap,   // min: mipmap linear, mag: nearest (sprite atlasları için)
+};
+
+struct TextureDesc {
+    const void*   pixels   = nullptr;   // RGBA8 veya `channels` kanallı ham veri
+    int           width    = 0;
+    int           height   = 0;
+    int           channels = 4;         // 1,2,3,4 — backend RGBA8'e genişletir
+    TextureFilter filter   = TextureFilter::LinearMipmap;
+    bool          generateMipmaps = true;
+    std::string   debugName;
+};
+
+// ── Batch renderer'ın instance düzeni ──────────────────────────────────────
+// Quad başına TEK bir instance yazılır (eskiden 4 × 40 baytlık vertex =
+// 160 bayt; şimdi 64 bayt). Köşeleri vertex shader üretir:
+//
+//   vid ∈ {0,1,2,3} = BL, BR, TR, TL       (index buffer: 0,1,2, 2,3,0)
+//   local(vid)      = (-.5,-.5) (+.5,-.5) (+.5,+.5) (-.5,+.5)
+//   konum           = center.xy + axes.xy · local.x + axes.zw · local.y,  z = center.z
+//   uv              = uvRect.xy + uvRect.zw · (local + 0.5)
+//   renk            = colors[vid]  (RGBA8 normalize → 0..1)
+//
+// axes 2×2 afin matristir: ölçek, Z dönüşü, aynalama (negatif boyut), çizgi
+// ve X/Y eğiminin ortografik izdüşümü tek biçimde ifade edilir. Dört köşe
+// rengi gradient quad'ları karşılar; düz renkli quad'da dördü aynıdır.
+struct QuadInstance {
+    glm::vec3     center;     //  0  dünya merkezi (z = çizim z'si)
+    float         texIndex;   // 12  batch doku yuvası 0..15
+    glm::vec4     axes;       // 16  xy = yerel X ekseni·genişlik, zw = yerel Y ekseni·yükseklik
+    glm::vec4     uvRect;     // 32  xy = uvOffset, zw = uvSize (negatif = flip)
+    std::uint32_t colors[4];  // 48  RGBA8 (R en düşük bayt), köşe sırası BL, BR, TR, TL
+};
+
+// Metal (MSL), Vulkan (SPIR-V) ve GL vertex attribute tanımları bu yerleşimi
+// ELLE tekrarlar. GLM hizalaması değişirse burada patlasın, ekranda değil.
+static_assert(sizeof(QuadInstance) == 64, "QuadInstance duzeni shader'larla uyusmuyor");
+static_assert(offsetof(QuadInstance, center)   == 0,  "QuadInstance.center offset degisti");
+static_assert(offsetof(QuadInstance, texIndex) == 12, "QuadInstance.texIndex offset degisti");
+static_assert(offsetof(QuadInstance, axes)     == 16, "QuadInstance.axes offset degisti");
+static_assert(offsetof(QuadInstance, uvRect)   == 32, "QuadInstance.uvRect offset degisti");
+static_assert(offsetof(QuadInstance, colors)   == 48, "QuadInstance.colors offset degisti");
+
+// 0..1 float rengi RGBA8'e paketler (kırpma + en yakına yuvarlama). Bellekte
+// bayt sırası R, G, B, A olur: GL_UNSIGNED_BYTE×4 normalized,
+// VK_FORMAT_R8G8B8A8_UNORM ve MTLVertexFormatUChar4Normalized ile birebir.
+inline std::uint32_t packRGBA8(const glm::vec4& c) {
+    auto u8 = [](float v) -> std::uint32_t {
+        if (!(v > 0.f)) return 0u;                         // negatif ve NaN → 0
+        if (v >= 1.f)   return 255u;
+        return static_cast<std::uint32_t>(v * 255.f + 0.5f);
+    };
+    return u8(c.r) | (u8(c.g) << 8) | (u8(c.b) << 16) | (u8(c.a) << 24);
+}
+
+// Tek bir draw call'a karşılık gelen batch tanımı.
+struct BatchDrawDesc {
+    const QuadInstance*  instances   = nullptr;
+    size_t               quadCount   = 0;     // instance sayısı (<= kMaxQuadsPerBatch)
+    const TextureHandle* textures    = nullptr;
+    size_t               textureCount = 0;    // <= RHI::kMaxBatchTextures
+    glm::mat4            viewProjection{1.f};
+};
+
+namespace RHI {
+// Batch başına bağlanabilecek doku sayısı. Shader'lar bu sabite göre yazılır;
+// değiştirilirse üç backend'in shader'ı da güncellenmelidir.
+inline constexpr size_t kMaxBatchTextures = 16;
+
+// Bir batch'e sığan azami quad (instance) sayısı. Renderer2D bu sınıra
+// ulaşınca otomatik flush eder.
+inline constexpr size_t kMaxQuadsPerBatch = 10000;
+inline constexpr size_t kMaxInstanceBytesPerBatch = kMaxQuadsPerBatch * sizeof(QuadInstance);
+// Tek quad'ın index deseni (instanced çizimde bütün batch'ler paylaşır).
+inline constexpr std::uint32_t kQuadIndices[6] = { 0, 1, 2, 2, 3, 0 };
+
+const char*   backendName(RenderBackend backend);
+// "opengl" / "gl" / "metal" / "vulkan" (büyük-küçük harf duyarsız).
+bool          parseBackend(const std::string& text, RenderBackend& out);
+// Bu platformda derlenmiş ve kullanılabilir mi?
+bool          isBackendAvailable(RenderBackend backend);
+// Platformun tercih ettiği backend (macOS → Metal, diğerleri → OpenGL).
+RenderBackend defaultBackend();
+}  // namespace RHI

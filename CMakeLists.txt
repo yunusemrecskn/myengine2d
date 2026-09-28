@@ -1,0 +1,465 @@
+cmake_minimum_required(VERSION 3.20)
+
+# Windows: bağımlılıklar (SDL2, GLEW, GLM, Box2D) vcpkg.json'dan kurulur. Araç
+# zinciri verilmediyse bilinen yerlerde aranır; MyEngine.bat ilk çalıştırmada
+# sabit sürümlü vcpkg'yi %LOCALAPPDATA%\MyEngine\vcpkg altına kurar.
+# (project() çağrısından ÖNCE olmalı.)
+if(CMAKE_HOST_WIN32 AND NOT DEFINED CMAKE_TOOLCHAIN_FILE)
+    foreach(_myengine_vcpkg_root IN ITEMS
+            "$ENV{MYENGINE_VCPKG_ROOT}" "$ENV{LOCALAPPDATA}/MyEngine/vcpkg" "$ENV{VCPKG_ROOT}")
+        if(_myengine_vcpkg_root AND
+           EXISTS "${_myengine_vcpkg_root}/scripts/buildsystems/vcpkg.cmake")
+            file(TO_CMAKE_PATH "${_myengine_vcpkg_root}/scripts/buildsystems/vcpkg.cmake"
+                 _myengine_vcpkg_toolchain)
+            set(CMAKE_TOOLCHAIN_FILE "${_myengine_vcpkg_toolchain}" CACHE FILEPATH
+                "vcpkg araç zinciri")
+            break()
+        endif()
+    endforeach()
+endif()
+
+project(MyEngine2D VERSION 3.10.0 LANGUAGES CXX C)
+
+if(MSVC)
+    # Kaynaklar UTF-8'dir: /utf-8 olmadan Türkçe arayüz metinleri (ş, ğ, İ...)
+    # sistemin kod sayfasıyla okunur ve bozulur. /MP proje içinde paralel derler.
+    add_compile_options(/utf-8 /MP)
+endif()
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+if(APPLE AND NOT CMAKE_OSX_DEPLOYMENT_TARGET)
+    # Sistem/Homebrew bağımlılıkları genellikle makinenin güncel macOS
+    # sürümü için derlenir. Eski bir hedefi zorlamak yanıltıcı bir bundle ve
+    # linker uyarıları üretir. Dağıtım CI'ı isterse bunu açıkça override eder.
+    execute_process(
+        COMMAND /usr/bin/sw_vers -productVersion
+        OUTPUT_VARIABLE MYENGINE_HOST_MACOS_VERSION
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+        ERROR_QUIET)
+    string(REGEX MATCH "^[0-9]+\\.[0-9]+"
+           MYENGINE_HOST_MACOS_TARGET "${MYENGINE_HOST_MACOS_VERSION}")
+    if(MYENGINE_HOST_MACOS_TARGET)
+        set(CMAKE_OSX_DEPLOYMENT_TARGET "${MYENGINE_HOST_MACOS_TARGET}"
+            CACHE STRING "Minimum supported macOS version")
+    endif()
+endif()
+
+option(MYENGINE_BUILD_EDITOR "Build the editor-enabled executable" ON)
+option(MYENGINE_ENABLE_OPENGL "Build the OpenGL render backend" ON)
+option(MYENGINE_ENABLE_METAL  "Build the Metal render backend (macOS only)" ${APPLE})
+option(MYENGINE_ENABLE_VULKAN "Build the Vulkan render backend" ON)
+
+if(MYENGINE_ENABLE_METAL AND NOT APPLE)
+    message(WARNING "Metal backend yalnizca macOS'ta derlenebilir; kapatiliyor.")
+    set(MYENGINE_ENABLE_METAL OFF CACHE BOOL "" FORCE)
+endif()
+if(APPLE)
+    enable_language(OBJCXX)
+endif()
+option(MYENGINE_ENABLE_WARNINGS "Enable useful compiler warnings" ON)
+option(MYENGINE_ENABLE_SANITIZERS "Enable Address/UndefinedBehavior sanitizers" OFF)
+option(MYENGINE_BUILD_BENCH "Build the MyEngineRenderBench measurement tool" ON)
+
+include(CTest)
+include(CheckIPOSupported)
+
+# ---- Dependencies -----------------------------------------------------------
+find_package(SDL2 CONFIG QUIET)
+if(NOT SDL2_FOUND)
+    find_package(SDL2 REQUIRED)
+endif()
+
+# Render API dependencies are discovered only when their backend is requested.
+# Vulkan is an optional enhancement in the default configuration: machines
+# without an SDK can still build with OpenGL/Metal instead of failing configure.
+if(MYENGINE_ENABLE_OPENGL)
+    find_package(GLEW REQUIRED)
+    find_package(OpenGL REQUIRED)
+endif()
+
+if(MYENGINE_ENABLE_VULKAN)
+    find_package(Vulkan QUIET)
+    if(NOT Vulkan_FOUND OR NOT TARGET Vulkan::Vulkan)
+        message(WARNING
+            "Vulkan SDK bulunamadi; Vulkan backend kapatiliyor. "
+            "OpenGL veya Metal ile devam edilecek.")
+        set(MYENGINE_ENABLE_VULKAN OFF CACHE BOOL
+            "Build the Vulkan render backend" FORCE)
+    endif()
+endif()
+
+if(NOT MYENGINE_ENABLE_OPENGL AND
+   NOT MYENGINE_ENABLE_METAL AND
+   NOT MYENGINE_ENABLE_VULKAN)
+    message(FATAL_ERROR
+        "En az bir render backend etkin olmali: OpenGL, Metal veya Vulkan.")
+endif()
+
+# Box2D v3 can come from Homebrew/vcpkg/a system prefix. A custom install root
+# remains supported for CI and source-built Box2D installations.
+set(BOX2D_ROOT "" CACHE PATH "Box2D v3 installation prefix")
+if(BOX2D_ROOT)
+    list(PREPEND CMAKE_PREFIX_PATH "${BOX2D_ROOT}")
+endif()
+find_package(box2d CONFIG REQUIRED)
+# GLM yalnız başlık dosyalarıdır; hedefi varsa (vcpkg, Homebrew) bağlanır.
+find_package(glm CONFIG QUIET)
+
+set(MYENGINE_SDL_LIBS)
+if(TARGET SDL2::SDL2main)
+    list(APPEND MYENGINE_SDL_LIBS SDL2::SDL2main)
+endif()
+if(TARGET SDL2::SDL2)
+    list(APPEND MYENGINE_SDL_LIBS SDL2::SDL2)
+elseif(TARGET SDL2::SDL2-static)
+    list(APPEND MYENGINE_SDL_LIBS SDL2::SDL2-static)
+else()
+    list(APPEND MYENGINE_SDL_LIBS ${SDL2_LIBRARIES})
+endif()
+
+# ---- Vendored Dear ImGui ----------------------------------------------------
+add_library(myengine_imgui STATIC
+    vendor/imgui/imgui.cpp
+    vendor/imgui/imgui_draw.cpp
+    vendor/imgui/imgui_tables.cpp
+    vendor/imgui/imgui_widgets.cpp
+    vendor/imgui/imgui_demo.cpp
+    vendor/imgui/backends/imgui_impl_sdl2.cpp
+)
+if(MYENGINE_ENABLE_OPENGL)
+    target_sources(myengine_imgui PRIVATE
+        vendor/imgui/backends/imgui_impl_opengl3.cpp)
+endif()
+if(MYENGINE_ENABLE_METAL)
+    target_sources(myengine_imgui PRIVATE
+        vendor/imgui/backends/imgui_impl_metal.mm)
+endif()
+if(MYENGINE_ENABLE_VULKAN)
+    target_sources(myengine_imgui PRIVATE
+        vendor/imgui/backends/imgui_impl_vulkan.cpp)
+endif()
+target_include_directories(myengine_imgui
+    PUBLIC
+        vendor/imgui
+        vendor/imgui/backends
+        ${SDL2_INCLUDE_DIRS}
+)
+target_link_libraries(myengine_imgui PUBLIC ${MYENGINE_SDL_LIBS})
+if(MYENGINE_ENABLE_OPENGL)
+    target_link_libraries(myengine_imgui PUBLIC OpenGL::GL)
+endif()
+if(MYENGINE_ENABLE_VULKAN)
+    target_link_libraries(myengine_imgui PUBLIC Vulkan::Vulkan)
+endif()
+
+# ---- Engine library ---------------------------------------------------------
+file(GLOB_RECURSE MYENGINE_ALL_CPP CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/*.cpp")
+list(FILTER MYENGINE_ALL_CPP EXCLUDE REGEX "/vendor/")
+list(FILTER MYENGINE_ALL_CPP EXCLUDE REGEX "/Scripts/")
+# tools/ geliştirme araçlarıdır ve kendi main() fonksiyonlarını taşır;
+# motor kütüphanesine girerlerse bağlayıcı çakışır.
+list(FILTER MYENGINE_ALL_CPP EXCLUDE REGEX "/tools/")
+list(FILTER MYENGINE_ALL_CPP EXCLUDE REGEX "/tests/")
+list(FILTER MYENGINE_ALL_CPP EXCLUDE REGEX "/x64/")
+list(FILTER MYENGINE_ALL_CPP EXCLUDE REGEX "/export/")
+list(FILTER MYENGINE_ALL_CPP EXCLUDE REGEX "/build[^/]*/")
+list(FILTER MYENGINE_ALL_CPP EXCLUDE REGEX "/CMakeFiles/")
+list(REMOVE_ITEM MYENGINE_ALL_CPP "${CMAKE_SOURCE_DIR}/main.cpp")
+if(NOT MYENGINE_ENABLE_OPENGL)
+    list(REMOVE_ITEM MYENGINE_ALL_CPP
+        "${CMAKE_SOURCE_DIR}/Renderer/RHI/GLDevice.cpp")
+endif()
+if(NOT MYENGINE_ENABLE_VULKAN)
+    list(REMOVE_ITEM MYENGINE_ALL_CPP
+        "${CMAKE_SOURCE_DIR}/Renderer/RHI/VulkanDevice.cpp")
+endif()
+
+set(MYENGINE_BACKEND_SOURCES)
+if(APPLE)
+    list(APPEND MYENGINE_BACKEND_SOURCES Editor/NativeFileDialogMac.mm)
+endif()
+if(MYENGINE_ENABLE_METAL)
+    list(APPEND MYENGINE_BACKEND_SOURCES Renderer/RHI/MetalDevice.mm)
+endif()
+
+add_library(MyEngineRuntime STATIC ${MYENGINE_ALL_CPP} ${MYENGINE_BACKEND_SOURCES})
+target_include_directories(MyEngineRuntime
+    PUBLIC
+        ${CMAKE_SOURCE_DIR}
+)
+target_include_directories(MyEngineRuntime SYSTEM
+    PUBLIC
+        ${CMAKE_SOURCE_DIR}/vendor
+        ${SDL2_INCLUDE_DIRS}
+)
+target_link_libraries(MyEngineRuntime
+    PUBLIC
+        myengine_imgui
+        ${MYENGINE_SDL_LIBS}
+        box2d::box2d
+)
+if(TARGET glm::glm)
+    target_link_libraries(MyEngineRuntime PUBLIC glm::glm)
+endif()
+if(MYENGINE_ENABLE_OPENGL)
+    target_link_libraries(MyEngineRuntime PUBLIC GLEW::GLEW OpenGL::GL)
+endif()
+if(MYENGINE_ENABLE_VULKAN)
+    target_link_libraries(MyEngineRuntime PUBLIC Vulkan::Vulkan)
+endif()
+if(UNIX AND NOT APPLE)
+    target_link_libraries(MyEngineRuntime PUBLIC dl pthread m)
+endif()
+if(APPLE)
+    if(MYENGINE_ENABLE_OPENGL)
+        target_compile_definitions(MyEngineRuntime PUBLIC GL_SILENCE_DEPRECATION)
+    endif()
+    target_link_libraries(MyEngineRuntime PUBLIC "-framework Cocoa")
+elseif(WIN32)
+    target_link_libraries(MyEngineRuntime PUBLIC ole32 shell32)
+endif()
+
+if(MYENGINE_ENABLE_METAL)
+    # imgui'nin Metal arka ucu ve MetalDevice.mm ARC ile yazilmistir.
+    # Yeni SDK başlıklarının eski deployment target'ları için ürettiği
+    # binlerce sistem uyarısı motorun kendi uyarılarını görünmez kılmamalı.
+    set(MYENGINE_OBJCXX_SYSTEM_WARNING_FLAGS
+        -Wno-nullability-extension
+        -Wno-variadic-macro-arguments-omitted
+        -Wno-unguarded-availability-new
+        -Wno-invalid-utf8
+        -Wno-missing-method-return-type
+        -Wno-unused-parameter
+        -Wno-gnu-anonymous-struct
+        -Wno-nested-anon-types
+        -Wno-variadic-macros
+        -Wno-deprecated-declarations
+        -Wno-zero-length-array)
+    set_source_files_properties(
+        Renderer/RHI/MetalDevice.mm
+        vendor/imgui/backends/imgui_impl_metal.mm
+        PROPERTIES COMPILE_OPTIONS
+        "-fobjc-arc;${MYENGINE_OBJCXX_SYSTEM_WARNING_FLAGS}")
+    target_link_libraries(MyEngineRuntime PUBLIC
+        "-framework Metal"
+        "-framework MetalKit"
+        "-framework QuartzCore"
+        "-framework Foundation"
+        "-framework Cocoa")
+    target_link_libraries(myengine_imgui PUBLIC
+        "-framework Metal"
+        "-framework QuartzCore")
+endif()
+
+if(APPLE)
+    set_source_files_properties(Editor/NativeFileDialogMac.mm
+        PROPERTIES COMPILE_OPTIONS
+        "-fobjc-arc;${MYENGINE_OBJCXX_SYSTEM_WARNING_FLAGS}")
+    # miniaudio'nun CoreAudio sistem başlıkları C++ pedantic modunda yüzlerce
+    # nullability uyarısı üretir; uygulama kodunun uyarıları açık kalır.
+    set_source_files_properties(Audio/AudioEngine.cpp
+        PROPERTIES COMPILE_OPTIONS
+        "-Wno-nullability-extension;-Wno-variadic-macro-arguments-omitted")
+endif()
+
+# ---- Render backends --------------------------------------------------------
+target_compile_definitions(MyEngineRuntime PUBLIC
+    MYENGINE_HAS_OPENGL=$<IF:$<BOOL:${MYENGINE_ENABLE_OPENGL}>,1,0>
+    MYENGINE_HAS_METAL=$<IF:$<BOOL:${MYENGINE_ENABLE_METAL}>,1,0>
+    MYENGINE_HAS_VULKAN=$<IF:$<BOOL:${MYENGINE_ENABLE_VULKAN}>,1,0>
+)
+
+if(MYENGINE_ENABLE_WARNINGS)
+    if(MSVC)
+        target_compile_options(MyEngineRuntime PRIVATE /W4 /permissive-)
+    else()
+        target_compile_options(MyEngineRuntime PRIVATE
+            -Wall -Wextra -Wpedantic
+        )
+    endif()
+endif()
+
+if(MYENGINE_ENABLE_SANITIZERS AND CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
+    target_compile_options(MyEngineRuntime PUBLIC
+        -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(MyEngineRuntime PUBLIC -fsanitize=address,undefined)
+endif()
+
+check_ipo_supported(RESULT MYENGINE_IPO_SUPPORTED OUTPUT MYENGINE_IPO_ERROR)
+if(MYENGINE_IPO_SUPPORTED)
+    set_property(TARGET MyEngineRuntime PROPERTY INTERPROCEDURAL_OPTIMIZATION_RELEASE TRUE)
+endif()
+
+# ---- Editor / runtime executable -------------------------------------------
+# ---- Oyun scriptleri --------------------------------------------------------
+# Scripts/ klasörüne konan her .cpp otomatik derlenir; kullanıcı CMake'e
+# dokunmaz. Bu dosyalar bilerek statik kütüphaneye DEĞİL doğrudan çalıştırılabilir
+# hedefe eklenir: MYENGINE_REGISTER_SCRIPT yalnız bir global nesne yarattığından,
+# statik kütüphanede kalsalardı bağlayıcı "kimse kullanmıyor" deyip obje
+# dosyasını atar ve script hiç kaydolmazdı.
+file(GLOB MYENGINE_GAME_SCRIPTS CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/Scripts/*.cpp")
+if(MYENGINE_GAME_SCRIPTS)
+    list(LENGTH MYENGINE_GAME_SCRIPTS MYENGINE_GAME_SCRIPT_COUNT)
+    message(STATUS "Oyun scriptleri: ${MYENGINE_GAME_SCRIPT_COUNT} dosya (Scripts/)")
+endif()
+
+add_executable(MyEngine main.cpp ${MYENGINE_GAME_SCRIPTS})
+target_link_libraries(MyEngine PRIVATE MyEngineRuntime)
+target_compile_definitions(MyEngine PRIVATE
+    EDITOR_BUILD=$<IF:$<BOOL:${MYENGINE_BUILD_EDITOR}>,1,0>
+    MYENGINE_SOURCE_DIR="${CMAKE_SOURCE_DIR}"
+)
+if(MYENGINE_IPO_SUPPORTED)
+    set_property(TARGET MyEngine PROPERTY INTERPROCEDURAL_OPTIMIZATION_RELEASE TRUE)
+endif()
+
+# ---- Proje içeriği (paketlere giren oyun/editör varlıkları) -------------------
+# Kök klasördeki sahneler, görseller, sesler ve fontlar. Motor kaynakları,
+# derleme/paket çıktıları, gizli klasörler ve geliştirme dosyaları girmez.
+set(MYENGINE_CONTENT_FILES)
+foreach(pattern IN ITEMS
+        "*.json" "*.tmj" "*.tsj" "*.png" "*.jpg" "*.jpeg"
+        "*.bmp" "*.wav" "*.mp3" "*.ogg" "*.ttf" "*.otf" "*.glsl")
+    file(GLOB_RECURSE pattern_assets CONFIGURE_DEPENDS
+        "${CMAKE_SOURCE_DIR}/${pattern}")
+    list(APPEND MYENGINE_CONTENT_FILES ${pattern_assets})
+endforeach()
+list(FILTER MYENGINE_CONTENT_FILES EXCLUDE REGEX "/vendor/")
+list(FILTER MYENGINE_CONTENT_FILES EXCLUDE REGEX "/tests/")
+list(FILTER MYENGINE_CONTENT_FILES EXCLUDE REGEX "/x64/")
+list(FILTER MYENGINE_CONTENT_FILES EXCLUDE REGEX "/export/")
+list(FILTER MYENGINE_CONTENT_FILES EXCLUDE REGEX "/dist/")
+list(FILTER MYENGINE_CONTENT_FILES EXCLUDE REGEX "/build[^/]*/")
+list(FILTER MYENGINE_CONTENT_FILES EXCLUDE REGEX "/\\.[^/]+/")
+list(FILTER MYENGINE_CONTENT_FILES EXCLUDE REGEX "/\\.[^/]+$")
+list(FILTER MYENGINE_CONTENT_FILES EXCLUDE REGEX "/imgui\\.ini$")
+list(FILTER MYENGINE_CONTENT_FILES EXCLUDE REGEX "/game_boot\\.json$")
+list(FILTER MYENGINE_CONTENT_FILES EXCLUDE REGEX "/CMakePresets\\.json$")
+list(FILTER MYENGINE_CONTENT_FILES EXCLUDE REGEX "/vcpkg(-configuration)?\\.json$")
+list(FILTER MYENGINE_CONTENT_FILES EXCLUDE REGEX "/compile_commands\\.json$")
+list(REMOVE_DUPLICATES MYENGINE_CONTENT_FILES)
+
+if(APPLE)
+    set_target_properties(MyEngine PROPERTIES
+        MACOSX_BUNDLE TRUE
+        MACOSX_BUNDLE_BUNDLE_NAME "MyEngine 2D"
+        MACOSX_BUNDLE_GUI_IDENTIFIER "com.myengine.2d"
+        MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}"
+        MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
+        MACOSX_BUNDLE_INFO_PLIST "${CMAKE_SOURCE_DIR}/cmake/Info.plist.in"
+        BUILD_RPATH "/opt/homebrew/lib"
+        INSTALL_RPATH "@executable_path/../Frameworks"
+    )
+
+    # Preserve asset subdirectories in MyEngine.app/Contents/Resources.
+    foreach(asset IN LISTS MYENGINE_CONTENT_FILES)
+        file(RELATIVE_PATH asset_rel "${CMAKE_SOURCE_DIR}" "${asset}")
+        get_filename_component(asset_dir "${asset_rel}" DIRECTORY)
+        if(asset_dir)
+            set(asset_location "Resources/${asset_dir}")
+        else()
+            set(asset_location "Resources")
+        endif()
+        set_source_files_properties("${asset}" PROPERTIES
+            HEADER_FILE_ONLY TRUE
+            MACOSX_PACKAGE_LOCATION "${asset_location}"
+        )
+    endforeach()
+    target_sources(MyEngine PRIVATE ${MYENGINE_CONTENT_FILES})
+
+    install(TARGETS MyEngine BUNDLE DESTINATION .)
+    install(CODE [[
+        include(BundleUtilities)
+        set(bundle "${CMAKE_INSTALL_PREFIX}/MyEngine.app")
+        if(EXISTS "${bundle}")
+            fixup_bundle("${bundle}" "" "/opt/homebrew/lib")
+            execute_process(COMMAND /usr/bin/codesign --force --deep --sign - "${bundle}")
+        endif()
+    ]])
+elseif(WIN32)
+    # Visual Studio'da F5 editörü proje kökünde açar.
+    set_property(DIRECTORY PROPERTY VS_STARTUP_PROJECT MyEngine)
+    set_target_properties(MyEngine PROPERTIES
+        VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+    if(MSVC)
+        # Release'te konsol penceresi açılmaz: editörün günlükleri Konsol
+        # panelindedir, dışa aktarılan oyunlar da penceresiz başlar. main()
+        # SDL_MAIN_HANDLED ile tanımlıdır; giriş noktası yine main'dir.
+        target_link_options(MyEngine PRIVATE
+            "$<$<CONFIG:Release,MinSizeRel>:/SUBSYSTEM:WINDOWS>"
+            "$<$<CONFIG:Release,MinSizeRel>:/ENTRY:mainCRTStartup>")
+    endif()
+
+    # Taşınabilir paket (tools/windows/MyEngine.ps1 -Mode package):
+    #   MyEngine.exe + bağımlılık DLL'leri + MSVC çalışma zamanı + proje içeriği.
+    # Paketi açan kişinin hiçbir şey kurması gerekmez.
+    install(TARGETS MyEngine RUNTIME DESTINATION .)
+    # vcpkg derlemede bağımlılık DLL'lerini exe'nin yanına kopyalar.
+    install(DIRECTORY "$<TARGET_FILE_DIR:MyEngine>/" DESTINATION .
+            FILES_MATCHING PATTERN "*.dll")
+    set(CMAKE_INSTALL_SYSTEM_RUNTIME_DESTINATION .)
+    include(InstallRequiredSystemLibraries)
+    foreach(asset IN LISTS MYENGINE_CONTENT_FILES)
+        file(RELATIVE_PATH asset_rel "${CMAKE_SOURCE_DIR}" "${asset}")
+        get_filename_component(asset_dir "${asset_rel}" DIRECTORY)
+        if(NOT asset_dir)
+            set(asset_dir ".")
+        endif()
+        install(FILES "${asset}" DESTINATION "${asset_dir}")
+    endforeach()
+    # Script kaynakları okunmak için pakette; değişiklikleri derlemek için
+    # kaynak kod ve MyEngine.bat gerekir.
+    install(DIRECTORY Scripts/ DESTINATION Scripts
+            FILES_MATCHING PATTERN "*.cpp" PATTERN "*.h")
+    install(FILES tools/windows/BENIOKU.txt DESTINATION .)
+else()
+    install(TARGETS MyEngine RUNTIME DESTINATION bin)
+endif()
+
+# ---- Headless regression tests ---------------------------------------------
+if(BUILD_TESTING)
+    add_executable(MyEngineCoreTests tests/test_v3.cpp)
+    target_link_libraries(MyEngineCoreTests PRIVATE MyEngineRuntime)
+    add_test(NAME engine_core COMMAND MyEngineCoreTests)
+
+    add_executable(MyEngineExporterTests tests/test_exporter.cpp)
+    target_link_libraries(MyEngineExporterTests PRIVATE MyEngineRuntime)
+    add_test(NAME game_exporter COMMAND MyEngineExporterTests)
+
+    add_executable(MyEngineGameplayTests tests/test_gameplay.cpp)
+    target_link_libraries(MyEngineGameplayTests PRIVATE MyEngineRuntime)
+    add_test(NAME gameplay_layer COMMAND MyEngineGameplayTests)
+
+    add_executable(MyEngineSceneCorrectnessTests tests/test_scene_correctness.cpp)
+    target_link_libraries(MyEngineSceneCorrectnessTests PRIVATE MyEngineRuntime)
+    add_test(NAME scene_correctness COMMAND MyEngineSceneCorrectnessTests)
+
+    # Backend'ler arasi gorsel esitlik araci (pencere gerektirdigi icin
+    # ctest'e bagli degildir; tools/rhi_parity.sh ile calistirilir).
+    add_executable(MyEngineRhiParity tests/rhi_parity.cpp)
+    target_link_libraries(MyEngineRhiParity PRIVATE MyEngineRuntime)
+
+    # Örnek oyun (Scripts/ + sahne dosyaları) uçtan uca: pencere açmadan
+    # menü → bölüm → sonuç akışı gerçek script'lerle oynanır.
+    add_executable(MyEngineDemoGameTests tests/test_demo_game.cpp ${MYENGINE_GAME_SCRIPTS})
+    target_link_libraries(MyEngineDemoGameTests PRIVATE MyEngineRuntime)
+    add_test(NAME demo_game COMMAND MyEngineDemoGameTests)
+    set_tests_properties(demo_game PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+
+    set_tests_properties(engine_core game_exporter gameplay_layer scene_correctness demo_game PROPERTIES
+        TIMEOUT 30
+        LABELS "headless"
+    )
+endif()
+
+# ---- Render ölçüm aracı -----------------------------------------------------
+# Geçti/kaldı testi değildir, ctest'e bağlı değildir. Ölçüm yalnız Release'te
+# anlamlı olduğundan BUILD_TESTING kapalı olan mac-release'te de derlenir.
+if(MYENGINE_BUILD_BENCH)
+    add_executable(MyEngineRenderBench tests/render_bench.cpp)
+    target_link_libraries(MyEngineRenderBench PRIVATE MyEngineRuntime)
+endif()

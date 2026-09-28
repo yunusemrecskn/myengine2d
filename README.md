@@ -1,0 +1,373 @@
+# MyEngine 2D v3.10
+
+C++17 ile geliştirilen, masaüstü odaklı bir 2D oyun motoru ve editörü. Motor; OpenGL, Metal ve Vulkan arka uçlarını ortak bir RHI katmanı üzerinden kullanır. Kullanılabilir arka uçlar derleme seçeneklerine ve işletim sistemine bağlıdır.
+
+## Öne çıkanlar
+
+- Entity/Component tabanlı sahne yapısı
+- 2D fizik, çarpışma ve sensör desteği
+- Sprite batching, görünürlük ayıklama ve kamera katmanları
+- Tilemap, parçacık, ses, animasyon ve prefab iş akışları
+- OpenGL, Apple Metal ve Vulkan RHI arka uçları
+- Modern editör: tek satırlık başlık (menüler, sahne listesi, Oynat, Kaydet), sol etkinlik çubuğu, sahnede araç kutusu ve sağ tıkla nesne ekleme, şablonlu Yeni Sahne penceresi, yedi canlı tema
+- CMake ile Windows, macOS ve Linux derleme akışı; Windows'ta çift tıklamayla derleyip açan `MyEngine.bat` ve taşınabilir paket üreten `Paketle-Windows.bat`
+- Başlıksız mantık ve dışa aktarma testleri
+
+## Proje paneli ve içerik akışı
+
+Editördeki **Proje** paneli yalnızca etkin oyun projesinin içeriğini gösterir. Motorun kendi `core/`, `editor/`, `thirdparty/` gibi kaynak dizinleri bu panelde gezinilebilir içerik olarak sunulmaz. Bu ayrım, oyun içeriği üzerinde çalışırken motor kaynaklarının yanlışlıkla değiştirilmesini önler.
+
+Panelin üst satırında gezinme, konum, arama ve eylem ikonları (**Yeni**, **Dosya Ekle**, **Proje Aç**) yer alır; ipuçları her ikonun ne yaptığını söyler.
+
+- **Proje Aç** ile oyun projesinin kök klasörünü seçin. Seçilen klasör; sahne açma, Play ve dışa aktarma işlemlerinin proje bağlamı olur.
+- **Yeni** menüsünden klasör, metin dosyası, C++ dosyası, shader veya sahne oluşturun.
+- **Dosya Ekle** ile diskteki bir dosyayı panelde açık olan klasöre kopyalayın. Mevcut bir hedef varsa editör onay ister.
+- Geri, ileri ve üst klasör düğmeleriyle gezinin; arama alanıyla etkin klasörü filtreleyin.
+- Dosyaya çift tıklayarak uygun editörde açın. Desteklenen varlıklar Sahne görünümüne veya Inspector’a sürüklenebilir.
+
+Panel proje kökünün dışına çıkmaz; sembolik bağlantılar izlenmez ve derleme çıktıları gibi proje içeriği olmayan dizinler filtrelenir. Başka bir oyun üzerinde çalışmak için motor klasörünü taşımak yerine **Proje Aç** ile yeni bir kök seçin. Proje panelini klavyeden `Ctrl/⌘+P` ile öne getirebilirsiniz.
+
+## Kod editörü
+
+Dahili kod editörü şu dosya aileleri için sözdizimi renklendirmesi sağlar:
+
+- C ve C++ kaynak/başlık dosyaları
+- GLSL shader dosyaları
+- Metal shader dosyaları
+- JSON ve JSON tabanlı proje verileri
+
+Kod, eşit genişlikli (monospace) bir yüzle çizilir; anahtar sözcükler ve önişlemci satırları kalın gösterilir.
+
+### Görünüm: renk şeması ve font
+
+Kod Editörü araç çubuğundaki **Görünüm** düğmesi renk şemasını, fontu ve puntoyu değiştirir. Seçim kullanıcı ayarlarına yazılır ve sonraki açılışta korunur.
+
+On bir renk şeması gelir. Modern şemalar: One Dark, Dracula, Monokai, Solarized Dark, Nord, Gruvbox Dark, GitHub Light, Solarized Light. Retro monokrom şemalar: **CRT Yeşil Fosfor**, **CRT Kehribar** ve **Monokrom** — bu üçünde tek bir hüzme rengi vardır ve sözdizimi ayrımı dönemin monitörlerindeki gibi yalnız parlaklık kademeleriyle (ve kalın yüzle) yapılır. Listede her adın yanında o şemanın kendi renklerinden küçük bir örnek görünür. Şema yalnız kodu etkiler; editörün genel arayüz teması ayrıdır (**Görünüm ▸ Tema** menüsü), böylece arayüzü koyu tutup kodu açık şemada okuyabilirsiniz.
+
+Font listesi iki kaynaktan gelir:
+
+- **Projeyle gelenler (modern):** JetBrains Mono, Fira Code, Source Code Pro, Cascadia Code ve IBM Plex Mono — normal + kalın yüzleriyle, SIL OFL 1.1 lisans dosyalarıyla birlikte.
+- **Projeyle gelenler (retro):** VT323 (DEC terminal), PxPlus IBM VGA (MS-DOS 8×16 metin modu, CC BY-SA 4.0) ve Fixedsys Excelsior. Bunların kalın yüzü yoktur; dönemin metin modlarında da yoktu. Piksel ızgarasına oturdukları için tam sayı puntolarda en iyi görünürler — VGA için 16 veya 32, VT323 için 16 veya 24 punto deneyin.
+- **Sistemde kurulu olanlar:** macOS'ta Menlo, SF Mono, Monaco; Windows'ta Consolas, Courier New; Linux'ta DejaVu Sans Mono, Liberation Mono ve benzerleri. Yalnız gerçekten kurulu olanlar listelenir.
+
+Başka bir font eklemek için `.ttf`/`.otf` dosyasını `Assets/fonts/` klasörüne koymanız yeterlidir; listede kendiliğinden çıkar. `AdıX-Regular.ttf` ile `AdıX-Bold.ttf` çifti otomatik eşlenir.
+
+Kaydetme işlemi önce aynı dizinde geçici bir dosya oluşturur ve ardından hedefi atomik olarak değiştirir; mevcut dosya izinleri korunur. Kaydedilmemiş bir sekmeyi kapatırken onay istenir. Kod editörü hafif düzenleme için tasarlanmıştır; derleme ve hata ayıklama CMake ile seçtiğiniz IDE veya terminal üzerinden yapılır.
+
+## Oyun scripti yazma
+
+Oyun davranışları `Scripts/` klasöründeki C++ dosyalarında yaşar. **Bir script eklemek için tek yapmanız gereken bu klasöre bir `.cpp` koymaktır** — CMake'e dosya eklemek, `main.cpp`'yi düzenlemek veya scripti bir kayıt listesine yazmak gerekmez.
+
+En kolay yol editörden geçer: proje panelinde **Yeni ▸ Oyun scripti...** deyip bir ad yazın. Dosya `Scripts/` altında hazır bir şablonla oluşur ve kod editöründe açılır.
+
+Bir script şöyle görünür:
+
+```cpp
+#include <Engine.h>
+
+struct DusmanScript : Script {
+    float hiz = 3.f;
+
+    void onCreate() override { addToGroup("dusman"); }
+
+    void onUpdate(float dt) override {
+        Entity oyuncu = find("Player");
+        if (oyuncu && isNear(oyuncu, 3.f)) moveToward(oyuncu, hiz * dt);
+    }
+};
+
+// Motor scripti bu satır sayesinde tanır.
+MYENGINE_REGISTER_SCRIPT(DusmanScript, "Dusman");
+```
+
+Son satırdaki ikinci değer scriptin **editörde görünen adıdır**. Sahne dosyaları da scriptleri bu adla saklar, bu yüzden bir scripti yayınladıktan sonra adını değiştirmek eski sahnelerdeki bağlantıyı koparır.
+
+Script yazıldıktan sonra motoru **MyEngine.command** ile yeniden başlatın: derleme sırasında `Scripts/` klasörü yeniden taranır ve script, Inspector'daki script listesine gelir. Bir entity'ye bağlamak için Inspector'da **Native Script** bileşenini ekleyip listeden adı seçin.
+
+`Script` tabanı hareket, girdi eylemleri, gruplar, zamanlayıcılar, tween'ler, fizik sorguları, tetik alanları (`overlaps`), sahne geçişleri, kamera ve ses için kısayollar sunar; tamamı [ECS/Script.h](ECS/Script.h) başlığında belgelidir.
+
+## Sahneler ve sahne geçişleri
+
+Motor hiçbir oyunu tanımaz: bir oyun **sahne dosyaları** (`.json`) ile bunlardaki **script'lerden** oluşur. Oyun, projenin **başlangıç sahnesiyle** açılır; bu sahne proje kökündeki `project.json` dosyasında durur:
+
+```json
+{ "startScene": "Menu.json" }
+```
+
+Sahneler arasında geçişi script'ler yapar. Yollar proje köküne göredir ve geçiş kare sonunda uygulanır:
+
+```cpp
+loadScene("level2.json");        // her şeyi kapat, bu sahneyi aç
+loadScene("GameOver.json", 0.8f); // 0.8 sn içinde kararıp açılarak
+pushScene("Pause.json");         // üstüne aç: alttaki sahne donar
+popScene();                      // üstteki kapanır, alttaki kaldığı yerden sürer
+reloadScene();                   // bölümü baştan başlat
+```
+
+Sahne değişince sahnedeki her şey silinir; skor, can gibi değerler **GameData** ile taşınır:
+
+```cpp
+GameData::addInt("coins", 1);              // bölümde
+int coins = GameData::getInt("coins");     // sonuç ekranında
+GameData::setBool("won", true);
+```
+
+Her sahnenin **yerçekimi** ve **müziği** sahne dosyasında saklanır. Hiçbir nesne seçili değilken Inspector sahnenin kendisini gösterir ve bu ayarlar orada düzenlenir. Müziği boş bir sahne açılınca çalan müzik susar; üste açılan sahneler (duraklatma menüsü gibi) müziğe dokunmaz. Skor, can ve süre gibi arayüz yazıları için metin bileşeninde **Ekrana sabit (HUD)** seçilir; metin kamerayla kaymaz, seçilen ekran köşesine tutunur.
+
+Editörde başlıktaki **sahne adı ▾** listesi (`Ctrl/⌘+O`) projedeki bütün sahneleri gösterir; buradan sahne değiştirilir, sahne farklı kaydedilir ve **başlangıç sahnesi** seçilir. Kaydedilmemiş değişiklik varken sahne değiştirmek "Kaydet ve geç / Kaydetmeden geç / İptal" diye sorar.
+
+**Yeni sahne** (`Ctrl/⌘+N`) bir ad ve dört şablondan birini ister: Boş sahne, Platform (yerçekimi, zemin, fizik kutusu), Kuşbakışı (yerçekimi yok) ve Menü ekranı (başlık ve bilgi yazısı). Sahne hemen proje köküne kaydedilip açılır; projenin ilk sahnesi başlangıç sahnesi olur.
+
+**Örnek oyun** tamamen bu yolla yazılmıştır: `Menu.json` → `level1.json` → `GameOver.json`, üstüne `Pause.json`. Kurallar `Scripts/` klasöründedir: `CoinScript` (para toplama ve kazanma), `DeathZoneScript` (düşünce kaybetme), `LevelScript` (skor sıfırlama, duraklatma), `HudScript` (para sayacı), `MenuScript`, `GameOverScript`, `PauseScript`, `PlayerScript` ve `FollowCameraScript`. Başka bir oyun yapmak için bu dosyaları ve sahneleri kendi oyununuzunkilerle değiştirmeniz yeterlidir; motor ya da editör kodu değişmez.
+
+## Hızlı başlangıç
+
+### Windows 10/11
+
+**En kolay yol:** Proje klasöründeki **MyEngine.bat** dosyasına çift tıklayın. Betik sırasıyla:
+
+1. Visual Studio C++ araçlarını bulur (2019, 2022 ya da 2026; Community veya yalnız Build Tools yeterli). Bulamazsa `winget` ile Build Tools'u kurmayı önerir.
+2. Bağımlılıkları (SDL2, GLEW, GLM, Box2D) `vcpkg.json` listesinden, sürümü sabitlenmiş vcpkg ile `%LOCALAPPDATA%\MyEngine\vcpkg` altına kurar. İlk açılış bu yüzden birkaç dakika sürer, sonrakiler hızlıdır.
+3. Editörü `build\windows` altında derler ve bu pencereden bağımsız başlatır. Günlük `build\windows\MyEngine.log` dosyasına yazılır.
+
+Bir adım başarısız olursa pencere hatayı gösterir ve Enter'a basılmasını bekler.
+
+**Paylaşmak için paket:** **Paketle-Windows.bat** Release derler ve `dist\MyEngine2D-Windows-x64.zip` dosyasını üretir. Zip'in içinde `MyEngine.exe`, bütün DLL'ler (Visual C++ çalışma zamanı dahil) ve proje içeriği vardır. Zip'i alan kişi onu bir klasöre çıkarıp `MyEngine.exe`'ye çift tıklar; hiçbir şey kurması gerekmez. Paketteki `BENIOKU.txt` ilk açılışı ve sınırları anlatır: script'ler exe'ye derlenmiştir, yeni script yazmak için kaynak kod ve MyEngine.bat gerekir.
+
+**Mac'ten Windows paketi:** Depo GitHub'a gönderildiğinde `.github/workflows/windows.yml` Windows'ta derler, testleri çalıştırır ve paketi üretir. Paket, çalıştırmanın **Artifacts** bölümünden indirilir. Elle başlatmak için **Actions > Windows paketi > Run workflow**.
+
+**Visual Studio ile geliştirme:** MyEngine.bat bir kez çalıştıktan sonra `build\windows\MyEngine2D.sln` çözümünü açın; F5 editörü proje kökünde başlatır. Kökteki `2D Game Engine.vcxproj` eski, elle yönetilen projedir; güncel derleme sistemi CMake'tir.
+
+Komut isteminden:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\windows\MyEngine.ps1 -Mode run      # derle ve aç (Debug)
+powershell -ExecutionPolicy Bypass -File tools\windows\MyEngine.ps1 -Mode test     # derle ve testleri çalıştır
+powershell -ExecutionPolicy Bypass -File tools\windows\MyEngine.ps1 -Mode package  # dist\ altında zip
+```
+
+Kendi vcpkg kurulumunuzu kullanmak için `MYENGINE_VCPKG_ROOT` ortam değişkenini ayarlayın. CMake, araç zinciri verilmediğinde vcpkg'yi bu değişkende, `%LOCALAPPDATA%\MyEngine\vcpkg` altında ve `VCPKG_ROOT`'ta kendisi arar; bu yüzden `cmake --preset windows-vs2022` de ek seçenek istemez. Vulkan SDK kuruluysa Vulkan arka ucu da derlenir, yoksa OpenGL kullanılır.
+
+### macOS
+
+Temel bağımlılıklar:
+
+```bash
+brew install cmake ninja sdl2 glew glm box2d
+```
+
+Bağımlılıklar kurulduktan sonra motoru elle derlemeden açmak için Finder'da **MyEngine.command** dosyasına çift tıklayın. Betik proje klasörüne geçer, `mac-debug` ön ayarını yapılandırıp derler ve editörü başlatır.
+
+Editör Terminal'den bağımsız çalışır: açılış penceresini kapatmak motoru kapatmaz. Motor günlükleri `build/<ön ayar>/MyEngine.log` dosyasına yazılır ve betik çıkarken yolu bildirir. Canlı izlemek için:
+
+```bash
+tail -f build/mac-debug/MyEngine.log
+```
+
+Derleme başarısız olursa ya da motor açılır açılmaz kapanırsa pencere hatayı ve günlüğün son satırlarını gösterip Enter bekler; çıktıyı okumadan pencere kapanmaz.
+
+Terminal'den çalıştırırken davranışı ortam değişkenleriyle ayarlayabilirsiniz:
+
+```bash
+MYENGINE_PRESET=mac-release ./MyEngine.command   # Release derlemesi
+MYENGINE_RHI=opengl ./MyEngine.command           # arka uç seçimi
+MYENGINE_VSYNC=0 ./MyEngine.command              # VSync kapalı
+```
+
+Elle derlemeyi tercih ederseniz, yalnızca OpenGL ve Metal ile yapılandırmak için:
+
+```bash
+cmake --preset mac-debug -DMYENGINE_ENABLE_VULKAN=OFF
+cmake --build --preset mac-debug --parallel
+ctest --preset mac-debug
+open build/mac-debug/MyEngine.app
+```
+
+Vulkan arka ucunu da derlemek isterseniz MoltenVK/Vulkan loader, headers ve shaderc paketlerini kurup `MYENGINE_ENABLE_VULKAN=OFF` seçeneğini kaldırın:
+
+```bash
+brew install molten-vk vulkan-loader vulkan-headers shaderc
+```
+
+### Linux
+
+Dağıtımınızın SDL2, GLEW, GLM ve Box2D v3 geliştirme paketlerini kurun. Vulkan SDK yoksa arka ucu yapılandırma sırasında kapatın:
+
+```bash
+cmake -S . -B build/linux -DCMAKE_BUILD_TYPE=Release -DMYENGINE_ENABLE_VULKAN=OFF -DBUILD_TESTING=ON
+cmake --build build/linux --parallel
+ctest --test-dir build/linux --output-on-failure
+```
+
+Paket adları dağıtıma göre değişir.
+
+## CMake seçenekleri
+
+| Seçenek | Varsayılan | Açıklama |
+|---|---:|---|
+| `MYENGINE_BUILD_EDITOR` | `ON` | Editör arayüzünü derler |
+| `MYENGINE_ENABLE_OPENGL` | `ON` | OpenGL arka ucunu etkinleştirir |
+| `MYENGINE_ENABLE_METAL` | Apple’da `ON` | Metal arka ucunu etkinleştirir |
+| `MYENGINE_ENABLE_VULKAN` | `ON` | Vulkan arka ucunu etkinleştirir; Vulkan SDK gerektirir |
+| `MYENGINE_WARNINGS` | `ON` | Proje uyarı seçeneklerini etkinleştirir |
+| `MYENGINE_SANITIZERS` | `OFF` | Desteklenen Clang/GCC yapılarında ASan/UBSan kullanır |
+| `BUILD_TESTING` | `ON` | CTest hedeflerini oluşturur |
+
+Arka uç seçimi çalışma zamanında `MYENGINE_RHI` ile değiştirilebilir:
+
+```bash
+MYENGINE_RHI=opengl ./MyEngine
+MYENGINE_RHI=metal ./MyEngine    # yalnızca macOS
+MYENGINE_RHI=vulkan ./MyEngine
+```
+
+Windows PowerShell örneği:
+
+```powershell
+$env:MYENGINE_RHI="vulkan"
+.\MyEngine.exe
+```
+
+İstenen arka uç derlenmemiş veya başlatılamamışsa motor uygun bir arka uca geri dönmeyi dener ve sonucu günlüğe yazar.
+
+## Editör kullanımı
+
+### Temel kısayollar
+
+| Kısayol | İşlem |
+|---|---|
+| `Ctrl/⌘+K` | Komut paletini aç |
+| `Ctrl/⌘+P` | Proje panelini öne getir |
+| `Ctrl/⌘+N` | Yeni sahne |
+| `Ctrl/⌘+O` | Sahne aç |
+| `Ctrl/⌘+S` | Etkin belgeyi/sahneyi kaydet |
+| `Ctrl/⌘+Z` | Geri al |
+| `Ctrl/⌘+Y` veya `Ctrl/⌘+Shift+Z` | Yinele |
+| `F5` | Play/Stop |
+| `F6` / `F7` | Oynarken duraklat / tek kare ilerlet |
+| `Delete` | Seçili nesneyi sil |
+| `Q`, `W`, `E`, `R` | Seç, taşı, döndür, ölçekle araçları |
+| Sağ tık (sahnede) | Tıklanan noktaya nesne ekle; nesnenin üstündeyse Çoğalt / Odaklan / Sil |
+| Sağ ya da orta tuşla sürükle | Sahne görünümünü kaydır |
+| `F` | Seçili nesneye odaklan |
+
+Komut paleti; sahne, panel, düzen ve çalıştırma eylemlerini adlarıyla aramanızı sağlar. Menüleri tanımadan önce de `Ctrl/⌘+K` ile bir komut yazıp çalıştırabilirsiniz.
+
+### Play modu
+
+`F5` veya başlığın ortasındaki **Oynat** düğmesi açık sahneyi (kaydedilmemiş değişiklikler dahil) dışa aktarılan oyundakiyle aynı şekilde çalıştırır; oynarken aynı düğme **Durdur** olur. Script'lerin yaptığı sahne geçişleri Oynat'ta da çalışır ve her Oynat `GameData`'yı sıfırlar. Yanındaki ▾ listesi oynarken müzik çalma tercihini ve sahne ayarlarını içerir. `ESC` oyuna aittir (ör. duraklatma menüsü); Oynat'tan çıkmak için `F5` ya da **Durdur** kullanılır. Play sırasında yapılan sahne değişiklikleri düzenleme kopyasına yazılmaz; bunu hatırlatmak için sahnenin çevresinde kırmızı bir çerçeve görünür. Stres testi düğmeleri Play sırasında devre dışıdır.
+
+### Arayüz düzeni
+
+- **Başlık (tek satır):** Solda Dosya · Düzen · Görünüm · Yardım menüleri ve **sahne adı ▾**; ortada Oynat ▾ · Duraklat · Tek kare; sağda Geri al · Yinele · **Kaydet ▾** (farklı kaydet, prefab olarak kaydet, oyunu dışa aktar). Kaydet düğmesi kaydedilmemiş değişiklik varken aksan rengiyle dolar.
+- **Etkinlik çubuğu (sol kenar):** Sahne, Oyun, Kod, Dosyalar, Konsol, Performans ve Tile Paleti tek tıkla öne gelir; kapalı panel açılır. En alttaki ⚙ tema galerisini, yerleşimi sıfırlamayı ve kısayolları içerir.
+- **Sahne görünümü:** Sol üstte araç kutusu (seç, taşı, döndür, ölçekle, kenetleme ▾ ve **+ Ekle**). Sağ altta yakınlaştırma göstergesi (tıklayınca %100) ve **Görünüm ▾** (ızgara, çarpıştırıcılar, oyun kamerasının çerçevesi, degrade arka plan, yakınlaştırma ön ayarları). İmlecin altındaki nesnenin çerçevesi belirir; kamera, boş nesne, ses ve parçacık yayıcı gibi görünmeyen nesneler küçük bir ikonla gösterilir. Sahne boşsa ortada bir **Nesne ekle** kartı çıkar.
+- **Inspector:** Seçili nesnenin bileşenleri kartlar hâlinde. Hiçbir şey seçili değilken sahnenin ayarları: başlangıç sahnesi, yerçekimi (Platform · Ay · Yok), müzik.
+- **Temalar:** Grafit, Gece Yarısı, Okyanus, Orman, Neon, Aydınlık ve Gün Batımı. Her tema zemin tonlarıyla birlikte kendi renk ailesindedir; galeride her biri küçük bir editör önizlemesi olarak görünür.
+- **Konsol:** Günlük, kod editöründe seçilen fonttan bağımsız, okunaklı bir eşit genişlikli fontla (JetBrains Mono) gösterilir.
+- Ana paneller (Sahne, Hiyerarşi, Inspector, Proje) her zaman yerleşimdedir. Düzen bozulursa ⚙ > **Yerleşimi sıfırla**.
+
+## FPS ve Profiler
+
+Durum çubuğundaki **FPS** göstergesine ya da etkinlik çubuğundaki **Performans** ikonuna tıklamak Profiler panelini açar. Profiler; anlık FPS ve kare süresinin yanında 1% Low, P95, draw call, gönderilen quad ve ayıklanan quad değerlerini gösterir. Grafikler son 240 örneği tutar.
+
+Karşılaştırılabilir bir ölçüm için:
+
+1. Release yapı kullanın.
+2. Play modunu durdurun.
+3. Profiler’da **Testi Temizle** düğmesine basın.
+4. **2500 Sprite** veya **10000 Sprite** testinden birini başlatın.
+5. VSync kapalıyken birkaç saniye bekleyip FPS, kare süresi, 1% Low ve draw call değerlerini birlikte değerlendirin.
+
+VSync varsayılan olarak açıktır. Ham performans ölçümü için uygulamayı aşağıdaki ortam değişkeniyle başlatabilirsiniz:
+
+```bash
+MYENGINE_VSYNC=0 ./MyEngine
+```
+
+```powershell
+$env:MYENGINE_VSYNC="0"
+.\MyEngine.exe
+```
+
+Sonuç; donanım, sürücü, seçilen RHI, pencere boyutu ve yapı türüne bağlıdır. Tek bir FPS sayısı yerine Profiler ölçümlerini aynı koşullarda karşılaştırın.
+
+Profiler ayrıca **sahne CPU süresini** (culling + quad üretimi + GPU'ya gönderim) ve batch'in bu karede neden bölündüğünü (quad kapasitesi mi, 16 doku yuvası mı) gösterir.
+
+### Render ölçüm aracı
+
+`MyEngineRenderBench`, oyunun ve editörün kullandığı sahne çizim yolunu (`SceneRenderer`) deterministik sahnelerle ölçer: 10.000 sprite (dönüşsüz, ölçekli, dönen, 24 dokulu), 200×200 tilemap, 10.000 parçacık, dünya içi metin ve collider çizgileri. Release yapıda, depo kökünden çalıştırın:
+
+```bash
+cmake --preset mac-release && cmake --build --preset mac-release --parallel
+./build/mac-release/MyEngineRenderBench metal
+./build/mac-release/MyEngineRenderBench opengl --only rotated --frames 1200
+./build/mac-release/MyEngineRenderBench vulkan --shots cikti/vk     # son kareleri PNG yazar
+./build/mac-release/MyEngineRenderBench compare once.png sonra.png 2  # piksel farkı (tolerans 2)
+```
+
+Senaryo başına CPU süresinin medyanı ve en iyi değeri, `beginFrame`/`endFrame` beklemeleri, kare süresi, draw call ve batch bölünme sayıları raporlanır. Metal ve Vulkan'da kare süresi büyük ölçüde sunum (drawable/present) beklemesine bağlıdır; çizim maliyetini karşılaştırırken CPU sütunlarına bakın.
+
+## Testler
+
+CTest beş başlıksız test hedefini çalıştırır:
+
+| CTest hedefi | Güncel kontrol sayısı | Kapsam |
+|---|---:|---|
+| `engine_core` | 61 | Çekirdek veri yapıları, serileştirme, giriş/fizik mantığı ve render instance matematiği |
+| `game_exporter` | 21 | Proje kökü, varlık toplama, runtime ve güvenli dışa aktarma |
+| `gameplay_layer` | 75 | Gameplay yardımcıları, zamanlama, sinyaller ve sorgular |
+| `scene_correctness` | 58 | Sahne yaşam döngüsü, serileştirme, sahne ayarları, sahne geçişleri, GameData, proje ayarları ve sahne/nesne şablonları |
+| `demo_game` | 20 | Örnek oyunun gerçek script'lerle uçtan uca akışı: menü, bölüm, para, duraklatma, kazanma/kaybetme |
+
+Toplam 235 kontrolün tamamı CMake/CTest akışıyla çalıştırılabilir:
+
+```bash
+cmake -S . -B build/test -DCMAKE_BUILD_TYPE=Debug -DMYENGINE_ENABLE_VULKAN=OFF -DBUILD_TESTING=ON
+cmake --build build/test --parallel
+ctest --test-dir build/test --output-on-failure
+```
+
+Test kapsamı ve tek hedef çalıştırma örnekleri için [tests/README.md](tests/README.md) belgesine bakın.
+
+Grafik arka uç karşılaştırması başlıksız CTest grubunun parçası değildir. Desteklenen arka uçları aynı makinede karşılaştırmak için `tools/rhi_parity.sh` kullanılır; araç üretilen görüntüleri ve fark raporunu oluşturur.
+
+## Oyunu dışa aktarma
+
+Editörde **Dosya > Oyunu Dışa Aktar** komutunu kullanın, hedef klasörü ve uygulama adını seçin. Dışa aktarıcı etkin proje kökünü kullanır:
+
+- Windows’ta çalıştırılabilir dosya, macOS’ta `.app`, Linux’ta çalıştırılabilir paket oluşturur.
+- Oyun varlıklarını ve başlangıç sahnesi bilgisini pakete ekler. Başlangıç sahnesi varsayılan olarak projenin başlangıç sahnesidir (`project.json`); paket açıldığında oyun bu sahneyle başlar.
+- Motor kaynakları, derleme klasörleri, sürüm kontrol verileri ve belge dizinleri gibi oyun için gereksiz içerikleri atlar.
+- Proje kökü dışına taşan yolları reddeder.
+
+Oluşturulan paketi dağıtmadan önce hedef işletim sisteminde çalıştırın ve gerekli runtime/driver bağımlılıklarını doğrulayın.
+
+## Depo yapısı
+
+```text
+2D Game Engine/
+├── Core/             Pencere, giriş, günlük, platform yolları, matematik yardımcıları
+├── ECS/              Bileşenler, script tabanı ve script kaydı
+├── Scene/            Sahne, serileştirme, sahne geçişleri, GameData, proje ayarları
+├── Renderer/         Renderer2D, SceneRenderer, fontlar ve RHI (OpenGL, Metal, Vulkan)
+├── Physics/          Box2D v3 sarmalayıcısı
+├── Systems/          Parçacık sistemi
+├── Audio/            miniaudio tabanlı ses
+├── Assets/           Varlık yönetimi, Tiled içe aktarma, editör fontları
+├── Editor/           Editör uygulaması ve paneller
+├── Scripts/          Oyun scriptleri (kullanıcı kodu, otomatik derlenir)
+├── tests/            Başlıksız testler, RHI paritesi, render ölçüm aracı
+├── tools/            Geliştirme araçları; tools/windows/ Windows başlatıcı betiği
+├── docs/             Mimari belgeleri
+├── vendor/           Dear ImGui, EnTT, nlohmann/json
+├── *.json            Örnek oyunun sahneleri ve project.json
+├── CMakeLists.txt, CMakePresets.json, vcpkg.json
+├── MyEngine.command  macOS başlatıcısı (Finder'dan çift tıklama)
+├── MyEngine.bat      Windows başlatıcısı (Explorer'dan çift tıklama)
+└── Paketle-Windows.bat  Windows taşınabilir paketi (dist\*.zip)
+```
+
+## Lisans
+
+Bu proje eğitim ve portföy amaçlı geliştirilmektedir.

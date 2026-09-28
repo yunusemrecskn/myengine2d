@@ -1,0 +1,162 @@
+// ══════════════════════════════════════════════════════════════════════════════
+//  rhi_parity — Backend'ler arası GÖRSEL EŞİTLİK aracı
+//
+//  Aynı deterministik sahneyi seçilen backend ile offscreen bir hedefe çizer,
+//  sonucu PNG olarak yazar. Üç backend'in çıktısı piksel piksel aynı olmalıdır:
+//
+//      ./MyEngineRhiParity opengl out_gl.png
+//      ./MyEngineRhiParity metal  out_mtl.png
+//      ./MyEngineRhiParity vulkan out_vk.png
+//
+//  Sahne bilerek zor seçilmiştir: düz renk, gradient, çoklu doku slot'u, UV
+//  alt-dikdörtgeni, alfa harmanlama ve döndürülmüş sprite bir arada.
+// ══════════════════════════════════════════════════════════════════════════════
+#include "Core/Window.h"
+#include "Renderer/Renderer2D.h"
+#include "Renderer/Framebuffer.h"
+#include "Renderer/RHI/GraphicsDevice.h"
+#include "Renderer/ScreenCapture.h"
+#include <glm/gtc/matrix_transform.hpp>
+
+#include <cstdio>
+#include <cstring>
+#include <string>
+#include <vector>
+
+namespace {
+
+constexpr int kSize = 256;
+
+// Deterministik dama tahtası — dosya bağımlılığı olmadan doku testi.
+unsigned int makeCheckerTexture(int cells, unsigned char r, unsigned char g,
+                                unsigned char b) {
+    constexpr int kTex = 32;
+    std::vector<unsigned char> px(kTex * kTex * 4);
+    for (int y = 0; y < kTex; ++y) {
+        for (int x = 0; x < kTex; ++x) {
+            const bool on = ((x / cells) + (y / cells)) % 2 == 0;
+            unsigned char* p = &px[(y * kTex + x) * 4];
+            p[0] = on ? r : 24;
+            p[1] = on ? g : 24;
+            p[2] = on ? b : 24;
+            p[3] = 255;
+        }
+    }
+    // Mipmap üretimi backend'ler arasında yuvarlama farkı doğurabilir; eşitlik
+    // ölçümünde tek seviye (Nearest) kullanıyoruz.
+    return Renderer2D::createTexture(px.data(), kTex, kTex, 4, TextureFilter::Nearest);
+}
+
+void drawScene() {
+    const glm::mat4 vp = glm::ortho(0.f, static_cast<float>(kSize),
+                                    0.f, static_cast<float>(kSize), -1.f, 1.f);
+
+    const unsigned int texA = makeCheckerTexture(4, 230, 60, 60);
+    const unsigned int texB = makeCheckerTexture(8, 60, 200, 90);
+
+    Renderer2D::beginScene(vp);
+
+    // 1) Dokusuz düz renk quad'lar
+    Renderer2D::drawQuad({48.f, 200.f, 0.f}, {64.f, 40.f}, {0.2f, 0.5f, 1.0f, 1.f});
+    Renderer2D::drawQuad({128.f, 200.f, 0.f}, {40.f, 40.f}, {1.0f, 0.8f, 0.1f, 1.f});
+
+    // 2) Alfa harmanlama — üst üste yarı saydam quad'lar
+    Renderer2D::drawQuad({200.f, 200.f, 0.f}, {56.f, 56.f}, {1.f, 1.f, 1.f, 0.5f});
+    Renderer2D::drawQuad({214.f, 186.f, 0.f}, {56.f, 56.f}, {1.f, 0.f, 0.f, 0.5f});
+
+    // 3) Köşe renkli gradient
+    Renderer2D::drawQuadGradient({64.f, 128.f, 0.f}, {96.f, 56.f},
+                                 {1.f, 0.f, 0.f, 1.f}, {0.f, 1.f, 0.f, 1.f},
+                                 {0.f, 0.f, 1.f, 1.f}, {1.f, 1.f, 0.f, 1.f});
+
+    // 4) İki farklı doku (batch'te iki slot) + renk tonlama
+    Renderer2D::drawSpriteFast({170.f, 128.f, 0.f}, {56.f, 56.f}, texA);
+    Renderer2D::drawSpriteFast({226.f, 128.f, 0.f}, {44.f, 44.f}, texB,
+                               {0.6f, 0.9f, 1.f, 1.f});
+
+    // 5) UV alt-dikdörtgeni (sprite atlası davranışı)
+    Renderer2D::drawSpriteFast({48.f, 56.f, 0.f}, {56.f, 56.f}, texA,
+                               {1.f, 1.f, 1.f, 1.f}, {0.f, 0.f}, {0.5f, 0.5f});
+
+    // 6) Döndürülmüş sprite — tam transform matrisi yolu
+    glm::mat4 xf(1.f);
+    xf = glm::translate(xf, {120.f, 56.f, 0.f});
+    xf = glm::rotate(xf, 0.6f, {0.f, 0.f, 1.f});
+    xf = glm::scale(xf, {48.f, 48.f, 1.f});
+    xf = glm::translate(xf, {-0.5f, -0.5f, 0.f});   // merkeze hizala
+    Renderer2D::drawSprite(xf, texB);
+
+    // 7) Negatif UV boyutu (metin çizicisinin dikey çevirme yolu)
+    Renderer2D::drawSpriteFast({200.f, 56.f, 0.f}, {48.f, 48.f}, texA,
+                               {1.f, 1.f, 1.f, 1.f}, {0.f, 1.f}, {1.f, -1.f});
+
+    Renderer2D::endScene();
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    const std::string backendName = argc > 1 ? argv[1] : "opengl";
+    const std::string outPath     = argc > 2 ? argv[2] : "rhi_parity.png";
+
+    RenderBackend backend{};
+    if (!RHI::parseBackend(backendName, backend)) {
+        std::fprintf(stderr, "Bilinmeyen backend: %s\n", backendName.c_str());
+        return 2;
+    }
+    if (!RHI::isBackendAvailable(backend)) {
+        std::fprintf(stderr, "Backend bu derlemede yok: %s\n", backendName.c_str());
+        return 3;
+    }
+
+    Window window;
+    // allowFallback = false: istenen backend kurulamazsa sessizce OpenGL'e
+    // düşüp yanlış sonucu "eşit" göstermesin.
+    if (!window.init("RHI parity", 320, 240, /*vsync*/ false, /*fullscreen*/ false,
+                     backend, /*allowFallback*/ false)) {
+        std::fprintf(stderr, "%s baslatilamadi\n", backendName.c_str());
+        return 4;
+    }
+    if (window.getBackend() != backend) {
+        std::fprintf(stderr, "Yanlis backend etkin oldu\n");
+        return 5;
+    }
+
+    Renderer2D::init();
+
+    Framebuffer fbo;
+    if (!fbo.create(kSize, kSize)) {
+        std::fprintf(stderr, "Render hedefi olusturulamadi\n");
+        return 6;
+    }
+
+    // İki kare çiz: ilk karede sürücü tarafı ısınır, ikincisi ölçülür.
+    for (int frame = 0; frame < 2; ++frame) {
+        if (!window.beginFrame()) continue;
+        fbo.bind();
+        Renderer2D::clear(0.12f, 0.13f, 0.18f, 1.f);
+        drawScene();
+        fbo.unbind();
+        window.endFrame();
+    }
+
+    int w = 0, h = 0;
+    {
+        std::vector<unsigned char> pixels;
+        if (!window.getDevice()->readRenderTarget(fbo.getHandle(), pixels, w, h)) {
+            std::fprintf(stderr, "Geri okuma basarisiz\n");
+            return 7;
+        }
+        if (!ScreenCapture::writePNG(outPath, pixels, w, h)) {
+            std::fprintf(stderr, "PNG yazilamadi: %s\n", outPath.c_str());
+            return 8;
+        }
+    }
+
+    std::printf("%s -> %s (%dx%d)\n", RHI::backendName(backend), outPath.c_str(), w, h);
+
+    fbo.destroy();
+    Renderer2D::shutdown();
+    window.shutdown();
+    return 0;
+}

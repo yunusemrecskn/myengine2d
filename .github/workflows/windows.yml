@@ -1,0 +1,40 @@
+# Windows'ta derler, testleri çalıştırır ve taşınabilir paketi üretir.
+# Paket, çalıştırmanın "Artifacts" bölümünden MyEngine2D-Windows-x64 olarak
+# indirilir. Elle başlatmak için: Actions > Windows paketi > Run workflow.
+name: Windows paketi
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    tags: ['v*']
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      # vcpkg derlenmiş bağımlılıkları buraya yazar; sonraki çalıştırmalar hızlanır.
+      - name: vcpkg önbelleği
+        uses: actions/cache@v4
+        with:
+          path: ~/AppData/Local/vcpkg/archives
+          key: vcpkg-${{ runner.os }}-${{ hashFiles('vcpkg.json', 'tools/windows/MyEngine.ps1') }}
+          restore-keys: vcpkg-${{ runner.os }}-
+
+      - name: Derle ve test et (Debug)
+        shell: cmd
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tools\windows\MyEngine.ps1 -Mode test -NoPause
+
+      - name: Paketle (Release)
+        shell: cmd
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tools\windows\MyEngine.ps1 -Mode package -NoPause
+
+      - name: Paketi yükle
+        uses: actions/upload-artifact@v4
+        with:
+          name: MyEngine2D-Windows-x64
+          path: dist/MyEngine2D/
+          if-no-files-found: error

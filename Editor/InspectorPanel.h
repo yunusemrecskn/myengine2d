@@ -1,0 +1,40 @@
+#pragma once
+#include <entt/entt.hpp>
+#include <functional>
+#include <string>
+class Scene;
+
+// Hiçbir nesne seçili değilken Inspector sahnenin KENDİSİNİ gösterir: adı,
+// başlangıç sahnesi olup olmadığı, yerçekimi ve müziği. Bu bilgileri editör
+// verir (sahne dosyası ve proje ayarları editörde yaşar).
+struct SceneInspectorInfo {
+    std::string file;                    // proje köküne göreli sahne dosyası
+    bool        isStartScene = false;
+    bool        dirty = false;
+    bool        editable = true;         // oynarken ayarlar salt okunur
+    std::function<void()> makeStartScene;
+    std::function<void()> addCamera;     // sahnede kamera yoksa önerilir
+};
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  InspectorPanel — Seçili nesnenin (ya da sahnenin) özellikleri
+//
+//  • Özellik ızgarası: etiket solda, alan sağda; her şey Türkçe
+//  • Her bileşen ikonlu bir kart; sağdaki çöp kutusu kaldırır
+//  • Görsel, ses ve font yol yazmadan seçilir (önizlemeli seçici,
+//    Proje panelinden sürükle-bırak)
+//  • "Bileşen ekle" aranabilir, kategorili bir liste açar
+//  • Seçim yokken sahne ayarları (yerçekimi, müzik, başlangıç sahnesi)
+// ══════════════════════════════════════════════════════════════════════════════
+class InspectorPanel {
+public:
+    void draw(Scene* scene, entt::entity& selected,
+              const SceneInspectorInfo* sceneInfo = nullptr);
+
+private:
+    void drawScene(Scene& scene, const SceneInspectorInfo* info);
+    void drawAddComponent(Scene& scene, entt::entity e);
+
+    char m_addFilter[64] = "";
+    char m_newGroup[64] = "";
+};

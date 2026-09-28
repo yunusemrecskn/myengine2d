@@ -1,0 +1,115 @@
+#pragma once
+#include "Renderer/RHI/GraphicsDevice.h"
+#include <vector>
+
+typedef void* SDL_GLContext;
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  GLDevice — OpenGL 3.3 Core (macOS'ta 4.1 Core) backend'i
+//
+//  Motorun ilk günden beri kullandığı yol. Batch instance düzeni ve shader'ı
+//  Metal/Vulkan backend'leriyle bire bir aynı sonucu üretir.
+//
+//  Gönderim maliyeti:
+//   • Instance verisi halka (ring) VBO'ya yazılır; GPU'nun henüz okuyor
+//     olabileceği bölgeye asla yazılmaz, orphan yalnız halka başa sarınca.
+//   • Doku/program/VAO/VP durumu önbelleklenir; değişmeyen bağlama atlanır.
+//     Başka GL kodunun bu durumu değiştirebildiği her noktada önbellek
+//     geçersiz kılınır (invalidateStateCache).
+// ══════════════════════════════════════════════════════════════════════════════
+class GLDevice final : public GraphicsDevice {
+public:
+    ~GLDevice() override;
+
+    RenderBackend backend() const override { return RenderBackend::OpenGL; }
+    const char*   deviceName() const override { return m_deviceName.c_str(); }
+
+    bool init(SDL_Window* window, bool vsync) override;
+    void shutdown() override;
+    void onResize(int drawableWidth, int drawableHeight) override;
+
+    bool beginFrame() override;
+    void endFrame() override;
+
+    void bindRenderTarget(RenderTargetHandle target) override;
+    void clear(float r, float g, float b, float a) override;
+    void setViewport(int x, int y, int width, int height) override;
+
+    TextureHandle createTexture(const TextureDesc& desc) override;
+    void          destroyTexture(TextureHandle texture) override;
+    bool          getTextureSize(TextureHandle texture, int& w, int& h) const override;
+
+    RenderTargetHandle createRenderTarget(int width, int height) override;
+    void               destroyRenderTarget(RenderTargetHandle target) override;
+    TextureHandle      renderTargetTexture(RenderTargetHandle target) const override;
+    bool               readRenderTarget(RenderTargetHandle target,
+                                        std::vector<unsigned char>& outRGBA,
+                                        int& outWidth, int& outHeight) override;
+    void               requestBackbufferCapture() override { m_captureRequested = true; }
+    bool               fetchCapture(std::vector<unsigned char>& outRGBA,
+                                    int& outWidth, int& outHeight) override;
+
+    void submitBatch(const BatchDrawDesc& desc) override;
+
+    bool        imguiInit() override;
+    void        imguiShutdown() override;
+    void        imguiNewFrame() override;
+    void        imguiRenderDrawData(ImDrawData* drawData) override;
+    ImGuiTextureID imguiTextureID(TextureHandle texture) override;
+
+private:
+    struct RenderTarget {
+        unsigned int fbo      = 0;
+        unsigned int colorTex = 0;
+        unsigned int depthRbo = 0;
+        int          width    = 0;
+        int          height   = 0;
+    };
+
+    void createBatchResources();
+    void destroyBatchResources();
+    // Instance attribute işaretçilerini halkadaki bölgenin başına yönlendirir
+    // (macOS GL 4.1'de base-instance yok; ofset işaretçiye gömülür).
+    void pointInstanceAttributes(size_t byteOffset);
+    // Önbelleklenen GL durumunu "bilinmiyor" yapar; sonraki batch her şeyi
+    // yeniden bağlar. const: getTextureSize gibi const yollardan da çağrılır.
+    void invalidateStateCache() const;
+
+    SDL_Window*   m_window    = nullptr;
+    SDL_GLContext m_glContext = nullptr;
+    std::string   m_deviceName = "OpenGL";
+    bool          m_imguiReady = false;
+
+    // Batch kaynakları
+    unsigned int m_shader   = 0;
+    unsigned int m_vao      = 0;
+    unsigned int m_vbo      = 0;
+    unsigned int m_ibo      = 0;
+    unsigned int m_fallbackTexture = 0;   // kullanılmayan sampler unit'leri için
+    int          m_vpLocation = -1;
+    size_t       m_maxQuadsPerBatch = 0;
+
+    // Halka instance buffer'ı: kapasite = kRingBatches × batch başına azami bayt.
+    static constexpr size_t kRingBatches = 4;
+    size_t       m_ringCapacity = 0;
+    size_t       m_ringOffset   = 0;
+
+    // Durum önbelleği (kUnknownGL = bilinmiyor → mutlaka bağla)
+    static constexpr unsigned int kUnknownGL = 0xFFFFFFFFu;
+    mutable unsigned int m_boundTex[RHI::kMaxBatchTextures] = {};
+    mutable bool         m_programBound = false;
+    mutable bool         m_vaoBound     = false;
+    mutable bool         m_vpValid      = false;
+    glm::mat4            m_lastVP{1.f};
+
+    // handle = index + 1  (0 = varsayılan framebuffer)
+    std::vector<RenderTarget> m_targets;
+    RenderTargetHandle        m_currentTarget = kDefaultRenderTarget;
+    int m_drawableWidth  = 0;
+    int m_drawableHeight = 0;
+
+    // Ekran görüntüsü
+    bool m_captureRequested = false;
+    std::vector<unsigned char> m_captureData;
+    int  m_captureWidth = 0, m_captureHeight = 0;
+};

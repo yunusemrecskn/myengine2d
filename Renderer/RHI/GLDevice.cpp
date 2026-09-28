@@ -1,0 +1,661 @@
+#include "Renderer/RHI/GLDevice.h"
+#include "Core/Log.h"
+#include <GL/glew.h>
+#include <SDL2/SDL.h>
+#include <glm/gtc/type_ptr.hpp>
+#include <backends/imgui_impl_opengl3.h>
+#include <backends/imgui_impl_sdl2.h>
+#include <imgui.h>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <vector>
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  Batch shader'ı (GLSL 330 — GL 3.3 ve macOS 4.1 Core'da aynı)
+// ═══════════════════════════════════════════════════════════════════════════
+// Quad başına tek instance (QuadInstance, RHITypes.h). Köşe numarası
+// gl_VertexID'den gelir: index buffer 0,1,2, 2,3,0 → 0..3 = BL, BR, TR, TL.
+static const char* kVertexSrc = R"(
+    #version 330 core
+    layout(location = 0) in vec3  iCenter;
+    layout(location = 1) in float iTexIndex;
+    layout(location = 2) in vec4  iAxes;     // xy = X ekseni, zw = Y ekseni
+    layout(location = 3) in vec4  iUVRect;   // xy = offset, zw = boyut
+    layout(location = 4) in vec4  iColor0;   // RGBA8 normalize, köşe sırasıyla
+    layout(location = 5) in vec4  iColor1;
+    layout(location = 6) in vec4  iColor2;
+    layout(location = 7) in vec4  iColor3;
+
+    uniform mat4 u_VP;
+
+    out vec4 vColor;
+    out vec2 vUV;
+    flat out int vTexIndex;
+
+    const vec2 kLocal[4] = vec2[4](vec2(-0.5, -0.5), vec2( 0.5, -0.5),
+                                   vec2( 0.5,  0.5), vec2(-0.5,  0.5));
+
+    void main() {
+        int  vid   = gl_VertexID;
+        vec2 local = kLocal[vid];
+        vec2 pos   = iCenter.xy + iAxes.xy * local.x + iAxes.zw * local.y;
+        vec4 colors[4] = vec4[4](iColor0, iColor1, iColor2, iColor3);
+        vColor    = colors[vid];
+        vUV       = iUVRect.xy + iUVRect.zw * (local + 0.5);
+        vTexIndex = int(iTexIndex);
+        gl_Position = u_VP * vec4(pos, iCenter.z, 1.0);
+    }
+)";
+
+// GLSL 330 sampler array'ini runtime index'lemez; explicit if-else zinciri.
+static const char* kFragmentSrc = R"(
+    #version 330 core
+    in vec4 vColor;
+    in vec2 vUV;
+    flat in int vTexIndex;
+
+    out vec4 FragColor;
+
+    uniform sampler2D u_Textures[16];
+
+    void main() {
+        vec4 texColor = vec4(1.0);
+        if      (vTexIndex ==  0) texColor = texture(u_Textures[0],  vUV);
+        else if (vTexIndex ==  1) texColor = texture(u_Textures[1],  vUV);
+        else if (vTexIndex ==  2) texColor = texture(u_Textures[2],  vUV);
+        else if (vTexIndex ==  3) texColor = texture(u_Textures[3],  vUV);
+        else if (vTexIndex ==  4) texColor = texture(u_Textures[4],  vUV);
+        else if (vTexIndex ==  5) texColor = texture(u_Textures[5],  vUV);
+        else if (vTexIndex ==  6) texColor = texture(u_Textures[6],  vUV);
+        else if (vTexIndex ==  7) texColor = texture(u_Textures[7],  vUV);
+        else if (vTexIndex ==  8) texColor = texture(u_Textures[8],  vUV);
+        else if (vTexIndex ==  9) texColor = texture(u_Textures[9],  vUV);
+        else if (vTexIndex == 10) texColor = texture(u_Textures[10], vUV);
+        else if (vTexIndex == 11) texColor = texture(u_Textures[11], vUV);
+        else if (vTexIndex == 12) texColor = texture(u_Textures[12], vUV);
+        else if (vTexIndex == 13) texColor = texture(u_Textures[13], vUV);
+        else if (vTexIndex == 14) texColor = texture(u_Textures[14], vUV);
+        else if (vTexIndex == 15) texColor = texture(u_Textures[15], vUV);
+        FragColor = texColor * vColor;
+    }
+)";
+
+static unsigned int compileProgram(const char* vs, const char* fs) {
+    auto compile = [](GLenum type, const char* src) -> unsigned int {
+        unsigned int s = glCreateShader(type);
+        glShaderSource(s, 1, &src, nullptr);
+        glCompileShader(s);
+        int ok = 0;
+        glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
+        if (!ok) {
+            char log[1024];
+            glGetShaderInfoLog(s, sizeof(log), nullptr, log);
+            LOG_ERROR("Shader compile error: " << log);
+        }
+        return s;
+    };
+    unsigned int v = compile(GL_VERTEX_SHADER, vs);
+    unsigned int f = compile(GL_FRAGMENT_SHADER, fs);
+    unsigned int p = glCreateProgram();
+    glAttachShader(p, v);
+    glAttachShader(p, f);
+    glLinkProgram(p);
+    int ok = 0;
+    glGetProgramiv(p, GL_LINK_STATUS, &ok);
+    if (!ok) {
+        char log[1024];
+        glGetProgramInfoLog(p, sizeof(log), nullptr, log);
+        LOG_ERROR("Shader link error: " << log);
+    }
+    glDeleteShader(v);
+    glDeleteShader(f);
+    return p;
+}
+
+GLDevice::~GLDevice() { shutdown(); }
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  Yaşam döngüsü
+// ═══════════════════════════════════════════════════════════════════════════
+bool GLDevice::init(SDL_Window* window, bool vsync) {
+    m_window = window;
+
+    m_glContext = SDL_GL_CreateContext(window);
+    if (!m_glContext) {
+        LOG_ERROR("OpenGL context oluşturulamadı: " << SDL_GetError());
+        return false;
+    }
+    if (SDL_GL_MakeCurrent(window, m_glContext) != 0) {
+        LOG_ERROR("OpenGL context etkinleştirilemedi: " << SDL_GetError());
+        shutdown();
+        return false;
+    }
+    if (SDL_GL_SetSwapInterval(vsync ? 1 : 0) != 0)
+        LOG_WARN("VSync ayarlanamadı: " << SDL_GetError());
+
+    glewExperimental = GL_TRUE;
+    GLenum glewErr = glewInit();
+    if (glewErr != GLEW_OK) {
+        LOG_ERROR("GLEW başlatılamadı: " << glewGetErrorString(glewErr));
+        shutdown();
+        return false;
+    }
+    // GLEW Core profilde destek sorgularken benign GL_INVALID_ENUM bırakabilir.
+    while (glGetError() != GL_NO_ERROR) {}
+
+    const char* renderer = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
+    const char* version  = reinterpret_cast<const char*>(glGetString(GL_VERSION));
+    m_deviceName = std::string(renderer ? renderer : "OpenGL") +
+                   " (GL " + (version ? version : "?") + ")";
+
+    SDL_GL_GetDrawableSize(window, &m_drawableWidth, &m_drawableHeight);
+    glViewport(0, 0, m_drawableWidth, m_drawableHeight);
+
+    createBatchResources();
+
+    glEnable(GL_BLEND);
+    glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA,
+                        GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+
+    LOG_INFO("RHI: OpenGL — " << m_deviceName);
+    return true;
+}
+
+void GLDevice::createBatchResources() {
+    m_maxQuadsPerBatch = RHI::kMaxQuadsPerBatch;
+
+    glGenVertexArrays(1, &m_vao);
+    glBindVertexArray(m_vao);
+
+    // Halka instance buffer'ı — birkaç batch'lik alan; bkz. submitBatch.
+    m_ringCapacity = kRingBatches * RHI::kMaxInstanceBytesPerBatch;
+    m_ringOffset   = 0;
+    glGenBuffers(1, &m_vbo);
+    glBindBuffer(GL_ARRAY_BUFFER, m_vbo);
+    glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(m_ringCapacity),
+                 nullptr, GL_STREAM_DRAW);
+
+    // Instance başına bir kez ilerleyen 8 attribute (divisor = 1). İşaretçiler
+    // her batch'te halkadaki bölgeye göre yeniden ayarlanır.
+    for (GLuint loc = 0; loc < 8; ++loc) {
+        glEnableVertexAttribArray(loc);
+        glVertexAttribDivisor(loc, 1);
+    }
+    pointInstanceAttributes(0);
+
+    // Tek quad'ın index deseni (0,1,2, 2,3,0); instance'lar paylaşır.
+    glGenBuffers(1, &m_ibo);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, m_ibo);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, sizeof(RHI::kQuadIndices),
+                 RHI::kQuadIndices, GL_STATIC_DRAW);
+
+    // Kullanılmayan sampler unit'lerine bağlanacak 1x1 beyaz doku. macOS'un GL
+    // sürücüsü bütün sampler unit'lerinin geçerli bir dokuya bakmasını bekler.
+    const std::uint32_t white = 0xFFFFFFFFu;
+    TextureDesc desc;
+    desc.pixels = &white;
+    desc.width = desc.height = 1;
+    desc.channels = 4;
+    desc.filter = TextureFilter::Nearest;
+    desc.generateMipmaps = false;
+    desc.debugName = "rhi_white_fallback";
+    m_fallbackTexture = createTexture(desc);
+
+    m_shader = compileProgram(kVertexSrc, kFragmentSrc);
+    m_vpLocation = glGetUniformLocation(m_shader, "u_VP");
+
+    glUseProgram(m_shader);
+    int samplers[RHI::kMaxBatchTextures];
+    for (int i = 0; i < static_cast<int>(RHI::kMaxBatchTextures); ++i) samplers[i] = i;
+    glUniform1iv(glGetUniformLocation(m_shader, "u_Textures"),
+                 static_cast<GLsizei>(RHI::kMaxBatchTextures), samplers);
+
+    for (size_t i = 0; i < RHI::kMaxBatchTextures; ++i) {
+        glActiveTexture(GL_TEXTURE0 + static_cast<GLenum>(i));
+        glBindTexture(GL_TEXTURE_2D, m_fallbackTexture);
+    }
+    glActiveTexture(GL_TEXTURE0);
+    glBindVertexArray(0);
+    invalidateStateCache();
+}
+
+void GLDevice::pointInstanceAttributes(size_t byteOffset) {
+    const GLsizei stride = static_cast<GLsizei>(sizeof(QuadInstance));
+    auto at = [byteOffset](size_t field) {
+        return reinterpret_cast<const void*>(byteOffset + field);
+    };
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, stride, at(offsetof(QuadInstance, center)));
+    glVertexAttribPointer(1, 1, GL_FLOAT, GL_FALSE, stride, at(offsetof(QuadInstance, texIndex)));
+    glVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, stride, at(offsetof(QuadInstance, axes)));
+    glVertexAttribPointer(3, 4, GL_FLOAT, GL_FALSE, stride, at(offsetof(QuadInstance, uvRect)));
+    for (GLuint i = 0; i < 4; ++i)
+        glVertexAttribPointer(4 + i, 4, GL_UNSIGNED_BYTE, GL_TRUE, stride,
+                              at(offsetof(QuadInstance, colors) + i * sizeof(std::uint32_t)));
+}
+
+void GLDevice::invalidateStateCache() const {
+    for (unsigned int& tex : m_boundTex) tex = kUnknownGL;
+    m_programBound = false;
+    m_vaoBound     = false;
+    m_vpValid      = false;
+}
+
+void GLDevice::destroyBatchResources() {
+    if (m_vao) { glDeleteVertexArrays(1, &m_vao); m_vao = 0; }
+    if (m_vbo) { glDeleteBuffers(1, &m_vbo); m_vbo = 0; }
+    if (m_ibo) { glDeleteBuffers(1, &m_ibo); m_ibo = 0; }
+    if (m_fallbackTexture) { glDeleteTextures(1, &m_fallbackTexture); m_fallbackTexture = 0; }
+    if (m_shader) { glDeleteProgram(m_shader); m_shader = 0; }
+    m_vpLocation = -1;
+    m_ringCapacity = 0;
+    m_ringOffset   = 0;
+    invalidateStateCache();
+}
+
+void GLDevice::shutdown() {
+    if (m_glContext) {
+        imguiShutdown();
+        for (RenderTarget& t : m_targets) {
+            if (t.colorTex) glDeleteTextures(1, &t.colorTex);
+            if (t.depthRbo) glDeleteRenderbuffers(1, &t.depthRbo);
+            if (t.fbo)      glDeleteFramebuffers(1, &t.fbo);
+        }
+        destroyBatchResources();
+        SDL_GL_DeleteContext(m_glContext);
+        m_glContext = nullptr;
+    }
+    m_targets.clear();
+    m_window = nullptr;
+}
+
+void GLDevice::onResize(int drawableWidth, int drawableHeight) {
+    m_drawableWidth  = drawableWidth;
+    m_drawableHeight = drawableHeight;
+    if (m_currentTarget == kDefaultRenderTarget)
+        glViewport(0, 0, drawableWidth, drawableHeight);
+}
+
+bool GLDevice::beginFrame() {
+    // Kare arasında başka kod (ImGui, platform katmanı) GL durumuna
+    // dokunmuş olabilir; önbelleğe güvenmeden yeniden bağla.
+    invalidateStateCache();
+    bindRenderTarget(kDefaultRenderTarget);
+    return true;
+}
+
+void GLDevice::endFrame() {
+    // Swap'ten SONRA arka tampon içeriği tanımsızdır; yakalama önce yapılmalı.
+    if (m_captureRequested) {
+        m_captureRequested = false;
+        if (!readRenderTarget(kDefaultRenderTarget, m_captureData,
+                              m_captureWidth, m_captureHeight))
+            m_captureData.clear();
+    }
+    if (m_window) SDL_GL_SwapWindow(m_window);
+}
+
+bool GLDevice::fetchCapture(std::vector<unsigned char>& outRGBA,
+                            int& outWidth, int& outHeight) {
+    if (m_captureData.empty()) return false;
+    outRGBA.swap(m_captureData);
+    m_captureData.clear();
+    outWidth = m_captureWidth;
+    outHeight = m_captureHeight;
+    return true;
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  Hedef / durum
+// ═══════════════════════════════════════════════════════════════════════════
+void GLDevice::bindRenderTarget(RenderTargetHandle target) {
+    invalidateStateCache();
+    m_currentTarget = target;
+    if (target == kDefaultRenderTarget) {
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glViewport(0, 0, m_drawableWidth, m_drawableHeight);
+        return;
+    }
+    const size_t index = target - 1;
+    if (index >= m_targets.size() || m_targets[index].fbo == 0) {
+        LOG_WARN("bindRenderTarget: geçersiz hedef " << target);
+        m_currentTarget = kDefaultRenderTarget;
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glViewport(0, 0, m_drawableWidth, m_drawableHeight);
+        return;
+    }
+    const RenderTarget& t = m_targets[index];
+    glBindFramebuffer(GL_FRAMEBUFFER, t.fbo);
+    glViewport(0, 0, t.width, t.height);
+}
+
+void GLDevice::clear(float r, float g, float b, float a) {
+    glClearColor(r, g, b, a);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+}
+
+void GLDevice::setViewport(int x, int y, int width, int height) {
+    glViewport(x, y, width, height);
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  Doku
+// ═══════════════════════════════════════════════════════════════════════════
+TextureHandle GLDevice::createTexture(const TextureDesc& desc) {
+    if (desc.width <= 0 || desc.height <= 0) return kInvalidTexture;
+
+    GLenum fmt = 0;
+    switch (desc.channels) {
+    case 1: fmt = GL_RED;  break;
+    case 2: fmt = GL_RG;   break;
+    case 3: fmt = GL_RGB;  break;
+    case 4: fmt = GL_RGBA; break;
+    default:
+        LOG_ERROR("Desteklenmeyen kanal sayısı: " << desc.channels);
+        return kInvalidTexture;
+    }
+
+    unsigned int id = 0;
+    glGenTextures(1, &id);
+    if (id == 0) return kInvalidTexture;
+
+    GLint prevTexture = 0, prevAlignment = 4;
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &prevTexture);
+    glGetIntegerv(GL_UNPACK_ALIGNMENT, &prevAlignment);
+    glBindTexture(GL_TEXTURE_2D, id);
+    // RGB satır genişliği 4 byte'a bölünmeyebilir; alignment=1 her kanal
+    // sayısı için doğru ve taşınabilirdir.
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexImage2D(GL_TEXTURE_2D, 0, static_cast<GLint>(fmt), desc.width, desc.height, 0,
+                 fmt, GL_UNSIGNED_BYTE, desc.pixels);
+
+    const bool wantMips = desc.generateMipmaps &&
+                          desc.filter == TextureFilter::LinearMipmap;
+    if (wantMips) glGenerateMipmap(GL_TEXTURE_2D);
+
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    switch (desc.filter) {
+    case TextureFilter::Nearest:
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        break;
+    case TextureFilter::Linear:
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        break;
+    case TextureFilter::LinearMipmap:
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER,
+                        wantMips ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        break;
+    }
+
+    // Tek/çift kanallı dokular gri tonlama + alfa olarak örneklensin.
+    if (desc.channels == 1) {
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_R, GL_RED);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_G, GL_RED);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_B, GL_RED);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_A, GL_ONE);
+    } else if (desc.channels == 2) {
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_R, GL_RED);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_G, GL_RED);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_B, GL_RED);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_A, GL_GREEN);
+    }
+
+    glPixelStorei(GL_UNPACK_ALIGNMENT, prevAlignment);
+    glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(prevTexture));
+    invalidateStateCache();
+    return id;
+}
+
+void GLDevice::destroyTexture(TextureHandle texture) {
+    if (texture != kInvalidTexture && texture != m_fallbackTexture) {
+        // Silinen doku bağlı olduğu unit'lerden düşer (0 olur) → önbellek bayat.
+        glDeleteTextures(1, &texture);
+        invalidateStateCache();
+    }
+}
+
+bool GLDevice::getTextureSize(TextureHandle texture, int& w, int& h) const {
+    if (!texture || glIsTexture(texture) != GL_TRUE) return false;
+    GLint pw = 0, ph = 0, prev = 0;
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &prev);
+    glBindTexture(GL_TEXTURE_2D, texture);
+    glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH,  &pw);
+    glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &ph);
+    glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(prev));
+    invalidateStateCache();
+    w = pw; h = ph;
+    return pw > 0 && ph > 0;
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  Offscreen render hedefi
+// ═══════════════════════════════════════════════════════════════════════════
+RenderTargetHandle GLDevice::createRenderTarget(int width, int height) {
+    if (width <= 0 || height <= 0) return kDefaultRenderTarget;
+
+    RenderTarget t;
+    t.width = width;
+    t.height = height;
+
+    GLint prevFbo = 0;
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prevFbo);
+
+    glGenFramebuffers(1, &t.fbo);
+    glBindFramebuffer(GL_FRAMEBUFFER, t.fbo);
+
+    glGenTextures(1, &t.colorTex);
+    glBindTexture(GL_TEXTURE_2D, t.colorTex);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0,
+                 GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+                           GL_TEXTURE_2D, t.colorTex, 0);
+
+    glGenRenderbuffers(1, &t.depthRbo);
+    glBindRenderbuffer(GL_RENDERBUFFER, t.depthRbo);
+    glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, width, height);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT,
+                              GL_RENDERBUFFER, t.depthRbo);
+
+    const bool ok = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+    glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(prevFbo));
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glBindRenderbuffer(GL_RENDERBUFFER, 0);
+    invalidateStateCache();   // aktif unit'in doku bağı değişti
+
+    if (!ok) {
+        LOG_ERROR("Framebuffer tamamlanamadı (" << width << "x" << height << ")");
+        glDeleteTextures(1, &t.colorTex);
+        glDeleteRenderbuffers(1, &t.depthRbo);
+        glDeleteFramebuffers(1, &t.fbo);
+        return kDefaultRenderTarget;
+    }
+
+    // Boş bir yuva varsa yeniden kullan; yoksa listeyi büyüt.
+    for (size_t i = 0; i < m_targets.size(); ++i) {
+        if (m_targets[i].fbo == 0) {
+            m_targets[i] = t;
+            return static_cast<RenderTargetHandle>(i + 1);
+        }
+    }
+    m_targets.push_back(t);
+    return static_cast<RenderTargetHandle>(m_targets.size());
+}
+
+void GLDevice::destroyRenderTarget(RenderTargetHandle target) {
+    if (target == kDefaultRenderTarget) return;
+    const size_t index = target - 1;
+    if (index >= m_targets.size()) return;
+    RenderTarget& t = m_targets[index];
+    invalidateStateCache();
+    if (t.colorTex) glDeleteTextures(1, &t.colorTex);
+    if (t.depthRbo) glDeleteRenderbuffers(1, &t.depthRbo);
+    if (t.fbo)      glDeleteFramebuffers(1, &t.fbo);
+    t = RenderTarget{};
+    if (m_currentTarget == target) bindRenderTarget(kDefaultRenderTarget);
+}
+
+TextureHandle GLDevice::renderTargetTexture(RenderTargetHandle target) const {
+    if (target == kDefaultRenderTarget) return kInvalidTexture;
+    const size_t index = target - 1;
+    if (index >= m_targets.size()) return kInvalidTexture;
+    return m_targets[index].colorTex;
+}
+
+bool GLDevice::readRenderTarget(RenderTargetHandle target,
+                                std::vector<unsigned char>& outRGBA,
+                                int& outWidth, int& outHeight) {
+    int w = 0, h = 0;
+    GLint prevFbo = 0;
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prevFbo);
+
+    if (target == kDefaultRenderTarget) {
+        w = m_drawableWidth;
+        h = m_drawableHeight;
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    } else {
+        const size_t index = target - 1;
+        if (index >= m_targets.size() || m_targets[index].fbo == 0) return false;
+        w = m_targets[index].width;
+        h = m_targets[index].height;
+        glBindFramebuffer(GL_FRAMEBUFFER, m_targets[index].fbo);
+    }
+    if (w <= 0 || h <= 0) return false;
+
+    outRGBA.assign(static_cast<size_t>(w) * h * 4, 0);
+    GLint prevAlignment = 4;
+    glGetIntegerv(GL_PACK_ALIGNMENT, &prevAlignment);
+    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+    // glReadPixels zaten satır 0'ı ALT satır olarak döndürür — RHI sözleşmesi.
+    glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, outRGBA.data());
+    glPixelStorei(GL_PACK_ALIGNMENT, prevAlignment);
+    glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(prevFbo));
+    invalidateStateCache();
+
+    outWidth = w;
+    outHeight = h;
+    return true;
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  Çizim
+// ═══════════════════════════════════════════════════════════════════════════
+void GLDevice::submitBatch(const BatchDrawDesc& desc) {
+    if (desc.quadCount == 0 || !desc.instances || m_ringCapacity == 0) return;
+
+    const size_t quadCount = desc.quadCount < m_maxQuadsPerBatch
+                                 ? desc.quadCount : m_maxQuadsPerBatch;
+    const size_t bytes = quadCount * sizeof(QuadInstance);
+
+    if (!m_vaoBound) {
+        glBindVertexArray(m_vao);
+        m_vaoBound = true;
+    }
+    glBindBuffer(GL_ARRAY_BUFFER, m_vbo);
+
+    // ── Halka buffer'a yükleme ──────────────────────────────────────────
+    // Bölgeler yalnız ileriye doğru tüketilir; GPU'nun okuyor olabileceği bir
+    // bölgeye bu depolama ömründe bir daha yazılmaz. Bu yüzden eşitlemesiz
+    // (UNSYNCHRONIZED) map güvenlidir. Halka dolunca buffer orphan edilir:
+    // sürücü yeni bir depolama verir, eskisi uçuştaki çizimler bitince bırakılır.
+    if (m_ringOffset + bytes > m_ringCapacity) {
+        glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(m_ringCapacity),
+                     nullptr, GL_STREAM_DRAW);
+        m_ringOffset = 0;
+    }
+    void* dst = glMapBufferRange(GL_ARRAY_BUFFER,
+                                 static_cast<GLintptr>(m_ringOffset),
+                                 static_cast<GLsizeiptr>(bytes),
+                                 GL_MAP_WRITE_BIT | GL_MAP_INVALIDATE_RANGE_BIT |
+                                 GL_MAP_UNSYNCHRONIZED_BIT);
+    if (dst) {
+        std::memcpy(dst, desc.instances, bytes);
+        glUnmapBuffer(GL_ARRAY_BUFFER);
+    } else {
+        // Map desteklenmezse (sürücü hatası) güvenli yol.
+        glBufferSubData(GL_ARRAY_BUFFER, static_cast<GLintptr>(m_ringOffset),
+                        static_cast<GLsizeiptr>(bytes), desc.instances);
+    }
+    pointInstanceAttributes(m_ringOffset);
+    m_ringOffset += bytes;
+
+    // ── Dokular ─────────────────────────────────────────────────────────
+    // Shader sampler array'ini statik olarak görebilir; kullanılmayan unit'ler
+    // de geçerli bir dokuya bakmalı (macOS GL sürücüsü bunu şart koşar).
+    // Yalnız değişen unit'ler yeniden bağlanır.
+    bool unitChanged = false;
+    for (size_t i = 0; i < RHI::kMaxBatchTextures; ++i) {
+        const TextureHandle tex = (i < desc.textureCount && desc.textures[i] != kInvalidTexture)
+                                      ? desc.textures[i]
+                                      : m_fallbackTexture;
+        if (m_boundTex[i] == tex) continue;
+        glActiveTexture(GL_TEXTURE0 + static_cast<GLenum>(i));
+        glBindTexture(GL_TEXTURE_2D, tex);
+        m_boundTex[i] = tex;
+        unitChanged = true;
+    }
+    if (unitChanged) glActiveTexture(GL_TEXTURE0);
+
+    if (!m_programBound) {
+        glUseProgram(m_shader);
+        m_programBound = true;
+    }
+    if (m_vpLocation >= 0 &&
+        (!m_vpValid || std::memcmp(&m_lastVP, &desc.viewProjection, sizeof(glm::mat4)) != 0)) {
+        glUniformMatrix4fv(m_vpLocation, 1, GL_FALSE, glm::value_ptr(desc.viewProjection));
+        m_lastVP  = desc.viewProjection;
+        m_vpValid = true;
+    }
+
+    glDrawElementsInstanced(GL_TRIANGLES, 6, GL_UNSIGNED_INT, nullptr,
+                            static_cast<GLsizei>(quadCount));
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  Dear ImGui
+// ═══════════════════════════════════════════════════════════════════════════
+// imguiInit hem SDL2 platform arka ucunu hem GL renderer arka ucunu kurar;
+// çağıran yalnızca ImGui_ImplSDL2_NewFrame/ProcessEvent'i kendisi çağırır.
+bool GLDevice::imguiInit() {
+    if (!ImGui_ImplSDL2_InitForOpenGL(m_window, m_glContext)) return false;
+#if defined(__APPLE__)
+    const char* glsl = "#version 150";
+#else
+    const char* glsl = "#version 130";
+#endif
+    m_imguiReady = ImGui_ImplOpenGL3_Init(glsl);
+    if (!m_imguiReady) ImGui_ImplSDL2_Shutdown();
+    return m_imguiReady;
+}
+
+void GLDevice::imguiShutdown() {
+    if (!m_imguiReady) return;
+    ImGui_ImplOpenGL3_Shutdown();
+    ImGui_ImplSDL2_Shutdown();
+    m_imguiReady = false;
+}
+
+void GLDevice::imguiNewFrame() {
+    if (!m_imguiReady) return;
+    ImGui_ImplOpenGL3_NewFrame();   // ilk karede cihaz nesnelerini kurar
+    invalidateStateCache();
+}
+
+void GLDevice::imguiRenderDrawData(ImDrawData* drawData) {
+    if (!m_imguiReady || !drawData) return;
+    // ImGui kendi program/VAO/dokularını bağlar (sonra geri yükler); yine de
+    // önbelleğe güvenmek yerine sonraki batch'te yeniden bağlarız.
+    ImGui_ImplOpenGL3_RenderDrawData(drawData);
+    invalidateStateCache();
+}
+
+ImGuiTextureID GLDevice::imguiTextureID(TextureHandle texture) {
+    return static_cast<ImGuiTextureID>(texture);
+}

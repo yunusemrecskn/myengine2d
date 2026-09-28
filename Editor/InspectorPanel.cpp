@@ -1,0 +1,654 @@
+#define _CRT_SECURE_NO_WARNINGS
+#include "Editor/InspectorPanel.h"
+#include "Editor/EditorWidgets.h"
+#include "Editor/EditorTheme.h"
+#include "Scene/Scene.h"
+#include "ECS/Components.h"
+#include "ECS/ScriptRegistry.h"
+#include "Assets/AssetManager.h"
+#include "Renderer/Renderer2D.h"
+#include "Renderer/Font.h"
+#include "Systems/ParticleSystem.h"
+#include <imgui.h>
+#include <algorithm>
+#include <cstdint>
+#include <cstring>
+#include <filesystem>
+#include <string>
+
+using EditorUI::Icon;
+using EditorUI::Property;
+
+namespace {
+
+bool InputTextStd(const char* label, std::string& s, size_t cap = 256) {
+    static char buf[512];
+    const size_t n = s.size() < cap - 1 ? s.size() : cap - 1;
+    std::memcpy(buf, s.c_str(), n); buf[n] = '\0';
+    if (ImGui::InputText(label, buf, cap)) { s = buf; return true; }
+    return false;
+}
+
+void drawEmptyState(Icon icon, const char* title, const char* line1, const char* line2) {
+    const ImVec2 origin = ImGui::GetCursorScreenPos();
+    const ImVec2 avail = ImGui::GetContentRegionAvail();
+    if (avail.x <= 1.f || avail.y <= 1.f) return;
+    const auto& pal = EditorTheme::pal();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const float top = origin.y + std::max(10.f, (avail.y - 116.f) * 0.40f);
+    const ImVec2 center(origin.x + avail.x * 0.5f, top + 27.f);
+    dl->AddCircleFilled(center, 25.f, EditorTheme::U32(EditorTheme::alpha(pal.accent, 0.12f)));
+    EditorUI::DrawIcon(dl, icon, center, 10.5f, EditorTheme::U32(pal.accent), 1.8f);
+    auto centered = [&](const char* text, float y, ImU32 color) {
+        const ImVec2 size = ImGui::CalcTextSize(text);
+        dl->AddText(ImVec2(origin.x + std::max(0.f, (avail.x - size.x) * 0.5f), y), color, text);
+    };
+    centered(title, top + 61.f, EditorTheme::U32(pal.text));
+    centered(line1, top + 83.f, EditorTheme::U32(pal.textDim));
+    centered(line2, top + 101.f, EditorTheme::U32(pal.textDim));
+}
+
+// Görsel yolu değişince dokuyu yükler; yol boşsa (Yok) beyaz dokuya döner.
+void reloadTexture(const std::string& path, unsigned int& texID, bool whiteWhenEmpty) {
+    if (path.empty()) {
+        texID = whiteWhenEmpty ? Renderer2D::getWhiteTextureID() : 0u;
+        return;
+    }
+    const unsigned int id = AssetManager::hasTexture(path) ? AssetManager::getTexture(path)
+                                                           : AssetManager::loadTexture(path);
+    if (id) texID = id;
+}
+
+void reloadFont(TextComponent& tx) {
+    if (tx.fontPath.empty()) { tx.font = nullptr; return; }
+    Font* f = AssetManager::getFont(tx.fontPath, tx.fontSize);
+    if (!f) f = AssetManager::loadFont(tx.fontPath, tx.fontSize);
+    tx.font = f;
+}
+
+// ── Çarpışma katmanları ─────────────────────────────────────────────────────
+// category = "ben hangi katmandayım", mask = "hangi katmanlarla çarpışırım".
+void drawCollisionLayers(std::uint16_t& category, std::uint16_t& mask) {
+    static const char* kNames[] = {
+        "Genel", "Oyuncu", "Düşman", "Toplanabilir", "Zemin", "Mermi", "Tetik"
+    };
+    constexpr int kCount = static_cast<int>(sizeof(kNames) / sizeof(kNames[0]));
+    if (!ImGui::TreeNodeEx("Çarpışma katmanları", ImGuiTreeNodeFlags_SpanAvailWidth)) return;
+
+    auto grid = [&](const char* title, std::uint16_t& bits, int idBase) {
+        ImGui::TextDisabled("%s", title);
+        const float half = ImGui::GetContentRegionAvail().x * 0.5f;
+        const float startX = ImGui::GetCursorPosX();
+        for (int i = 0; i < kCount; ++i) {
+            const std::uint16_t bit = static_cast<std::uint16_t>(1u << i);
+            bool on = (bits & bit) != 0;
+            ImGui::PushID(idBase + i);
+            if (ImGui::Checkbox(kNames[i], &on))
+                bits = on ? static_cast<std::uint16_t>(bits | bit)
+                          : static_cast<std::uint16_t>(bits & ~bit);
+            ImGui::PopID();
+            if ((i % 2) == 0 && i + 1 < kCount) ImGui::SameLine(startX + half);
+        }
+    };
+    grid("Bu nesnenin katmanı", category, 0);
+    ImGui::Spacing();
+    grid("Çarpıştığı katmanlar", mask, 100);
+    if (ImGui::SmallButton("Hepsiyle")) mask = CollisionLayer::All;
+    ImGui::SameLine();
+    if (ImGui::SmallButton("Hiçbiriyle")) mask = 0;
+    ImGui::TreePop();
+}
+
+Icon iconFor(entt::registry& reg, entt::entity e) {
+    if (reg.all_of<CameraComponent>(e))          return Icon::Camera;
+    if (reg.all_of<TilemapComponent>(e))         return Icon::Grid;
+    if (reg.all_of<ParticleEmitterComponent>(e)) return Icon::Spark;
+    if (reg.all_of<TextComponent>(e))            return Icon::Text;
+    if (reg.all_of<SpriteComponent>(e))          return Icon::Scene;
+    return Icon::Box;
+}
+
+// Bileşen kartı: başlık + (açıksa) özellik ızgarası. Kaldırma istenirse
+// bileşen, kart çizildikten SONRA silinir.
+struct NoFooter { template <typename T> void operator()(T&) const {} };
+
+// footer: özellik ızgarasının ALTINDA, kartın tam genişliğinde çizilen ek
+// içerik (ör. çarpışma katmanları).
+template <typename T, typename Body, typename Footer = NoFooter>
+void componentCard(entt::registry& reg, entt::entity e, const char* id, Icon icon,
+                   const char* title, bool removable, Body&& body, Footer footer = {}) {
+    if (!reg.all_of<T>(e)) return;
+    bool remove = false;
+    if (EditorUI::ComponentHeader(id, icon, title, removable ? &remove : nullptr)) {
+        ImGui::PushID(id);
+        if (EditorUI::BeginProperties("##props")) {
+            body(reg.get<T>(e));
+            EditorUI::EndProperties();
+        }
+        footer(reg.get<T>(e));
+        ImGui::PopID();
+        ImGui::Spacing();
+    }
+    if (remove) reg.remove<T>(e);
+}
+
+} // namespace
+
+// ════════════════════════════════════════════════════════════════════════════
+void InspectorPanel::draw(Scene* scene, entt::entity& selected,
+                          const SceneInspectorInfo* sceneInfo) {
+    ImGui::Begin("Inspector");
+
+    if (!scene) {
+        drawEmptyState(Icon::Monitor, "Sahne hazır değil",
+                       "Bir sahne açıldığında seçimin", "özellikleri burada görünecek.");
+        ImGui::End();
+        return;
+    }
+    auto& reg = scene->getRegistry();
+    if (selected == entt::null || !reg.valid(selected)) {
+        drawScene(*scene, sceneInfo);
+        ImGui::End();
+        return;
+    }
+    const entt::entity e = selected;
+    const auto& pal = EditorTheme::pal();
+
+    // ── Başlık: tür ikonu + ad ──────────────────────────────────────────
+    if (auto* tag = reg.try_get<TagComponent>(e)) {
+        const ImVec2 p = ImGui::GetCursorScreenPos();
+        const float h = ImGui::GetFrameHeight();
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        dl->AddRectFilled(p, ImVec2(p.x + h, p.y + h),
+                          EditorTheme::U32(EditorTheme::alpha(pal.accent, 0.16f)), 7.f);
+        EditorUI::DrawIcon(dl, iconFor(reg, e), ImVec2(p.x + h * 0.5f, p.y + h * 0.5f),
+                           h * 0.26f, EditorTheme::U32(pal.accent), 1.6f);
+        ImGui::Dummy(ImVec2(h, h));
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        InputTextStd("##name", tag->name);
+
+        // Gruplar: çipler + ekleme alanı. Script'ten findAllInGroup("ad").
+        auto* groups = reg.try_get<GroupComponent>(e);
+        std::string removeGroup;
+        if (groups) {
+            for (const std::string& g : groups->groups) {
+                ImGui::PushID(g.c_str());
+                ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(8.f, 3.f));
+                ImGui::PushStyleColor(ImGuiCol_Button, EditorTheme::alpha(pal.accent, 0.18f));
+                if (ImGui::Button((g + "  ×").c_str())) removeGroup = g;
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Gruptan çıkar");
+                ImGui::PopStyleColor();
+                ImGui::PopStyleVar();
+                ImGui::SameLine();
+                ImGui::PopID();
+            }
+        }
+        if (!removeGroup.empty()) groups->remove(removeGroup);
+        ImGui::SetNextItemWidth(std::max(90.f, ImGui::GetContentRegionAvail().x));
+        if (ImGui::InputTextWithHint("##group", "+ grup ekle (Enter)", m_newGroup,
+                                     sizeof(m_newGroup), ImGuiInputTextFlags_EnterReturnsTrue) &&
+            m_newGroup[0] != '\0') {
+            reg.get_or_emplace<GroupComponent>(e).add(m_newGroup);
+            m_newGroup[0] = '\0';
+        }
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+            ImGui::SetTooltip("Gruplar, script'lerin nesneleri kümeler hâlinde bulmasını\n"
+                              "sağlar: findAllInGroup(\"dusman\"). Kamera takibi de grup kabul eder.");
+        ImGui::Spacing();
+    }
+
+    // ── Dönüşüm ─────────────────────────────────────────────────────────
+    componentCard<TransformComponent>(reg, e, "tr", Icon::Move, "Dönüşüm", false,
+        [](TransformComponent& t) {
+            Property("Konum");  EditorUI::DragVec2("##pos", &t.position.x, 1.f);
+            Property("Açı");    ImGui::DragFloat("##rot", &t.rotation.z, 0.5f, 0.f, 0.f, "%.1f°");
+            Property("Ölçek");  EditorUI::DragVec2("##scale", &t.scale.x, 0.01f, 0.f, 0.f, "%.2f");
+        });
+
+    // ── Sprite ──────────────────────────────────────────────────────────
+    componentCard<SpriteComponent>(reg, e, "sp", Icon::Scene, "Sprite", true,
+        [](SpriteComponent& s) {
+            Property("Görsel", "Projeden bir resim seç ya da Proje panelinden sürükle.");
+            if (EditorUI::AssetField("##tex", s.texturePath, EditorUI::AssetKind::Image,
+                                     "Dokusuz (düz renk)"))
+                reloadTexture(s.texturePath, s.textureID, /*whiteWhenEmpty=*/true);
+            Property("Renk");
+            EditorUI::ColorField("##color", &s.color.x);
+            Property("Boyut");  EditorUI::DragVec2("##size", &s.size.x, 1.f, 1.f, 8192.f);
+            int w = 0, h = 0;
+            if (!s.texturePath.empty() && AssetManager::getTextureSize(s.textureID, w, h)) {
+                Property("");
+                char lbl[64];
+                std::snprintf(lbl, sizeof(lbl), "Görsele eşitle  %d×%d", w, h);
+                if (ImGui::Button(lbl, ImVec2(-FLT_MIN, 0.f)))
+                    s.size = { static_cast<float>(w) * s.uvSize.x, static_cast<float>(h) * s.uvSize.y };
+            }
+            Property("Katman", "Büyük katman üstte çizilir.");
+            ImGui::SliderInt("##layer", &s.layer, 0, 15);
+            Property("Aynala");
+            {
+                const float half = (ImGui::GetContentRegionAvail().x - 4.f) * 0.5f;
+                EditorUI::ToggleChip("Yatay", &s.flipX, half);
+                ImGui::SameLine(0.f, 4.f);
+                EditorUI::ToggleChip("Dikey", &s.flipY, half);
+            }
+            Property("Sayfa parçası", "Sprite sayfasında gösterilecek bölge (0..1).");
+            EditorUI::DragVec2("##uvoff", &s.uvOffset.x, 0.01f, 0.f, 1.f, "%.3f");
+            Property("Parça boyutu");
+            EditorUI::DragVec2("##uvsize", &s.uvSize.x, 0.01f, -1.f, 1.f, "%.3f");
+        });
+
+    // ── Metin ───────────────────────────────────────────────────────────
+    componentCard<TextComponent>(reg, e, "tx", Icon::Text, "Metin", true,
+        [](TextComponent& tx) {
+            Property("Yazı");   InputTextStd("##text", tx.text, 512);
+            Property("Font");
+            if (EditorUI::AssetField("##font", tx.fontPath, EditorUI::AssetKind::Font,
+                                     "Font seç"))
+                reloadFont(tx);
+            Property("Punto");
+            ImGui::DragFloat("##fsize", &tx.fontSize, 0.5f, 6.f, 256.f, "%.0f pt");
+            if (ImGui::IsItemDeactivatedAfterEdit()) reloadFont(tx);   // sürükleme bitince
+            Property("Renk");   EditorUI::ColorField("##tcolor", &tx.color.x);
+            Property("Ölçek");  ImGui::DragFloat("##tscale", &tx.scale, 0.01f, 0.05f, 10.f);
+            Property("Hizalama");
+            ImGui::Checkbox("Ortala", &tx.centered);
+            Property("Ekrana sabit", "Kamera hareket etse de ekranda aynı yerde durur\n"
+                                     "(skor, can, süre). Konum, seçilen köşeden piksel kaymadır.");
+            ImGui::Checkbox("##hud", &tx.screenSpace);
+            if (tx.screenSpace) {
+                struct Anchor { const char* name; glm::vec2 at; };
+                static const Anchor kAnchors[] = {
+                    { "Sol üst",  { 0.f, 1.f } },   { "Üst orta", { 0.5f, 1.f } },
+                    { "Sağ üst",  { 1.f, 1.f } },   { "Sol orta", { 0.f, 0.5f } },
+                    { "Orta",     { 0.5f, 0.5f } }, { "Sağ orta", { 1.f, 0.5f } },
+                    { "Sol alt",  { 0.f, 0.f } },   { "Alt orta", { 0.5f, 0.f } },
+                    { "Sağ alt",  { 1.f, 0.f } },
+                };
+                const char* current = "Özel";
+                for (const Anchor& a : kAnchors) if (a.at == tx.anchor) current = a.name;
+                Property("Ekran köşesi");
+                if (ImGui::BeginCombo("##anchor", current)) {
+                    for (const Anchor& a : kAnchors)
+                        if (ImGui::Selectable(a.name, a.at == tx.anchor)) tx.anchor = a.at;
+                    ImGui::EndCombo();
+                }
+            }
+        });
+
+    // ── Kamera ──────────────────────────────────────────────────────────
+    componentCard<CameraComponent>(reg, e, "cam", Icon::Camera, "Kamera", true,
+        [](CameraComponent& c) {
+            Property("Ana kamera", "Oyun bu kameradan görünür.");
+            ImGui::Checkbox("##primary", &c.primary);
+            Property("Yakınlaştırma"); ImGui::DragFloat("##zoom", &c.zoom, 0.01f, 0.05f, 16.f, "%.2f×");
+            Property("Takip et", "Bir nesnenin ADI ya da GRUP adı. Boşsa kamera sabit durur.");
+            InputTextStd("##follow", c.followTag);
+            if (!c.followTag.empty()) {
+                Property("Takip kayması"); EditorUI::DragVec2("##foff", &c.followOffset.x, 1.f);
+                Property("Yumuşaklık", "0 = anında. Büyüdükçe daha yumuşak (saniye).");
+                ImGui::DragFloat("##smooth", &c.followSmoothing, 0.01f, 0.f, 2.f, "%.2f sn");
+            }
+            Property("Sınırlar", "Kamera bu dikdörtgenin dışına çıkmaz.");
+            ImGui::Checkbox("##limits", &c.useLimits);
+            if (c.useLimits) {
+                Property("En az (x, y)"); EditorUI::DragVec2("##lmin", &c.limits.x, 4.f);
+                Property("En çok (x, y)"); EditorUI::DragVec2("##lmax", &c.limits.z, 4.f);
+            }
+        });
+
+    // ── Fizik gövdesi ───────────────────────────────────────────────────
+    componentCard<RigidBodyComponent>(reg, e, "rb", Icon::Box, "Fizik Gövdesi", true,
+        [](RigidBodyComponent& rb) {
+            static const char* kTypes[] = { "Sabit (hareket etmez)", "Dinamik (fizikle hareket)",
+                                            "Kinematik (kodla hareket)" };
+            int ti = static_cast<int>(rb.type);
+            Property("Tür");
+            if (ImGui::Combo("##type", &ti, kTypes, 3))
+                rb.type = static_cast<RigidBodyComponent::BodyType>(ti);
+            Property("Yerçekimi çarpanı");
+            ImGui::DragFloat("##gs", &rb.gravityScale, 0.05f, -10.f, 10.f, "%.2f×");
+            Property("Dönmeyi kilitle", "Karakterler için: çarpınca devrilmez.");
+            ImGui::Checkbox("##fixrot", &rb.fixedRotation);
+            Property("Hava direnci");
+            ImGui::DragFloat("##damp", &rb.linearDamping, 0.05f, 0.f, 50.f);
+            Property("Hızlı nesne", "Çok hızlı nesnelerin ince duvarlardan geçmesini önler.");
+            ImGui::Checkbox("##bullet", &rb.bullet);
+        });
+
+    // ── Kutu çarpıştırıcı ───────────────────────────────────────────────
+    {
+        const SpriteComponent* sp = reg.try_get<SpriteComponent>(e);
+        componentCard<BoxColliderComponent>(reg, e, "box", Icon::Box, "Kutu Çarpıştırıcı", true,
+            [sp](BoxColliderComponent& bc) {
+                Property("Boyut");  EditorUI::DragVec2("##bsize", &bc.size.x, 1.f, 1.f, 8192.f);
+                if (sp) {
+                    Property("");
+                    if (ImGui::Button("Görsele sığdır", ImVec2(-FLT_MIN, 0.f))) {
+                        bc.size = sp->size;
+                        bc.offset = { 0.f, 0.f };
+                    }
+                }
+                Property("Kaydırma"); EditorUI::DragVec2("##boff", &bc.offset.x, 1.f);
+                Property("Tetik", "İçinden geçilir; yalnız temas algılanır.");
+                ImGui::Checkbox("##bsensor", &bc.isSensor);
+                Property("Sürtünme");  ImGui::DragFloat("##bfr", &bc.friction, 0.01f, 0.f, 5.f);
+                Property("Esneklik", "0 = sekmez, 1 = tam seker.");
+                ImGui::DragFloat("##brs", &bc.restitution, 0.01f, 0.f, 1.f);
+                Property("Yoğunluk");  ImGui::DragFloat("##bde", &bc.density, 0.05f, 0.f, 100.f);
+            },
+            [](BoxColliderComponent& bc) { drawCollisionLayers(bc.categoryBits, bc.maskBits); });
+    }
+
+    // ── Daire çarpıştırıcı ──────────────────────────────────────────────
+    componentCard<CircleColliderComponent>(reg, e, "circle", Icon::Crosshair,
+        "Daire Çarpıştırıcı", true, [](CircleColliderComponent& cc) {
+            Property("Yarıçap");  ImGui::DragFloat("##rad", &cc.radius, 1.f, 1.f, 4096.f);
+            Property("Kaydırma"); EditorUI::DragVec2("##coff", &cc.offset.x, 1.f);
+            Property("Tetik");    ImGui::Checkbox("##csensor", &cc.isSensor);
+            Property("Sürtünme"); ImGui::DragFloat("##cfr", &cc.friction, 0.01f, 0.f, 5.f);
+            Property("Esneklik"); ImGui::DragFloat("##crs", &cc.restitution, 0.01f, 0.f, 1.f);
+            Property("Yoğunluk"); ImGui::DragFloat("##cde", &cc.density, 0.05f, 0.f, 100.f);
+        },
+        [](CircleColliderComponent& cc) { drawCollisionLayers(cc.categoryBits, cc.maskBits); });
+
+    // ── Animasyon ───────────────────────────────────────────────────────
+    componentCard<SpriteAnimationComponent>(reg, e, "anim", Icon::Play, "Animasyon", true,
+        [](SpriteAnimationComponent& an) {
+            Property("Sütun × satır", "Sprite sayfasındaki kare ızgarası.");
+            int grid[2] = { an.columns, an.rows };
+            if (ImGui::DragInt2("##grid", grid, 1, 1, 64)) { an.columns = grid[0]; an.rows = grid[1]; }
+            Property("Kare sayısı"); ImGui::DragInt("##frames", &an.frameCount, 1, 1, 256);
+            Property("Hız");         ImGui::DragFloat("##fps", &an.fps, 0.5f, 0.f, 120.f, "%.0f kare/sn");
+            Property("Döngü");       ImGui::Checkbox("##loop", &an.loop);
+            Property("Oynat");       ImGui::Checkbox("##playing", &an.playing);
+        });
+
+    // ── Ses kaynağı ─────────────────────────────────────────────────────
+    componentCard<AudioSourceComponent>(reg, e, "audio", Icon::Sound, "Ses Kaynağı", true,
+        [](AudioSourceComponent& a) {
+            Property("Ses");        EditorUI::AssetField("##clip", a.filePath, EditorUI::AssetKind::Audio);
+            Property("Ses düzeyi"); ImGui::SliderFloat("##vol", &a.volume, 0.f, 1.f, "%.2f");
+            Property("Döngü");      ImGui::Checkbox("##aloop", &a.loop);
+            Property("Başta çal", "Sahne açılınca kendiliğinden çalar.");
+            ImGui::Checkbox("##auto", &a.playOnStart);
+        });
+
+    // ── Tilemap ─────────────────────────────────────────────────────────
+    componentCard<TilemapComponent>(reg, e, "tm", Icon::Grid, "Tilemap", true,
+        [](TilemapComponent& tm) {
+            Property("Harita");
+            ImGui::AlignTextToFramePadding();
+            ImGui::Text("%d × %d hücre", tm.width, tm.height);
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Boyut ve boyama: Tile Paleti paneli");
+            Property("Karo seti");
+            if (EditorUI::AssetField("##tileset", tm.tilesetPath, EditorUI::AssetKind::Image))
+                reloadTexture(tm.tilesetPath, tm.tilesetTexture, /*whiteWhenEmpty=*/false);
+            Property("Set: sütun × satır");
+            int grid[2] = { tm.tilesetColumns, tm.tilesetRows };
+            if (ImGui::DragInt2("##tsgrid", grid, 1, 1, 128)) {
+                tm.tilesetColumns = grid[0]; tm.tilesetRows = grid[1];
+            }
+            Property("Hücre boyutu"); ImGui::DragFloat("##cell", &tm.cellSize, 1.f, 4.f, 512.f, "%.0f px");
+            Property("Katman");       ImGui::SliderInt("##tlayer", &tm.layer, 0, 15);
+            Property("Renk tonu");    EditorUI::ColorField("##tint", &tm.tint.x);
+            Property("Çarpışma üret", "Oynarken dolu hücreler az sayıda sabit kutuya dönüşür.");
+            ImGui::Checkbox("##gencol", &tm.generateColliders);
+        });
+
+    // ── Parçacık yayıcı ─────────────────────────────────────────────────
+    {
+        const TransformComponent* tr = reg.try_get<TransformComponent>(e);
+        componentCard<ParticleEmitterComponent>(reg, e, "pe", Icon::Spark, "Parçacık Yayıcı", true,
+            [tr](ParticleEmitterComponent& p) {
+                Property("Yay");             ImGui::Checkbox("##emit", &p.emitting);
+                Property("Düzenlerken göster"); ImGui::Checkbox("##preview", &p.preview);
+                Property("Sıklık");  ImGui::DragFloat("##rate", &p.emissionRate, 1.f, 0.f, 2000.f, "%.0f /sn");
+                Property("En çok");  ImGui::DragInt("##max", &p.maxParticles, 8, 8, 20000);
+                Property("Ömür");
+                ImGui::DragFloatRange2("##life", &p.lifeMin, &p.lifeMax, 0.02f, 0.05f, 20.f,
+                                       "%.2f sn", "%.2f sn");
+                Property("Boyut");
+                ImGui::DragFloatRange2("##psize", &p.sizeStart, &p.sizeEnd, 0.5f, 0.f, 512.f,
+                                       "baş %.0f", "son %.0f");
+                Property("Renk (baş)"); EditorUI::ColorField("##c0", &p.colorStart.x);
+                Property("Renk (son)"); EditorUI::ColorField("##c1", &p.colorEnd.x);
+                Property("Hız en az");  EditorUI::DragVec2("##vmin", &p.velMin.x, 2.f);
+                Property("Hız en çok"); EditorUI::DragVec2("##vmax", &p.velMax.x, 2.f);
+                Property("Yerçekimi");  ImGui::DragFloat("##pgrav", &p.gravity, 5.f);
+                Property("Çıkış yarıçapı"); ImGui::DragFloat("##spawn", &p.spawnRadius, 0.5f, 0.f, 256.f);
+                Property("Katman");     ImGui::SliderInt("##player", &p.layer, 0, 15);
+                Property("Görsel");
+                if (EditorUI::AssetField("##ptex", p.texturePath, EditorUI::AssetKind::Image,
+                                         "Düz kare"))
+                    reloadTexture(p.texturePath, p.textureID, /*whiteWhenEmpty=*/false);
+                Property("");
+                if (ImGui::Button("Önizleme patlaması", ImVec2(-FLT_MIN, 0.f)) && tr)
+                    ParticleSystem::burstInto(p, { tr->position.x, tr->position.y }, 40);
+            });
+    }
+
+    // ── Script ──────────────────────────────────────────────────────────
+    componentCard<NativeScriptComponent>(reg, e, "script", Icon::Code, "Script", true,
+        [&reg, e](NativeScriptComponent& ns) {
+            const std::vector<std::string> names = ScriptRegistry::getNames();
+            Property("Davranış", "Scripts/ klasöründeki kayıtlı script'ler.");
+            if (names.empty()) {
+                ImGui::AlignTextToFramePadding();
+                ImGui::TextDisabled("Kayıtlı script yok");
+                return;
+            }
+            const std::string preview = ns.scriptName.empty() ? "Seç..." : ns.scriptName;
+            std::string bindTo;
+            if (ImGui::BeginCombo("##script", preview.c_str())) {
+                for (const std::string& n : names)
+                    if (ImGui::Selectable(n.c_str(), n == ns.scriptName)) bindTo = n;
+                ImGui::EndCombo();
+            }
+            if (!bindTo.empty()) ScriptRegistry::bindTo(reg, e, bindTo);   // ns geçersiz olabilir
+        });
+
+    ImGui::Spacing();
+    drawAddComponent(*scene, e);
+    ImGui::End();
+}
+
+// ── Bileşen ekle ────────────────────────────────────────────────────────────
+void InspectorPanel::drawAddComponent(Scene& scene, entt::entity e) {
+    auto& reg = scene.getRegistry();
+    const auto& pal = EditorTheme::pal();
+    ImGui::PushStyleColor(ImGuiCol_Button, EditorTheme::alpha(pal.accent, 0.14f));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, EditorTheme::alpha(pal.accent, 0.26f));
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, EditorTheme::alpha(pal.accent, 0.36f));
+    ImGui::PushStyleColor(ImGuiCol_Text, pal.accentHi);
+    const ImVec2 pos = ImGui::GetCursorScreenPos();
+    if (ImGui::Button("+  Bileşen ekle", ImVec2(-FLT_MIN, 34.f))) {
+        m_addFilter[0] = '\0';
+        ImGui::SetNextWindowPos(ImVec2(pos.x, pos.y + 38.f));
+        ImGui::OpenPopup("##addcomp");
+    }
+    ImGui::PopStyleColor(4);
+
+    if (!ImGui::BeginPopup("##addcomp")) return;
+    if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
+    ImGui::SetNextItemWidth(260.f);
+    ImGui::InputTextWithHint("##filter", "Bileşen ara...", m_addFilter, sizeof(m_addFilter));
+    std::string needle = m_addFilter;
+    std::transform(needle.begin(), needle.end(), needle.begin(), ::tolower);
+
+    struct Entry {
+        const char* category; const char* name; const char* keywords; Icon icon;
+        bool (*has)(entt::registry&, entt::entity);
+        void (*add)(entt::registry&, entt::entity);
+    };
+    static const Entry kEntries[] = {
+        { "Görünüm", "Sprite", "sprite görsel resim image", Icon::Scene,
+          [](entt::registry& r, entt::entity x) { return r.all_of<SpriteComponent>(x); },
+          [](entt::registry& r, entt::entity x) {
+              auto& s = r.emplace<SpriteComponent>(x);
+              s.textureID = Renderer2D::getWhiteTextureID(); s.size = { 64.f, 64.f }; } },
+        { "Görünüm", "Metin", "text yazı font", Icon::Text,
+          [](entt::registry& r, entt::entity x) { return r.all_of<TextComponent>(x); },
+          [](entt::registry& r, entt::entity x) { r.emplace<TextComponent>(x).text = "Metin"; } },
+        { "Görünüm", "Animasyon", "animation sprite sheet kare", Icon::Play,
+          [](entt::registry& r, entt::entity x) { return r.all_of<SpriteAnimationComponent>(x); },
+          [](entt::registry& r, entt::entity x) { r.emplace<SpriteAnimationComponent>(x); } },
+        { "Görünüm", "Kamera", "camera", Icon::Camera,
+          [](entt::registry& r, entt::entity x) { return r.all_of<CameraComponent>(x); },
+          [](entt::registry& r, entt::entity x) { r.emplace<CameraComponent>(x); } },
+        { "Fizik", "Fizik Gövdesi", "rigidbody physics gövde", Icon::Box,
+          [](entt::registry& r, entt::entity x) { return r.all_of<RigidBodyComponent>(x); },
+          [](entt::registry& r, entt::entity x) { r.emplace<RigidBodyComponent>(x); } },
+        { "Fizik", "Kutu Çarpıştırıcı", "box collider çarpışma", Icon::Box,
+          [](entt::registry& r, entt::entity x) { return r.all_of<BoxColliderComponent>(x); },
+          [](entt::registry& r, entt::entity x) {
+              auto& b = r.emplace<BoxColliderComponent>(x);
+              if (auto* s = r.try_get<SpriteComponent>(x)) b.size = s->size; else b.size = { 48.f, 48.f }; } },
+        { "Fizik", "Daire Çarpıştırıcı", "circle collider çarpışma", Icon::Crosshair,
+          [](entt::registry& r, entt::entity x) { return r.all_of<CircleColliderComponent>(x); },
+          [](entt::registry& r, entt::entity x) { r.emplace<CircleColliderComponent>(x).radius = 24.f; } },
+        { "Ses", "Ses Kaynağı", "audio sound müzik", Icon::Sound,
+          [](entt::registry& r, entt::entity x) { return r.all_of<AudioSourceComponent>(x); },
+          [](entt::registry& r, entt::entity x) { r.emplace<AudioSourceComponent>(x); } },
+        { "Efekt ve harita", "Parçacık Yayıcı", "particle efekt ateş", Icon::Spark,
+          [](entt::registry& r, entt::entity x) { return r.all_of<ParticleEmitterComponent>(x); },
+          [](entt::registry& r, entt::entity x) { r.emplace<ParticleEmitterComponent>(x); } },
+        { "Efekt ve harita", "Tilemap", "tilemap karo harita", Icon::Grid,
+          [](entt::registry& r, entt::entity x) { return r.all_of<TilemapComponent>(x); },
+          [](entt::registry& r, entt::entity x) {
+              auto& t = r.emplace<TilemapComponent>(x);
+              t.width = 16; t.height = 8; t.cellSize = 32.f; t.ensureSize(); } },
+        { "Davranış", "Script", "script kod davranış", Icon::Code,
+          [](entt::registry& r, entt::entity x) { return r.all_of<NativeScriptComponent>(x); },
+          [](entt::registry& r, entt::entity x) { r.emplace<NativeScriptComponent>(x); } },
+    };
+
+    const char* lastCategory = nullptr;
+    bool any = false;
+    for (const Entry& entry : kEntries) {
+        if (entry.has(reg, e)) continue;
+        if (!needle.empty()) {
+            std::string hay = std::string(entry.name) + " " + entry.keywords;
+            std::transform(hay.begin(), hay.end(), hay.begin(), ::tolower);
+            if (hay.find(needle) == std::string::npos) continue;
+        }
+        if (!lastCategory || std::strcmp(lastCategory, entry.category) != 0) {
+            ImGui::SeparatorText(entry.category);
+            lastCategory = entry.category;
+        }
+        any = true;
+        ImGui::PushID(entry.name);
+        if (ImGui::Selectable("##add", false, 0, ImVec2(260.f, 26.f))) {
+            entry.add(reg, e);
+            ImGui::CloseCurrentPopup();
+        }
+        const ImVec2 mn = ImGui::GetItemRectMin(), mx = ImGui::GetItemRectMax();
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        const float cy = (mn.y + mx.y) * 0.5f;
+        EditorUI::DrawIcon(dl, entry.icon, ImVec2(mn.x + 12.f, cy), 6.5f,
+                           EditorTheme::U32(pal.accent), 1.6f);
+        const ImVec2 ts = ImGui::CalcTextSize(entry.name);
+        dl->AddText(ImVec2(mn.x + 28.f, cy - ts.y * 0.5f), EditorTheme::U32(pal.text), entry.name);
+        ImGui::PopID();
+    }
+    if (!any) ImGui::TextDisabled("Eklenecek bileşen yok.");
+    ImGui::EndPopup();
+}
+
+// ── Seçim yokken: sahnenin kendisi ─────────────────────────────────────────
+void InspectorPanel::drawScene(Scene& scene, const SceneInspectorInfo* info) {
+    const auto& pal = EditorTheme::pal();
+    auto& reg = scene.getRegistry();
+    const std::string file = info ? info->file : std::string{};
+    const std::string title = file.empty() ? scene.getName()
+                                           : std::filesystem::path(file).stem().string();
+
+    // Başlık kartı
+    {
+        const ImVec2 p = ImGui::GetCursorScreenPos();
+        const float w = ImGui::GetContentRegionAvail().x;
+        const float h = 58.f;
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h), EditorTheme::U32(pal.bg1), 10.f);
+        dl->AddRectFilled(p, ImVec2(p.x + 4.f, p.y + h), EditorTheme::U32(pal.accent), 2.f);
+        EditorUI::DrawIcon(dl, Icon::Scene, ImVec2(p.x + 26.f, p.y + h * 0.5f), 8.f,
+                           EditorTheme::U32(pal.accent), 1.7f);
+        dl->AddText(ImVec2(p.x + 46.f, p.y + 10.f), EditorTheme::U32(pal.text), title.c_str());
+        std::string sub = file.empty() ? "kaydedilmemiş sahne" : file;
+        if (info && info->dirty) sub += "  ·  kaydedilmedi";
+        dl->AddText(ImVec2(p.x + 46.f, p.y + 31.f), EditorTheme::U32(pal.textDim), sub.c_str());
+        ImGui::Dummy(ImVec2(w, h));
+    }
+    ImGui::Spacing();
+
+    if (info) {
+        if (info->isStartScene) {
+            ImGui::PushStyleColor(ImGuiCol_Text, pal.accent2);
+            ImGui::TextUnformatted("●  Oyun bu sahneyle başlar");
+            ImGui::PopStyleColor();
+        } else if (info->makeStartScene) {
+            if (!info->editable) ImGui::BeginDisabled();
+            if (ImGui::Button("Başlangıç sahnesi yap", ImVec2(-FLT_MIN, 0.f)))
+                info->makeStartScene();
+            if (!info->editable) ImGui::EndDisabled();
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                ImGui::SetTooltip("Oyun (dışa aktarılan paket dahil) bu sahneyle açılır.");
+        }
+    }
+    ImGui::Spacing();
+
+    const bool editable = !info || info->editable;
+    if (!editable) ImGui::BeginDisabled();
+    SceneSettings& st = scene.settings();
+
+    if (EditorUI::ComponentHeader("scene_physics", Icon::Box, "Fizik") &&
+        EditorUI::BeginProperties("##sphys")) {
+        Property("Yerçekimi", "px/sn². Platform oyunları için aşağı doğru, kuşbakışı için 0.");
+        EditorUI::DragVec2("##grav", &st.gravity.x, 5.f, -10000.f, 10000.f, "%.0f");
+        // Hazır değerler: alanın genişliğini paylaşan parçalı düğme; geçerli
+        // değere denk gelen parça vurgulanır.
+        Property("Hazır", "Platform: -800 · Ay: -260 · Yok: kuşbakışı oyunlar");
+        struct Preset { const char* label; float y; };
+        static const Preset presets[] = { { "Platform", -800.f }, { "Ay", -260.f }, { "Yok", 0.f } };
+        const float gap = 4.f;
+        const float w = (ImGui::GetContentRegionAvail().x - gap * 2.f) / 3.f;
+        const auto& pal = EditorTheme::pal();
+        for (int i = 0; i < 3; ++i) {
+            if (i) ImGui::SameLine(0.f, gap);
+            const bool on = st.gravity.x == 0.f && st.gravity.y == presets[i].y;
+            if (on) {
+                ImGui::PushStyleColor(ImGuiCol_Button, EditorTheme::alpha(pal.accent, 0.22f));
+                ImGui::PushStyleColor(ImGuiCol_Text, pal.light ? pal.accentLo : pal.accentHi);
+            }
+            if (ImGui::Button(presets[i].label, ImVec2(w, 0.f))) st.gravity = { 0.f, presets[i].y };
+            if (on) ImGui::PopStyleColor(2);
+        }
+        EditorUI::EndProperties();
+    }
+    ImGui::Spacing();
+    if (EditorUI::ComponentHeader("scene_music", Icon::Sound, "Müzik") &&
+        EditorUI::BeginProperties("##smusic")) {
+        Property("Parça", "Sahne açılınca çalar. Boşsa açılınca müzik susar.");
+        EditorUI::AssetField("##music", st.music, EditorUI::AssetKind::Audio, "Müzik yok");
+        Property("Ses düzeyi");
+        ImGui::SliderFloat("##mvol", &st.musicVolume, 0.f, 1.f, "%.2f");
+        EditorUI::EndProperties();
+    }
+    if (!editable) ImGui::EndDisabled();
+    ImGui::Spacing();
+
+    // İçerik özeti + kamera uyarısı
+    const int count = static_cast<int>(reg.view<TagComponent>().size());
+    ImGui::TextDisabled("%d nesne", count);
+    if (scene.getPrimaryCamera() == entt::null) {
+        ImGui::PushStyleColor(ImGuiCol_Text, pal.accent2);
+        ImGui::TextWrapped("Sahnede ana kamera yok: oynarken hiçbir şey görünmez.");
+        ImGui::PopStyleColor();
+        if (info && info->addCamera && editable &&
+            ImGui::Button("Kamera ekle", ImVec2(-FLT_MIN, 0.f)))
+            info->addCamera();
+    }
+    ImGui::Spacing();
+    ImGui::TextDisabled("Bir nesneyi düzenlemek için sahnede\nya da Hiyerarşi'de seç.");
+}

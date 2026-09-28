@@ -1,0 +1,37 @@
+﻿MyEngine 2D — Windows paketi
+============================
+
+AÇMAK
+  1. Zip'e sağ tıklayıp "Tümünü ayıkla" deyin. Zip'in içinden çalıştırmayın:
+     Windows yalnız exe'yi çıkarır ve DLL'ler bulunamaz.
+  2. MyEngine2D klasöründeki MyEngine.exe dosyasına çift tıklayın.
+
+  Kurulum gerekmez: gerekli bütün DLL'ler (SDL2, GLEW, Box2D ve Visual C++
+  çalışma zamanı) bu klasördedir.
+
+  Windows "Bilgisayarınız korundu" uyarısı gösterirse "Ek bilgi" ve ardından
+  "Yine de çalıştır" deyin. Uygulama dijital olarak imzalı olmadığı için
+  internetten gelen her exe'de bu uyarı çıkar.
+
+İÇİNDEKİLER
+  MyEngine.exe     Editör (dışa aktarılan oyunların motoru da budur)
+  *.dll            Bağımlılıklar; silmeyin
+  project.json     Proje ayarları (oyunun başlangıç sahnesi)
+  *.json           Sahneler: Menu, level1, GameOver, Pause
+  Assets\          Editör fontları ve ortak varlıklar
+  Scripts\         Oyun script'lerinin kaynak kodu (okumak için)
+
+BİLMENİZ GEREKENLER
+  - Sahneleri, görselleri, sesleri ve sahne ayarlarını editörde değiştirip
+    kaydedebilirsiniz; değişiklikler bu klasördeki dosyalara yazılır.
+  - Script'ler (Scripts\*.cpp) MyEngine.exe'nin içine derlenmiştir. Yeni bir
+    script eklemek ya da mevcut birini değiştirmek için projenin kaynak kodu
+    ve MyEngine.bat gerekir (Visual Studio ile derler).
+  - Oyunu tek başına çalışan bir klasör olarak çıkarmak için editörde
+    Dosya > Oyunu dışa aktar.
+  - Editör ayarları (tema, panel düzeni) %APPDATA%\MyEngine\MyEngine2D
+    klasöründe tutulur.
+
+SORUN GİDERME
+  - Pencere açılmıyorsa ekran kartı sürücüsünü güncelleyin (OpenGL 3.3
+    gerekir).

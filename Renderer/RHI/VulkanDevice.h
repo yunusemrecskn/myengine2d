@@ -1,0 +1,225 @@
+#pragma once
+#include "Renderer/RHI/GraphicsDevice.h"
+#include <vulkan/vulkan.h>
+#include <array>
+#include <cstdint>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  VulkanDevice — Vulkan 1.3+ backend'i
+//
+//  macOS'ta MoltenVK (Vulkan → Metal çevirici) üzerinden, Windows/Linux'ta
+//  yerel sürücüyle çalışır. VK_KHR_dynamic_rendering (1.3 çekirdeği) kullanır:
+//  bu sayede VkRenderPass/VkFramebuffer nesneleri gerekmez ve motorun tembel
+//  "pass ilk çizimde açılır" modeli doğrudan karşılanır.
+// ══════════════════════════════════════════════════════════════════════════════
+class VulkanDevice final : public GraphicsDevice {
+public:
+    ~VulkanDevice() override;
+
+    RenderBackend backend() const override { return RenderBackend::Vulkan; }
+    const char*   deviceName() const override { return m_deviceName.c_str(); }
+
+    bool init(SDL_Window* window, bool vsync) override;
+    void shutdown() override;
+    void onResize(int drawableWidth, int drawableHeight) override;
+
+    bool beginFrame() override;
+    void endFrame() override;
+
+    void bindRenderTarget(RenderTargetHandle target) override;
+    void clear(float r, float g, float b, float a) override;
+    void setViewport(int x, int y, int width, int height) override;
+
+    TextureHandle createTexture(const TextureDesc& desc) override;
+    void          destroyTexture(TextureHandle texture) override;
+    bool          getTextureSize(TextureHandle texture, int& w, int& h) const override;
+
+    RenderTargetHandle createRenderTarget(int width, int height) override;
+    void               destroyRenderTarget(RenderTargetHandle target) override;
+    TextureHandle      renderTargetTexture(RenderTargetHandle target) const override;
+    bool               readRenderTarget(RenderTargetHandle target,
+                                        std::vector<unsigned char>& outRGBA,
+                                        int& outWidth, int& outHeight) override;
+    void               requestBackbufferCapture() override { m_captureRequested = true; }
+    bool               fetchCapture(std::vector<unsigned char>& outRGBA,
+                                    int& outWidth, int& outHeight) override;
+
+    void submitBatch(const BatchDrawDesc& desc) override;
+
+    bool           imguiInit() override;
+    void           imguiShutdown() override;
+    void           imguiNewFrame() override;
+    void           imguiRenderDrawData(ImDrawData* drawData) override;
+    ImGuiTextureID imguiTextureID(TextureHandle texture) override;
+
+private:
+    static constexpr uint32_t kFramesInFlight = 2;
+
+    struct Texture {
+        VkImage        image  = VK_NULL_HANDLE;
+        VkDeviceMemory memory = VK_NULL_HANDLE;
+        VkImageView    view   = VK_NULL_HANDLE;
+        VkSampler      sampler = VK_NULL_HANDLE;
+        VkImageLayout  layout = VK_IMAGE_LAYOUT_UNDEFINED;
+        VkFormat       format = VK_FORMAT_R8G8B8A8_UNORM;
+        int            width = 0, height = 0;
+        bool           isRenderTarget = false;
+        bool           inUse = false;
+        VkDescriptorSet imguiSet = VK_NULL_HANDLE;   // ImGui::Image için
+    };
+    struct RenderTarget {
+        TextureHandle color = kInvalidTexture;
+        int  width = 0, height = 0;
+        bool inUse = false;
+    };
+    struct Buffer {
+        VkBuffer       buffer = VK_NULL_HANDLE;
+        VkDeviceMemory memory = VK_NULL_HANDLE;
+        void*          mapped = nullptr;
+        VkDeviceSize   size   = 0;
+    };
+
+    // Bir batch'in 16 doku yuvası (fallback uygulanmış hâli) — descriptor set
+    // önbelleğinin anahtarı. Aynı doku kümesi kare içinde tek set paylaşır.
+    struct TextureSetKey {
+        std::array<TextureHandle, RHI::kMaxBatchTextures> handles{};
+        bool operator==(const TextureSetKey& o) const { return handles == o.handles; }
+    };
+    struct TextureSetKeyHash {
+        size_t operator()(const TextureSetKey& key) const noexcept {
+            std::uint64_t h = 1469598103934665603ull;          // FNV-1a
+            for (TextureHandle t : key.handles) { h ^= t; h *= 1099511628211ull; }
+            return static_cast<size_t>(h);
+        }
+    };
+
+    // Uçuştaki her kareye ait kaynaklar. Kare başında o karenin fence'i
+    // beklendiği için hepsi güvenle sıfırlanır.
+    struct FrameResources {
+        // Descriptor havuzları: etkin havuz dolunca yenisi eklenir, kare
+        // başında hepsi sıfırlanır — kare başına batch sayısı sınırı yoktur.
+        std::vector<VkDescriptorPool> descriptorPools;
+        size_t   activePool       = 0;
+        uint32_t setsInActivePool = 0;
+        std::unordered_map<TextureSetKey, VkDescriptorSet, TextureSetKeyHash> setCache;
+        // Instance arenası: host-visible parçalar + bump imleci. Batch'ler
+        // aynı parçayı ofsetle paylaşır; parça dolunca sıradaki kullanılır.
+        std::vector<Buffer> instanceChunks;
+        size_t       chunkIndex  = 0;
+        VkDeviceSize chunkOffset = 0;
+    };
+
+    // ── Kurulum adımları ─────────────────────────────────────────────────
+    bool createInstance();
+    bool createSurface();
+    bool pickPhysicalDevice();
+    bool createLogicalDevice();
+    bool createSwapchain(bool vsync);
+    void destroySwapchain();
+    bool recreateSwapchain();
+    bool createCommandResources();
+    bool createPipelineResources();
+
+    // ── Yardımcılar ──────────────────────────────────────────────────────
+    uint32_t findMemoryType(uint32_t typeBits, VkMemoryPropertyFlags props) const;
+    bool     createBuffer(VkDeviceSize size, VkBufferUsageFlags usage,
+                          VkMemoryPropertyFlags props, Buffer& out) const;
+    void     destroyBuffer(Buffer& buffer) const;
+    VkCommandBuffer beginOneShot() const;
+    void            endOneShot(VkCommandBuffer cmd) const;
+    void     transitionImage(VkCommandBuffer cmd, VkImage image,
+                             VkImageLayout from, VkImageLayout to,
+                             uint32_t mipLevels = 1) const;
+    VkPipeline pipelineFor(VkFormat format);
+    VkDescriptorPool createBatchDescriptorPool() const;
+    VkDescriptorSet  allocateBatchSet(FrameResources& frame);
+    bool             allocateInstances(FrameResources& frame, VkDeviceSize bytes,
+                                       VkBuffer& outBuffer, VkDeviceSize& outOffset,
+                                       void*& outPtr);
+    void             resetBindingState();
+    TextureHandle storeTexture(const Texture& tex);
+    Texture*       lookupTexture(TextureHandle handle);
+    const Texture* lookupTexture(TextureHandle handle) const;
+
+    // ── Tembel dynamic-rendering pass yönetimi ───────────────────────────
+    void ensureRendering();
+    void endRendering();
+    void flushPendingClear();
+    VkImageView   targetImageView(RenderTargetHandle target) const;
+    VkFormat      targetFormat(RenderTargetHandle target) const;
+    void          targetExtent(RenderTargetHandle target, uint32_t& w, uint32_t& h) const;
+
+    SDL_Window*      m_window         = nullptr;
+    VkInstance       m_instance       = VK_NULL_HANDLE;
+    VkSurfaceKHR     m_surface        = VK_NULL_HANDLE;
+    VkPhysicalDevice m_physicalDevice = VK_NULL_HANDLE;
+    VkDevice         m_device         = VK_NULL_HANDLE;
+    VkQueue          m_queue          = VK_NULL_HANDLE;
+    uint32_t         m_queueFamily    = 0;
+    std::string      m_deviceName     = "Vulkan";
+    bool             m_vsync          = true;
+    bool             m_validation     = false;
+
+    // Swapchain
+    VkSwapchainKHR           m_swapchain = VK_NULL_HANDLE;
+    VkFormat                 m_swapchainFormat = VK_FORMAT_B8G8R8A8_UNORM;
+    VkExtent2D               m_swapchainExtent{};
+    std::vector<VkImage>     m_swapchainImages;
+    std::vector<VkImageView> m_swapchainViews;
+    std::vector<VkSemaphore> m_renderFinished;   // sunum başına (görüntü başına)
+    uint32_t                 m_imageIndex = 0;
+    bool                     m_swapchainDirty = false;
+
+    // Kare kaynakları
+    VkCommandPool                m_commandPool = VK_NULL_HANDLE;
+    std::vector<VkCommandBuffer> m_commandBuffers;
+    std::vector<VkSemaphore>     m_imageAvailable;
+    std::vector<VkFence>         m_inFlight;
+    std::vector<FrameResources>  m_frames;
+    uint32_t                     m_frame = 0;
+
+    // Pipeline
+    VkDescriptorSetLayout m_setLayout      = VK_NULL_HANDLE;
+    VkPipelineLayout      m_pipelineLayout = VK_NULL_HANDLE;
+    VkShaderModule        m_vertModule     = VK_NULL_HANDLE;
+    VkShaderModule        m_fragModule     = VK_NULL_HANDLE;
+    std::vector<std::pair<VkFormat, VkPipeline>> m_pipelines;
+    Buffer                m_indexBuffer{};
+
+    // Kare durumu
+    VkCommandBuffer    m_cmd = VK_NULL_HANDLE;
+    bool               m_frameActive     = false;
+    bool               m_renderingActive = false;
+    bool               m_pendingClear    = false;
+    bool               m_swapchainTouched = false;
+    VkClearValue       m_clearValue{};
+    RenderTargetHandle m_currentTarget = kDefaultRenderTarget;
+    VkViewport         m_viewport{};
+    VkRect2D           m_scissor{};
+
+    // Komut buffer'ına en son bağlanan durum — değişmeyeni tekrar bağlamayız.
+    // Yeni rendering kapsamı açıldığında ve ImGui komut yazdıktan sonra
+    // resetBindingState ile sıfırlanır.
+    VkPipeline      m_boundPipeline     = VK_NULL_HANDLE;
+    VkDescriptorSet m_boundSet          = VK_NULL_HANDLE;
+    VkBuffer        m_boundVertexBuffer = VK_NULL_HANDLE;
+    VkDeviceSize    m_boundVertexOffset = 0;
+    bool            m_indexBufferBound  = false;
+    bool            m_pushConstantsValid = false;
+    glm::mat4       m_lastViewProjection{1.f};
+    float           m_lastFlipY = 0.f;
+
+    std::vector<Texture>      m_textures;
+    std::vector<RenderTarget> m_targets;
+
+    // ImGui — descriptor havuzunu imgui_impl_vulkan kendi yonetir.
+    bool m_imguiReady = false;
+
+    // Ekran görüntüsü
+    bool m_captureRequested = false;
+    std::vector<unsigned char> m_captureData;
+    int  m_captureWidth = 0, m_captureHeight = 0;
+};

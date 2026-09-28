@@ -1,0 +1,338 @@
+#include "Core/Input.h"
+#include "Core/InputMap.h"
+#include "Core/Log.h"
+
+#include <algorithm>
+#include <cmath>
+
+// ─── Statik üye tanımları ──────────────────────────────────────────────────
+std::unordered_map<SDL_Keycode, bool> Input::s_currentKeys;
+std::unordered_set<SDL_Keycode>       Input::s_pressedKeys;
+std::unordered_set<SDL_Keycode>       Input::s_releasedKeys;
+std::unordered_map<int, bool>         Input::s_currentMouseBtns;
+std::unordered_set<int>               Input::s_pressedMouseBtns;
+std::unordered_set<int>               Input::s_releasedMouseBtns;
+std::unordered_map<int, bool>         Input::s_currentPadBtns;
+std::unordered_set<int>               Input::s_pressedPadBtns;
+std::unordered_set<int>               Input::s_releasedPadBtns;
+std::vector<SDL_GameController*>      Input::s_pads;
+std::unordered_map<std::string, bool> Input::s_actionPrev;
+glm::vec2 Input::s_mousePos   = {0.f, 0.f};
+glm::vec2 Input::s_mouseDelta = {0.f, 0.f};
+float     Input::s_scrollY    = 0.f;
+
+// Kenar olaylarını ayrı kümelerde tutmak, aynı kare içinde basılıp bırakılan
+// bir tuşun hem pressed hem released olarak doğru raporlanmasını sağlar.
+void Input::beginFrame() {
+    // Eylemlerin ÖNCEKİ kare durumunu, olaylar işlenmeden ÖNCE anlık
+    // durumdan al. Analog çubuk gibi olay üretmeyen kaynaklar için kenar
+    // tespiti yalnız böyle mümkün.
+    for (const std::string& name : InputMap::actionNames())
+        s_actionPrev[name] = rawActionStrength(name) > 0.f;
+
+    s_pressedKeys.clear();
+    s_releasedKeys.clear();
+    s_pressedMouseBtns.clear();
+    s_releasedMouseBtns.clear();
+    s_pressedPadBtns.clear();
+    s_releasedPadBtns.clear();
+    s_mouseDelta     = {0.f, 0.f};
+    s_scrollY        = 0.f;
+}
+
+// ─── Oyun kolu bağlantı yönetimi ───────────────────────────────────────────
+void Input::openPad(int joystickIndex) {
+    if (!SDL_IsGameController(joystickIndex)) return;
+    SDL_GameController* pad = SDL_GameControllerOpen(joystickIndex);
+    if (!pad) {
+        LOG_WARN("Oyun kolu açılamadı: " << SDL_GetError());
+        return;
+    }
+    s_pads.push_back(pad);
+    const char* name = SDL_GameControllerName(pad);
+    LOG_INFO("Oyun kolu bağlandı: " << (name ? name : "?"));
+}
+
+void Input::closePad(SDL_JoystickID instanceId) {
+    for (auto it = s_pads.begin(); it != s_pads.end(); ++it) {
+        SDL_Joystick* js = SDL_GameControllerGetJoystick(*it);
+        if (js && SDL_JoystickInstanceID(js) == instanceId) {
+            SDL_GameControllerClose(*it);
+            s_pads.erase(it);
+            LOG_INFO("Oyun kolu ayrıldı.");
+            // Kol çekilirken basılı kalan tuşlar takılı kalmasın.
+            for (auto& [button, held] : s_currentPadBtns)
+                if (held) s_releasedPadBtns.insert(button);
+            s_currentPadBtns.clear();
+            return;
+        }
+    }
+}
+
+void Input::shutdown() {
+    for (SDL_GameController* pad : s_pads) SDL_GameControllerClose(pad);
+    s_pads.clear();
+    s_currentPadBtns.clear();
+    s_actionPrev.clear();
+}
+
+// ─── SDL event işle ────────────────────────────────────────────────────────
+void Input::processEvent(const SDL_Event& e) {
+    switch (e.type) {
+    case SDL_KEYDOWN: {
+        const bool wasHeld = isKeyHeld(e.key.keysym.sym);
+        s_currentKeys[e.key.keysym.sym] = true;
+        if (!wasHeld && e.key.repeat == 0) s_pressedKeys.insert(e.key.keysym.sym);
+        break;
+    }
+    case SDL_KEYUP:
+        if (isKeyHeld(e.key.keysym.sym)) s_releasedKeys.insert(e.key.keysym.sym);
+        s_currentKeys[e.key.keysym.sym] = false;
+        break;
+
+    case SDL_MOUSEBUTTONDOWN: {
+        const bool wasHeld = isMouseButtonHeld(e.button.button);
+        s_currentMouseBtns[e.button.button] = true;
+        if (!wasHeld) s_pressedMouseBtns.insert(e.button.button);
+        break;
+    }
+    case SDL_MOUSEBUTTONUP:
+        if (isMouseButtonHeld(e.button.button))
+            s_releasedMouseBtns.insert(e.button.button);
+        s_currentMouseBtns[e.button.button] = false;
+        break;
+
+    case SDL_MOUSEMOTION:
+        s_mousePos   = { (float)e.motion.x, (float)e.motion.y };
+        s_mouseDelta += glm::vec2{ (float)e.motion.xrel, (float)e.motion.yrel };
+        break;
+
+    case SDL_MOUSEWHEEL: {
+        const float direction = e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -1.f : 1.f;
+        s_scrollY += direction * (float)e.wheel.y;
+        break;
+    }
+
+    // ── Oyun kolu ────────────────────────────────────────────────────────
+    case SDL_CONTROLLERDEVICEADDED:
+        openPad(e.cdevice.which);
+        break;
+    case SDL_CONTROLLERDEVICEREMOVED:
+        closePad(e.cdevice.which);
+        break;
+    case SDL_CONTROLLERBUTTONDOWN: {
+        const int button = e.cbutton.button;
+        if (!isPadButtonHeld(button)) s_pressedPadBtns.insert(button);
+        s_currentPadBtns[button] = true;
+        break;
+    }
+    case SDL_CONTROLLERBUTTONUP: {
+        const int button = e.cbutton.button;
+        if (isPadButtonHeld(button)) s_releasedPadBtns.insert(button);
+        s_currentPadBtns[button] = false;
+        break;
+    }
+
+    case SDL_WINDOWEVENT:
+        if (e.window.event == SDL_WINDOWEVENT_FOCUS_LOST) {
+            for (const auto& [key, held] : s_currentKeys)
+                if (held) s_releasedKeys.insert(key);
+            for (const auto& [button, held] : s_currentMouseBtns)
+                if (held) s_releasedMouseBtns.insert(button);
+            for (const auto& [button, held] : s_currentPadBtns)
+                if (held) s_releasedPadBtns.insert(button);
+            s_currentKeys.clear();
+            s_currentMouseBtns.clear();
+            s_currentPadBtns.clear();
+            SDL_SetRelativeMouseMode(SDL_FALSE);
+        }
+        break;
+
+    default: break;
+    }
+}
+
+// ─── Klavye sorguları ───────────────────────────────────────────────────────
+bool Input::isKeyHeld(SDL_Keycode key) {
+    auto it = s_currentKeys.find(key);
+    return it != s_currentKeys.end() && it->second;
+}
+
+bool Input::isKeyPressed(SDL_Keycode key) {
+    return s_pressedKeys.count(key) != 0;
+}
+
+bool Input::isKeyReleased(SDL_Keycode key) {
+    return s_releasedKeys.count(key) != 0;
+}
+
+// ─── Mouse sorguları ────────────────────────────────────────────────────────
+bool Input::isMouseButtonHeld(int btn) {
+    auto it = s_currentMouseBtns.find(btn);
+    return it != s_currentMouseBtns.end() && it->second;
+}
+
+bool Input::isMouseButtonPressed(int btn) {
+    return s_pressedMouseBtns.count(btn) != 0;
+}
+
+bool Input::isMouseButtonReleased(int btn) {
+    return s_releasedMouseBtns.count(btn) != 0;
+}
+
+glm::vec2 Input::getMousePosition() { return s_mousePos;   }
+glm::vec2 Input::getMouseDelta()    { return s_mouseDelta;  }
+float     Input::getMouseScrollY()  { return s_scrollY;     }
+
+void Input::captureMouse(bool capture) {
+    SDL_SetRelativeMouseMode(capture ? SDL_TRUE : SDL_FALSE);
+}
+
+// ─── Oyun kolu sorguları ────────────────────────────────────────────────────
+bool Input::isPadConnected() { return !s_pads.empty(); }
+int  Input::padCount()       { return static_cast<int>(s_pads.size()); }
+
+bool Input::isPadButtonHeld(int button) {
+    auto it = s_currentPadBtns.find(button);
+    return it != s_currentPadBtns.end() && it->second;
+}
+bool Input::isPadButtonPressed(int button)  { return s_pressedPadBtns.count(button) != 0; }
+bool Input::isPadButtonReleased(int button) { return s_releasedPadBtns.count(button) != 0; }
+
+float Input::padAxis(int axis, float deadZone) {
+    // Birden fazla kol varsa en güçlü sinyali veren kazanır (yerel çok oyunculu
+    // için her kolun ayrı okunması gerekir; tek oyunculuda bu davranış doğru).
+    float best = 0.f;
+    for (SDL_GameController* pad : s_pads) {
+        const float raw = SDL_GameControllerGetAxis(
+            pad, static_cast<SDL_GameControllerAxis>(axis)) / 32767.f;
+        if (std::abs(raw) > std::abs(best)) best = raw;
+    }
+    if (std::abs(best) < deadZone) return 0.f;
+    // Ölü bölgeyi kırptıktan sonra kalan aralığı 0..1'e yeniden ölçekle;
+    // aksi halde çubuk ölü bölge sınırında ani sıçrama yapar.
+    const float sign = best < 0.f ? -1.f : 1.f;
+    const float scaled = (std::abs(best) - deadZone) / (1.f - deadZone);
+    return sign * std::min(scaled, 1.f);
+}
+
+void Input::padRumble(float strength, float seconds) {
+    const Uint16 magnitude =
+        static_cast<Uint16>(std::clamp(strength, 0.f, 1.f) * 65535.f);
+    const Uint32 ms = static_cast<Uint32>(std::max(seconds, 0.f) * 1000.f);
+    for (SDL_GameController* pad : s_pads)
+        SDL_GameControllerRumble(pad, magnitude, magnitude, ms);
+}
+
+// ─── İsimli eylemler ────────────────────────────────────────────────────────
+// Bir eylemin ANLIK gücü: bağlamalarından en güçlü olanı.
+float Input::rawActionStrength(const std::string& action) {
+    const std::vector<InputMap::Binding>* bindings = InputMap::bindingsOf(action);
+    if (!bindings) return 0.f;
+
+    float best = 0.f;
+    for (const InputMap::Binding& b : *bindings) {
+        float strength = 0.f;
+        switch (b.kind) {
+        case InputMap::Binding::Kind::Key:
+            strength = isKeyHeld(static_cast<SDL_Keycode>(b.code)) ? 1.f : 0.f;
+            break;
+        case InputMap::Binding::Kind::MouseButton:
+            strength = isMouseButtonHeld(b.code) ? 1.f : 0.f;
+            break;
+        case InputMap::Binding::Kind::PadButton:
+            strength = isPadButtonHeld(b.code) ? 1.f : 0.f;
+            break;
+        case InputMap::Binding::Kind::PadAxis: {
+            const float value = padAxis(b.code, b.deadZone);
+            // Yalnız bağlamanın istediği yön sayılır (sol = -x, sağ = +x).
+            const float directed = value * b.axisDirection;
+            strength = directed > 0.f ? directed : 0.f;
+            break;
+        }
+        }
+        if (strength > best) best = strength;
+    }
+    return best;
+}
+
+// Aynı kare içinde basılıp bırakılan tuşlar önceki-kare karşılaştırmasıyla
+// yakalanamaz; olay tabanlı kenarları da ayrıca yokluyoruz.
+bool Input::anyBindingPressed(const std::string& action) {
+    const std::vector<InputMap::Binding>* bindings = InputMap::bindingsOf(action);
+    if (!bindings) return false;
+    for (const InputMap::Binding& b : *bindings) {
+        switch (b.kind) {
+        case InputMap::Binding::Kind::Key:
+            if (isKeyPressed(static_cast<SDL_Keycode>(b.code))) return true;
+            break;
+        case InputMap::Binding::Kind::MouseButton:
+            if (isMouseButtonPressed(b.code)) return true;
+            break;
+        case InputMap::Binding::Kind::PadButton:
+            if (isPadButtonPressed(b.code)) return true;
+            break;
+        case InputMap::Binding::Kind::PadAxis:
+            break;   // eksenler olay üretmez; önceki-kare karşılaştırması kapsar
+        }
+    }
+    return false;
+}
+
+bool Input::anyBindingReleased(const std::string& action) {
+    const std::vector<InputMap::Binding>* bindings = InputMap::bindingsOf(action);
+    if (!bindings) return false;
+    for (const InputMap::Binding& b : *bindings) {
+        switch (b.kind) {
+        case InputMap::Binding::Kind::Key:
+            if (isKeyReleased(static_cast<SDL_Keycode>(b.code))) return true;
+            break;
+        case InputMap::Binding::Kind::MouseButton:
+            if (isMouseButtonReleased(b.code)) return true;
+            break;
+        case InputMap::Binding::Kind::PadButton:
+            if (isPadButtonReleased(b.code)) return true;
+            break;
+        case InputMap::Binding::Kind::PadAxis:
+            break;
+        }
+    }
+    return false;
+}
+
+bool Input::isActionHeld(const std::string& action) {
+    return rawActionStrength(action) > 0.f;
+}
+
+float Input::actionStrength(const std::string& action) {
+    return rawActionStrength(action);
+}
+
+bool Input::isActionPressed(const std::string& action) {
+    auto it = s_actionPrev.find(action);
+    const bool wasHeld = it != s_actionPrev.end() && it->second;
+    if (!wasHeld && isActionHeld(action)) return true;
+    return anyBindingPressed(action);
+}
+
+bool Input::isActionReleased(const std::string& action) {
+    auto it = s_actionPrev.find(action);
+    const bool wasHeld = it != s_actionPrev.end() && it->second;
+    if (wasHeld && !isActionHeld(action)) return true;
+    return anyBindingReleased(action);
+}
+
+float Input::axis(const std::string& negative, const std::string& positive) {
+    return actionStrength(positive) - actionStrength(negative);
+}
+
+glm::vec2 Input::vector(const std::string& left, const std::string& right,
+                        const std::string& down, const std::string& up,
+                        bool normalize) {
+    glm::vec2 v{ axis(left, right), axis(down, up) };
+    if (!normalize) return v;
+    // Çapraz hareket düz hareketten hızlı olmasın; analog çubukta kısmi
+    // eğim korunsun diye yalnız uzunluk 1'i aşarsa normalize ediyoruz.
+    const float len = glm::length(v);
+    return len > 1.f ? v / len : v;
+}

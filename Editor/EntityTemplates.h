@@ -1,0 +1,44 @@
+#pragma once
+#include "Editor/EditorWidgets.h"
+#include <entt/entt.hpp>
+#include <glm/glm.hpp>
+
+class Scene;
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  EntityTemplates — Hazır nesneler ve hazır sahneler
+//
+//  "Yeni nesne" menüsü Hiyerarşi'nin + düğmesinde ve sahnedeki sağ tık
+//  menüsünde AYNIDIR; nesne istenen noktada (görünen alanın ortası ya da
+//  tıklanan yer) oluşur. Hazır sahneler "Yeni Sahne" penceresindeki
+//  şablonlardır. Hiçbiri belirli bir oyunu ya da script'i varsaymaz.
+// ══════════════════════════════════════════════════════════════════════════════
+namespace EntityTemplates {
+
+enum class Kind {
+    Empty, Sprite, Text, HudText, Camera,
+    PhysicsBox, Platform, Trigger,
+    Particles, Tilemap,
+};
+
+// Nesne oluşturur ve seçilmesi için döndürür.
+entt::entity create(Scene& scene, Kind kind, const glm::vec2& position);
+
+// Kategorilere ayrılmış menü öğelerini çizer (açık bir popup/menü içinde).
+// Bir öğe seçildiyse chosen yazılır ve true döner.
+bool drawMenu(Kind& chosen);
+
+// ── Hazır sahneler ─────────────────────────────────────────────────────────
+enum class SceneKind { Empty, Platformer, TopDown, Menu, COUNT };
+
+struct SceneInfo {
+    const char*   title;
+    const char*   description;
+    EditorUI::Icon icon;
+};
+const SceneInfo& sceneInfo(SceneKind kind);
+
+// Boş bir sahneyi şablona göre doldurur (kamera her şablonda vardır).
+void buildScene(Scene& scene, SceneKind kind);
+
+} // namespace EntityTemplates

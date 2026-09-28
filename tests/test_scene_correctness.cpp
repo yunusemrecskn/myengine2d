@@ -1,0 +1,428 @@
+#include "ECS/ScriptRegistry.h"
+#include "Scene/Scene.h"
+#include "Scene/SceneSerializer.h"
+#include "Scene/SceneManager.h"
+#include "Scene/RuntimeScene.h"
+#include "Scene/GameData.h"
+#include "Scene/ProjectSettings.h"
+#include "Editor/EntityTemplates.h"
+#include "ECS/Components.h"
+
+#include <cmath>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <string>
+
+namespace {
+
+int passes = 0;
+int failures = 0;
+
+#define CHECK(condition, label) do {                                      \
+    if (condition) {                                                      \
+        ++passes; std::printf("  [PASS] %s\n", label);                   \
+    } else {                                                             \
+        ++failures; std::printf("  [FAIL] %s (line %d)\n", label, __LINE__); \
+    }                                                                    \
+} while (false)
+
+struct LifecycleA final : NativeScriptComponent::ScriptBase {
+    static int creates;
+    static int updates;
+    static int destroys;
+    static int destructors;
+    void onCreate() override { ++creates; }
+    void onUpdate(float) override { ++updates; }
+    void onDestroy() override { ++destroys; }
+    ~LifecycleA() override { ++destructors; }
+};
+int LifecycleA::creates = 0;
+int LifecycleA::updates = 0;
+int LifecycleA::destroys = 0;
+int LifecycleA::destructors = 0;
+
+struct LifecycleB final : NativeScriptComponent::ScriptBase {
+    static int creates;
+    static int destroys;
+    static int destructors;
+    void onCreate() override { ++creates; }
+    void onDestroy() override { ++destroys; }
+    ~LifecycleB() override { ++destructors; }
+};
+int LifecycleB::creates = 0;
+int LifecycleB::destroys = 0;
+int LifecycleB::destructors = 0;
+
+struct LateScript final : NativeScriptComponent::ScriptBase {
+    static int creates;
+    void onCreate() override { ++creates; }
+};
+int LateScript::creates = 0;
+
+std::size_t entityCount(Scene& scene) {
+    return scene.getRegistry().storage<entt::entity>().free_list();
+}
+
+} // namespace
+
+int main() {
+    std::puts("=== Scene correctness tests ===");
+    ScriptRegistry::registerScript<LifecycleA>("CorrectnessLifecycleA");
+    ScriptRegistry::registerScript<LifecycleB>("CorrectnessLifecycleB");
+
+    std::puts("\n[1] NativeScript lifecycle");
+    {
+        Scene scene("Lifecycle");
+        Entity entity = scene.createEntity("Scripted");
+        CHECK(ScriptRegistry::bindTo(scene.getRegistry(), entity.getHandle(),
+                                     "CorrectnessLifecycleA"),
+              "registered script binds");
+        scene.onUpdate(1.f / 60.f);
+        CHECK(LifecycleA::creates == 1 && LifecycleA::updates == 1,
+              "onCreate runs once before update");
+
+        CHECK(ScriptRegistry::bindTo(scene.getRegistry(), entity.getHandle(),
+                                     "CorrectnessLifecycleB"),
+              "rebind succeeds");
+        CHECK(LifecycleA::destroys == 1 && LifecycleA::destructors == 1,
+              "rebind destroys previous instance exactly once");
+        scene.onUpdate(1.f / 60.f);
+        CHECK(LifecycleB::creates == 1, "replacement instance is created");
+
+        scene.getRegistry().remove<NativeScriptComponent>(entity.getHandle());
+        CHECK(LifecycleB::destroys == 1 && LifecycleB::destructors == 1,
+              "direct component removal performs lifecycle cleanup");
+
+        Entity second = scene.createEntity("DestroyedEntity");
+        ScriptRegistry::bindTo(scene.getRegistry(), second.getHandle(),
+                               "CorrectnessLifecycleA");
+        scene.onUpdate(1.f / 60.f);
+        scene.destroyEntity(second);
+        CHECK(LifecycleA::destroys == 2 && LifecycleA::destructors == 2,
+              "entity destruction performs lifecycle cleanup");
+
+        Entity third = scene.createEntity("SceneOwned");
+        ScriptRegistry::bindTo(scene.getRegistry(), third.getHandle(),
+                               "CorrectnessLifecycleA");
+        scene.onUpdate(1.f / 60.f);
+    }
+    CHECK(LifecycleA::destroys == 3 && LifecycleA::destructors == 3,
+          "scene destruction performs lifecycle cleanup once");
+
+    std::puts("\n[2] Missing scripts survive round-trip and resolve late");
+    {
+        const std::string input = R"({
+          "name":"MissingScript",
+          "entities":[{"Tag":{"name":"Actor"},
+                       "Script":{"name":"CorrectnessLateScript"}}]
+        })";
+        Scene scene("Before");
+        CHECK(SceneSerializer::deserializeFromString(scene, input),
+              "unknown script scene loads");
+        const auto actor = scene.findByTag("Actor");
+        auto& script = scene.getRegistry().get<NativeScriptComponent>(actor);
+        CHECK(script.scriptName == "CorrectnessLateScript" && !script.instantiate,
+              "unknown script name is retained without a factory");
+
+        std::string saved;
+        CHECK(SceneSerializer::serializeToString(scene, saved)
+              && saved.find("CorrectnessLateScript") != std::string::npos,
+              "unknown script name survives save");
+
+        ScriptRegistry::registerScript<LateScript>("CorrectnessLateScript");
+        scene.onUpdate(1.f / 60.f);
+        CHECK(script.instance != nullptr && LateScript::creates == 1,
+              "late registration resolves and creates the pending script");
+    }
+
+    std::puts("\n[3] AudioSource and particle options round-trip");
+    {
+        Scene source("Components");
+        Entity entity = source.createEntity("FX");
+        auto& audio = entity.addComponent<AudioSourceComponent>();
+        audio.filePath = "audio/test.wav";
+        audio.volume = 0.35f;
+        audio.loop = true;
+        audio.playOnStart = true;
+        auto& emitter = entity.addComponent<ParticleEmitterComponent>();
+        emitter.autoDestroy = true;
+        emitter.preview = false;
+
+        std::string snapshot;
+        Scene restored("Restored");
+        CHECK(SceneSerializer::serializeToString(source, snapshot)
+              && SceneSerializer::deserializeFromString(restored, snapshot),
+              "component snapshot round-trip succeeds");
+        const auto restoredEntity = restored.findByTag("FX");
+        const auto& restoredAudio = restored.getRegistry()
+            .get<AudioSourceComponent>(restoredEntity);
+        const auto& restoredEmitter = restored.getRegistry()
+            .get<ParticleEmitterComponent>(restoredEntity);
+        CHECK(restoredAudio.filePath == "audio/test.wav"
+              && std::fabs(restoredAudio.volume - 0.35f) < 0.0001f
+              && restoredAudio.loop && restoredAudio.playOnStart,
+              "AudioSource serialized fields are restored");
+        CHECK(restoredEmitter.autoDestroy && !restoredEmitter.preview,
+              "ParticleEmitter autoDestroy is restored");
+    }
+
+    std::puts("\n[4] Invalid JSON is transactional");
+    {
+        Scene scene("OriginalName");
+        scene.createEntity("Existing");
+        const auto countBefore = entityCount(scene);
+        const std::string malformed = R"({
+          "name":"MustNotCommit",
+          "entities":[
+            {"Tag":{"name":"WouldHaveBeenAdded"}},
+            {"Tag":{"name":"Bad"},
+             "Transform":{"position":[1,2],"rotation":[0,0,0],"scale":[1,1,1]}}
+          ]
+        })";
+        CHECK(!SceneSerializer::deserializeFromString(scene, malformed),
+              "wrong vector length is rejected");
+        CHECK(entityCount(scene) == countBefore
+              && scene.findByTag("WouldHaveBeenAdded") == entt::null,
+              "failed load adds no entities");
+        CHECK(scene.getName() == "OriginalName", "failed load preserves scene name");
+
+        CHECK(!SceneSerializer::deserializeFromString(
+                  scene, R"({"entities":[{"Sprite":{"flipX":"yes"}}]})"),
+              "wrong scalar type is rejected");
+        CHECK(entityCount(scene) == countBefore,
+              "type error leaves the live scene untouched");
+    }
+
+    std::puts("\n[5] Atomic scene save");
+    {
+        namespace fs = std::filesystem;
+        const fs::path path = fs::temp_directory_path()
+                            / "myengine_scene_correctness.json";
+        Scene scene("Atomic");
+        scene.createEntity("Saved");
+        CHECK(SceneSerializer::serialize(scene, path.string()),
+              "scene saves through temporary file");
+        std::ifstream file(path);
+        std::string contents((std::istreambuf_iterator<char>(file)),
+                             std::istreambuf_iterator<char>());
+        CHECK(contents.find("\"Saved\"") != std::string::npos,
+              "atomic save produced the destination file");
+        fs::remove(path);
+    }
+
+    std::puts("\n[6] Scene settings and screen-space text");
+    {
+        Scene scene("Settings");
+        scene.settings().gravity = { 12.f, -345.f };
+        scene.settings().music = "theme.wav";
+        scene.settings().musicVolume = 0.25f;
+        Entity hud = scene.createEntity("Hud");
+        auto& text = hud.addComponent<TextComponent>();
+        text.text = "Score";
+        text.screenSpace = true;
+        text.anchor = { 1.f, 1.f };
+
+        std::string json;
+        CHECK(SceneSerializer::serializeToString(scene, json), "scene with settings serializes");
+        Scene restored("Restored");
+        CHECK(SceneSerializer::deserializeFromString(restored, json), "scene with settings loads");
+        CHECK(restored.settings() == scene.settings(), "gravity, music and volume round-trip");
+        const entt::entity e = restored.findByTag("Hud");
+        const auto* t = e != entt::null ? restored.getRegistry().try_get<TextComponent>(e) : nullptr;
+        CHECK(t && t->screenSpace && t->anchor == glm::vec2(1.f, 1.f),
+              "screen-space text and anchor round-trip");
+
+        Scene legacy("Legacy");
+        CHECK(SceneSerializer::deserializeFromString(legacy, R"({"name":"Old","entities":[]})") &&
+              legacy.settings() == SceneSettings{},
+              "scene file without settings uses defaults");
+        Scene broken("Broken");
+        CHECK(!SceneSerializer::deserializeFromString(
+                  broken, R"({"entities":[],"settings":{"gravity":"down"}})"),
+              "malformed settings are rejected");
+    }
+
+    std::puts("\n[7] GameData");
+    {
+        GameData::clear();
+        CHECK(GameData::getInt("coins", 7) == 7, "missing key returns fallback");
+        GameData::setInt("coins", 2);
+        CHECK(GameData::addInt("coins", 3) == 5 && GameData::getInt("coins") == 5,
+              "addInt accumulates and returns the new value");
+        GameData::setBool("won", true);
+        GameData::setString("level", "castle");
+        CHECK(GameData::getBool("won") && GameData::getString("level") == "castle",
+              "bool and string values persist");
+        CHECK(GameData::getString("coins", "x") == "x", "type mismatch returns fallback");
+        GameData::clear();
+        CHECK(!GameData::has("won"), "clear empties the store");
+    }
+
+    std::puts("\n[8] File-based scene transitions");
+    {
+        namespace fs = std::filesystem;
+        const fs::path dir = fs::temp_directory_path() / "myengine_scene_transitions";
+        fs::remove_all(dir);
+        fs::create_directories(dir);
+        auto makeScene = [&](const char* name) {
+            Scene scene(name);
+            scene.createEntity(name);
+            SceneSerializer::serialize(scene, (dir / (std::string(name) + ".json")).string());
+            return (dir / (std::string(name) + ".json")).string();
+        };
+        const std::string first = makeScene("first");
+        const std::string second = makeScene("second");
+        auto currentName = [] {
+            Scene* s = SceneManager::getCurrent();
+            return s ? s->getName() : std::string("<none>");
+        };
+
+        SceneManager::clear();
+        SceneManager::processPending();
+        SceneManager::loadScene(first);
+        SceneManager::processPending();
+        CHECK(currentName() == "first", "loadScene opens the scene file");
+        CHECK(SceneManager::currentScenePath() == first, "current scene path is tracked");
+        CHECK(SceneManager::getCurrent() && SceneManager::getCurrent()->hasPhysics(),
+              "runtime scene starts with physics");
+
+        SceneManager::pushSceneFile(second);
+        SceneManager::processPending();
+        CHECK(SceneManager::getStackSize() == 2 && currentName() == "second",
+              "pushSceneFile opens a scene on top");
+        SceneManager::pop();
+        SceneManager::processPending();
+        CHECK(SceneManager::getStackSize() == 1 && currentName() == "first",
+              "pop returns to the scene below");
+
+        SceneManager::loadScene((dir / "missing.json").string());
+        SceneManager::processPending();
+        CHECK(currentName() == "first", "a missing scene file keeps the current scene");
+
+        SceneManager::loadScene(second, 0.2f);
+        SceneManager::update(0.05f);
+        SceneManager::processPending();
+        const float midFade = SceneManager::transitionAlpha();
+        CHECK(midFade > 0.f && midFade < 1.f && currentName() == "first",
+              "fade darkens the screen before switching");
+        SceneManager::update(0.06f);
+        SceneManager::processPending();
+        CHECK(currentName() == "second" && SceneManager::transitionAlpha() > 0.99f,
+              "scene switches while the screen is fully dark");
+        SceneManager::update(0.2f);
+        CHECK(!SceneManager::isTransitioning() && SceneManager::transitionAlpha() == 0.f,
+              "fade-in finishes");
+
+        SceneManager::loadScene(first, 0.2f);
+        SceneManager::update(0.05f);
+        SceneManager::clear();
+        SceneManager::processPending();
+        SceneManager::update(0.3f);
+        SceneManager::processPending();
+        CHECK(SceneManager::getStackSize() == 0 && !SceneManager::isTransitioning(),
+              "clear cancels a running transition");
+
+        SceneManager::loadScene(first);
+        SceneManager::processPending();
+        SceneManager::getCurrent()->createEntity("Extra");
+        SceneManager::reloadScene();
+        SceneManager::processPending();
+        CHECK(entityCount(*SceneManager::getCurrent()) == 1,
+              "reloadScene restores the scene from its file");
+
+        SceneManager::clear();
+        SceneManager::processPending();
+        fs::remove_all(dir);
+    }
+
+    std::puts("\n[9] Project settings");
+    {
+        namespace fs = std::filesystem;
+        const fs::path dir = fs::temp_directory_path() / "myengine_project_settings";
+        fs::remove_all(dir);
+        fs::create_directories(dir / "levels");
+        auto writeFile = [&](const fs::path& rel, const char* text) {
+            std::ofstream(dir / rel) << text;
+        };
+        writeFile("b.json", R"({"entities":[]})");
+        writeFile("levels/a.json", R"({"name":"a","entities":[]})");
+        writeFile("hero.prefab.json", R"({"entities":[]})");
+        writeFile("config.json", R"({"volume":1})");
+        writeFile("broken.json", "{ not json");
+
+        const std::string root = dir.string();
+        CHECK(ProjectSettings::startScene(root).empty(), "no project.json means no start scene");
+        const auto scenes = ProjectSettings::findSceneFiles(root);
+        CHECK(scenes.size() == 2 && scenes[0] == "b.json" && scenes[1] == "levels/a.json",
+              "scene discovery skips prefabs, non-scenes and broken files");
+        CHECK(ProjectSettings::resolveStartScene(root) == "b.json",
+              "without a start scene the first scene is used");
+        CHECK(ProjectSettings::setStartScene((dir / "levels" / "a.json").string(), root) &&
+              ProjectSettings::startScene(root) == "levels/a.json",
+              "start scene is stored relative to the project");
+        CHECK(ProjectSettings::resolveStartScene(root) == "levels/a.json",
+              "configured start scene wins");
+        CHECK(ProjectSettings::findSceneFiles(root).size() == 2,
+              "project.json itself is not listed as a scene");
+        fs::remove_all(dir);
+    }
+
+    std::puts("\n[10] Scene and object templates");
+    {
+        namespace fs = std::filesystem;
+        using EntityTemplates::SceneKind;
+        const fs::path dir = fs::temp_directory_path() / "myengine_scene_templates";
+        fs::remove_all(dir);
+        fs::create_directories(dir);
+        bool allHaveCamera = true, allRoundTrip = true;
+        for (int k = 0; k < static_cast<int>(SceneKind::COUNT); ++k) {
+            Scene built("Template");
+            EntityTemplates::buildScene(built, static_cast<SceneKind>(k));
+            const std::string file = (dir / ("t" + std::to_string(k) + ".json")).string();
+            Scene loaded("Loaded");
+            const bool ok = SceneSerializer::serialize(built, file) &&
+                            SceneSerializer::deserialize(loaded, file);
+            allRoundTrip &= ok &&
+                loaded.getRegistry().view<TagComponent>().size() ==
+                built.getRegistry().view<TagComponent>().size();
+            allHaveCamera &= ok && loaded.getPrimaryCamera() != entt::null;
+        }
+        CHECK(allRoundTrip, "every scene template saves and loads with the same entities");
+        CHECK(allHaveCamera, "every scene template has a primary camera");
+
+        Scene platformer("Platformer");
+        EntityTemplates::buildScene(platformer, SceneKind::Platformer);
+        CHECK(platformer.settings().gravity.y < 0.f, "platformer template has downward gravity");
+        Scene topDown("TopDown");
+        EntityTemplates::buildScene(topDown, SceneKind::TopDown);
+        CHECK(topDown.settings().gravity.x == 0.f && topDown.settings().gravity.y == 0.f,
+              "top-down template has no gravity");
+
+        Scene objects("Objects");
+        const entt::entity box = EntityTemplates::create(
+            objects, EntityTemplates::Kind::PhysicsBox, { 32.f, -16.f });
+        const auto& reg = objects.getRegistry();
+        CHECK((reg.valid(box) && reg.all_of<SpriteComponent, RigidBodyComponent,
+                                            BoxColliderComponent>(box)),
+              "physics box template has sprite, body and collider");
+        CHECK(reg.get<TransformComponent>(box).position.x == 32.f &&
+              reg.get<TransformComponent>(box).position.y == -16.f,
+              "object template is placed at the requested point");
+        const entt::entity trigger = EntityTemplates::create(
+            objects, EntityTemplates::Kind::Trigger, { 0.f, 0.f });
+        CHECK(reg.get<BoxColliderComponent>(trigger).isSensor &&
+              !reg.all_of<SpriteComponent>(trigger),
+              "trigger template is an invisible sensor");
+        const entt::entity cam = EntityTemplates::create(
+            objects, EntityTemplates::Kind::Camera, { 0.f, 0.f });
+        const entt::entity cam2 = EntityTemplates::create(
+            objects, EntityTemplates::Kind::Camera, { 0.f, 0.f });
+        CHECK(reg.get<CameraComponent>(cam).primary && !reg.get<CameraComponent>(cam2).primary,
+              "only the first camera template becomes primary");
+        fs::remove_all(dir);
+    }
+
+    std::printf("\nResult: %d passed, %d failed\n", passes, failures);
+    return failures == 0 ? 0 : 1;
+}

@@ -1,0 +1,235 @@
+{
+  "entities": [
+    {
+      "Camera": {
+        "far": 1.0,
+        "near": -1.0,
+        "primary": true,
+        "zoom": 1.0
+      },
+      "Tag": {
+        "name": "Camera"
+      },
+      "Transform": {
+        "position": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "Sprite": {
+        "color": [
+          0.2,
+          0.08,
+          0.1,
+          1.0
+        ],
+        "flipX": false,
+        "flipY": false,
+        "layer": 0,
+        "size": [
+          4000.0,
+          4000.0
+        ],
+        "texturePath": "",
+        "uvOffset": [
+          0.0,
+          0.0
+        ],
+        "uvSize": [
+          1.0,
+          1.0
+        ]
+      },
+      "Tag": {
+        "name": "Background"
+      },
+      "Transform": {
+        "position": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "Tag": {
+        "name": "Title"
+      },
+      "Text": {
+        "anchor": [
+          0.0,
+          1.0
+        ],
+        "centered": true,
+        "color": [
+          1.0,
+          0.5,
+          0.5,
+          1.0
+        ],
+        "fontPath": "arial.ttf",
+        "fontSize": 64.0,
+        "layer": 10,
+        "scale": 1.0,
+        "screenSpace": false,
+        "text": "GAME OVER"
+      },
+      "Transform": {
+        "position": [
+          0.0,
+          80.0,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "Tag": {
+        "name": "Score"
+      },
+      "Text": {
+        "anchor": [
+          0.0,
+          1.0
+        ],
+        "centered": true,
+        "color": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "fontPath": "arial.ttf",
+        "fontSize": 28.0,
+        "layer": 6,
+        "scale": 1.0,
+        "screenSpace": false,
+        "text": "Coins: 0 / 0"
+      },
+      "Transform": {
+        "position": [
+          0.0,
+          -10.0,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "Tag": {
+        "name": "Prompt"
+      },
+      "Text": {
+        "anchor": [
+          0.0,
+          1.0
+        ],
+        "centered": true,
+        "color": [
+          0.8,
+          0.8,
+          0.8,
+          1.0
+        ],
+        "fontPath": "arial.ttf",
+        "fontSize": 28.0,
+        "layer": 6,
+        "scale": 1.0,
+        "screenSpace": false,
+        "text": "Press ENTER for menu"
+      },
+      "Transform": {
+        "position": [
+          0.0,
+          -80.0,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "Script": {
+        "name": "GameOver"
+      },
+      "Tag": {
+        "name": "GameOverController"
+      },
+      "Transform": {
+        "position": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    }
+  ],
+  "name": "GameOver",
+  "settings": {
+    "gravity": [
+      0.0,
+      -800.0
+    ],
+    "music": "",
+    "musicVolume": 0.5
+  }
+}

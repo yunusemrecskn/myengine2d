@@ -1,0 +1,369 @@
+#pragma once
+#include <glm/glm.hpp>
+#include <glm/gtc/matrix_transform.hpp>
+#include <string>
+#include <functional>
+#include <vector>
+#include <algorithm>
+#include <cstdint>
+
+// ─── EnTT kütüphanesi (header-only) ───────────────────────────────────────
+// vendor/entt/include/entt/entt.hpp dosyasının mevcut olduğunu varsayar
+#include <entt/entt.hpp>
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  CORE COMPONENTS
+// ═══════════════════════════════════════════════════════════════════════════
+
+// ─── Tag: Entity'nin ismi/kimliği ─────────────────────────────────────────
+struct TagComponent {
+    std::string name;
+    explicit TagComponent(std::string n = "Entity") : name(std::move(n)) {}
+};
+
+// ─── Group: Entity'yi isimli KÜMELERE sokar ──────────────────────────────
+//  Tag tek bir isimdir ("Player"); grup ise çoklu ve sorgulanabilir bir
+//  etikettir. Godot'un "node groups" kavramının karşılığı.
+//
+//      scene.addToGroup(e, "enemy");
+//      for (Entity d : scene.findAllInGroup("enemy")) d.get<Health>().hp -= 10;
+//
+//  Tipik kullanım: "enemy", "pickup", "solid", "damageable", "checkpoint".
+//  Kod tek tek entity aramak yerine ANLAMLI kümelerle çalışır.
+struct GroupComponent {
+    std::vector<std::string> groups;
+
+    bool has(const std::string& g) const {
+        return std::find(groups.begin(), groups.end(), g) != groups.end();
+    }
+    void add(const std::string& g) {
+        if (!g.empty() && !has(g)) groups.push_back(g);
+    }
+    void remove(const std::string& g) {
+        groups.erase(std::remove(groups.begin(), groups.end(), g), groups.end());
+    }
+};
+
+// ─── Transform: Konum, döndürme, ölçek ───────────────────────────────────
+struct TransformComponent {
+    glm::vec3 position = { 0.f, 0.f, 0.f };
+    glm::vec3 rotation = { 0.f, 0.f, 0.f }; // Euler açıları (derece)
+    glm::vec3 scale = { 1.f, 1.f, 1.f };
+
+    glm::mat4 getMatrix() const {
+        glm::mat4 m = glm::mat4(1.f);
+        m = glm::translate(m, position);
+        m = glm::rotate(m, glm::radians(rotation.z), { 0.f, 0.f, 1.f });
+        m = glm::rotate(m, glm::radians(rotation.y), { 0.f, 1.f, 0.f });
+        m = glm::rotate(m, glm::radians(rotation.x), { 1.f, 0.f, 0.f });
+        m = glm::scale(m, scale);
+        return m;
+    }
+};
+
+// ─── Sprite: 2D çizim bileşeni ────────────────────────────────────────────
+struct SpriteComponent {
+    unsigned int textureID = 0;  // OpenGL texture handle
+    std::string  texturePath = "";  // Serialization için — AssetManager path'i
+    glm::vec4    color = { 1.f, 1.f, 1.f, 1.f }; // tint rengi
+    glm::vec2    size = { 1.f, 1.f };             // dünya birimi boyutu
+
+    // UV (spritesheet için)
+    glm::vec2    uvOffset = { 0.f, 0.f };
+    glm::vec2    uvSize = { 1.f, 1.f };
+
+    int          layer = 0;  // çizim sırası
+    bool         flipX = false;
+    bool         flipY = false;
+};
+
+// ─── Text: Dünya içi yazı bileşeni ────────────────────────────────────────
+class Font;
+struct TextComponent {
+    std::string  text = "";
+    Font* font = nullptr;    // Font yaşam süresini sahne/asset yönetir
+    std::string  fontPath = "";       // Serialization için
+    float        fontSize = 28.f;     // Serialization için
+    glm::vec4    color = { 1.f, 1.f, 1.f, 1.f };
+    float        scale = 1.f;
+    int          layer = 5;          // Sprite'ların üstünde
+    bool         centered = false;    // True ise position metnin merkezi olur
+
+    // Ekrana sabit metin (HUD: skor, can, süre). Kamera hareket etse de ekranda
+    // aynı yerde durur. anchor ekranın hangi noktasına tutunduğunu söyler:
+    // (0,0) sol alt, (0.5,0.5) orta, (0,1) sol üst, (1,1) sağ üst. Transform
+    // konumu o noktadan PİKSEL cinsinden kaymadır (y yukarı).
+    bool         screenSpace = false;
+    glm::vec2    anchor = { 0.f, 1.f };
+};
+
+// ─── Camera: 2D ortografik kamera ────────────────────────────────────────
+struct CameraComponent {
+    float zoom = 1.f;
+    float nearPlane = -1.f;
+    float farPlane = 1.f;
+    bool  primary = true;  // Aktif kamera mı?
+
+    // ── Takip (Godot Camera2D) ───────────────────────────────────────────
+    // Boş değilse: bu ada/gruba sahip entity izlenir. Script yazmadan
+    // "kamera oyuncuyu takip etsin" demenin yolu.
+    std::string followTag;                 // TagComponent adı ya da grup adı
+    glm::vec2   followOffset = { 0.f, 0.f };
+    // Yumuşatma süresi (saniye). 0 = anında yapış. Kare hızından bağımsızdır.
+    float       followSmoothing = 0.15f;
+
+    // ── Sınırlar ─────────────────────────────────────────────────────────
+    // Kamerayı seviye dışına çıkarmaz (minX, minY, maxX, maxY).
+    bool      useLimits = false;
+    glm::vec4 limits = { -2000.f, -2000.f, 2000.f, 2000.f };
+
+    // ── Sarsıntı (runtime; serialize edilmez) ────────────────────────────
+    float shakeStrength = 0.f;   // piksel genlik
+    float shakeTimer    = 0.f;   // kalan süre
+    float shakeDuration = 0.f;
+
+    // Kamerayı sarsar (hasar, patlama). Daha güçlü istek devam edeni ezer.
+    void shake(float strength, float duration) {
+        if (strength <= 0.f || duration <= 0.f) return;
+        if (strength >= shakeStrength || shakeTimer <= 0.f) {
+            shakeStrength = strength;
+            shakeDuration = duration;
+            shakeTimer    = duration;
+        }
+    }
+
+    glm::mat4 getProjection(float viewportW, float viewportH) const {
+        float halfW = (viewportW * 0.5f) / zoom;
+        float halfH = (viewportH * 0.5f) / zoom;
+        return glm::ortho(-halfW, halfW, -halfH, halfH, nearPlane, farPlane);
+    }
+};
+
+// ─── RigidBody: Box2D fizik bileşeni ──────────────────────────────────────
+struct RigidBodyComponent {
+    enum class BodyType { Static, Dynamic, Kinematic };
+    BodyType type = BodyType::Dynamic;
+    float    gravityScale = 1.f;
+    bool     fixedRotation = false;
+
+    // Hareketi yavaşlatır (hava sürtünmesi benzeri)
+    float    linearDamping = 0.f;
+    float    angularDamping = 0.1f;
+
+    // Hızlı nesneler için sürekli çarpışma algılaması (tunneling önler)
+    bool     bullet = false;
+
+    // Box2D b2BodyId handle'ı (heap'te tutulur, fizik sistemi set eder)
+    void* runtimeBody = nullptr;
+};
+
+// ─── Çarpışma katmanı bitleri ────────────────────────────────────────────
+//  Neyin neyle çarpışacağını belirler (Godot'un layer/mask'i).
+//    category = "ben hangi katmandayım"
+//    mask     = "hangi katmanlarla çarpışırım"
+//  İki şekil ancak KARŞILIKLI olarak birbirinin maskesindeyse çarpışır.
+//  Örnek: mermi düşmana çarpsın ama oyuncudan geçsin.
+namespace CollisionLayer {
+    enum : std::uint16_t {
+        Default = 1 << 0,
+        Player  = 1 << 1,
+        Enemy   = 1 << 2,
+        Pickup  = 1 << 3,
+        Ground  = 1 << 4,
+        Bullet  = 1 << 5,
+        Trigger = 1 << 6,
+        All     = 0xFFFF,
+    };
+}
+
+// ─── BoxCollider: 2D kutu çarpışma bileşeni ──────────────────────────────
+struct BoxColliderComponent {
+    glm::vec2 offset = { 0.f, 0.f };
+    glm::vec2 size = { 1.f, 1.f };
+    float     density = 1.f;
+    float     friction = 0.5f;
+    float     restitution = 0.f;
+
+    // Sensor: fiziksel değil, sadece overlap tetikleyicisi (trigger zone)
+    bool      isSensor = false;
+
+    // Çarpışma filtreleme (bkz. CollisionLayer)
+    std::uint16_t categoryBits = CollisionLayer::Default;
+    std::uint16_t maskBits     = CollisionLayer::All;
+
+    // Box2D b2ShapeId handle'ı
+    void* runtimeFixture = nullptr;
+};
+
+// ─── CircleCollider: 2D daire çarpışma bileşeni ──────────────────────────
+struct CircleColliderComponent {
+    glm::vec2 offset = { 0.f, 0.f };
+    float     radius = 0.5f;
+    float     density = 1.f;
+    float     friction = 0.5f;
+    float     restitution = 0.f;
+    bool      isSensor = false;
+
+    // Çarpışma filtreleme (bkz. CollisionLayer)
+    std::uint16_t categoryBits = CollisionLayer::Default;
+    std::uint16_t maskBits     = CollisionLayer::All;
+
+    void* runtimeFixture = nullptr;
+};
+
+// ─── AudioSource: Ses oynatma bileşeni ───────────────────────────────────
+struct AudioSourceComponent {
+    std::string filePath;
+    float       volume = 1.f;
+    bool        loop = false;
+    bool        playOnStart = false;
+
+    // miniaudio handle — ses sistemi tarafından doldurulur
+    void* runtimeHandle = nullptr;
+};
+
+// ─── SpriteAnimation: Spritesheet animasyonu ─────────────────────────────
+struct SpriteAnimationComponent {
+    int   frameCount = 1;
+    int   currentFrame = 0;
+    float fps = 12.f;
+    float timer = 0.f;
+    bool  loop = true;
+    bool  playing = true;
+
+    // Spritesheet boyutları (kaç sütun, kaç satır)
+    int columns = 1;
+    int rows = 1;
+};
+
+// ─── NativeScript: C++ script bağlama ────────────────────────────────────
+class Scene;   // ScriptBase'in sahne işaretçisi için (tanım Scene/Scene.h'da)
+
+struct NativeScriptComponent {
+    // Kullanım:
+    //   auto& ns = registry.emplace<NativeScriptComponent>(entity);
+    //   ns.bind<PlayerController>();
+    struct ScriptBase {
+        entt::entity entity = entt::null;
+        entt::registry* registry = nullptr;
+        // Script'in içinde yaşadığı sahne. Zamanlayıcı, tween, grup, olay ve
+        // fizik sorgularına erişim buradan gelir; Scene::onUpdate doldurur.
+        // Rahat API için ECS/Script.h içindeki `Script` tabanını kullan.
+        Scene* scene = nullptr;
+        virtual void onCreate() {}
+        virtual void onUpdate(float /*dt*/) {}
+        virtual void onDestroy() {}
+        virtual ~ScriptBase() = default;
+    };
+
+    ScriptBase* instance = nullptr;
+    std::string scriptName;   // Serialization + registry lookup için
+
+    std::function<ScriptBase* ()>     instantiate;
+    std::function<void(ScriptBase*)> destroy;
+
+    // Template bind — runtime type olmadan kullanmak istersen.
+    // Ama ScriptRegistry::bindTo(...) tercih edilir (scriptName otomatik set edilir).
+    template<typename T>
+    void bind() {
+        instantiate = []() -> ScriptBase* { return new T(); };
+        destroy = [](ScriptBase* s) { delete static_cast<T*>(s); s = nullptr; };
+    }
+};
+
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  v3 COMPONENTS — Tilemap & Particle
+// ═══════════════════════════════════════════════════════════════════════════
+
+// ─── Tilemap: Izgara tabanlı harita ──────────────────────────────────────
+//  • transform.position = haritanın SOL-ÜST köşesi (Tiled ile aynı köken).
+//    Hücreler +x yönünde sağa, -y yönünde aşağı dizilir.
+//  • tiles: width*height eleman, satır-major, satır 0 = EN ÜST satır.
+//    0 = boş hücre, 1..N = tileset'teki kare (1 tabanlı gid).
+//  • Çizim TilemapRenderer'da yapılır ve KAMERA DIŞI HÜCRELER ATLANIR
+//    (frustum culling) — 10.000 hücrelik harita bile yalnız görüneni çizer.
+//  • generateColliders=true ise Play başlarken dolu hücrelerden greedy
+//    birleştirme ile az sayıda STATİK Box2D collider üretilir.
+struct TilemapComponent {
+    std::string  tilesetPath;          // tileset dokusu (serialization)
+    unsigned int tilesetTexture = 0;   // GL handle (runtime)
+    int  tilesetColumns = 1;           // tileset görselindeki sütun sayısı
+    int  tilesetRows    = 1;           // tileset görselindeki satır sayısı
+
+    int   width  = 16;                 // harita genişliği (hücre)
+    int   height = 8;                  // harita yüksekliği (hücre)
+    float cellSize = 32.f;             // bir hücrenin dünya boyutu (px)
+    std::vector<int> tiles;            // gid dizisi (yukarıya bak)
+
+    int       layer = 0;               // çizim katmanı (sprite'larla aynı uzay)
+    glm::vec4 tint  = { 1.f, 1.f, 1.f, 1.f };
+    bool      generateColliders = true;
+
+    void ensureSize() {
+        if ((int)tiles.size() != width * height)
+            tiles.assign((size_t)width * (size_t)height, 0);
+    }
+    int at(int c, int r) const {
+        if (c < 0 || r < 0 || c >= width || r >= height) return 0;
+        size_t i = (size_t)r * (size_t)width + (size_t)c;
+        return i < tiles.size() ? tiles[i] : 0;
+    }
+    void set(int c, int r, int gid) {
+        if (c < 0 || r < 0 || c >= width || r >= height) return;
+        ensureSize();
+        tiles[(size_t)r * (size_t)width + (size_t)c] = gid;
+    }
+    // Mevcut içeriği koruyarak yeniden boyutlandırır.
+    void resize(int w, int h) {
+        w = std::max(1, w); h = std::max(1, h);
+        std::vector<int> nt((size_t)w * (size_t)h, 0);
+        for (int r = 0; r < std::min(h, height); r++)
+            for (int c = 0; c < std::min(w, width); c++)
+                nt[(size_t)r * w + c] = at(c, r);
+        width = w; height = h; tiles = std::move(nt);
+    }
+};
+
+// ─── ParticleEmitter: CPU parçacık yayıcı ────────────────────────────────
+//  Havuzlanmış (pooled) parçacıklar component içinde yaşar; ParticleSystem
+//  her frame ilerletir, Renderer2D batch'ine tek tek quad olarak yazılır
+//  (10.000 parçacık ≈ 1-2 draw call). Runtime alanları serialize edilmez.
+struct ParticleEmitterComponent {
+    // Yayma
+    bool  emitting     = true;
+    float emissionRate = 40.f;         // parçacık / saniye
+    int   maxParticles = 512;
+    float spawnRadius  = 4.f;          // çıkış noktası dağılımı (px)
+
+    // Yaşam süresi (saniye, min..max arası rastgele)
+    float lifeMin = 0.6f, lifeMax = 1.2f;
+
+    // Başlangıç hızı aralığı (px/sn) — her eksen min..max arası rastgele
+    glm::vec2 velMin = { -40.f,  60.f };
+    glm::vec2 velMax = {  40.f, 140.f };
+    float gravity = -300.f;            // px/sn² (y eksenine uygulanır)
+
+    // Görsel (doğum → ölüm arası lineer geçiş)
+    float sizeStart = 10.f, sizeEnd = 0.f;
+    glm::vec4 colorStart = { 1.f, 0.8f, 0.2f, 1.f };
+    glm::vec4 colorEnd   = { 1.f, 0.2f, 0.f, 0.f };
+
+    std::string  texturePath;          // boş = dokusuz (beyaz quad)
+    unsigned int textureID = 0;
+    int layer = 8;
+
+    // Editör / FX
+    bool preview     = true;           // EDIT modunda canlı önizleme
+    bool autoDestroy = false;          // emitting=false + havuz boş → entity yok edilir
+
+    // ── Runtime (serialize edilmez) ─────────────────────────────────────
+    struct Particle {
+        glm::vec2 pos{ 0.f, 0.f };
+        glm::vec2 vel{ 0.f, 0.f };
+        float life = 0.f;              // kalan süre
+        float maxLife = 1.f;
+    };
+    std::vector<Particle> pool;
+    float emitAccum = 0.f;
+};

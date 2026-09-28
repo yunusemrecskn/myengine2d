@@ -1,0 +1,3531 @@
+#define _CRT_SECURE_NO_WARNINGS
+#include "Editor/EditorApp.h"
+#include "Editor/NativeFileDialog.h"
+#include "Editor/EntityTemplates.h"
+#include "Editor/EditorAnim.h"
+#include "Editor/EditorTheme.h"
+#include "Editor/CodeTheme.h"
+#include "Scene/Scene.h"
+#include "Scene/SceneManager.h"
+#include "Scene/SceneSerializer.h"
+#include "ECS/Components.h"
+#include "Renderer/Renderer2D.h"
+#include "Renderer/DebugDraw.h"
+#include "Renderer/Font.h"
+#include "Core/Input.h"
+#include "Core/Log.h"
+#include "Scene/RuntimeScene.h"
+#include "Audio/AudioEngine.h"
+#include "Scene/ProjectSettings.h"
+#include "Scene/GameData.h"
+#include "Renderer/SceneRenderer.h"
+#include "Assets/TiledImporter.h"
+#include "Assets/AssetManager.h"
+#include "Systems/ParticleSystem.h"
+#include "Editor/EditorWidgets.h"
+#include "Editor/GameExporter.h"
+#include "nlohmann/json.hpp"
+
+#include <imgui.h>
+#include <imgui_internal.h>   // DockBuilder API
+#include <imgui_impl_sdl2.h>
+#include <SDL2/SDL.h>
+#include "Renderer/RHI/GraphicsDevice.h"
+#include <glm/gtc/matrix_transform.hpp>
+#include <algorithm>
+#include <cstring>
+#include <cmath>
+#include <cctype>
+#include <cstdlib>
+#include <filesystem>
+#include <system_error>
+#include <unordered_map>
+#include <fstream>
+#include <limits>
+#include <iterator>
+#include <vector>
+
+namespace {
+
+// Varsayılan dock yerleşimi değiştiğinde artırılır. Kayıtlı sürüm daha eskiyse
+// kullanıcının eski imgui.ini düzeni bir kez yeni varsayılanla değiştirilir;
+// aksi halde eski düzen yeni yerleşimi hep ezerdi.
+constexpr int kLayoutVersion = 3;
+
+struct EditorPreferences {
+    int layoutVersion = 0;
+    std::string projectRoot;
+    std::string scenePath;
+    int theme = static_cast<int>(EditorTheme::Id::Grafit);
+    bool gradient = true;
+    bool showConsole = true;
+    bool showProfiler = false;
+    bool showTiles = false;
+    bool showCode = false;
+    bool showGameView = true;
+    // Kod editörü görünümü. Font ADIYLA saklanır (indeks değil): kullanıcı
+    // fontu kaldırırsa ya da projeyi başka makineye taşırsa liste kayar,
+    // ad ise anlamını korur.
+    int         codeTheme = static_cast<int>(CodeTheme::Id::OneDark);
+    std::string codeFontName;
+    float       codeFontSize = 14.f;
+};
+
+std::filesystem::path editorPreferencesPath() {
+    // Görsel regresyon/CI çalıştırmaları gerçek kullanıcının son projesini ve
+    // dock düzenini değiştirmesin. Normal uygulama bu değişkeni tanımlamaz.
+    if (const char* disabled = std::getenv("MYENGINE_EDITOR_NO_PERSIST")) {
+        if (disabled[0] != '\0' && std::strcmp(disabled, "0") != 0)
+            return {};
+    }
+    char* base = SDL_GetPrefPath("MyEngine", "MyEngine2D");
+    if (!base) return {};
+    std::filesystem::path path(base);
+    SDL_free(base);
+    return path / "editor_state.json";
+}
+
+bool loadEditorPreferences(EditorPreferences& preferences) {
+    const std::filesystem::path path = editorPreferencesPath();
+    if (path.empty()) return false;
+    std::ifstream stream(path, std::ios::binary);
+    if (!stream) return false;
+    try {
+        const nlohmann::json data = nlohmann::json::parse(stream);
+        preferences.layoutVersion = data.value("layoutVersion", 0);
+        preferences.projectRoot = data.value("projectRoot", std::string{});
+        preferences.scenePath = data.value("scenePath", std::string{});
+        preferences.theme = data.value("theme", preferences.theme);
+        preferences.gradient = data.value("gradient", true);
+        preferences.showConsole = data.value("showConsole", true);
+        preferences.showProfiler = data.value("showProfiler", false);
+        preferences.showTiles = data.value("showTiles", false);
+        preferences.showCode = data.value("showCode", false);
+        preferences.showGameView = data.value("showGameView", true);
+        preferences.codeTheme = data.value("codeTheme", preferences.codeTheme);
+        preferences.codeFontName = data.value("codeFontName", std::string{});
+        preferences.codeFontSize = data.value("codeFontSize", 14.f);
+        return true;
+    } catch (...) {
+        return false;
+    }
+}
+
+void saveEditorPreferences(const EditorPreferences& preferences) {
+    const std::filesystem::path path = editorPreferencesPath();
+    if (path.empty()) return;
+    const std::filesystem::path temporary = path.string() + ".tmp";
+    nlohmann::json data = {
+        {"layoutVersion", preferences.layoutVersion},
+        {"projectRoot", preferences.projectRoot},
+        {"scenePath", preferences.scenePath},
+        {"theme", preferences.theme},
+        {"gradient", preferences.gradient},
+        {"showConsole", preferences.showConsole},
+        {"showProfiler", preferences.showProfiler},
+        {"showTiles", preferences.showTiles},
+        {"showCode", preferences.showCode},
+        {"showGameView", preferences.showGameView},
+        {"codeTheme", preferences.codeTheme},
+        {"codeFontName", preferences.codeFontName},
+        {"codeFontSize", preferences.codeFontSize},
+    };
+    std::ofstream stream(temporary, std::ios::binary | std::ios::trunc);
+    if (!stream) return;
+    stream << data.dump(2);
+    stream.close();
+    if (!stream) return;
+    std::error_code ec;
+    std::filesystem::rename(temporary, path, ec);
+    if (ec) {
+        std::filesystem::remove(path, ec);
+        ec.clear();
+        std::filesystem::rename(temporary, path, ec);
+    }
+}
+
+bool pathIsInside(const std::filesystem::path& child,
+                  const std::filesystem::path& parent) {
+    if (child.empty() || parent.empty()) return false;
+    if (child == parent) return true;
+    const std::filesystem::path relative = child.lexically_relative(parent);
+    return !relative.empty() && !relative.is_absolute() &&
+           relative.begin() != relative.end() && *relative.begin() != "..";
+}
+
+} // namespace
+
+// Oyun görünümü penceresi. Görünen ad kısadır ("Oyun"); ### sonrası kimliktir.
+static constexpr const char* kGameViewWindow = "Oyun###GameView";
+
+// Arayüz fontunun mantıksal puntosu. Retina yoğunluğu ImGui tarafından
+// otomatik uygulanır; bu değer "kaç punto" demektir, "kaç piksel" değil.
+// ImGui eksik bir font dosyasında nullptr döndürmez, doğrudan assert atar.
+// Aday listelerinin gerçekten yedeğe düşebilmesi için varlığı önce biz sorarız.
+static ImFont* tryLoadFont(ImFontAtlas* atlas, const char* path, float size,
+                           const ImFontConfig* cfg = nullptr,
+                           const ImWchar* ranges = nullptr) {
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(path, ec)) return nullptr;
+    return atlas->AddFontFromFileTTF(path, size, cfg, ranges);
+}
+
+static constexpr float kUiFontSize = 15.f;
+
+// Yüklenen arayüz fontunun yolu. Kod fontlarına YEDEK olarak birleştirilir:
+// retro/eşit genişlikli fontların çoğunda ş, ı, ğ, İ ve "—" gibi glifler
+// yoktur; bunlar yoksa konsol ve kod editörü "?" gösterirdi.
+static std::string s_uiFontPath;
+
+// Aynı font dosyası atlasa yalnız BİR kez eklenir; kullanıcı listede ileri
+// geri gezindiğinde atlas şişmez. ImGui 1.92'de bir font her puntoda
+// çizilebildiği için önbellek anahtarı yalnız dosya + yüz indeksidir.
+static ImFont* loadCachedFont(ImFontAtlas* atlas, const std::string& path,
+                              unsigned int face, float baseSize) {
+    static std::unordered_map<std::string, ImFont*> cache;
+    const std::string key = path + "#" + std::to_string(face);
+    const auto it = cache.find(key);
+    if (it != cache.end()) return it->second;
+
+    ImFontConfig cfg;
+    cfg.FontNo = face;
+    // Kod fontunda alt-piksel konumlandırma kapalıdır: her glif tam piksele
+    // oturur, sütunlar hizalı ve gövdeler keskin kalır.
+    cfg.OversampleH = 1;
+    cfg.OversampleV = 1;
+    cfg.PixelSnapH = true;
+    ImFont* font = tryLoadFont(atlas, path.c_str(), baseSize, &cfg);
+    if (font && !s_uiFontPath.empty()) {
+        // Eksik glifler arayüz fontundan gelir. Kod fontunda bulunan glifler
+        // her zaman önceliklidir; birleştirme yalnız boşlukları doldurur.
+        ImFontConfig fallback;
+        fallback.MergeMode = true;
+        fallback.OversampleH = 1;
+        fallback.OversampleV = 1;
+        tryLoadFont(atlas, s_uiFontPath.c_str(), baseSize, &fallback);
+    }
+    cache[key] = font;
+    return font;
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+//  Yaşam döngüsü
+// ════════════════════════════════════════════════════════════════════════════
+void EditorApp::onInit() {
+    // Konsol sink'ini EN BAŞTA bağla — içerik kaydının logları da yakalansın
+    m_console.attach();
+    [[maybe_unused]] const std::filesystem::path editorHostRoot =
+        std::filesystem::current_path();
+
+    // Son proje, sahne ve tema işletim sisteminin kullanıcı ayarları
+    // klasöründe tutulur; motor deposuna editör artığı yazılmaz.
+    EditorPreferences preferences;
+    if (loadEditorPreferences(preferences)) {
+        preferences.theme = std::clamp(
+            preferences.theme, 0, static_cast<int>(EditorTheme::Id::COUNT) - 1);
+        m_theme = static_cast<EditorTheme::Id>(preferences.theme);
+        m_showGradient = preferences.gradient;
+        m_showConsole = preferences.showConsole;
+        m_showProfiler = preferences.showProfiler;
+        m_showTiles = preferences.showTiles;
+        m_showCode = preferences.showCode;
+        m_showGameView = preferences.showGameView;
+        if (preferences.layoutVersion < kLayoutVersion) {
+            // Yeni varsayılan yerleşim: eski dock düzeni bir kez atılır ve
+            // ana çalışma panelleri görünür başlar (ör. kapatılıp kaybolmuş
+            // bir Hiyerarşi yeni yerleşimde de gizli kalmasın).
+            m_resetLayout = true;
+            m_prefsDirty = true;
+            m_showConsole = true;
+            m_showGameView = true;
+        }
+        preferences.codeTheme = std::clamp(
+            preferences.codeTheme, 0, static_cast<int>(CodeTheme::Id::COUNT) - 1);
+        m_code.setTheme(static_cast<CodeTheme::Id>(preferences.codeTheme));
+        m_lastCodeTheme = m_code.theme();
+
+        std::error_code ec;
+        const std::filesystem::path savedRoot =
+            std::filesystem::weakly_canonical(preferences.projectRoot, ec);
+        if (!ec && std::filesystem::is_directory(savedRoot, ec)) {
+            m_projectRoot = savedRoot.string();
+            std::filesystem::current_path(savedRoot, ec);
+            const std::filesystem::path requestedScene =
+                std::filesystem::path(preferences.scenePath).is_absolute()
+                    ? std::filesystem::path(preferences.scenePath)
+                    : savedRoot / preferences.scenePath;
+            const std::filesystem::path savedScene =
+                std::filesystem::weakly_canonical(requestedScene, ec);
+            m_scenePath = (!ec && std::filesystem::is_regular_file(savedScene, ec) &&
+                           pathIsInside(savedScene, savedRoot))
+                        ? savedScene.string()
+                        : (savedRoot / "level1.json").string();
+        }
+    }
+
+    // Görsel doğrulama: temayı ada ya da sıraya göre zorla (kalıcı değildir;
+    // ekran görüntüleri MYENGINE_EDITOR_NO_PERSIST ile alınır).
+    if (const char* theme = std::getenv("MYENGINE_EDITOR_THEME"); theme && theme[0]) {
+        static const char* keys[] = { "grafit", "midnight", "ocean", "forest",
+                                      "neon", "light", "sunset" };
+        static_assert(std::size(keys) == static_cast<std::size_t>(EditorTheme::Id::COUNT));
+        for (int i = 0; i < static_cast<int>(EditorTheme::Id::COUNT); ++i)
+            if (std::strcmp(theme, keys[i]) == 0 || std::atoi(theme) == i + 1 ||
+                std::strcmp(theme, EditorTheme::name(static_cast<EditorTheme::Id>(i))) == 0)
+                m_theme = static_cast<EditorTheme::Id>(i);
+    }
+
+    // Alt sınıf: font + script + sahne kayıtları
+    onRegisterContent();
+
+    // ── ImGui ───────────────────────────────────────────────────────────
+    IMGUI_CHECKVERSION();
+    ImGui::CreateContext();
+    ImGuiIO& io = ImGui::GetIO();
+    const std::filesystem::path preferencesFile = editorPreferencesPath();
+    if (!preferencesFile.empty()) {
+        m_imguiIniPath = (preferencesFile.parent_path() / "imgui.ini").string();
+        io.IniFilename = m_imguiIniPath.c_str();
+    } else {
+        // Kalıcılık kapalı (MYENGINE_EDITOR_NO_PERSIST): ImGui'nin varsayılanı
+        // çalışma dizinindeki imgui.ini'yi okuyup yazmaktır — bu da proje
+        // klasörüne yazmak demekti. Yerleşim bu oturumda hiç diske gitmez.
+        io.IniFilename = nullptr;
+    }
+    io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;   // docking branch
+    EditorTheme::Apply(m_theme);
+
+    // Platform + renderer arka uçlarını aktif backend'e göre kurar
+    // (OpenGL / Metal / Vulkan).
+    if (GraphicsDevice* dev = m_window.getDevice()) {
+        if (!dev->imguiInit())
+            LOG_ERROR("ImGui arka ucu başlatılamadı: "
+                      << RHI::backendName(dev->backend()));
+    }
+
+    // ── Arayüz fontu ────────────────────────────────────────────────────
+    //  Inter, ekran arayüzleri için tasarlanmış modern bir fonttur: küçük
+    //  puntolarda Arial'den belirgin biçimde okunaklıdır ve Türkçe glifleri
+    //  (ı, ş, ğ, İ, ç, ö, ü) tam olarak içerir.
+    //
+    //  Retina'da keskinlik: ImGui 1.92 glifleri io.DisplayFramebufferScale'e
+    //  göre otomatik olarak yüksek yoğunlukta rasterize eder, bu yüzden burada
+    //  elle ölçekleme YAPILMAZ — sadece mantıksal punto verilir.
+    {
+        static const ImWchar ranges[] = {
+            0x0020, 0x00FF,   // Latin temel + ek
+            0x0100, 0x017F,   // Latin Extended-A (ı, ş, ğ, İ ...)
+            0x0218, 0x021B,   // Ș/ș/Ț/ț
+            0x2010, 0x203A,   // tipografik tire, tırnak, oklar
+            0,
+        };
+
+        ImFontConfig cfg;
+        cfg.OversampleH = 2;      // yatay örnekleme: ince gövdelerde daha yumuşak kenar
+        cfg.OversampleV = 1;
+        cfg.PixelSnapH  = false;  // metin ölçekli arayüzde titremesin
+
+        const char* candidates[] = {
+            "Assets/fonts/Inter.ttf",
+            "assets/fonts/Inter.ttf",
+            "Inter.ttf",
+            "arial.ttf",                    // eski projeler için yedek
+            "assets/arial.ttf",
+            "/System/Library/Fonts/SFNS.ttf",
+            "C:/Windows/Fonts/segoeui.ttf",
+        };
+        ImFont* loaded = nullptr;
+        for (const char* path : candidates) {
+            loaded = tryLoadFont(io.Fonts, path, kUiFontSize, &cfg, ranges);
+            if (loaded) {
+                // Mutlak yol: proje değişince çalışma dizini değişse de kod
+                // fontu sonradan değiştirildiğinde yedek bulunabilsin.
+                std::error_code ec;
+                s_uiFontPath = std::filesystem::absolute(path, ec).string();
+                if (ec) s_uiFontPath = path;
+                LOG_INFO("Arayüz fontu: " << path);
+                break;
+            }
+        }
+        if (!loaded)
+            LOG_WARN("Arayüz fontu bulunamadı; ImGui varsayılanı kullanılacak.");
+    }
+
+    // ── Kod fontu ───────────────────────────────────────────────────────
+    //  Arayüz fontu oransaldır: kodda girinti ve sütunlar kaymasın diye kod
+    //  editörü eşit genişlikli (monospace) bir yüz kullanır. Kullanılabilir
+    //  fontlar diskten taranır; kullanıcı listeden seçer (Kod Editörü >
+    //  Görünüm). Seçim tercihlerde ADIYLA saklanır.
+    {
+        EditorUI::BuildCodeFontCatalog();
+        const auto& catalog = EditorUI::CodeFontCatalog();
+        int index = -1;
+        if (!preferences.codeFontName.empty()) {
+            for (int i = 0; i < static_cast<int>(catalog.size()); ++i)
+                if (catalog[static_cast<std::size_t>(i)].name == preferences.codeFontName) {
+                    index = i;
+                    break;
+                }
+        }
+        if (index < 0 && !catalog.empty()) index = 0;   // ilk bulunan yedek
+        const float size = std::clamp(preferences.codeFontSize, 10.f, 26.f);
+        if (!applyCodeFont(index, size))
+            LOG_WARN("Eşit genişlikli kod fontu bulunamadı; "
+                     "kod editörü arayüz fontunu kullanacak.");
+    }
+
+    // ── Konsol fontu ────────────────────────────────────────────────────
+    //  Günlük, kod editöründe seçilen yüzden bağımsız olarak ekran için
+    //  tasarlanmış okunaklı bir eşit genişlikli fontla çizilir.
+    {
+        const char* candidates[] = {
+            "Assets/fonts/JetBrainsMono-Regular.ttf",
+            "assets/fonts/JetBrainsMono-Regular.ttf",
+            "Assets/fonts/CascadiaCode-Regular.ttf",
+            "Assets/fonts/SourceCodePro-Regular.ttf",
+            "/System/Library/Fonts/SFNSMono.ttf",
+            "/System/Library/Fonts/Menlo.ttc",
+            "C:/Windows/Fonts/consola.ttf",
+        };
+        ImFont* consoleFont = nullptr;
+        for (const char* path : candidates) {
+            consoleFont = loadCachedFont(io.Fonts, path, 0, 14.f);
+            if (consoleFont) { LOG_INFO("Konsol fontu: " << path); break; }
+        }
+        EditorUI::SetConsoleFont(consoleFont);   // nullptr → arayüz fontu
+    }
+
+
+    // Editör kendi çizimini yönetir; motorun varsayılan sahne çizimi kapalı
+    m_useDefaultSceneRender = false;
+
+    // Viewport framebuffer'ı
+    m_fbo.create((int)m_viewportSize.x, (int)m_viewportSize.y);
+    m_gameFbo.create(640, 360);   // v3.5: Oyun Önizleme hedefi
+
+    // ── Editör sahnesi (SceneManager DIŞINDA) ───────────────────────────
+    // Son açılan sahne yoksa projenin başlangıç sahnesiyle (project.json ya
+    // da projedeki ilk sahne) açılır; motor belirli bir oyunu varsaymaz.
+    {
+        std::error_code ec;
+        m_startScene = ProjectSettings::startScene(m_projectRoot);
+        if (!std::filesystem::is_regular_file(m_scenePath, ec)) {
+            const std::string start = ProjectSettings::resolveStartScene(m_projectRoot);
+            if (!start.empty())
+                m_scenePath = (std::filesystem::path(m_projectRoot) / start).string();
+        }
+    }
+    // Görsel doğrulama: belirli bir sahneyle aç (proje köküne göreli ya da mutlak).
+    if (const char* scene = std::getenv("MYENGINE_EDITOR_SCENE"); scene && scene[0]) {
+        const std::filesystem::path p(scene);
+        m_scenePath = (p.is_absolute() ? p : std::filesystem::path(m_projectRoot) / p).string();
+    }
+    m_editScene = std::make_shared<Scene>("Editor");
+    if (SceneSerializer::deserialize(*m_editScene, m_scenePath)) {
+        m_status = "Yüklendi: " + m_scenePath;
+        auto cam = m_editScene->getPrimaryCamera();
+        if (cam != entt::null) {
+            auto& t = m_editScene->getRegistry().get<TransformComponent>(cam);
+            m_camPos = { t.position.x, t.position.y };
+        }
+    } else {
+        m_status = "Boş sahne (yüklenemedi: " + m_scenePath + ")";
+    }
+    // NOT: edit modunda fizik YOK — düzenleme sırasında nesneler düşmesin.
+
+    // v3: geçmişin tabanı = az önce yüklenen sahne
+    m_history.reset(*m_editScene);
+    markDirty(false);
+
+    // Görsel doğrulama: adı verilen nesne seçili açılır.
+    if (const char* pick = std::getenv("MYENGINE_EDITOR_SELECT"); pick && pick[0]) {
+        m_editScene->getRegistry().view<TagComponent>().each(
+            [&](entt::entity e, const TagComponent& tag) {
+                if (tag.name == pick) m_selected = e;
+            });
+    }
+
+    // ── Proje paneli ────────────────────────────────────────────────────
+    // Proje paneli bir içerik çalışma alanıdır; motorun kaynak ağacını açan
+    // gizli bir "geliştirici modu" yoktur. Eski tek-klasörlü örnekte motor
+    // girişleri kesin olarak filtrelenir. Kullanıcı paneldeki "Proje Aç" ile
+    // başka bir oyun içerik kökü seçebilir.
+    m_assets.setHiddenRootEntries({
+        // Motor modülleri
+        "Core", "Renderer", "Editor", "ECS", "Physics", "Systems",
+        "Audio", "Assets", "Scene",
+        // Derleme / araç / üçüncü parti
+        "cmake", "tests", "docs", "nlohmann", "export", "tools",
+        "2D Game Engine",
+        // Motor giriş noktası ve tek başlıklı kütüphaneler
+        "main.cpp", "Application.cpp", "Application.h", "Engine.h",
+        "stb_image.h", "stb_image_write.h", "stb_truetype.h", "miniaudio.h",
+        // Derleme sistemi dosyaları
+        "CMakeLists.txt", "CMakePresets.json", "compile_commands.json",
+        "2D Game Engine.vcxproj", "2D Game Engine.vcxproj.filters",
+        "2D Game Engine.vcxproj.user", "imgui.ini", "MyEngine.command",
+        // Windows başlatıcı/paketleyici ve bağımlılık listesi
+        "MyEngine.bat", "Paketle-Windows.bat", "vcpkg.json", "dist",
+        // Motor dokümanları
+        "README.md", "README_v2.md", "CHANGELOG_v2.md", "CHANGELOG_v3.md",
+        "VISUAL_STUDIO_KURULUM.md",
+    });
+#ifdef MYENGINE_SOURCE_DIR
+    // Motor kara listesi yalnız birleşik eski örnek kaynak kökünde geçerli.
+    // Son açılan harici proje geri yüklense bile Assets/Core gibi kullanıcı
+    // klasörleri gizlenmez.
+    m_assets.setHiddenRootFilterAnchor(MYENGINE_SOURCE_DIR);
+#else
+    m_assets.setHiddenRootFilterAnchor(editorHostRoot.string());
+#endif
+    m_assets.onRootChangeRequested = [this](const std::string&) {
+        if (m_playing) {
+            m_status = "Play modunda proje değiştirilemez.";
+            return false;
+        }
+        if (m_dirty || m_code.anyDirty()) {
+            m_status = "Proje değişmedi: önce sahne ve kod değişikliklerini kaydedin.";
+            return false;
+        }
+        return true;
+    };
+    m_assets.onRootChanged = [this](const std::string& root) {
+        std::error_code ec;
+        const std::filesystem::path nextRoot =
+            std::filesystem::weakly_canonical(root, ec);
+        const std::filesystem::path previousRoot =
+            std::filesystem::weakly_canonical(m_projectRoot, ec);
+        const bool changed = !nextRoot.empty() && nextRoot != previousRoot;
+
+        m_projectRoot = root;
+        const std::filesystem::path path(root);
+        const std::string name = path.filename().string();
+        if (changed) {
+            // Seçilen klasör artık bütün proje bağlamıdır: göreli asset yolları,
+            // Play geçicisi ve export aynı kökten çözülür.
+            std::filesystem::current_path(nextRoot, ec);
+            m_code.closeAll();
+
+            m_startScene = ProjectSettings::startScene(nextRoot.string());
+            m_sceneListDirty = true;
+            const std::string start = ProjectSettings::resolveStartScene(nextRoot.string());
+            if (!start.empty()) {
+                openScene((nextRoot / start).string(), /*force=*/true);
+                m_status = "Proje açıldı: " + (name.empty() ? root : name) + " — " + start;
+            } else {
+                // Sahnesi olmayan proje: boş bir sahneyle açılır ve ilk sahneyi
+                // şablondan oluşturmak için Yeni Sahne penceresi gösterilir.
+                loadBlankScene();
+                m_openNewScenePopup = true;
+                m_status = "Proje açıldı: " + (name.empty() ? root : name) +
+                           " — ilk sahneni oluştur";
+            }
+        } else {
+            m_status = "Proje klasörü: " + (name.empty() ? root : name);
+            markDirty(m_dirty);
+        }
+        persistEditorPreferences();
+    };
+    m_assets.setRoot(m_projectRoot);
+    m_assets.onOpenScene = [this](const std::string& p) { requestOpenScene(p); };
+    m_assets.onOpenText  = [this](const std::string& p) {
+        m_code.openFile(p);
+        m_showCode = true;
+    };
+
+    // v3: Proje panelinden prefab örnekle / Tiled içe aktar / sprite ekle
+    m_assets.onInstantiatePrefab = [this](const std::string& p) {
+        entt::entity h = SceneSerializer::instantiatePrefab(*m_editScene, p);
+        if (h != entt::null) {
+            m_selected = h;
+            pushHistory();
+            m_status = "Prefab eklendi: " + p;
+        } else m_status = "Prefab açılamadı: " + p;
+    };
+    m_assets.onImportTilemap = [this](const std::string& p) {
+        std::string err;
+        int n = TiledImporter::importTMJ(*m_editScene, p, &err);
+        if (n > 0) { pushHistory(); m_status = std::to_string(n) + " tilemap katmanı aktarıldı"; }
+        else m_status = "Tiled aktarılamadı: " + err;
+    };
+    m_assets.onSpawnSprite = [this](const std::string& p) {
+        handleViewportDrop(p, m_camPos);   // kamera merkezine bırak
+    };
+
+    // Profiler yalnız bir grafik değil, performans testinin tek giriş noktasıdır.
+    m_profiler.onStressTest = [this](int count) { spawnStressTest(count); };
+    m_profiler.onClearStress = [this]() { clearStressTest(); };
+    m_profiler.vsyncEnabled = getConfig().vsync;
+
+    // Kod editöründe bir dosya kaydedilince: eğer kaydedilen dosya şu an açık
+    // sahnenin JSON'u ise sahneyi diskten yeniden yükle (görsel tazelik).
+    // NOT: .h/.cpp script kaydı çalışan koda YANSIMAZ — C++ yeniden derleme gerekir.
+    // (Jüriye: editörde yaz → kaydet → Visual Studio'da derle.)
+    m_code.onFontSelected = [this](int index) { m_pendingCodeFont = index; };
+    m_code.onFontSizeSelected = [this](float size) {
+        // Punto değişimi atlasın YAPISINI değiştirmez (ImGui 1.92 glifi istenen
+        // ölçüde pişirir), bu yüzden kare ortasında güvenle uygulanır.
+        EditorUI::SetCodeFonts(EditorUI::CodeFont(), EditorUI::CodeFontBold(), size);
+        m_prefsDirty = true;
+    };
+    m_code.onAfterSave = [this](const std::string& p) {
+        namespace fs = std::filesystem;
+        std::error_code ec;
+        bool sameAsScene = fs::equivalent(p, m_scenePath, ec);
+        if (sameAsScene && !m_playing) {
+            auto sc = std::make_shared<Scene>("Editor");
+            if (SceneSerializer::deserialize(*sc, m_scenePath)) {
+                m_editScene = sc; m_selected = entt::null;
+                m_status = "Sahne JSON'dan tazelendi: " + m_scenePath;
+            }
+        } else {
+            m_status = "Kaydedildi: " + p +
+                (sameAsScene ? "" : "  (script değiştiyse motoru yeniden başlatın)");
+        }
+    };
+
+    // Tekrarlanabilir UI doğrulaması ve geliştirici açılış akışı. Normal
+    // kullanıcıda bu değişkenler yoktur; editör standart yerleşimle açılır.
+    if (const char* openFile = std::getenv("MYENGINE_EDITOR_OPEN_FILE")) {
+        if (openFile[0]) {
+            m_code.openFile(openFile);
+            m_showCode = true;
+            m_focusCodePanel = true;
+        }
+    }
+    if (const char* focus = std::getenv("MYENGINE_EDITOR_FOCUS")) {
+        const std::string target(focus);
+        if (target == "project") m_focusProjectPanel = true;
+        else if (target == "profiler") {
+            m_showProfiler = true;
+            m_focusProfilerPanel = true;
+        } else if (target == "code") {
+            m_showCode = true;
+            m_focusCodePanel = true;
+        } else if (target == "commands") {
+            m_openCommandPalette = true;
+        } else if (target.rfind("menu-", 0) == 0) {
+            static const char* names[] = { "menu-file", "menu-edit", "menu-view", "menu-help" };
+            for (int i = 0; i < 4; ++i)
+                if (target == names[i]) m_openHeaderMenu = i;
+        } else if (target == "settings") {
+            m_openSettings = true;
+        } else if (target == "play") {
+            startPlay();
+        } else if (target == "newscene") {
+            m_openNewScenePopup = true;
+        } else if (target == "game") {
+            m_showGameView = true;
+            m_focusRequest = kGameViewWindow;
+        }
+    }
+
+    LOG_INFO("Editor started.");
+}
+
+void EditorApp::onShutdown() {
+    persistEditorPreferences();
+    m_console.detach();
+    // Oynarken kapanırsa: oyun sahneleri ve gizli oynatma klasörü de gider.
+    if (m_playing) stopPlay();
+    m_editScene.reset();
+    if (GraphicsDevice* dev = m_window.getDevice()) dev->imguiShutdown();
+    ImGui::DestroyContext();
+}
+
+bool EditorApp::onEvent(const SDL_Event& e) {
+    ImGui_ImplSDL2_ProcessEvent(&e);
+    ImGuiIO& io = ImGui::GetIO();
+
+    // Pencere kapatma (X / Alt+F4): kaydedilmemiş değişiklik varsa önce onay sor.
+    bool isQuit = (e.type == SDL_QUIT) ||
+        (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_CLOSE);
+    if (isQuit) {
+        bool sceneDirty = m_dirty;   // v3: sahne kirliliği gerçekten izleniyor
+        if (m_code.anyDirty() || sceneDirty) {
+            m_quitRequested = true;
+            m_openQuitPopup = true;
+            return true;            // kapatmayı şimdilik durdur, onay göster
+        }
+        return false;               // temiz → motorun kapatmasına izin ver
+    }
+
+    // Fare olayları: ImGui istiyorsa VE viewport'un üstünde değilsek yut
+    bool isMouse = (e.type == SDL_MOUSEBUTTONDOWN || e.type == SDL_MOUSEBUTTONUP ||
+                    e.type == SDL_MOUSEWHEEL || e.type == SDL_MOUSEMOTION);
+    if (isMouse && io.WantCaptureMouse && !m_viewportHovered)
+        return true;
+
+    // Klavye/metin: bir ImGui alanına yazılıyorsa yut (oyuna sızmasın)
+    bool isKey = (e.type == SDL_KEYDOWN || e.type == SDL_KEYUP || e.type == SDL_TEXTINPUT);
+    if (isKey && io.WantTextInput)
+        return true;
+
+    return false;  // aksi halde motor (Input + F1/F9) işlesin
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+//  Güncelleme — kısayollar
+// ════════════════════════════════════════════════════════════════════════════
+void EditorApp::onUpdate(float) {
+    // F5 → Play/Stop
+    if (Input::isKeyPressed(SDLK_F5)) {
+        if (m_playing) stopPlay(); else startPlay();
+    }
+    // NOT: ESC oyunundur (duraklatma menüsü vb.); Oynat'tan çıkış F5 ya da
+    // araç çubuğundaki Durdur ile yapılır.
+
+    // v3.5: F6 = Duraklat/Sürdür, F7 = tek kare (araç çubuğuyla aynı işlev)
+    if (m_playing && Input::isKeyPressed(SDLK_F6)) {
+        m_paused = !m_paused;
+        if (!m_paused) m_stepOnce = false;
+    }
+    if (m_playing && m_paused && Input::isKeyPressed(SDLK_F7))
+        m_stepOnce = true;
+
+    // v3.5: Duraklatma — bayrak Application::run'daki sahne güncellemesini keser.
+    // Kare-kare: duraklatılmışken Step, sahneyi SABİT 1/60 sn ilerletir
+    // (deterministik hata ayıklama — "şu çarpışma tam hangi karede oluyor?").
+    m_scenePaused = m_playing && m_paused;
+    if (m_playing && m_paused && m_stepOnce) {
+        if (auto* cur = SceneManager::getCurrent())
+            cur->onUpdate(1.f / 60.f);
+        m_stepOnce = false;
+    }
+
+}
+
+// ImGui kısayolları yalnızca NewFrame() ile Render() arasında sorgulanabilir.
+// Eski onUpdate yolu bir önceki frame'in IO durumunu okuyordu ve debug ImGui'de
+// assertion üretebiliyordu.
+void EditorApp::handleEditorShortcuts() {
+    ImGuiIO& io = ImGui::GetIO();
+    // macOS'ta Command, Windows/Linux'ta Ctrl beklenen ana kısayol tuşudur.
+    // İkisini de kabul etmek çoklu-platform kullanımını doğal tutar.
+    const bool primary = io.KeyCtrl || io.KeySuper;
+    if (primary && ImGui::IsKeyPressed(ImGuiKey_K, false))
+        m_openCommandPalette = true;
+    if (primary && ImGui::IsKeyPressed(ImGuiKey_P, false))
+        m_focusProjectPanel = true;
+
+    if (primary && ImGui::IsKeyPressed(ImGuiKey_S, false)) {
+        if (m_code.hasFocus()) {
+            m_code.saveActive();                 // kod editörü odakta → kodu kaydet
+        } else if (!m_playing) {
+            saveScene();
+        }
+    }
+
+    // ── v3 kısayolları (yazı alanı odaklı DEĞİLKEN) ─────────────────────
+    if (!m_playing && !io.WantTextInput) {
+        if (primary && ImGui::IsKeyPressed(ImGuiKey_Z, false)) {
+            if (io.KeyShift) doRedo(); else doUndo();
+        }
+        if (primary && ImGui::IsKeyPressed(ImGuiKey_Y, false)) doRedo();
+        if (primary && ImGui::IsKeyPressed(ImGuiKey_D, false)) duplicateSelected();
+        if (primary && ImGui::IsKeyPressed(ImGuiKey_N, false)) requestNewScene();
+        if (primary && ImGui::IsKeyPressed(ImGuiKey_O, false)) m_openSceneList = true;
+        if (ImGui::IsKeyPressed(ImGuiKey_Delete, false)) deleteSelected();
+        if (ImGui::IsKeyPressed(ImGuiKey_F, false)) focusSelected();
+
+        // Gizmo modu (Unity dizilimi)
+        if (ImGui::IsKeyPressed(ImGuiKey_Q, false)) m_gizmo.mode = Gizmo::Mode::None;
+        if (ImGui::IsKeyPressed(ImGuiKey_W, false)) m_gizmo.mode = Gizmo::Mode::Move;
+        if (ImGui::IsKeyPressed(ImGuiKey_E, false)) m_gizmo.mode = Gizmo::Mode::Rotate;
+        if (ImGui::IsKeyPressed(ImGuiKey_R, false)) m_gizmo.mode = Gizmo::Mode::Scale;
+    }
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+//  Sahnede seçim yardımcıları — bir nesnenin kapladığı alan
+// ════════════════════════════════════════════════════════════════════════════
+namespace {
+
+// Nesnenin sahnede kapladığı dikdörtgen (dünya birimi; dönüş derece).
+struct VisualBounds {
+    glm::vec2 center{ 0.f, 0.f };
+    glm::vec2 size{ 0.f, 0.f };
+    float     rotationDeg = 0.f;
+    int       layer = 0;
+};
+
+// Metnin kutusu. Konum, ortalanmamış metinde sol üst köşe, ortalanmışta
+// merkezdir (SceneRenderer ile aynı kural).
+bool textBox(const TextComponent& txt, glm::vec2 pos, VisualBounds& out) {
+    if (!txt.font || txt.text.empty()) return false;
+    float widest = 0.f;
+    int lines = 0;
+    for (std::size_t start = 0;;) {
+        const std::size_t end = txt.text.find('\n', start);
+        widest = std::max(widest, txt.font->measureWidth(
+            txt.text.substr(start, end == std::string::npos ? std::string::npos : end - start)));
+        ++lines;
+        if (end == std::string::npos) break;
+        start = end + 1;
+    }
+    const float w = widest * txt.scale;
+    const float h = txt.font->getLineHeight() * txt.scale * static_cast<float>(lines);
+    if (txt.centered) {
+        pos.x -= w * 0.5f;
+        pos.y += txt.font->getAscent() * txt.scale * 0.5f;
+    }
+    out.center = { pos.x + w * 0.5f, pos.y - h * 0.5f };
+    out.size = { w, h };
+    out.rotationDeg = 0.f;
+    out.layer = txt.layer;
+    return w > 0.f && h > 0.f;
+}
+
+bool isScreenText(const entt::registry& reg, entt::entity e) {
+    const auto* txt = reg.try_get<TextComponent>(e);
+    return txt && txt->screenSpace;
+}
+
+// Ekrana sabit metnin kutusu, görüntünün piksel uzayında (sol alt köken, y yukarı).
+bool hudBounds(const entt::registry& reg, entt::entity e, const glm::vec2& viewSize,
+               VisualBounds& out) {
+    const auto* t = reg.try_get<TransformComponent>(e);
+    const auto* txt = reg.try_get<TextComponent>(e);
+    if (!t || !txt || !txt->screenSpace) return false;
+    return textBox(*txt, { txt->anchor.x * viewSize.x + t->position.x,
+                           txt->anchor.y * viewSize.y + t->position.y }, out);
+}
+
+// Görünür bir kapsamı olmayan nesneler (boş nesne, kamera, ses, parçacık
+// yayıcı, fontu seçilmemiş metin) için false döner: bunlar sahnede küçük bir
+// ikonla gösterilir ve o ikondan seçilir.
+bool visualBounds(const entt::registry& reg, entt::entity e, VisualBounds& out) {
+    const auto* t = reg.try_get<TransformComponent>(e);
+    if (!t) return false;
+    const glm::vec2 pos{ t->position.x, t->position.y };
+    const glm::vec2 scale{ std::abs(t->scale.x), std::abs(t->scale.y) };
+    auto withOffset = [&](glm::vec2 offset) {
+        const float r = glm::radians(t->rotation.z);
+        offset *= scale;
+        return pos + glm::vec2(offset.x * std::cos(r) - offset.y * std::sin(r),
+                               offset.x * std::sin(r) + offset.y * std::cos(r));
+    };
+    if (const auto* s = reg.try_get<SpriteComponent>(e)) {
+        out = { pos, s->size * scale, t->rotation.z, s->layer };
+        return out.size.x > 0.f && out.size.y > 0.f;
+    }
+    if (const auto* txt = reg.try_get<TextComponent>(e); txt && !txt->screenSpace)
+        if (textBox(*txt, pos, out)) return true;
+    if (const auto* tm = reg.try_get<TilemapComponent>(e)) {
+        const glm::vec2 sz{ tm->width * tm->cellSize, tm->height * tm->cellSize };
+        out = { { pos.x + sz.x * 0.5f, pos.y - sz.y * 0.5f }, sz, 0.f, tm->layer };
+        return sz.x > 0.f && sz.y > 0.f;
+    }
+    if (const auto* bc = reg.try_get<BoxColliderComponent>(e)) {
+        out = { withOffset(bc->offset), bc->size * scale, t->rotation.z, 0 };
+        return out.size.x > 0.f && out.size.y > 0.f;
+    }
+    if (const auto* cc = reg.try_get<CircleColliderComponent>(e)) {
+        const float d = std::abs(cc->radius) * std::max(scale.x, scale.y) * 2.f;
+        out = { withOffset(cc->offset), { d, d }, 0.f, 0 };
+        return d > 0.f;
+    }
+    return false;
+}
+
+bool insideBox(const VisualBounds& b, const glm::vec2& p) {
+    const float r = glm::radians(-b.rotationDeg);
+    const glm::vec2 d = p - b.center;
+    const glm::vec2 local{ d.x * std::cos(r) - d.y * std::sin(r),
+                           d.x * std::sin(r) + d.y * std::cos(r) };
+    return std::abs(local.x) <= b.size.x * 0.5f && std::abs(local.y) <= b.size.y * 0.5f;
+}
+
+// Görünmeyen nesnenin sahnedeki ikonu.
+EditorUI::Icon markerIcon(const entt::registry& reg, entt::entity e) {
+    if (reg.all_of<CameraComponent>(e))          return EditorUI::Icon::Camera;
+    if (reg.all_of<ParticleEmitterComponent>(e)) return EditorUI::Icon::Spark;
+    if (reg.all_of<AudioSourceComponent>(e))     return EditorUI::Icon::Sound;
+    if (reg.all_of<TextComponent>(e))            return EditorUI::Icon::Text;
+    return EditorUI::Icon::Crosshair;
+}
+
+// Gizmo tutamaçlarının yerleştiği yarı boyut: sprite'ta görselin kenarı,
+// diğerlerinde sabit bir kutu.
+glm::vec2 gizmoHalfSize(const entt::registry& reg, entt::entity e) {
+    const auto* t = reg.try_get<TransformComponent>(e);
+    if (const auto* sp = reg.try_get<SpriteComponent>(e); t && sp)
+        return { sp->size.x * 0.5f * std::abs(t->scale.x),
+                 sp->size.y * 0.5f * std::abs(t->scale.y) };
+    return { 20.f, 20.f };
+}
+
+} // namespace
+
+// ════════════════════════════════════════════════════════════════════════════
+//  Render — FBO'ya sahne + ImGui arayüzü
+// ════════════════════════════════════════════════════════════════════════════
+void EditorApp::onRender() {
+    Scene* active = m_playing ? SceneManager::getCurrent() : m_editScene.get();
+
+    // Dock'ta arkada kalan sahne sekmeleri CPU/GPU maliyeti üretmemeli.
+    if (!m_playing && m_particlePreview && m_editScene &&
+        (m_viewportVisible || m_gameViewVisible))
+        ParticleSystem::update(*m_editScene, getDeltaTime(), /*onlyPreview=*/true);
+
+    // ── 1) Aktif sahneyi framebuffer'a çiz ──────────────────────────────
+    int vw = std::max(1, (int)m_viewportSize.x);
+    int vh = std::max(1, (int)m_viewportSize.y);
+    if (m_viewportVisible) {
+    m_fbo.resize(vw, vh);
+
+    m_fbo.bind();
+    Renderer2D::clear(0.10f, 0.11f, 0.14f, 1.f);
+
+    if (m_playing) {
+        renderSceneTo(active, vw, vh, nullptr);
+        SceneRenderer::drawFadeOverlay(SceneManager::transitionAlpha());
+    } else if (active) {
+        // ── Edit modu: animasyonlu sprite'ların ÖNİZLEME karesini ayarla ──
+        // Edit modunda sahne onUpdate çalışmaz (fizik/script dursun diye), bu yüzden
+        // SpriteAnimation sistemi UV hesaplamaz. Sonuç: spritesheet'li sprite'lar
+        // (coin, karakter) tüm sheet'i tek quad'a sıkıştırıp "çizgi çizgi" görünür.
+        // Burada her animasyonlu sprite için currentFrame'in UV'sini hesaplayıp
+        // statik bir önizleme veriyoruz (kutular gibi tek-doku sprite'lar etkilenmez).
+        {
+            auto& reg = m_editScene->getRegistry();
+            reg.view<SpriteAnimationComponent, SpriteComponent>().each(
+                [](auto& anim, auto& sprite) {
+                    if (anim.frameCount <= 1 || anim.columns < 1 || anim.rows < 1) return;
+                    int frame = anim.currentFrame;
+                    if (frame < 0 || frame >= anim.frameCount) frame = 0;
+                    int col = frame % anim.columns;
+                    int row = frame / anim.columns;
+                    sprite.uvOffset = { col / (float)anim.columns, row / (float)anim.rows };
+                    sprite.uvSize   = { 1.f / anim.columns,        1.f / anim.rows };
+                });
+        }
+
+        glm::mat4 vp = editorViewProj((float)vw, (float)vh);
+        m_lastEditVP = vp;
+
+        // Gradient arka plan (tema rengine uygun) — sahneden ÖNCE, en arkada.
+        // Kendi beginScene/endScene'inde: renderSceneTo kendi batch'ini açıp kapatır,
+        // bu yüzden gradient'i onun DIŞINDA, ayrı bir flush'ta çizmeliyiz.
+        if (m_showGradient) {
+            Renderer2D::beginScene(vp);
+            drawGradientBackground((float)vw, (float)vh);
+            Renderer2D::endScene();
+        }
+
+        renderSceneTo(active, vw, vh, &vp);
+
+        // Overlay: grid + seçim çerçevesi (aynı VP ile)
+        Renderer2D::beginScene(vp);
+        if (m_showGrid) {
+            const float G = 64.f;
+            float left = m_camPos.x - (vw * 0.5f) / m_zoom;
+            float right = m_camPos.x + (vw * 0.5f) / m_zoom;
+            float bot = m_camPos.y - (vh * 0.5f) / m_zoom;
+            float top = m_camPos.y + (vh * 0.5f) / m_zoom;
+            float x0 = std::floor(left / G) * G;
+            float y0 = std::floor(bot / G) * G;
+            // Açık temada ızgara koyu, koyu temalarda açık çizilir.
+            const float ink = EditorTheme::pal().light ? 0.f : 1.f;
+            glm::vec4 cGrid = { ink, ink, ink, 0.07f };
+            glm::vec4 cAxis = { ink, ink, ink, 0.24f };
+            for (float x = x0; x <= right; x += G)
+                DebugDraw::drawLine({ x, bot }, { x, top },
+                    std::abs(x) < 0.5f ? cAxis : cGrid, 1.f);
+            for (float y = y0; y <= top; y += G)
+                DebugDraw::drawLine({ left, y }, { right, y },
+                    std::abs(y) < 0.5f ? cAxis : cGrid, 1.f);
+        }
+        // v3: primary oyun kamerasının göreceği çerçeve (beyaz, ince)
+        if (m_showCamPreview) {
+            auto camEnt = m_editScene->getPrimaryCamera();
+            if (camEnt != entt::null) {
+                auto& reg = m_editScene->getRegistry();
+                auto& cam = reg.get<CameraComponent>(camEnt);
+                auto& ct  = reg.get<TransformComponent>(camEnt);
+                float gw = (float)m_window.getWidth()  / std::max(cam.zoom, 0.01f);
+                float gh = (float)m_window.getHeight() / std::max(cam.zoom, 0.01f);
+                const ImVec4 a = EditorTheme::pal().accent;
+                DebugDraw::drawRect({ ct.position.x, ct.position.y }, { gw, gh },
+                    0.f, { a.x, a.y, a.z, 0.55f }, 1.5f / m_zoom);
+            }
+        }
+
+        // Seçim çerçevesi arayüzde (drawViewport) çizilir; burada yalnız
+        // transform tutamaçları (Q/W/E/R) sahneyle aynı VP'de çizilir.
+        if (m_selected != entt::null && m_editScene->getRegistry().valid(m_selected)) {
+            auto& reg = m_editScene->getRegistry();
+            if (auto* t = reg.try_get<TransformComponent>(m_selected);
+                t && !isScreenText(reg, m_selected))
+                m_gizmo.draw(*t, gizmoHalfSize(reg, m_selected), m_zoom);
+        }
+        Renderer2D::endScene();
+    }
+    m_fbo.unbind();
+    }
+
+    // ── v3.5: Oyun Önizleme — primary kameranın gördüğü kare ─────────────
+    // Panel boyutu = "oyuncunun çözünürlüğü": panel neyse oyuncu onu görür.
+    // Play modunda ana viewport zaten oyunu gösterdiğinden yalnız EDIT'te çizilir.
+    if (m_showGameView && m_gameViewVisible && !m_playing && m_editScene &&
+        m_editScene->getPrimaryCamera() != entt::null) {
+        int gw = std::max(8, (int)m_gameViewSize.x);
+        int gh = std::max(8, (int)m_gameViewSize.y);
+        m_gameFbo.resize(gw, gh);
+        m_gameFbo.bind();
+        Renderer2D::clear(0.10f, 0.11f, 0.14f, 1.f);
+        renderSceneTo(m_editScene.get(), gw, gh, nullptr);  // nullptr = primary kamera
+        m_gameFbo.unbind();
+    }
+    // ImGui pencerenin tamamına çizer: hedefi backbuffer'a geri al.
+    GraphicsDevice* dev = m_window.getDevice();
+    if (dev) {
+        dev->bindRenderTarget(kDefaultRenderTarget);
+        dev->setViewport(0, 0, m_window.getDrawableWidth(),
+                         m_window.getDrawableHeight());
+    }
+
+    // ── 2) ImGui arayüzü ────────────────────────────────────────────────
+    // Font atlasına yeni bir font eklemek kare ORTASINDA yapılamaz; kullanıcının
+    // font seçimi burada, kare açılmadan önce uygulanır.
+    applyPendingCodeFont();
+    if (dev) dev->imguiNewFrame();
+    ImGui_ImplSDL2_NewFrame();
+    ImGui::NewFrame();
+    // Animasyon durumlarını ilerlet (yumuşak hover/seçim geçişleri).
+    EditorAnim::newFrame();
+    handleEditorShortcuts();
+
+    // ── v3.5 Host penceresi: menü + ARAÇ ÇUBUĞU + dock + DURUM ÇUBUĞU ───
+    {
+        ImGuiViewport* mvp = ImGui::GetMainViewport();
+        ImGui::SetNextWindowPos(mvp->WorkPos);
+        ImGui::SetNextWindowSize(mvp->WorkSize);
+        ImGui::SetNextWindowViewport(mvp->ID);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.f);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.f);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+        // Uygulama zemini: başlık, etkinlik ve durum çubukları ile kartlar
+        // (paneller) arasındaki boşluklar bu renktedir.
+        ImGui::PushStyleColor(ImGuiCol_WindowBg, EditorTheme::pal().canvas);
+        ImGui::Begin("##EditorHost", nullptr,
+            ImGuiWindowFlags_NoDocking |
+            ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse |
+            ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
+            ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoNavFocus);
+        ImGui::PopStyleColor();
+        ImGui::PopStyleVar(3);
+    }
+
+    drawToolbar();   // tek satırlık başlık: menüler · oynatma · sahne · kaydet
+
+    // Durum çubuğu yüksekliği font/tema boşluklarına göre türetilir; sabit
+    // bir sayı font büyüyünce metni kırpardı.
+    const float kStatusH = ImGui::GetTextLineHeight() + 12.f;
+    unsigned int dockId = ImGui::GetID("EditorDockspace");
+    ImGuiDockNode* existingDock = ImGui::DockBuilderGetNode(dockId);
+    const bool hasSavedLayout = existingDock &&
+        (existingDock->IsSplitNode() || existingDock->Windows.Size > 0);
+    // Eski sürümlerde EDIT/PLAY iki ayrı pencere kimliğiydi. Bir kez yeni
+    // sabit kimliğe geçirerek Play'e basınca viewport'un dock değiştirmesini
+    // ve eski imgui.ini düzeninin onu yüzer bırakmasını önleriz.
+    const bool hasStableViewport =
+        ImGui::FindWindowSettingsByID(ImHashStr("Viewport###Viewport")) != nullptr;
+    if (m_resetLayout ||
+        (m_firstFrame && (!hasSavedLayout || !hasStableViewport))) {
+        setupDockLayout(dockId);
+        m_resetLayout = false;
+    }
+    m_firstFrame = false;
+    // Solda dikey etkinlik çubuğu, sağında dock alanı.
+    drawActivityBar(kStatusH);
+    ImGui::SameLine(0.f, 0.f);
+
+    // Sekme çubuklarındaki pencere menüsü (▼) ve düğüm kapatma çarpısı
+    // gizlenir: sekme başına tek bir, gerektiğinde görünen çarpı yeter.
+    ImGui::DockSpace(dockId, ImVec2(0.f, -kStatusH),
+                     ImGuiDockNodeFlags_PassthruCentralNode |
+                     ImGuiDockNodeFlags_NoWindowMenuButton |
+                     ImGuiDockNodeFlags_NoCloseButton);
+
+    drawStatusBar();
+    ImGui::End();   // ##EditorHost
+    Scene* uiScene = m_playing ? SceneManager::getCurrent() : m_editScene.get();
+
+    // Bir panele odaklanma isteği o paneli AÇMAYI da kapsar. Sıra önemlidir:
+    // SetWindowFocus kapalı (bu kare hiç çizilmemiş) bir pencereye giderse
+    // hiçbir şey olmaz, bu yüzden bayraklar çizimlerden ÖNCE açılır.
+    if (m_focusCodePanel)     m_showCode     = true;
+    if (m_focusProfilerPanel) m_showProfiler = true;
+
+    // Ana paneller: her zaman çizilir, sekmelerinde kapatma çarpısı yoktur.
+    bool structural = false;                     // hiyerarşi oluştur/sil/çoğalt
+    m_hierarchy.spawnPosition = m_camPos;        // yeni nesne görünen alanın ortasında
+    m_hierarchy.draw(uiScene, m_selected, &structural);
+    if (structural && !m_playing) pushHistory();
+
+    // Seçim yokken Inspector sahnenin kendisini gösterir.
+    {
+        SceneInspectorInfo info;
+        std::string file = relativeToProject(
+            m_playing ? SceneManager::currentScenePath() : m_scenePath);
+        const std::string playPrefix = std::string(kPlayTempDir) + "/";
+        if (file.rfind(playPrefix, 0) == 0) file = file.substr(playPrefix.size());
+        info.file = file;
+        info.isStartScene = !file.empty() && file == m_startScene;
+        info.dirty = m_dirty && !m_playing;
+        info.editable = !m_playing;
+        info.makeStartScene = [this] {
+            if (ProjectSettings::setStartScene(m_scenePath, m_projectRoot)) {
+                m_startScene = relativeToProject(m_scenePath);
+                m_status = "Başlangıç sahnesi: " + m_startScene;
+            }
+        };
+        info.addCamera = [this] {
+            if (!m_editScene) return;
+            m_selected = EntityTemplates::create(*m_editScene, EntityTemplates::Kind::Camera,
+                                                 m_camPos);
+            pushHistory();
+        };
+        m_inspector.draw(uiScene, m_selected, &info);
+    }
+    drawViewport();
+    m_assets.draw();
+    if (m_focusProjectPanel) {
+        ImGui::SetWindowFocus("Proje");
+        m_focusProjectPanel = false;
+    }
+    if (m_showCode) m_code.draw(&m_showCode);
+    if (m_focusCodePanel) {
+        ImGui::SetWindowFocus("Kod Editörü");
+        m_focusCodePanel = false;
+    }
+    if (m_showConsole) m_console.draw(&m_showConsole);
+    m_profiler.stressActionsEnabled = !m_playing;
+    if (m_showProfiler) m_profiler.draw(&m_showProfiler);
+    if (m_focusProfilerPanel) {
+        ImGui::SetWindowFocus("Profiler");
+        m_focusProfilerPanel = false;
+    }
+    if (m_showTiles && m_tiles.draw(uiScene, m_selected, &m_showTiles) && !m_playing)
+        pushHistory();                            // boyut/temizle → geçmiş
+
+    drawGameView();
+    if (m_focusViewportPanel) {
+        ImGui::SetWindowFocus("Sahne###Viewport");
+        m_focusViewportPanel = false;
+    }
+    if (m_focusRequest) {
+        ImGui::SetWindowFocus(m_focusRequest);
+        m_focusRequest = nullptr;
+    }
+    drawImportTilemapPopup();
+    drawSceneSwitchPopup();
+    drawSaveAsPopup();
+    drawNewScenePopup();
+    drawExportPopup();
+    drawCommandPalette();
+    drawAboutPopup();
+    drawQuitConfirmPopup();
+
+    // v3: profiler örneği (bu frame'in ölçümleri)
+    {
+        auto st = Renderer2D::getStats();
+        m_profiler.push(getFrameTimeMS(), (float)st.drawCalls,
+                        (float)st.quadCount, (float)Application::s_lastCulled,
+                        st.sceneCpuMs, st.flushQuadFull, st.flushTextureFull);
+    }
+
+    // v3: Inspector/menü etkileşimi BİTTİĞİNDE sahneyi geçmişe kaydet.
+    // (push, içerik aynıysa kayıt atmaz — boşa tıklamalar geçmişi kirletmez.)
+    if (!m_playing) {
+        bool uiActive = ImGui::IsAnyItemActive();
+        if (m_wasUsingUI && !uiActive) pushHistory();
+        m_wasUsingUI = uiActive;
+    }
+
+    // Kod editörü görünüm ayarları diske yazılır — ama kullanıcı punto
+    // kaydırıcısını sürüklerken her kare dosya yazmamak için etkileşim
+    // bitene kadar beklenir.
+    if (m_code.theme() != m_lastCodeTheme) {
+        m_lastCodeTheme = m_code.theme();
+        m_prefsDirty = true;
+    }
+    if (m_prefsDirty && !ImGui::IsAnyItemActive()) {
+        persistEditorPreferences();
+        m_prefsDirty = false;
+    }
+
+    ImGui::Render();
+    if (GraphicsDevice* device = m_window.getDevice())
+        device->imguiRenderDrawData(ImGui::GetDrawData());
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+//  Viewport — FBO dokusunu göster + etkileşim
+//
+//  Sahne görünümü doğrudan düzenlenir: nesnenin üstüne gelince çerçevesi
+//  belirir, tıklayınca seçilir, sürükleyince taşınır. Sağ tık (sürüklemeden)
+//  o noktaya nesne ekleme menüsünü açar; sağ/orta tuşla sürüklemek kaydırır.
+//  Görünmeyen nesneler (kamera, boş nesne, ses, parçacık yayıcı) küçük bir
+//  ikonla gösterilir ve ikonundan seçilir.
+// ════════════════════════════════════════════════════════════════════════════
+void EditorApp::drawViewport() {
+    // Bu karenin tıklama kontrolü, bir önceki karede çizilen katmanlara göre
+    // yapılır (katmanlar görüntünün ÜSTÜNDE ve görüntüden SONRA çizilir).
+    m_viewOverlayRects.swap(m_viewOverlayRectsNext);
+    m_viewOverlayRectsNext.clear();
+
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+    // Başlık sabittir; EDIT/PLAY durumu başlık ve durum çubuğunda görünür.
+    // "###Viewport" kimliği eski kayıtlı yerleşimlerle uyumu korur.
+    m_viewportVisible = ImGui::Begin("Sahne###Viewport");
+    if (!m_viewportVisible) {
+        m_viewportHovered = false;
+        ImGui::End();
+        ImGui::PopStyleVar();
+        return;
+    }
+
+    ImVec2 avail = ImGui::GetContentRegionAvail();
+    if (avail.x > 16 && avail.y > 16)
+        m_viewportSize = { avail.x, avail.y };
+
+    // FBO dokusu (OpenGL: alt-sol köken → V'yi ters çevir)
+    ImGui::Image((ImTextureID)m_fbo.getImGuiTextureID(),
+                 ImVec2(m_viewportSize.x, m_viewportSize.y),
+                 ImVec2(0, 1), ImVec2(1, 0));
+
+    const ImVec2 rmin = ImGui::GetItemRectMin();
+    const ImVec2 rmax = ImGui::GetItemRectMax();
+    m_viewportTopLeft = { rmin.x, rmin.y };
+    m_viewportHovered = ImGui::IsItemHovered();
+    // Katmanların (araç kutusu, görünüm, ipucu kartı) ve açık listelerin
+    // altındaki tıklamalar sahneye geçmez.
+    if (mouseOverViewOverlay() ||
+        ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel))
+        m_viewportHovered = false;
+
+    ImGuiIO& io = ImGui::GetIO();
+    const glm::vec2 mouseLocal = { io.MousePos.x - rmin.x, io.MousePos.y - rmin.y };
+    entt::entity hovered = entt::null;
+
+    // ── Etkileşim yalnız edit modunda ───────────────────────────────────
+    if (!m_playing && m_viewportHovered) {
+        // Tekerlek zoom (imleç altındaki nokta sabit kalacak şekilde)
+        if (io.MouseWheel != 0.f) {
+            glm::vec2 before = screenToWorld(mouseLocal);
+            m_zoom *= (io.MouseWheel > 0.f) ? 1.1f : (1.f / 1.1f);
+            m_zoom = std::clamp(m_zoom, 0.1f, 8.f);
+            m_lastEditVP = editorViewProj(m_viewportSize.x, m_viewportSize.y);
+            glm::vec2 after = screenToWorld(mouseLocal);
+            m_camPos += (before - after);
+        }
+
+        // Orta/sağ tuş ile kaydır — yalnız basış sahnede başladıysa (panelden
+        // ya da bir katmandan sürüklenip gelen fare sahneyi kaydırmasın).
+        if (ImGui::IsMouseClicked(ImGuiMouseButton_Middle)) m_midPressInView = true;
+        if ((m_midPressInView && ImGui::IsMouseDragging(ImGuiMouseButton_Middle)) ||
+            (m_ctxPressed && ImGui::IsMouseDragging(ImGuiMouseButton_Right))) {
+            ImVec2 d = io.MouseDelta;
+            m_camPos.x -= d.x / m_zoom;
+            m_camPos.y += d.y / m_zoom;   // ekran-Y ters
+        }
+
+        const glm::vec2 mouseWorld = screenToWorld(mouseLocal);
+        auto& reg = m_editScene->getRegistry();
+
+        // ── 1) GIZMO (öncelik onun) ─────────────────────────────────────
+        bool gizmoUsed = false;
+        if (m_selected != entt::null && reg.valid(m_selected) &&
+            !isScreenText(reg, m_selected)) {
+            if (auto* t = reg.try_get<TransformComponent>(m_selected)) {
+                Gizmo::Ctx gc;
+                gc.mouseWorld   = mouseWorld;
+                gc.mouseDown    = ImGui::IsMouseDown(ImGuiMouseButton_Left);
+                gc.mouseClicked = ImGui::IsMouseClicked(ImGuiMouseButton_Left);
+                gc.zoom      = m_zoom;
+                gc.snap      = (m_snap != io.KeyCtrl);   // Ctrl geçici tersler
+                gc.snapMove  = m_snapMove;
+                gc.snapAngle = m_snapAngle;
+
+                gizmoUsed = m_gizmo.update(*t, gizmoHalfSize(reg, m_selected), gc);
+                if (m_gizmo.finishedDrag()) pushHistory();
+            }
+        }
+
+        // ── 2) TILE BOYAMA (Tile Paleti > Boyama modu) ──────────────────
+        bool painting = false;
+        if (!gizmoUsed && m_tiles.paintMode &&
+            m_selected != entt::null && reg.valid(m_selected) &&
+            reg.all_of<TilemapComponent>(m_selected)) {
+            painting = true;                        // boyarken seçim/taşıma kapalı
+            if (ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+                paintTiles(mouseWorld, m_tiles.eraser || io.KeyShift || m_tiles.gid == 0);
+                m_paintedThisDrag = true;
+            }
+            if (ImGui::IsMouseReleased(ImGuiMouseButton_Left) && m_paintedThisDrag) {
+                m_paintedThisDrag = false;
+                pushHistory();                      // fırça darbesi = tek undo adımı
+            }
+        }
+
+        // ── 3) SEÇİM + serbest taşıma (gizmo/boyama devrede değilse) ────
+        if (!gizmoUsed && !painting) {
+            const entt::entity under = pickEntityAt(mouseWorld);
+            if (!ImGui::IsMouseDown(ImGuiMouseButton_Left) && !m_gizmo.isDragging())
+                hovered = under;
+            if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+                m_selected = under;
+                m_dragMoved = false;
+                m_leftPressInView = true;
+            }
+
+            // Seçili nesneyi sol-sürükle ile taşı (gizmo'suz hızlı yol).
+            // Ekran metni piksel uzayındadır: yakınlaştırmadan bağımsız kayar.
+            if (m_leftPressInView && m_selected != entt::null && reg.valid(m_selected) &&
+                ImGui::IsMouseDragging(ImGuiMouseButton_Left)) {
+                if (auto* t = reg.try_get<TransformComponent>(m_selected)) {
+                    const float k = isScreenText(reg, m_selected) ? 1.f : 1.f / m_zoom;
+                    t->position.x += io.MouseDelta.x * k;
+                    t->position.y -= io.MouseDelta.y * k;
+                    m_dragMoved = true;
+                }
+            }
+            if (ImGui::IsMouseReleased(ImGuiMouseButton_Left) && m_dragMoved) {
+                m_dragMoved = false;
+                pushHistory();                      // sürükleme = tek undo adımı
+            }
+        }
+
+        if (ImGui::IsMouseClicked(ImGuiMouseButton_Right)) m_ctxPressed = true;
+    }
+
+    // Basış bilgisi tuş bırakılınca sıfırlanır.
+    if (!ImGui::IsMouseDown(ImGuiMouseButton_Left))   m_leftPressInView = false;
+    if (!ImGui::IsMouseDown(ImGuiMouseButton_Middle)) m_midPressInView = false;
+
+    // ── Sağ tık: sürüklenmeden bırakıldıysa bağlam menüsü ───────────────
+    if (m_ctxPressed && ImGui::IsMouseReleased(ImGuiMouseButton_Right)) {
+        m_ctxPressed = false;
+        const float th = io.MouseDragThreshold;
+        if (!m_playing && m_viewportHovered &&
+            io.MouseDragMaxDistanceSqr[ImGuiMouseButton_Right] < th * th) {
+            m_ctxWorld = screenToWorld(mouseLocal);
+            m_ctxEntity = pickEntityAt(m_ctxWorld);
+            if (m_ctxEntity != entt::null) m_selected = m_ctxEntity;
+            ImGui::OpenPopup("##viewport_ctx");
+        }
+    }
+
+    // ── v3: Proje panelinden sürükle-bırak hedefi ───────────────────────
+    // (hover şartı aranmaz — ImGui drop hedefini kendi yönetir)
+    if (!m_playing && ImGui::BeginDragDropTarget()) {
+        if (const ImGuiPayload* pl = ImGui::AcceptDragDropPayload("ASSET_PATH")) {
+            std::string dropped((const char*)pl->Data);
+            handleViewportDrop(dropped, screenToWorld(mouseLocal));
+        }
+        ImGui::EndDragDropTarget();
+    }
+
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const auto& pal = EditorTheme::pal();
+    if (!m_playing && m_editScene) {
+        // ── Seçim/üzerine gelme çerçeveleri ve görünmeyen nesne ikonları ──
+        const auto& reg = m_editScene->getRegistry();
+        dl->PushClipRect(rmin, rmax, true);
+
+        auto outline = [&](entt::entity e, ImU32 col, float thickness) {
+            VisualBounds b;
+            ImVec2 pts[4];
+            if (hudBounds(reg, e, m_viewportSize, b)) {
+                const glm::vec2 h = b.size * 0.5f;
+                const ImVec2 c(rmin.x + b.center.x, rmin.y + m_viewportSize.y - b.center.y);
+                pts[0] = ImVec2(c.x - h.x, c.y - h.y); pts[1] = ImVec2(c.x + h.x, c.y - h.y);
+                pts[2] = ImVec2(c.x + h.x, c.y + h.y); pts[3] = ImVec2(c.x - h.x, c.y + h.y);
+            } else if (visualBounds(reg, e, b)) {
+                const float r = glm::radians(b.rotationDeg);
+                const glm::vec2 ax = glm::vec2(std::cos(r), std::sin(r)) * (b.size.x * 0.5f);
+                const glm::vec2 ay = glm::vec2(-std::sin(r), std::cos(r)) * (b.size.y * 0.5f);
+                const glm::vec2 corners[4] = { b.center - ax - ay, b.center + ax - ay,
+                                               b.center + ax + ay, b.center - ax + ay };
+                for (int i = 0; i < 4; ++i) {
+                    const glm::vec2 s = worldToScreen(corners[i]);
+                    pts[i] = ImVec2(s.x, s.y);
+                }
+            } else {
+                return;   // işaretli nesne: halkası vurgulanır
+            }
+            dl->AddPolyline(pts, 4, col, ImDrawFlags_Closed, thickness);
+        };
+
+        const auto view = reg.view<const TransformComponent>();
+        for (const entt::entity e : view) {
+            VisualBounds b;
+            if (isScreenText(reg, e) || visualBounds(reg, e, b)) continue;
+            const auto& t = view.get<const TransformComponent>(e);
+            const glm::vec2 s = worldToScreen({ t.position.x, t.position.y });
+            const ImVec2 c(s.x, s.y);
+            const bool sel = e == m_selected, hov = e == hovered;
+            dl->AddCircleFilled(c, 12.f, EditorTheme::U32(EditorTheme::alpha(pal.bg0, 0.88f)));
+            dl->AddCircle(c, 12.f, EditorTheme::U32(sel ? pal.accent : (hov ? pal.text : pal.border)),
+                          0, sel ? 2.f : 1.2f);
+            EditorUI::DrawIcon(dl, markerIcon(reg, e), c, 6.f,
+                               EditorTheme::U32(sel ? pal.accent : pal.text), 1.5f);
+        }
+
+        if (hovered != entt::null && hovered != m_selected && reg.valid(hovered))
+            outline(hovered, EditorTheme::U32(EditorTheme::alpha(pal.accent, 0.55f)), 1.5f);
+        if (m_selected != entt::null && reg.valid(m_selected))
+            outline(m_selected, EditorTheme::U32(pal.accent), 2.f);
+        dl->PopClipRect();
+
+        drawSceneTools();
+        drawViewportOverlay();
+        drawViewportEmptyHint();
+        drawViewportContextMenu();
+
+        // "Ekle" listesi: araç kutusundaki ve boş sahne kartındaki düğmeler
+        // açar; nesne görünen alanın ortasına eklenir.
+        if (ImGui::BeginPopup("##viewport_add")) {
+            EntityTemplates::Kind kind{};
+            if (EntityTemplates::drawMenu(kind)) spawnTemplate(kind, m_camPos);
+            ImGui::EndPopup();
+        }
+    } else if (m_playing) {
+        // Oynarken görüntünün çevresinde ince renkli çerçeve: burada yapılan
+        // değişikliklerin kalıcı olmadığını bir bakışta hatırlatır.
+        const ImU32 col = m_paused ? IM_COL32(226, 168, 58, 200) : IM_COL32(206, 66, 58, 200);
+        dl->AddRect(ImVec2(rmin.x + 1.f, rmin.y + 1.f), ImVec2(rmax.x - 1.f, rmax.y - 1.f),
+                    col, 0.f, 0, 2.f);
+    }
+
+    ImGui::End();
+    ImGui::PopStyleVar();
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+//  Sahne seçimi — imlecin altındaki nesne
+//
+//  Öncelik: ekran metni (HUD, her şeyin üstünde) > görünmeyen nesnenin ikonu
+//  (küçük hedef, bilinçli tıklama) > çizim katmanı yüksek olan. Eşitlikte
+//  küçük olan kazanır: büyük bir zeminin üstündeki küçük nesne seçilebilsin.
+// ════════════════════════════════════════════════════════════════════════════
+entt::entity EditorApp::pickEntityAt(const glm::vec2& world) const {
+    if (!m_editScene) return entt::null;
+    const auto& reg = m_editScene->getRegistry();
+    const glm::vec2 screen = worldToScreen(world);
+    const glm::vec2 hud{ screen.x - m_viewportTopLeft.x,
+                         m_viewportSize.y - (screen.y - m_viewportTopLeft.y) };
+    const float markerRadius = 12.f / std::max(m_zoom, 0.01f);
+
+    constexpr int kHudRank = 1 << 20;
+    constexpr int kMarkerRank = 1 << 19;
+    entt::entity best = entt::null;
+    int bestRank = std::numeric_limits<int>::min();
+    float bestArea = std::numeric_limits<float>::max();
+    auto consider = [&](entt::entity e, int rank, float area) {
+        if (rank > bestRank || (rank == bestRank && area < bestArea)) {
+            best = e; bestRank = rank; bestArea = area;
+        }
+    };
+
+    const auto view = reg.view<const TransformComponent>();
+    for (const entt::entity e : view) {
+        VisualBounds b;
+        if (isScreenText(reg, e)) {
+            if (hudBounds(reg, e, m_viewportSize, b) && insideBox(b, hud))
+                consider(e, kHudRank + b.layer, b.size.x * b.size.y);
+            continue;
+        }
+        if (visualBounds(reg, e, b)) {
+            if (insideBox(b, world)) consider(e, b.layer, b.size.x * b.size.y);
+        } else {
+            const auto& t = view.get<const TransformComponent>(e);
+            if (glm::length(world - glm::vec2(t.position.x, t.position.y)) <= markerRadius)
+                consider(e, kMarkerRank, 0.f);
+        }
+    }
+    return best;
+}
+
+void EditorApp::addViewOverlayRect(ImVec2 mn, ImVec2 mx) {
+    m_viewOverlayRectsNext.push_back({ mn.x, mn.y, mx.x, mx.y });
+}
+
+bool EditorApp::mouseOverViewOverlay() const {
+    const ImVec2 mp = ImGui::GetIO().MousePos;
+    for (const glm::vec4& r : m_viewOverlayRects)
+        if (mp.x >= r.x && mp.x <= r.z && mp.y >= r.y && mp.y <= r.w) return true;
+    return false;
+}
+
+void EditorApp::spawnTemplate(EntityTemplates::Kind kind, glm::vec2 at) {
+    if (m_playing || !m_editScene) return;
+    if (m_snap && m_snapMove > 0.f) at = glm::round(at / m_snapMove) * m_snapMove;
+    m_selected = EntityTemplates::create(*m_editScene, kind, at);
+    pushHistory();
+    if (const auto* tag = m_editScene->getRegistry().try_get<TagComponent>(m_selected))
+        m_status = "Eklendi: " + tag->name;
+}
+
+// Katman zemini: yarı saydam, yuvarlatılmış "hap". İçerik önce çizilir
+// (kanal 1), zemin boyutu içerikten öğrenilip arkasına (kanal 0) konur.
+namespace {
+struct OverlayPill {
+    ImDrawList* dl;
+    explicit OverlayPill(ImVec2 at) : dl(ImGui::GetWindowDrawList()) {
+        dl->ChannelsSplit(2);
+        dl->ChannelsSetCurrent(1);
+        ImGui::SetCursorScreenPos(at);
+        ImGui::BeginGroup();
+    }
+    // Zemini çizer, kanalları birleştirir ve kapladığı dikdörtgeni döndürür.
+    ImRect finish(float pad) {
+        ImGui::EndGroup();
+        const ImVec2 mn = ImGui::GetItemRectMin(), mx = ImGui::GetItemRectMax();
+        const ImRect r(ImVec2(mn.x - pad, mn.y - pad), ImVec2(mx.x + pad, mx.y + pad));
+        const auto& pal = EditorTheme::pal();
+        dl->ChannelsSetCurrent(0);
+        // Sahne her renkte olabilir: hafif gölge + opak'a yakın, panelden bir
+        // ton açık zemin katmanı her arka planda seçilir kılar.
+        const ImVec4 bg = pal.light ? pal.bg1 : EditorTheme::mix(pal.bg1, pal.bg2, 0.6f);
+        dl->AddRectFilled(ImVec2(r.Min.x, r.Min.y + 2.f), ImVec2(r.Max.x, r.Max.y + 3.f),
+                          IM_COL32(0, 0, 0, pal.light ? 28 : 70), 12.f);
+        dl->AddRectFilled(r.Min, r.Max, EditorTheme::U32(EditorTheme::alpha(bg, 0.96f)), 11.f);
+        dl->AddRect(r.Min, r.Max, EditorTheme::U32(pal.border), 11.f);
+        dl->ChannelsMerge();
+        return r;
+    }
+};
+} // namespace
+
+// ════════════════════════════════════════════════════════════════════════════
+//  Sahne araç kutusu — sol üstte: seç/taşı/döndür/ölçekle · kenetle · ekle
+// ════════════════════════════════════════════════════════════════════════════
+void EditorApp::drawSceneTools() {
+    using EditorUI::Icon;
+    using EditorUI::ToolButton;
+    const ImVec2 BTN(30.f, 28.f);
+    const float pad = 5.f;
+
+    OverlayPill pill(ImVec2(m_viewportTopLeft.x + 10.f + pad, m_viewportTopLeft.y + 10.f + pad));
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(2.f, 0.f));
+
+    struct Tool { const char* id; Icon icon; Gizmo::Mode mode; const char* tip; };
+    static const Tool tools[] = {
+        { "st_sel", Icon::Cursor, Gizmo::Mode::None,   "Seç  (Q)\nTıkla seç, sürükle taşı." },
+        { "st_mov", Icon::Move,   Gizmo::Mode::Move,   "Taşı  (W)\nOklarla tek eksende taşı." },
+        { "st_rot", Icon::Rotate, Gizmo::Mode::Rotate, "Döndür  (E)" },
+        { "st_scl", Icon::Scale,  Gizmo::Mode::Scale,  "Ölçekle  (R)" },
+    };
+    for (int i = 0; i < 4; ++i) {
+        if (i) ImGui::SameLine();
+        if (ToolButton(tools[i].id, tools[i].icon, m_gizmo.mode == tools[i].mode, true,
+                       tools[i].tip, BTN))
+            m_gizmo.mode = tools[i].mode;
+    }
+
+    EditorUI::VSep(16.f);
+    char tip[160];
+    std::snprintf(tip, sizeof(tip),
+        "Izgaraya kenetle  (%.0f px / %.0f°)\nCtrl basılıyken geçici tersine döner.",
+        m_snapMove, m_snapAngle);
+    const float snapX = ImGui::GetCursorScreenPos().x;
+    if (ToolButton("st_snap", Icon::Magnet, m_snap, true, tip, BTN))
+        m_snap = !m_snap;
+    ImGui::SameLine(0.f, 1.f);
+    EditorUI::DropdownArrow("st_snap_more", "##snap_opts", snapX, ImVec2(16.f, BTN.y),
+                            true, "Kenetleme adımı");
+
+    EditorUI::VSep(16.f);
+    const float addX = ImGui::GetCursorScreenPos().x;
+    const float addW = ImGui::CalcTextSize("Ekle").x + BTN.y + 12.f;
+    if (ToolButton("st_add", Icon::Plus, ImGui::IsPopupOpen("##viewport_add"), true,
+                   "Nesne ekle\nGörünen alanın ortasına eklenir.\n"
+                   "İpucu: sahnede sağ tıklayıp tam o noktaya da ekleyebilirsin.",
+                   ImVec2(addW, BTN.y), 0, "Ekle")) {
+        ImGui::SetNextWindowPos(ImVec2(addX, ImGui::GetItemRectMax().y + 8.f));
+        ImGui::OpenPopup("##viewport_add");
+    }
+
+    ImGui::PopStyleVar();
+    const ImRect r = pill.finish(pad);
+    addViewOverlayRect(r.Min, r.Max);
+
+    if (ImGui::BeginPopup("##snap_opts")) {
+        ImGui::MenuItem("Izgaraya kenetle", nullptr, &m_snap);
+        ImGui::SeparatorText("Taşıma adımı");
+        for (float v : { 4.f, 8.f, 16.f, 32.f, 64.f }) {
+            char lbl[16]; std::snprintf(lbl, sizeof(lbl), "%.0f px", v);
+            if (ImGui::MenuItem(lbl, nullptr, m_snapMove == v)) { m_snapMove = v; m_snap = true; }
+        }
+        ImGui::SeparatorText("Dönme adımı");
+        for (float v : { 5.f, 15.f, 30.f, 45.f, 90.f }) {
+            char lbl[16]; std::snprintf(lbl, sizeof(lbl), "%.0f°", v);
+            if (ImGui::MenuItem(lbl, nullptr, m_snapAngle == v)) { m_snapAngle = v; m_snap = true; }
+        }
+        ImGui::Separator();
+        ImGui::SetNextItemWidth(110.f);
+        ImGui::DragFloat("Özel adım", &m_snapMove, 1.f, 1.f, 256.f, "%.0f px");
+        ImGui::EndPopup();
+    }
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+//  Görünüm katmanı — sağ altta yakınlaştırma + "Görünüm ▾" listesi
+// ════════════════════════════════════════════════════════════════════════════
+void EditorApp::drawViewportOverlay() {
+    using EditorUI::Icon;
+    const auto& pal = EditorTheme::pal();
+    const ImVec2 BTN(0.f, 28.f);
+    const float pad = 5.f;
+
+    char zoomLabel[16];
+    std::snprintf(zoomLabel, sizeof(zoomLabel), "%%%d", (int)std::lround(m_zoom * 100.f));
+    const float zoomW = ImGui::CalcTextSize("%100").x + 16.f;
+    const float viewW = ImGui::CalcTextSize("Görünüm").x + BTN.y + 12.f, arrowW = 16.f;
+    const float totalW = zoomW + viewW + arrowW + 2.f * 2.f;
+
+    // Sağ ALT köşe: üst köşeler oyunun ekran yazılarına (skor, can) kalır.
+    OverlayPill pill(ImVec2(m_viewportTopLeft.x + m_viewportSize.x - totalW - 10.f - pad,
+                            m_viewportTopLeft.y + m_viewportSize.y - BTN.y - 10.f - pad));
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(2.f, 0.f));
+
+    // Yakınlaştırma göstergesi: tıklayınca %100'e döner.
+    ImGui::PushStyleColor(ImGuiCol_Text, pal.textDim);
+    ImGui::PushStyleVar(ImGuiStyleVar_SelectableTextAlign, ImVec2(0.5f, 0.5f));
+    if (ImGui::Selectable(zoomLabel, false, 0, ImVec2(zoomW, BTN.y)))
+        m_zoom = 1.f;
+    ImGui::PopStyleVar();
+    ImGui::PopStyleColor();
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+        ImGui::SetTooltip("Yakınlaştırma — tıkla: %%100\nFare tekerleği ile değiştir");
+
+    ImGui::SameLine();
+    const float anchorX = ImGui::GetCursorScreenPos().x;
+    if (EditorUI::ToolButton("vp_view", Icon::Grid, false, true,
+                             "Sahne görünümü seçenekleri", ImVec2(viewW, BTN.y), 0,
+                             "Görünüm")) {
+        // Liste düğmenin ÜSTÜNE açılır (sahnenin alt kenarındayız).
+        ImGui::SetNextWindowPos(ImVec2(anchorX, ImGui::GetItemRectMin().y - 8.f),
+                                ImGuiCond_Always, ImVec2(0.f, 1.f));
+        ImGui::OpenPopup("##viewport_view");
+    }
+    ImGui::SameLine(0.f, 1.f);
+    if (EditorUI::DropdownArrow("vp_view_more", "##viewport_view", anchorX,
+                                ImVec2(arrowW, BTN.y))) {
+        // DropdownArrow listeyi aşağı konumlar; burada yukarı açılsın.
+        ImGui::SetNextWindowPos(ImVec2(anchorX, ImGui::GetItemRectMin().y - 8.f),
+                                ImGuiCond_Always, ImVec2(0.f, 1.f));
+    }
+    ImGui::PopStyleVar();
+    const ImRect r = pill.finish(pad);
+    addViewOverlayRect(r.Min, r.Max);
+
+    if (ImGui::BeginPopup("##viewport_view")) {
+        ImGui::SeparatorText("Göster");
+        ImGui::MenuItem("Izgara", nullptr, &m_showGrid);
+        ImGui::MenuItem("Çarpıştırıcılar", "F1", &Application::s_showColliders);
+        ImGui::MenuItem("Oyun kamerasının çerçevesi", nullptr, &m_showCamPreview);
+        ImGui::MenuItem("Parçacık önizleme", nullptr, &m_particlePreview);
+        ImGui::MenuItem("Degrade arka plan", nullptr, &m_showGradient);
+        ImGui::SeparatorText("Yakınlaştırma");
+        const float presets[] = { 0.25f, 0.5f, 1.f, 2.f, 4.f };
+        for (float z : presets) {
+            char lbl[16];
+            std::snprintf(lbl, sizeof(lbl), "%%%d", (int)(z * 100.f));
+            if (ImGui::MenuItem(lbl, nullptr, std::fabs(m_zoom - z) < 0.001f)) m_zoom = z;
+        }
+        ImGui::Separator();
+        if (ImGui::MenuItem("Seçiliye odaklan", "F", false, m_selected != entt::null))
+            focusSelected();
+        if (ImGui::MenuItem("Başlangıca dön")) { m_camPos = { 0,0 }; m_zoom = 1.f; }
+        ImGui::EndPopup();
+    }
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+//  Sağ tık menüsü — tıklanan nesnenin eylemleri ve "buraya ekle"
+// ════════════════════════════════════════════════════════════════════════════
+void EditorApp::drawViewportContextMenu() {
+    if (!ImGui::BeginPopup("##viewport_ctx")) return;
+    auto& reg = m_editScene->getRegistry();
+    const bool hasEntity = m_ctxEntity != entt::null && reg.valid(m_ctxEntity);
+
+    auto addHere = [this] {
+        EntityTemplates::Kind kind{};
+        if (EntityTemplates::drawMenu(kind)) spawnTemplate(kind, m_ctxWorld);
+    };
+
+    if (hasEntity) {
+        const auto* tag = reg.try_get<TagComponent>(m_ctxEntity);
+        ImGui::SeparatorText(tag ? tag->name.c_str() : "Nesne");
+        m_selected = m_ctxEntity;
+        if (ImGui::MenuItem("Çoğalt", "Ctrl/⌘+D")) duplicateSelected();
+        if (ImGui::MenuItem("Odaklan", "F")) focusSelected();
+        if (ImGui::MenuItem("Prefab olarak kaydet")) savePrefabOfSelected();
+        ImGui::Separator();
+        if (ImGui::MenuItem("Sil", "Del")) deleteSelected();
+        ImGui::Separator();
+        if (ImGui::BeginMenu("Buraya ekle")) {
+            addHere();
+            ImGui::EndMenu();
+        }
+    } else {
+        addHere();
+        ImGui::Separator();
+        if (ImGui::MenuItem("Görünümü buraya ortala")) m_camPos = m_ctxWorld;
+        if (ImGui::MenuItem("Sahne ayarları")) showSceneSettings();
+    }
+    ImGui::EndPopup();
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+//  Boş sahne kartı — kamera dışında hiçbir şey yoksa ilk adımı gösterir
+// ════════════════════════════════════════════════════════════════════════════
+void EditorApp::drawViewportEmptyHint() {
+    if (!m_editScene) return;
+    const auto& reg = m_editScene->getRegistry();
+    for (const entt::entity e : reg.view<const TransformComponent>())
+        if (!reg.all_of<CameraComponent>(e)) return;
+
+    const auto& pal = EditorTheme::pal();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const ImVec2 size(380.f, 170.f);
+    const ImVec2 c(m_viewportTopLeft.x + m_viewportSize.x * 0.5f,
+                   m_viewportTopLeft.y + m_viewportSize.y * 0.5f);
+    const ImVec2 mn(c.x - size.x * 0.5f, c.y - size.y * 0.5f);
+    const ImVec2 mx(mn.x + size.x, mn.y + size.y);
+    if (m_viewportSize.x < size.x + 40.f || m_viewportSize.y < size.y + 120.f) return;
+
+    dl->AddRectFilled(mn, mx, EditorTheme::U32(EditorTheme::alpha(pal.bg0, 0.94f)), 16.f);
+    dl->AddRect(mn, mx, EditorTheme::U32(pal.border), 16.f);
+
+    // Aksan daire içinde +
+    const ImVec2 ic(c.x, mn.y + 36.f);
+    dl->AddCircleFilled(ic, 17.f, EditorTheme::U32(EditorTheme::alpha(pal.accent, 0.18f)));
+    EditorUI::DrawIcon(dl, EditorUI::Icon::Plus, ic, 8.f, EditorTheme::U32(pal.accent), 2.f);
+
+    auto centered = [&](const char* text, float y, const ImVec4& col) {
+        const ImVec2 ts = ImGui::CalcTextSize(text);
+        dl->AddText(ImVec2(c.x - ts.x * 0.5f, y), EditorTheme::U32(col), text);
+    };
+    centered("Sahne henüz boş", mn.y + 62.f, pal.text);
+    centered("Sahnede sağ tıkla ya da Proje panelinden", mn.y + 86.f, pal.textDim);
+    centered("bir görseli buraya sürükle.", mn.y + 104.f, pal.textDim);
+
+    const float bw = 150.f;
+    ImGui::SetCursorScreenPos(ImVec2(c.x - bw * 0.5f, mx.y - 42.f));
+    if (EditorUI::FilledButton("empty_add", EditorUI::Icon::Plus, "Nesne ekle",
+                               EditorTheme::U32(pal.accent), ImVec2(bw, 30.f))) {
+        ImGui::SetNextWindowPos(ImVec2(c.x - bw * 0.5f, ImGui::GetItemRectMax().y + 6.f));
+        ImGui::OpenPopup("##viewport_add");
+    }
+    addViewOverlayRect(mn, mx);
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+//  Etkinlik çubuğu — solda dikey gezinme (VS Code / Godot çalışma alanları)
+//
+//  Her öğe bir çalışma alanını öne getirir: panel kapalıysa açar, dock
+//  sekmesini seçer ve odaklar. Aktif öğe, hedef paneli şu an görünür olandır.
+// ════════════════════════════════════════════════════════════════════════════
+namespace {
+// Pencere bu karede görünür mü? (dock sekmesi seçili ve pencere çiziliyor)
+bool isPanelShown(const char* name) {
+    ImGuiWindow* w = ImGui::FindWindowByName(name);
+    if (!w || !w->WasActive) return false;
+    return !w->DockIsActive || w->DockTabIsVisible;
+}
+} // namespace
+
+void EditorApp::drawActivityBar(float statusBarHeight) {
+    using EditorUI::Icon;
+    const auto& pal = EditorTheme::pal();
+    constexpr float kBarW = 48.f;
+    constexpr float kItem = 44.f;
+
+    // Zemin uygulamanın tuvalidir (host penceresi); çubuk başlık ve durum
+    // çubuğuyla tek bir çerçeve oluşturur, paneller bunun içinde kart gibi durur.
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.f, 0.f, 0.f, 0.f));
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0.f, 2.f));
+    ImGui::BeginChild("##ActivityBar", ImVec2(kBarW, -statusBarHeight), ImGuiChildFlags_None,
+                      ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+    const float x = (kBarW - kItem) * 0.5f;
+    ImGui::SetCursorPos(ImVec2(x, 6.f));
+
+    struct Item {
+        const char* id;
+        Icon        icon;
+        const char* tip;
+        bool        active;
+    };
+    const Item scene[] = {
+        { "act_scene", Icon::Scene,  "Sahne\nNesneleri yerleştir ve düzenle",
+          isPanelShown("Sahne###Viewport") },
+        { "act_game",  Icon::Camera, "Oyun\nKameranın gördüğü canlı görüntü",
+          m_showGameView && isPanelShown(kGameViewWindow) },
+        { "act_code",  Icon::Code,   "Kod Editörü\nScript ve shader dosyaları",
+          m_showCode && isPanelShown("Kod Editörü") },
+    };
+    const Item tools[] = {
+        { "act_files", Icon::Folder,   "Dosyalar (Ctrl+P)\nProje klasörü",
+          isPanelShown("Proje") },
+        { "act_console", Icon::Terminal, "Konsol\nMotor günlükleri",
+          m_showConsole && isPanelShown("Konsol") },
+        { "act_perf",  Icon::Chart,    "Performans\nFPS, kare süresi, draw call",
+          m_showProfiler && isPanelShown("Profiler") },
+        { "act_tiles", Icon::Grid,     "Tile Paleti\nTilemap boyama",
+          m_showTiles && isPanelShown("Tile Paleti") },
+    };
+
+    for (int i = 0; i < 3; ++i) {
+        ImGui::SetCursorPosX(x);
+        if (EditorUI::ActivityButton(scene[i].id, scene[i].icon, scene[i].active,
+                                     scene[i].tip, kItem)) {
+            if (i == 0) m_focusViewportPanel = true;
+            if (i == 1) { m_showGameView = true; m_focusRequest = kGameViewWindow; }
+            if (i == 2) { m_showCode = true;     m_focusCodePanel = true; }
+        }
+    }
+
+    // Grup ayırıcı
+    {
+        const ImVec2 p = ImGui::GetCursorScreenPos();
+        ImGui::GetWindowDrawList()->AddLine(ImVec2(p.x + 12.f, p.y + 4.f),
+                                            ImVec2(p.x + kBarW - 12.f, p.y + 4.f),
+                                            EditorTheme::U32(pal.border), 1.f);
+        ImGui::Dummy(ImVec2(kBarW, 10.f));
+    }
+
+    for (int i = 0; i < 4; ++i) {
+        ImGui::SetCursorPosX(x);
+        if (EditorUI::ActivityButton(tools[i].id, tools[i].icon, tools[i].active,
+                                     tools[i].tip, kItem)) {
+            if (i == 0) m_focusProjectPanel = true;
+            if (i == 1) { m_showConsole = true;  m_focusRequest = "Konsol"; }
+            if (i == 2) { m_showProfiler = true; m_focusProfilerPanel = true; }
+            if (i == 3) { m_showTiles = true;    m_focusRequest = "Tile Paleti"; }
+        }
+    }
+
+    // Altta: ayarlar (tema, yerleşim, yardım) — açılır liste çubuğun sağında.
+    ImGui::SetCursorPos(ImVec2(x, ImGui::GetWindowHeight() - kItem - 8.f));
+    if (EditorUI::ActivityButton("act_settings", Icon::Gear, ImGui::IsPopupOpen("##settings"),
+                                 "Ayarlar\nTema, yerleşim, kısayollar", kItem)) {
+        ImGui::SetNextWindowPos(ImVec2(ImGui::GetItemRectMax().x + 6.f,
+                                       ImGui::GetItemRectMax().y),
+                                ImGuiCond_Always, ImVec2(0.f, 1.f));
+        ImGui::OpenPopup("##settings");
+    }
+    // Açılıştaki panel odaklamaları açık listeleri kapatır; istek birkaç kare bekler.
+    if (m_openSettings && ImGui::GetFrameCount() > 5) {
+        m_openSettings = false;
+        ImGui::SetNextWindowPos(ImVec2(ImGui::GetWindowPos().x + kBarW + 6.f,
+                                       ImGui::GetWindowPos().y + ImGui::GetWindowHeight() - 8.f),
+                                ImGuiCond_Always, ImVec2(0.f, 1.f));
+        ImGui::OpenPopup("##settings");
+    }
+    if (ImGui::BeginPopup("##settings")) {
+        ImGui::SeparatorText("Tema");
+        drawThemeGallery();
+        ImGui::Separator();
+        if (ImGui::MenuItem("Yerleşimi sıfırla")) m_resetLayout = true;
+        ImGui::Separator();
+        if (ImGui::MenuItem("Hızlı Komut...", "Ctrl/⌘+K")) m_openCommandPalette = true;
+        if (ImGui::MenuItem("Kısayollar ve Hakkında")) m_openAboutPopup = true;
+        ImGui::EndPopup();
+    }
+
+    ImGui::EndChild();
+    ImGui::PopStyleVar();
+    ImGui::PopStyleColor();
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+//  Dock yerleşimi (ilk açılış)
+// ════════════════════════════════════════════════════════════════════════════
+void EditorApp::setupDockLayout(unsigned int dockspaceId) {
+    ImGui::DockBuilderRemoveNode(dockspaceId);
+    ImGui::DockBuilderAddNode(dockspaceId, ImGuiDockNodeFlags_DockSpace);
+    ImGui::DockBuilderSetNodeSize(dockspaceId, ImGui::GetMainViewport()->Size);
+
+    //  ┌──────────┬──────────────────────────┬────────────┐
+    //  │Hiyerarşi │  Sahne │ Oyun │ Kod      │ Inspector  │
+    //  │          │                          │ (Tile      │
+    //  │          ├──────────────────────────┤  Paleti)   │
+    //  │          │  Proje │ Konsol │ ...    │            │
+    //  └──────────┴──────────────────────────┴────────────┘
+    // Sahneyle çalışan paneller yanlarda, dosyalarla çalışanlar altta; Sahne
+    // görünümü daima en büyük alanı alır.
+    ImGuiID center = dockspaceId;
+    // Inspector özellik ızgarası (etiket + alan) için sağ sütun geniştir.
+    ImGuiID left   = ImGui::DockBuilderSplitNode(center, ImGuiDir_Left,  0.16f, nullptr, &center);
+    ImGuiID right  = ImGui::DockBuilderSplitNode(center, ImGuiDir_Right, 0.31f, nullptr, &center);
+    ImGuiID bottom = ImGui::DockBuilderSplitNode(center, ImGuiDir_Down,  0.30f, nullptr, &center);
+
+    ImGui::DockBuilderDockWindow("Hiyerarşi", left);
+    ImGui::DockBuilderDockWindow("Inspector", right);
+    ImGui::DockBuilderDockWindow("Tile Paleti", right);
+    ImGui::DockBuilderDockWindow("Proje", bottom);
+    ImGui::DockBuilderDockWindow("Konsol", bottom);
+    ImGui::DockBuilderDockWindow("Profiler", bottom);
+    ImGui::DockBuilderDockWindow("Sahne###Viewport", center);
+    ImGui::DockBuilderDockWindow(kGameViewWindow, center);
+    ImGui::DockBuilderDockWindow("Kod Editörü", center);
+    ImGui::DockBuilderFinish(dockspaceId);
+
+    // Açılışta seçili sekmeler: ortada Sahne, altta Proje.
+    m_focusProjectPanel = true;
+    m_focusViewportPanel = true;
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+//  Play / Stop
+// ════════════════════════════════════════════════════════════════════════════
+void EditorApp::startPlay() {
+    m_paused = false; m_stepOnce = false;
+    if (m_playing || !m_editScene) return;
+    namespace fs = std::filesystem;
+    // Düzenlenen sahne (kaydedilmemiş değişiklikler dahil) gizli bir klasöre
+    // AYNI dosya adıyla yazılır ve oyundaki gibi RuntimeScene olarak açılır.
+    // Klasör Durdur'a kadar yaşar: script'in reloadScene'i düzenlenen hali
+    // yeniden yükler. Diğer sahnelere geçişler (loadScene) diskteki dosyalardır.
+    std::error_code ec;
+    const fs::path playDir = fs::path(m_projectRoot) / kPlayTempDir;
+    fs::create_directories(playDir, ec);
+    std::string fileName = fs::path(m_scenePath).filename().string();
+    if (fileName.empty()) fileName = "Sahne.json";
+    const fs::path playFile = playDir / fileName;
+    if (!SceneSerializer::serialize(*m_editScene, playFile.string())) {
+        m_status = "Oynatılamadı: sahne yazılamadı";
+        return;
+    }
+
+    GameData::clear();                         // her Oynat taze bir oyundur
+    RuntimeScene::setMusicEnabled(m_playMusic);
+    auto scene = std::make_shared<RuntimeScene>(playFile.string());
+    if (!scene->isLoaded()) {
+        fs::remove_all(playDir, ec);
+        m_status = "Oynatılamadı: sahne kurulamadı (Konsol'a bakın)";
+        return;
+    }
+    SceneManager::clear();
+    SceneManager::pushScene(scene);
+    m_playing = true;
+    m_selected = entt::null;
+    m_status = "Oynanıyor";
+    LOG_INFO("Editor: PLAY");
+}
+
+void EditorApp::stopPlay() {
+    m_paused = false; m_stepOnce = false; m_scenePaused = false;
+    if (!m_playing) return;
+    SceneManager::clear();         // oyun sahnelerini (ve süren geçişi) at
+    AudioEngine::stopMusic();
+    std::error_code ec;
+    std::filesystem::remove_all(std::filesystem::path(m_projectRoot) / kPlayTempDir, ec);
+    m_playing = false;
+    m_selected = entt::null;
+    m_status = "Düzenleme";
+    LOG_INFO("Editor: STOP");
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+//  Tema menüsü / gradient / çıkış onayı
+// ════════════════════════════════════════════════════════════════════════════
+void EditorApp::drawThemeMenu() {
+    if (!ImGui::BeginMenu("Tema")) return;
+    drawThemeGallery();
+    ImGui::EndMenu();
+}
+
+void EditorApp::drawThemeGallery() {
+    // Galeri: her tema, kendi renkleriyle çizilmiş küçük bir editör
+    // önizlemesidir. Tıklamak menüyü kapatmaz; temalar yan yana denenebilir.
+    const auto& cur = EditorTheme::pal();
+    const ImVec2 card(136.f, 70.f);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    for (int i = 0; i < static_cast<int>(EditorTheme::Id::COUNT); ++i) {
+        const auto id = static_cast<EditorTheme::Id>(i);
+        const EditorTheme::Palette p = EditorTheme::palette(id);
+        if (i % 2) ImGui::SameLine(0.f, 10.f);
+        ImGui::PushID(i);
+        const bool clicked = ImGui::InvisibleButton("##theme", ImVec2(card.x, card.y + 24.f));
+        const bool hov = ImGui::IsItemHovered();
+        const bool sel = m_theme == id;
+        const ImVec2 mn = ImGui::GetItemRectMin();
+        const ImVec2 mx(mn.x + card.x, mn.y + card.y);
+        auto col = [](const ImVec4& v) { return EditorTheme::U32(v); };
+
+        dl->AddRectFilled(mn, mx, col(p.canvas), 10.f);
+        // başlık: logo noktası + ortada Oynat hapı
+        dl->AddCircleFilled(ImVec2(mn.x + 11.f, mn.y + 9.f), 3.5f, col(p.accent));
+        dl->AddRectFilled(ImVec2(mn.x + card.x * 0.5f - 11.f, mn.y + 5.f),
+                          ImVec2(mn.x + card.x * 0.5f + 11.f, mn.y + 13.f), col(p.accent2), 4.f);
+        // sol panel: seçili satır aksan renginde
+        const ImVec2 lp0(mn.x + 6.f, mn.y + 18.f), lp1(mn.x + 44.f, mx.y - 6.f);
+        dl->AddRectFilled(lp0, lp1, col(p.bg0), 5.f);
+        dl->AddRectFilled(ImVec2(lp0.x + 4.f, lp0.y + 6.f), ImVec2(lp1.x - 4.f, lp0.y + 12.f),
+                          col(EditorTheme::alpha(p.accent, 0.85f)), 2.f);
+        for (int r = 0; r < 3; ++r)
+            dl->AddRectFilled(ImVec2(lp0.x + 5.f, lp0.y + 17.f + r * 8.f),
+                              ImVec2(lp1.x - 8.f - r * 4.f, lp0.y + 20.f + r * 8.f),
+                              col(EditorTheme::alpha(p.textDim, 0.7f)), 1.5f);
+        // sahne görünümü: temanın degradesi + bir nesne
+        const ImVec2 v0(mn.x + 48.f, mn.y + 18.f), v1(mx.x - 6.f, mx.y - 6.f);
+        const ImU32 top = ImGui::ColorConvertFloat4ToU32(ImVec4(p.gradTop[0], p.gradTop[1], p.gradTop[2], 1.f));
+        const ImU32 bot = ImGui::ColorConvertFloat4ToU32(ImVec4(p.gradBot[0], p.gradBot[1], p.gradBot[2], 1.f));
+        dl->AddRectFilledMultiColor(v0, v1, top, top, bot, bot);
+        const ImVec2 oc((v0.x + v1.x) * 0.5f, (v0.y + v1.y) * 0.5f + 2.f);
+        dl->AddRectFilled(ImVec2(oc.x - 9.f, oc.y - 9.f), ImVec2(oc.x + 9.f, oc.y + 9.f),
+                          col(p.accent), 3.f);
+        dl->AddRect(ImVec2(oc.x - 12.f, oc.y - 12.f), ImVec2(oc.x + 12.f, oc.y + 12.f),
+                    col(p.accentHi), 3.f, 0, 1.2f);
+
+        dl->AddRect(mn, mx, col(sel ? cur.accent : (hov ? cur.textDim : cur.border)), 10.f, 0,
+                    sel ? 2.f : 1.f);
+        dl->AddText(ImVec2(mn.x + 3.f, mx.y + 5.f), col(sel || hov ? cur.text : cur.textDim),
+                    EditorTheme::name(id));
+        if (clicked && !sel) {
+            m_theme = id;
+            EditorTheme::Apply(m_theme);     // anında uygula
+            m_status = std::string("Tema: ") + EditorTheme::name(id);
+            persistEditorPreferences();
+        }
+        ImGui::PopID();
+    }
+}
+
+void EditorApp::drawGradientBackground(float vw, float vh) {
+    // Editör kamerasının gördüğü dünya dikdörtgenini kapla; tema gradient renkleri.
+    EditorTheme::Palette p = EditorTheme::palette(m_theme);
+    glm::vec4 top = { p.gradTop[0], p.gradTop[1], p.gradTop[2], 1.f };
+    glm::vec4 bot = { p.gradBot[0], p.gradBot[1], p.gradBot[2], 1.f };
+
+    float halfW = (vw * 0.5f) / m_zoom;
+    float halfH = (vh * 0.5f) / m_zoom;
+    glm::vec3 center = { m_camPos.x, m_camPos.y, 0.f };
+    glm::vec2 size = { halfW * 2.2f, halfH * 2.2f };   // biraz taşır (kenar boşluğu olmasın)
+
+    // alt köşeler = bot, üst köşeler = top (dikey degrade)
+    Renderer2D::drawQuadGradient(center, size, bot, bot, top, top);
+}
+
+void EditorApp::requestQuit() {
+    if (m_code.anyDirty() || m_dirty) { m_quitRequested = true; m_openQuitPopup = true; }
+    else quit();
+}
+
+void EditorApp::drawQuitConfirmPopup() {
+    if (m_openQuitPopup) { ImGui::OpenPopup("Kaydedilmemiş Değişiklikler"); m_openQuitPopup = false; }
+
+    // ortala
+    ImVec2 cn = ImGui::GetMainViewport()->GetCenter();
+    ImGui::SetNextWindowPos(cn, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+
+    if (ImGui::BeginPopupModal("Kaydedilmemiş Değişiklikler", nullptr,
+                               ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::Text("Kaydedilmemiş değişiklikler var:");
+        ImGui::Separator();
+        if (m_dirty)
+            ImGui::BulletText("Sahne: %s", m_scenePath.c_str());
+        for (auto& d : m_code.dirtyList())
+            ImGui::BulletText("%s", d.c_str());
+        ImGui::Separator();
+
+        if (ImGui::Button("Kaydet ve Çık", ImVec2(130, 0))) {
+            const bool codeSaved = m_code.saveAll();
+            if (m_dirty) saveScene();
+            if (codeSaved && !m_dirty) {
+                m_quitRequested = false;
+                ImGui::CloseCurrentPopup();
+                quit();
+            } else {
+                m_status = "Çıkış durduruldu: bazı değişiklikler kaydedilemedi.";
+            }
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Kaydetmeden Çık", ImVec2(140, 0))) {
+            ImGui::CloseCurrentPopup();
+            quit();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("İptal", ImVec2(90, 0))) {
+            m_quitRequested = false;
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+    }
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+//  Kamera / koordinat yardımcıları
+// ════════════════════════════════════════════════════════════════════════════
+glm::mat4 EditorApp::editorViewProj(float vpW, float vpH) const {
+    CameraComponent cam; cam.zoom = m_zoom;
+    glm::mat4 proj = cam.getProjection(vpW, vpH);
+    glm::mat4 view = glm::translate(glm::mat4(1.f),
+                       glm::vec3(-m_camPos.x, -m_camPos.y, 0.f));
+    return proj * view;
+}
+
+// Viewport-içi piksel (sol-üst köken) → dünya koordinatı
+glm::vec2 EditorApp::screenToWorld(const glm::vec2& localPx) const {
+    float nx = (localPx.x / m_viewportSize.x) * 2.f - 1.f;
+    float ny = 1.f - (localPx.y / m_viewportSize.y) * 2.f;   // Y ters
+    glm::mat4 inv = glm::inverse(m_lastEditVP);
+    glm::vec4 w = inv * glm::vec4(nx, ny, 0.f, 1.f);
+    return { w.x, w.y };
+}
+
+// Dünya koordinatı → ekran (ImGui) koordinatı; sahne görüntüsünün üstüne
+// çizilen işaret ve çerçeveler için.
+glm::vec2 EditorApp::worldToScreen(const glm::vec2& world) const {
+    const glm::vec4 clip = m_lastEditVP * glm::vec4(world.x, world.y, 0.f, 1.f);
+    const float w = std::abs(clip.w) > 1e-6f ? clip.w : 1.f;
+    return { m_viewportTopLeft.x + (clip.x / w * 0.5f + 0.5f) * m_viewportSize.x,
+             m_viewportTopLeft.y + (0.5f - clip.y / w * 0.5f) * m_viewportSize.y };
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+//  v3 — Düzenleme eylemleri
+// ════════════════════════════════════════════════════════════════════════════
+bool EditorApp::pushHistory(bool force) {
+    if (m_playing || !m_editScene) return false;
+    if (!force) {
+        // Stres testi gibi devasa sahnelerde her etkileşimde MB'larca JSON
+        // dump'lamak hissedilir takılma yaratır — otomatik kayıt askıya alınır.
+        int ents = (int)m_editScene->getRegistry().view<TagComponent>().size();
+        if (ents > 5000) {
+            m_status = "Geçmiş askıda (>5000 entity — stres modu)";
+            return false;
+        }
+    }
+    if (m_history.push(*m_editScene)) { markDirty(true); return true; }
+    return false;
+}
+
+void EditorApp::doUndo() {
+    if (m_playing) return;
+    if (m_history.undo(m_editScene)) {
+        m_selected = entt::null;      // handle'lar yeniden kuruldu
+        markDirty(true);
+        m_status = "Geri alındı";
+    }
+}
+
+void EditorApp::doRedo() {
+    if (m_playing) return;
+    if (m_history.redo(m_editScene)) {
+        m_selected = entt::null;
+        markDirty(true);
+        m_status = "Yinelendi";
+    }
+}
+
+void EditorApp::duplicateSelected() {
+    if (m_playing || m_selected == entt::null || !m_editScene) return;
+    entt::entity h = SceneSerializer::duplicateEntity(*m_editScene, m_selected);
+    if (h != entt::null) {
+        m_selected = h;
+        pushHistory();
+        m_status = "Çoğaltıldı";
+    }
+}
+
+void EditorApp::deleteSelected() {
+    if (m_playing || m_selected == entt::null || !m_editScene) return;
+    if (!m_editScene->getRegistry().valid(m_selected)) { m_selected = entt::null; return; }
+    m_editScene->destroyEntity(Entity(m_selected, m_editScene.get()));
+    m_selected = entt::null;
+    pushHistory();
+    m_status = "Silindi";
+}
+
+void EditorApp::focusSelected() {
+    if (m_selected == entt::null || !m_editScene) return;
+    auto& reg = m_editScene->getRegistry();
+    if (!reg.valid(m_selected)) return;
+    if (auto* t = reg.try_get<TransformComponent>(m_selected)) {
+        m_camPos = { t->position.x, t->position.y };
+        m_status = "Odaklandı";
+    }
+}
+
+void EditorApp::saveScene() {
+    if (m_playing || !m_editScene) return;
+    if (SceneSerializer::serialize(*m_editScene, m_scenePath)) {
+        markDirty(false);
+        m_status = "Kaydedildi: " + m_scenePath;
+        persistEditorPreferences();
+    } else {
+        m_status = "KAYDEDİLEMEDİ: " + m_scenePath;
+    }
+}
+
+void EditorApp::openScene(const std::string& path, bool force) {
+    if (m_dirty && !force) {
+        m_status = "Sahne açılmadı: önce değişiklikleri kaydedin.";
+        return;
+    }
+    auto sc = std::make_shared<Scene>("Editor");
+    if (SceneSerializer::deserialize(*sc, path)) {
+        m_editScene = sc;
+        m_selected  = entt::null;
+        m_scenePath = path;
+        m_history.reset(*m_editScene);
+        // Kamerayı sahnenin kamerasına getir: açılan sahne boş görünmesin.
+        const entt::entity cam = m_editScene->getPrimaryCamera();
+        if (cam != entt::null) {
+            const auto& t = m_editScene->getRegistry().get<TransformComponent>(cam);
+            m_camPos = { t.position.x, t.position.y };
+        }
+        markDirty(false);
+        m_status = "Açıldı: " + relativeToProject(path);
+        persistEditorPreferences();
+    } else {
+        m_status = "Açılamadı: " + relativeToProject(path) + " (Konsol'a bakın)";
+    }
+}
+
+void EditorApp::newScene(bool force) {
+    if (m_playing) return;
+    if (m_dirty && !force) {
+        m_status = "Yeni sahne oluşturulmadı: önce değişiklikleri kaydedin.";
+        return;
+    }
+    m_openNewScenePopup = true;
+}
+
+void EditorApp::loadBlankScene() {
+    m_editScene = std::make_shared<Scene>("Editor");
+    // Her sahnenin bir kamerası olmalı; yoksa Oynat'ta hiçbir şey görünmez.
+    EntityTemplates::buildScene(*m_editScene, EntityTemplates::SceneKind::Empty);
+    m_selected = entt::null;
+    m_camPos = { 0.f, 0.f };
+    m_scenePath = (std::filesystem::path(m_projectRoot) / "Sahne.json").string();
+    m_history.reset(*m_editScene);
+    markDirty(false);
+}
+
+bool EditorApp::createScene(const std::string& name, int templateKind) {
+    namespace fs = std::filesystem;
+    if (m_playing || name.empty()) return false;
+    const fs::path target = fs::path(m_projectRoot) / (name + ".json");
+    std::error_code ec;
+    if (fs::exists(target, ec)) return false;
+
+    Scene scene("Editor");
+    EntityTemplates::buildScene(scene, static_cast<EntityTemplates::SceneKind>(templateKind));
+    if (!SceneSerializer::serialize(scene, target.string())) {
+        m_status = "Sahne oluşturulamadı: " + target.filename().string();
+        return false;
+    }
+    m_sceneListDirty = true;
+    openScene(target.string(), /*force=*/true);
+
+    // Projenin ilk sahnesi oyunun da başlangıç sahnesi olur.
+    const std::string rel = relativeToProject(target.string());
+    if (m_startScene.empty() && ProjectSettings::findSceneFiles(m_projectRoot).size() <= 1 &&
+        ProjectSettings::setStartScene(target.string(), m_projectRoot))
+        m_startScene = rel;
+    m_status = "Yeni sahne: " + rel;
+    return true;
+}
+
+void EditorApp::showSceneSettings() {
+    // Seçim yokken Inspector sahnenin kendisini (yerçekimi, müzik,
+    // başlangıç sahnesi) gösterir.
+    m_selected = entt::null;
+    m_focusRequest = "Inspector";
+}
+
+void EditorApp::drawNewScenePopup() {
+    namespace fs = std::filesystem;
+    using EntityTemplates::SceneKind;
+    const char* kTitle = "Yeni Sahne";
+    if (m_openNewScenePopup) {
+        m_openNewScenePopup = false;
+        std::error_code ec;
+        std::string name = "YeniSahne";
+        for (int n = 2; fs::exists(fs::path(m_projectRoot) / (name + ".json"), ec); ++n)
+            name = "YeniSahne" + std::to_string(n);
+        std::snprintf(m_newSceneName, sizeof(m_newSceneName), "%s", name.c_str());
+        m_newSceneKind = 0;
+        ImGui::OpenPopup(kTitle);
+    }
+    ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing,
+                            ImVec2(0.5f, 0.5f));
+    if (!ImGui::BeginPopupModal(kTitle, nullptr,
+                                ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings))
+        return;
+
+    const auto& pal = EditorTheme::pal();
+    ImGui::TextDisabled("Bir başlangıç noktası seç; her şeyi sonra değiştirebilirsin.");
+    ImGui::Spacing();
+
+    // Şablon kartları (2 × 2). Çift tık doğrudan oluşturur.
+    bool create = false;
+    const ImVec2 card(272.f, 88.f);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    for (int i = 0; i < static_cast<int>(SceneKind::COUNT); ++i) {
+        if (i % 2) ImGui::SameLine(0.f, 10.f);
+        ImGui::PushID(i);
+        const auto& info = EntityTemplates::sceneInfo(static_cast<SceneKind>(i));
+        if (ImGui::InvisibleButton("##card", card)) m_newSceneKind = i;
+        if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+            m_newSceneKind = i;
+            create = true;
+        }
+        const bool sel = m_newSceneKind == i;
+        const bool hov = ImGui::IsItemHovered();
+        const ImVec2 mn = ImGui::GetItemRectMin(), mx = ImGui::GetItemRectMax();
+        const ImVec4 bg = sel ? EditorTheme::alpha(pal.accent, 0.14f) : (hov ? pal.bg2 : pal.bg1);
+        dl->AddRectFilled(mn, mx, EditorTheme::U32(bg), 12.f);
+        dl->AddRect(mn, mx, EditorTheme::U32(sel ? pal.accent : pal.border), 12.f, 0,
+                    sel ? 2.f : 1.f);
+        const ImVec2 ic(mn.x + 32.f, mn.y + 32.f);
+        dl->AddCircleFilled(ic, 18.f, EditorTheme::U32(EditorTheme::alpha(pal.accent, sel ? 0.28f : 0.14f)));
+        EditorUI::DrawIcon(dl, info.icon, ic, 8.f, EditorTheme::U32(pal.accent), 1.8f);
+        dl->AddText(ImVec2(mn.x + 62.f, mn.y + 16.f), EditorTheme::U32(pal.text), info.title);
+        dl->AddText(ImGui::GetFont(), ImGui::GetFontSize(), ImVec2(mn.x + 62.f, mn.y + 38.f),
+                    EditorTheme::U32(pal.textDim), info.description, nullptr, card.x - 74.f);
+        ImGui::PopID();
+    }
+
+    ImGui::Spacing();
+    ImGui::Spacing();
+    ImGui::TextUnformatted("Sahne adı");
+    ImGui::SetNextItemWidth(card.x * 2.f + 10.f);
+    if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
+    const bool enter = ImGui::InputText("##new_scene_name", m_newSceneName, sizeof(m_newSceneName),
+                                        ImGuiInputTextFlags_EnterReturnsTrue);
+    const std::string name = m_newSceneName;
+    const bool validName = !name.empty() &&
+        name.find_first_of("/\\\\:*?\"<>|") == std::string::npos && name[0] != '.';
+    const fs::path target = fs::path(m_projectRoot) / (name + ".json");
+    std::error_code ec;
+    const bool exists = validName && fs::exists(target, ec);
+    if (!validName)
+        ImGui::TextColored(ImVec4(0.96f, 0.42f, 0.38f, 1.f), "Geçerli bir ad yazın.");
+    else if (exists)
+        ImGui::TextColored(ImVec4(0.98f, 0.80f, 0.30f, 1.f), "Bu adla bir sahne zaten var.");
+    else
+        ImGui::TextDisabled("Konum: %s", relativeToProject(target.string()).c_str());
+    ImGui::Spacing();
+
+    // Düğmeler sağa yaslı: İptal · Oluştur
+    const float bw = 110.f;
+    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + card.x * 2.f + 10.f - bw * 2.f - 8.f);
+    if (ImGui::Button("İptal", ImVec2(bw, 0)) || ImGui::IsKeyPressed(ImGuiKey_Escape))
+        ImGui::CloseCurrentPopup();
+    ImGui::SameLine(0.f, 8.f);
+    const bool canCreate = validName && !exists;
+    if (!canCreate) ImGui::BeginDisabled();
+    ImGui::PushStyleColor(ImGuiCol_Button, pal.accent);
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, pal.accentHi);
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, pal.accentLo);
+    ImGui::PushStyleColor(ImGuiCol_Text, EditorTheme::onAccent());
+    if (ImGui::Button("Oluştur", ImVec2(bw, 0))) create = true;
+    ImGui::PopStyleColor(4);
+    if (!canCreate) ImGui::EndDisabled();
+
+    if ((create || enter) && canCreate && createScene(name, m_newSceneKind))
+        ImGui::CloseCurrentPopup();
+    ImGui::EndPopup();
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+//  Sahne yönetimi — liste, geçiş onayı, farklı kaydet, sahne ayarları
+// ════════════════════════════════════════════════════════════════════════════
+std::string EditorApp::relativeToProject(const std::string& path) const {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    const fs::path root = fs::weakly_canonical(m_projectRoot, ec);
+    const fs::path full = fs::weakly_canonical(path, ec);
+    const fs::path rel = full.lexically_relative(root);
+    if (!rel.empty() && *rel.begin() != "..") return rel.generic_string();
+    return path;
+}
+
+void EditorApp::refreshSceneList() {
+    m_sceneList = ProjectSettings::findSceneFiles(m_projectRoot);
+    m_startScene = ProjectSettings::startScene(m_projectRoot);
+    m_sceneListDirty = false;
+}
+
+void EditorApp::requestOpenScene(const std::string& path) {
+    if (m_playing) {
+        m_status = "Oynarken sahne değiştirilemez; önce Durdur'a basın.";
+        return;
+    }
+    if (m_dirty) {
+        m_pendingScenePath = path;
+        m_pendingNewScene = false;
+        m_openSceneSwitchPopup = true;
+        return;
+    }
+    openScene(path);
+}
+
+void EditorApp::requestNewScene() {
+    if (m_playing) return;
+    if (m_dirty) {
+        m_pendingScenePath.clear();
+        m_pendingNewScene = true;
+        m_openSceneSwitchPopup = true;
+        return;
+    }
+    newScene();
+}
+
+void EditorApp::drawSceneSwitchPopup() {
+    const char* kTitle = "Sahne değiştirilsin mi?";
+    if (m_openSceneSwitchPopup) { ImGui::OpenPopup(kTitle); m_openSceneSwitchPopup = false; }
+    ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing,
+                            ImVec2(0.5f, 0.5f));
+    if (!ImGui::BeginPopupModal(kTitle, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
+
+    ImGui::Text("\"%s\" sahnesinde kaydedilmemiş değişiklikler var.",
+                std::filesystem::path(m_scenePath).filename().string().c_str());
+    ImGui::TextDisabled(m_pendingNewScene
+        ? "Yeni sahneye geçmeden önce ne yapılsın?"
+        : "\"%s\" açılmadan önce ne yapılsın?",
+        relativeToProject(m_pendingScenePath).c_str());
+    ImGui::Spacing();
+
+    auto proceed = [this] {
+        if (m_pendingNewScene) newScene(/*force=*/true);
+        else openScene(m_pendingScenePath, /*force=*/true);
+        m_pendingScenePath.clear();
+        m_pendingNewScene = false;
+    };
+    if (ImGui::Button("Kaydet ve geç", ImVec2(130, 0))) {
+        saveScene();
+        if (!m_dirty) { proceed(); ImGui::CloseCurrentPopup(); }
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Kaydetmeden geç", ImVec2(140, 0))) {
+        proceed();
+        ImGui::CloseCurrentPopup();
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("İptal", ImVec2(90, 0)) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+        m_pendingScenePath.clear();
+        m_pendingNewScene = false;
+        ImGui::CloseCurrentPopup();
+    }
+    ImGui::EndPopup();
+}
+
+void EditorApp::drawSaveAsPopup() {
+    namespace fs = std::filesystem;
+    const char* kTitle = "Sahneyi Farklı Kaydet";
+    if (m_openSaveAsPopup) {
+        const std::string stem = fs::path(m_scenePath).stem().string();
+        std::snprintf(m_saveAsName, sizeof(m_saveAsName), "%s", stem.c_str());
+        ImGui::OpenPopup(kTitle);
+        m_openSaveAsPopup = false;
+    }
+    ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing,
+                            ImVec2(0.5f, 0.5f));
+    if (!ImGui::BeginPopupModal(kTitle, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
+
+    // Sahne, açık sahnenin klasörüne kaydedilir (yoksa proje köküne).
+    fs::path dir = fs::path(m_scenePath).parent_path();
+    if (dir.empty()) dir = m_projectRoot;
+    std::string name = m_saveAsName;
+    const bool validName = !name.empty() &&
+        name.find_first_of("/\\\\:*?\"<>|") == std::string::npos && name[0] != '.';
+    const fs::path target = dir / (name + ".json");
+    std::error_code ec;
+    const bool exists = validName && fs::exists(target, ec);
+
+    ImGui::TextUnformatted("Sahne adı");
+    ImGui::SetNextItemWidth(280.f);
+    if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
+    const bool enter = ImGui::InputText("##scene_name", m_saveAsName, sizeof(m_saveAsName),
+                                        ImGuiInputTextFlags_EnterReturnsTrue);
+    ImGui::TextDisabled("Konum: %s", relativeToProject(target.string()).c_str());
+    if (!validName) ImGui::TextColored(ImVec4(0.96f, 0.42f, 0.38f, 1.f), "Geçerli bir ad yazın.");
+    else if (exists) ImGui::TextColored(ImVec4(0.98f, 0.80f, 0.30f, 1.f),
+                                        "Bu adla bir sahne var; üzerine yazılacak.");
+    ImGui::Spacing();
+
+    if (!validName) ImGui::BeginDisabled();
+    if (ImGui::Button("Kaydet", ImVec2(110, 0)) || (enter && validName)) {
+        m_scenePath = target.string();
+        saveScene();
+        m_sceneListDirty = true;
+        ImGui::CloseCurrentPopup();
+    }
+    if (!validName) ImGui::EndDisabled();
+    ImGui::SameLine();
+    if (ImGui::Button("İptal", ImVec2(90, 0)) || ImGui::IsKeyPressed(ImGuiKey_Escape))
+        ImGui::CloseCurrentPopup();
+    ImGui::EndPopup();
+}
+
+bool EditorApp::applyCodeFont(int catalogIndex, float size) {
+    const std::vector<EditorUI::CodeFontEntry>& catalog = EditorUI::CodeFontCatalog();
+    if (catalogIndex < 0 ||
+        catalogIndex >= static_cast<int>(catalog.size())) {
+        // Font yoksa kod editörü arayüz fontuna düşer; punto yine geçerlidir.
+        EditorUI::SetCodeFonts(nullptr, nullptr, size);
+        m_code.setFontName({});
+        return false;
+    }
+
+    const EditorUI::CodeFontEntry& entry = catalog[static_cast<std::size_t>(catalogIndex)];
+    ImFontAtlas* atlas = ImGui::GetIO().Fonts;
+    ImFont* regular = loadCachedFont(atlas, entry.regularPath, entry.regularFace, size);
+    if (!regular) {
+        LOG_WARN("Kod fontu yüklenemedi: " << entry.regularPath);
+        EditorUI::SetCodeFonts(nullptr, nullptr, size);
+        m_code.setFontName({});
+        return false;
+    }
+    ImFont* bold = entry.boldPath.empty()
+                       ? nullptr
+                       : loadCachedFont(atlas, entry.boldPath, entry.boldFace, size);
+    EditorUI::SetCodeFonts(regular, bold, size);
+    m_code.setFontName(entry.name);
+    LOG_INFO("Kod fontu: " << entry.name
+             << (bold ? " (+kalın)" : " (kalın yüz yok)"));
+    return true;
+}
+
+void EditorApp::applyPendingCodeFont() {
+    if (m_pendingCodeFont < 0) return;
+    const int index = m_pendingCodeFont;
+    m_pendingCodeFont = -1;
+    applyCodeFont(index, EditorUI::CodeFontSize());
+    m_prefsDirty = true;
+}
+
+void EditorApp::persistEditorPreferences() const {
+    EditorPreferences preferences;
+    preferences.layoutVersion = kLayoutVersion;
+    preferences.projectRoot  = m_projectRoot;
+    preferences.scenePath    = m_scenePath;
+    preferences.theme        = static_cast<int>(m_theme);
+    preferences.gradient     = m_showGradient;
+    preferences.showConsole  = m_showConsole;
+    preferences.showProfiler = m_showProfiler;
+    preferences.showTiles    = m_showTiles;
+    preferences.showCode     = m_showCode;
+    preferences.showGameView = m_showGameView;
+    preferences.codeTheme    = static_cast<int>(m_code.theme());
+    preferences.codeFontName = m_code.fontName();
+    preferences.codeFontSize = EditorUI::CodeFontSize();
+    saveEditorPreferences(preferences);
+}
+
+void EditorApp::markDirty(bool dirty) {
+    m_dirty = dirty;
+    const std::string scene = std::filesystem::path(m_scenePath).filename().string();
+    const std::string project = std::filesystem::path(m_projectRoot).filename().string();
+    std::string title = scene.empty() ? "Adsız Sahne" : scene;
+    if (dirty) title += "  ●";
+    if (!project.empty() && project != ".") title += " — " + project;
+    title += " — MyEngine 2D";
+    SDL_SetWindowTitle(m_window.getSDLWindow(), title.c_str());
+}
+
+void EditorApp::savePrefabOfSelected() {
+    if (m_selected == entt::null || !m_editScene) return;
+    auto& reg = m_editScene->getRegistry();
+    if (!reg.valid(m_selected)) return;
+
+    // Dosya adı = tag adı (güvenli karakterlere indirgenmiş) + .prefab.json
+    std::string name = "entity";
+    if (auto* tag = reg.try_get<TagComponent>(m_selected)) name = tag->name;
+    std::string safe;
+    for (char c : name)
+        safe += (isalnum((unsigned char)c) ? c : '_');
+    if (safe.empty()) safe = "entity";
+    const std::string path =
+        (std::filesystem::path(m_projectRoot) / (safe + ".prefab.json")).string();
+
+    if (SceneSerializer::saveEntityAsPrefab(*m_editScene, m_selected, path))
+        m_status = "Prefab: " + path + "  (Proje panelinden sahneye sürükle)";
+    else
+        m_status = "Prefab kaydedilemedi";
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+//  v3 — Stres testi (performans gösterimi)
+// ════════════════════════════════════════════════════════════════════════════
+void EditorApp::spawnStressTest(int count) {
+    if (!m_editScene) return;
+    if (m_playing) {
+        m_status = "Stres testi için önce Play modunu durdurun.";
+        return;
+    }
+
+    // Her çalıştırma bağımsız bir ölçüm üretir. Önceki test sprite'larını
+    // sessizce değiştir; 2.500 ardından 10.000 seçildiğinde toplam 12.500
+    // nesne ölçülmesi FPS sonucunu yanıltmasın.
+    auto& registry = m_editScene->getRegistry();
+    std::vector<entt::entity> previous;
+    registry.view<TagComponent>().each(
+        [&](entt::entity entity, const TagComponent& tag) {
+            if (tag.name == "__stress") previous.push_back(entity);
+        });
+    for (entt::entity entity : previous)
+        m_editScene->destroyEntity(Entity(entity, m_editScene.get()));
+
+    static const glm::vec4 palette[6] = {
+        { 0.95f, 0.45f, 0.40f, 1.f }, { 0.98f, 0.75f, 0.30f, 1.f },
+        { 0.45f, 0.85f, 0.50f, 1.f }, { 0.35f, 0.70f, 0.95f, 1.f },
+        { 0.70f, 0.55f, 0.95f, 1.f }, { 0.95f, 0.55f, 0.80f, 1.f },
+    };
+    int side = (int)std::ceil(std::sqrt((double)count));
+    const float spacing = 56.f;
+    const float off = side * spacing * 0.5f;
+
+    for (int i = 0; i < count; i++) {
+        Entity e = m_editScene->createEntity("__stress");
+        auto& t = e.getComponent<TransformComponent>();
+        t.position = { (i % side) * spacing - off,
+                       (i / side) * spacing - off, 0.f };
+        auto& sp = e.addComponent<SpriteComponent>();
+        sp.textureID = Renderer2D::getWhiteTextureID();
+        sp.size  = { 40.f, 40.f };
+        sp.color = palette[i % 6];
+        sp.layer = 1;
+    }
+    pushHistory(/*force=*/true);
+    m_status = std::to_string(count) +
+        " sprite üretildi — Profiler'a ve Culled sayacına bak, sonra zoom out yap";
+    LOG_INFO("Stres testi: " << count << " sprite. Kamerayı gezdirerek culling'i izleyin.");
+}
+
+void EditorApp::clearStressTest() {
+    if (!m_editScene || m_playing) return;
+    auto& reg = m_editScene->getRegistry();
+    std::vector<entt::entity> victims;
+    reg.view<TagComponent>().each([&](entt::entity e, const TagComponent& tag) {
+        if (tag.name == "__stress") victims.push_back(e);
+    });
+    for (auto e : victims)
+        m_editScene->destroyEntity(Entity(e, m_editScene.get()));
+    if (victims.empty()) {
+        m_status = "Temizlenecek stres sprite'ı yok.";
+        return;
+    }
+    pushHistory(/*force=*/true);
+    m_status = std::to_string(victims.size()) + " stres sprite'ı silindi";
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+//  v3 — Sürükle-bırak & tile boyama & Tiled içe aktarma
+// ════════════════════════════════════════════════════════════════════════════
+static std::string lowerExt(const std::string& path) {
+    size_t dot = path.find_last_of('.');
+    if (dot == std::string::npos) return "";
+    std::string ext = path.substr(dot);
+    std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
+    return ext;
+}
+static bool hasSuffix(const std::string& s, const char* suf) {
+    size_t n = std::strlen(suf);
+    return s.size() >= n && s.compare(s.size() - n, n, suf) == 0;
+}
+
+static std::string portableProjectPath(const std::string& path,
+                                       const std::string& projectRoot) {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    const fs::path absolute = fs::weakly_canonical(path, ec);
+    const fs::path root = fs::weakly_canonical(projectRoot, ec);
+    if (ec || absolute.empty() || root.empty()) return path;
+    if (absolute == root) return ".";
+    const fs::path relative = absolute.lexically_relative(root);
+    if (relative.empty() || relative.is_absolute() ||
+        relative.begin() == relative.end() || *relative.begin() == "..")
+        return path;
+    return relative.generic_string();
+}
+
+void EditorApp::handleViewportDrop(const std::string& path, const glm::vec2& world) {
+    if (!m_editScene) return;
+    std::string ext = lowerExt(path);
+
+    // ── Görsel → gerçek boyutunda sprite entity ─────────────────────────
+    if (ext == ".png" || ext == ".jpg" || ext == ".jpeg") {
+        unsigned int tex = AssetManager::loadTexture(path);
+        if (!tex) { m_status = "Doku yüklenemedi: " + path; return; }
+
+        namespace fs = std::filesystem;
+        Entity e = m_editScene->createEntity(fs::path(path).stem().string());
+        auto& t = e.getComponent<TransformComponent>();
+        t.position = { world.x, world.y, 0.f };
+        auto& sp = e.addComponent<SpriteComponent>();
+        sp.textureID   = tex;
+        sp.texturePath = portableProjectPath(path, m_projectRoot);
+        int w = 64, h = 64;
+        if (AssetManager::getTextureSize(tex, w, h))
+            sp.size = { (float)w, (float)h };
+        m_selected = e.getHandle();
+        pushHistory();
+        m_status = "Sprite eklendi: " + path;
+        return;
+    }
+
+    // ── Prefab → örnekle ve bırakılan noktaya taşı ──────────────────────
+    if (hasSuffix(path, ".prefab.json")) {
+        entt::entity h = SceneSerializer::instantiatePrefab(*m_editScene, path);
+        if (h != entt::null) {
+            if (auto* t = m_editScene->getRegistry().try_get<TransformComponent>(h))
+                t->position = { world.x, world.y, 0.f };
+            m_selected = h;
+            pushHistory();
+            m_status = "Prefab örneği: " + path;
+        } else m_status = "Prefab açılamadı: " + path;
+        return;
+    }
+
+    // ── Tiled haritası ──────────────────────────────────────────────────
+    if (ext == ".tmj") {
+        std::string err;
+        int n = TiledImporter::importTMJ(*m_editScene, path, &err);
+        if (n > 0) {
+            pushHistory();
+            m_status = std::to_string(n) + " katman aktarıldı" +
+                       (err.empty() ? "" : ("  (" + err + ")"));
+        } else m_status = "Tiled aktarılamadı: " + err;
+        return;
+    }
+
+    // ── Sahne dosyası → aç ──────────────────────────────────────────────
+    if (ext == ".json") { requestOpenScene(path); return; }
+
+    // ── Ses → AudioSource'lu entity ─────────────────────────────────────
+    if (ext == ".wav" || ext == ".mp3" || ext == ".ogg") {
+        namespace fs = std::filesystem;
+        Entity e = m_editScene->createEntity(fs::path(path).stem().string());
+        e.getComponent<TransformComponent>().position = { world.x, world.y, 0.f };
+        auto& a = e.addComponent<AudioSourceComponent>();
+        a.filePath = portableProjectPath(path, m_projectRoot);
+        a.playOnStart = true;
+        m_selected = e.getHandle();
+        pushHistory();
+        m_status = "AudioSource eklendi: " + path;
+        return;
+    }
+
+    m_status = "Bu dosya türü viewport'a bırakılamaz: " + ext;
+}
+
+void EditorApp::paintTiles(const glm::vec2& world, bool erase) {
+    auto& reg = m_editScene->getRegistry();
+    auto* t  = reg.try_get<TransformComponent>(m_selected);
+    auto* tm = reg.try_get<TilemapComponent>(m_selected);
+    if (!t || !tm) return;
+
+    const float cell = std::max(1.f, tm->cellSize);
+    int c = (int)std::floor((world.x - t->position.x) / cell);
+    int r = (int)std::floor((t->position.y - world.y) / cell);
+
+    int b = std::max(1, m_tiles.brush);
+    int off = b / 2;
+    for (int dr = 0; dr < b; dr++)
+        for (int dc = 0; dc < b; dc++)
+            tm->set(c + dc - off, r + dr - off, erase ? 0 : m_tiles.gid);
+}
+
+void EditorApp::drawImportTilemapPopup() {
+    if (m_openImportPopup) {
+        ImGui::OpenPopup("Tiled Haritası İçe Aktar");
+        m_openImportPopup = false;
+    }
+    ImVec2 cn = ImGui::GetMainViewport()->GetCenter();
+    ImGui::SetNextWindowPos(cn, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+
+    if (ImGui::BeginPopupModal("Tiled Haritası İçe Aktar", nullptr,
+                               ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::TextWrapped("Tiled'da 'Tile Layer Format: CSV' ve JSON (.tmj) "
+                           "olarak kaydedilmiş bir harita seçin. Tileset gömülü "
+                           "ya da .tsj olabilir.");
+        ImGui::SetNextItemWidth(360.f);
+        ImGui::InputText("##tmjpath", m_importBuf, sizeof(m_importBuf));
+        ImGui::Separator();
+
+        if (ImGui::Button("İçe Aktar", ImVec2(120, 0))) {
+            std::string err;
+            int n = TiledImporter::importTMJ(*m_editScene, m_importBuf, &err);
+            if (n > 0) {
+                pushHistory();
+                m_status = std::to_string(n) + " katman aktarıldı" +
+                           (err.empty() ? "" : ("  (" + err + ")"));
+                ImGui::CloseCurrentPopup();
+            } else {
+                m_status = "Tiled aktarılamadı: " + err;
+            }
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("İptal", ImVec2(90, 0)))
+            ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+    }
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+//  BAŞLIK ÇUBUĞU — tek satır
+//    sol:  logo · Dosya Düzen Görünüm Yardım · sahne çipi (▾ sahneler)
+//    orta: Oynat ▾ · Duraklat · Tek kare
+//    sağ:  geri al · yinele · Kaydet ▾
+//  Sahne araçları (seç/taşı/döndür/ölçekle, kenetleme, ekle) Sahne panelinin
+//  üstündedir; başlıkta yalnız bütün editörü ilgilendiren eylemler durur.
+// ════════════════════════════════════════════════════════════════════════════
+namespace {
+// Başlık çubuğu dar aralıkla çizilir; açılan listeler normal, ferah
+// aralıkla çizilsin diye liste süresince stil geri alınır.
+struct HeaderPopupStyle {
+    HeaderPopupStyle() {
+        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(8.f, 8.f));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(10.f, 10.f));
+    }
+    ~HeaderPopupStyle() { ImGui::PopStyleVar(2); }
+};
+} // namespace
+
+void EditorApp::drawToolbar() {
+    using EditorUI::Icon;
+    using EditorUI::ToolButton;
+    const auto& pal = EditorTheme::pal();
+    const ImVec2 BTN(30.f, 28.f);
+    const float kBarH = 46.f;
+    const bool edit = !m_playing;
+
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.f, 0.f, 0.f, 0.f));
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4.f, 0.f));
+    ImGui::BeginChild("##Header", ImVec2(0.f, kBarH), ImGuiChildFlags_None,
+                      ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const ImVec2 wp = ImGui::GetWindowPos();
+    const float y = (kBarH - BTN.y) * 0.5f;
+
+    // ── Logo: aksan renginde yuvarlak kare, içinde ikinci renkte elmas ───
+    {
+        const ImVec2 mn(wp.x + 14.f, wp.y + (kBarH - 26.f) * 0.5f);
+        const ImVec2 mx(mn.x + 26.f, mn.y + 26.f);
+        dl->AddRectFilled(mn, mx, EditorTheme::U32(pal.accent), 8.f);
+        const ImVec2 c((mn.x + mx.x) * 0.5f, (mn.y + mx.y) * 0.5f);
+        dl->AddQuadFilled(ImVec2(c.x, c.y - 7.f), ImVec2(c.x + 7.f, c.y),
+                          ImVec2(c.x, c.y + 7.f), ImVec2(c.x - 7.f, c.y),
+                          EditorTheme::U32(EditorTheme::onAccent()));
+        dl->AddCircleFilled(ImVec2(mx.x - 1.f, mn.y + 1.f), 4.f, EditorTheme::U32(pal.accent2));
+    }
+    ImGui::SetCursorPos(ImVec2(50.f, y));
+
+    // ── Menüler: tıkla aç; biri açıkken diğerlerinin üstüne gelmek geçer ──
+    struct HeaderMenu { const char* label; const char* button; const char* popup; };
+    static const HeaderMenu menus[] = {
+        { "Dosya",   "##hb_file", "##hm_file" },
+        { "Düzen",   "##hb_edit", "##hm_edit" },
+        { "Görünüm", "##hb_view", "##hm_view" },
+        { "Yardım",  "##hb_help", "##hm_help" },
+    };
+    bool anyMenuOpen = false;
+    for (const HeaderMenu& m : menus) anyMenuOpen |= ImGui::IsPopupOpen(m.popup);
+
+    auto sceneListItems = [this] {
+        const std::string current = relativeToProject(m_scenePath);
+        if (m_sceneList.empty()) ImGui::TextDisabled("Projede sahne dosyası yok.");
+        for (const std::string& rel : m_sceneList) {
+            const bool isCurrent = rel == current;
+            if (ImGui::MenuItem(rel.c_str(), rel == m_startScene ? "başlangıç" : nullptr,
+                                isCurrent, !m_playing) && !isCurrent)
+                requestOpenScene((std::filesystem::path(m_projectRoot) / rel).string());
+        }
+    };
+
+    auto menuBody = [&](int index) {
+        const bool hasSel = edit && m_selected != entt::null;
+        switch (index) {
+        case 0:   // Dosya
+            if (ImGui::MenuItem("Yeni sahne...", "Ctrl/⌘+N", false, edit)) requestNewScene();
+            if (ImGui::BeginMenu("Sahne aç", edit)) {
+                if (ImGui::IsWindowAppearing()) refreshSceneList();
+                sceneListItems();
+                ImGui::EndMenu();
+            }
+            ImGui::Separator();
+            if (ImGui::MenuItem("Kaydet", "Ctrl/⌘+S", false, edit)) saveScene();
+            if (ImGui::MenuItem("Farklı kaydet...", nullptr, false, edit)) m_openSaveAsPopup = true;
+            ImGui::Separator();
+            if (ImGui::MenuItem("Proje klasörü aç...", nullptr, false, edit)) {
+                m_focusProjectPanel = true;
+                m_assets.chooseProjectRoot();
+            }
+            if (ImGui::MenuItem("Projeye dosya ekle...", nullptr, false, edit)) {
+                m_focusProjectPanel = true;
+                m_assets.chooseFileToImport();
+            }
+            if (ImGui::MenuItem("Tiled haritası içe aktar...", nullptr, false, edit))
+                m_openImportPopup = true;
+            ImGui::Separator();
+            if (ImGui::MenuItem("Oyunu dışa aktar...", nullptr, false, edit))
+                m_openExportPopup = true;
+            ImGui::Separator();
+            if (ImGui::MenuItem("Çık")) requestQuit();
+            break;
+        case 1:   // Düzen
+            if (ImGui::MenuItem("Geri al", "Ctrl/⌘+Z", false, edit && m_history.canUndo())) doUndo();
+            if (ImGui::MenuItem("Yinele", "Ctrl/⌘+Y", false, edit && m_history.canRedo())) doRedo();
+            ImGui::Separator();
+            if (ImGui::BeginMenu("Nesne ekle", edit)) {
+                EntityTemplates::Kind kind{};
+                if (EntityTemplates::drawMenu(kind)) spawnTemplate(kind, m_camPos);
+                ImGui::EndMenu();
+            }
+            if (ImGui::MenuItem("Çoğalt", "Ctrl/⌘+D", false, hasSel)) duplicateSelected();
+            if (ImGui::MenuItem("Sil", "Del", false, hasSel)) deleteSelected();
+            if (ImGui::MenuItem("Seçiliye odaklan", "F", false, hasSel)) focusSelected();
+            if (ImGui::MenuItem("Prefab olarak kaydet", nullptr, false, hasSel))
+                savePrefabOfSelected();
+            ImGui::Separator();
+            ImGui::MenuItem("Izgaraya kenetle", nullptr, &m_snap, edit);
+            break;
+        case 2: { // Görünüm
+            ImGui::SeparatorText("Paneller");
+            bool changed = false;
+            changed |= ImGui::MenuItem("Oyun", nullptr, &m_showGameView);
+            changed |= ImGui::MenuItem("Kod Editörü", nullptr, &m_showCode);
+            changed |= ImGui::MenuItem("Konsol", nullptr, &m_showConsole);
+            changed |= ImGui::MenuItem("Profiler", nullptr, &m_showProfiler);
+            changed |= ImGui::MenuItem("Tile Paleti", nullptr, &m_showTiles);
+            if (changed) m_prefsDirty = true;
+            ImGui::Separator();
+            drawThemeMenu();
+            if (ImGui::MenuItem("Yerleşimi sıfırla")) m_resetLayout = true;
+            break;
+        }
+        case 3:   // Yardım
+            if (ImGui::MenuItem("Hızlı komut...", "Ctrl/⌘+K")) m_openCommandPalette = true;
+            if (ImGui::MenuItem("Kısayollar ve hakkında")) m_openAboutPopup = true;
+            break;
+        default: break;
+        }
+    };
+
+    for (int i = 0; i < 4; ++i) {
+        if (i) ImGui::SameLine(0.f, 2.f);
+        const ImVec2 sz(ImGui::CalcTextSize(menus[i].label).x + 20.f, BTN.y);
+        const ImVec2 pos = ImGui::GetCursorScreenPos();
+        ImGui::InvisibleButton(menus[i].button, sz);
+        const bool clicked = ImGui::IsItemClicked(ImGuiMouseButton_Left);
+        const bool hovered = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenBlockedByPopup);
+        const bool open = ImGui::IsPopupOpen(menus[i].popup);
+        const bool requested = m_openHeaderMenu == i && ImGui::GetFrameCount() > 5;
+        if (requested) m_openHeaderMenu = -1;
+        if (!open && (clicked || requested || (hovered && anyMenuOpen)))
+            ImGui::OpenPopup(menus[i].popup);
+
+        const bool lit = ImGui::IsPopupOpen(menus[i].popup);
+        if (lit || hovered)
+            dl->AddRectFilled(pos, ImVec2(pos.x + sz.x, pos.y + sz.y),
+                              EditorTheme::U32(lit ? pal.bg2 : pal.bg1), 7.f);
+        const ImVec2 ts = ImGui::CalcTextSize(menus[i].label);
+        dl->AddText(ImVec2(pos.x + (sz.x - ts.x) * 0.5f, pos.y + (sz.y - ts.y) * 0.5f),
+                    EditorTheme::U32(lit || hovered ? pal.text
+                                                    : EditorTheme::mix(pal.text, pal.textDim, 0.3f)),
+                    menus[i].label);
+
+        ImGui::SetNextWindowPos(ImVec2(pos.x, pos.y + sz.y + 6.f));
+        if (HeaderPopupStyle popupStyle; ImGui::BeginPopup(menus[i].popup)) {
+            menuBody(i);
+            ImGui::EndPopup();
+        }
+    }
+
+    // ── Sahne çipi: açık sahnenin adı; tıklayınca sahne listesi ──────────
+    EditorUI::VSep(18.f);
+    {
+        std::string label = std::filesystem::path(m_scenePath).stem().string();
+        if (label.empty()) label = "Adsız";
+        if (label.size() > 24) label = label.substr(0, 23) + "…";
+        const ImVec2 ts = ImGui::CalcTextSize(label.c_str());
+        const ImVec2 sz(std::clamp(ts.x + 66.f, 130.f, 280.f), BTN.y);
+        const ImVec2 pos = ImGui::GetCursorScreenPos();
+        ImGui::InvisibleButton("##scene_chip", sz);
+        const bool hovered = ImGui::IsItemHovered();
+        const bool open = ImGui::IsPopupOpen("##scene_list");
+        if ((ImGui::IsItemClicked(ImGuiMouseButton_Left) || m_openSceneList) && !open) {
+            m_sceneListDirty = true;              // liste her açılışta tazelenir
+            ImGui::OpenPopup("##scene_list");
+        }
+        m_openSceneList = false;                  // Ctrl/⌘+O isteği tüketildi
+        const ImVec2 mx(pos.x + sz.x, pos.y + sz.y);
+        dl->AddRectFilled(pos, mx, EditorTheme::U32(open ? pal.bg2 : (hovered ? pal.bg2 : pal.bg1)), 8.f);
+        const float cy = pos.y + sz.y * 0.5f;
+        EditorUI::DrawIcon(dl, Icon::Scene, ImVec2(pos.x + 17.f, cy), 6.f,
+                           EditorTheme::U32(pal.accent), 1.6f);
+        dl->AddText(ImVec2(pos.x + 32.f, cy - ts.y * 0.5f), EditorTheme::U32(pal.text), label.c_str());
+        if (m_dirty)   // kaydedilmemiş değişiklik: adın yanında ikinci renkte nokta
+            dl->AddCircleFilled(ImVec2(pos.x + 32.f + ts.x + 9.f, cy), 3.5f,
+                                EditorTheme::U32(pal.accent2));
+        EditorUI::DrawChevron(dl, ImVec2(mx.x - 14.f, cy + 0.5f), 3.6f,
+                              EditorTheme::U32(pal.textDim));
+        if (hovered && !open && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+            ImGui::SetTooltip("Sahne: %s%s\nTıkla: projedeki sahneler",
+                              relativeToProject(m_scenePath).c_str(),
+                              m_dirty ? "\nKaydedilmemiş değişiklik var." : "");
+
+        ImGui::SetNextWindowPos(ImVec2(pos.x, mx.y + 6.f));
+        if (HeaderPopupStyle popupStyle; ImGui::BeginPopup("##scene_list")) {
+            if (m_sceneListDirty) refreshSceneList();
+            ImGui::SeparatorText("Projedeki sahneler");
+            sceneListItems();
+            ImGui::Separator();
+            if (ImGui::MenuItem("Yeni sahne...", "Ctrl/⌘+N", false, edit)) requestNewScene();
+            if (ImGui::MenuItem("Farklı kaydet...", nullptr, false, edit)) m_openSaveAsPopup = true;
+            const std::string current = relativeToProject(m_scenePath);
+            const bool onDisk = std::filesystem::exists(m_scenePath);
+            if (ImGui::MenuItem("Başlangıç sahnesi yap", nullptr, current == m_startScene,
+                                edit && onDisk && current != m_startScene)) {
+                if (ProjectSettings::setStartScene(m_scenePath, m_projectRoot)) {
+                    m_startScene = current;
+                    m_status = "Başlangıç sahnesi: " + current;
+                } else {
+                    m_status = "project.json yazılamadı";
+                }
+            }
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("Oyun bu sahneyle açılır (dışa aktarılan oyun dahil).");
+            if (ImGui::MenuItem("Sahne ayarları", nullptr, false, edit)) showSceneSettings();
+            ImGui::EndPopup();
+        }
+    }
+    ImGui::SameLine();
+    const float afterLeftX = ImGui::GetCursorPosX();
+
+    // ── ORTA: oynatma grubu (hafif zeminli tek kontrol) ──────────────────
+    {
+        const ImVec2 PLAY(m_playing ? 100.f : 92.f, BTN.y);
+        const float arrowW = 16.f;
+        const float groupW = PLAY.x + 1.f + arrowW + 4.f + BTN.x + 4.f + BTN.x;
+        const float cx = std::max((ImGui::GetWindowWidth() - groupW) * 0.5f, afterLeftX + 24.f);
+        dl->AddRectFilled(ImVec2(wp.x + cx - 4.f, wp.y + y - 4.f),
+                          ImVec2(wp.x + cx + groupW + 4.f, wp.y + y + BTN.y + 4.f),
+                          EditorTheme::U32(pal.bg1), 11.f);
+
+        ImGui::SetCursorPos(ImVec2(cx, y));
+        const ImU32 GREEN = IM_COL32(52, 178, 98, 255);
+        const ImU32 RED   = IM_COL32(222, 72, 64, 255);
+        const ImU32 AMBER = IM_COL32(236, 172, 52, 255);
+        if (EditorUI::FilledButton("tb_play", m_playing ? Icon::Stop : Icon::Play,
+                                   m_playing ? "Durdur" : "Oynat", m_playing ? RED : GREEN, PLAY,
+                                   m_playing ? "Durdur ve editöre dön  (F5)" : "Oynat  (F5)")) {
+            if (m_playing) stopPlay(); else startPlay();
+        }
+        ImGui::SameLine(0.f, 1.f);
+        EditorUI::DropdownArrow("tb_play_more", "##play_opts", wp.x + cx,
+                                ImVec2(arrowW, BTN.y), true, "Oynatma ayarları");
+        if (HeaderPopupStyle popupStyle; ImGui::BeginPopup("##play_opts")) {
+            ImGui::MenuItem("Oynarken müzik çal", nullptr, &m_playMusic);
+            if (ImGui::MenuItem("Sahne ayarları", nullptr, false, edit)) showSceneSettings();
+            ImGui::TextDisabled("Yerçekimi ve müzik sahnenin ayarlarıdır;\n"
+                                "dışa aktarılan oyunda da aynen geçerlidir.");
+            ImGui::EndPopup();
+        }
+        ImGui::SameLine();
+        if (ToolButton("tb_pause", Icon::Pause, m_paused, m_playing,
+                       m_playing ? "Duraklat  (F6)\nSimülasyon donar, çizim sürer."
+                                 : "Duraklat  (F6)\nÖnce Oynat'a basın.",
+                       BTN, AMBER)) {
+            m_paused = !m_paused;
+            if (!m_paused) m_stepOnce = false;
+        }
+        ImGui::SameLine();
+        if (ToolButton("tb_step", Icon::Step, false, m_playing && m_paused,
+                       (m_playing && m_paused) ? "Tek kare ilerlet  (F7)"
+                                               : "Tek kare ilerlet  (F7)\nÖnce oyunu duraklatın.",
+                       BTN))
+            m_stepOnce = true;
+    }
+
+    // ── SAĞ: geçmiş + kaydet ─────────────────────────────────────────────
+    {
+        const ImVec2 SAVE(96.f, BTN.y);
+        const float groupW = BTN.x * 2.f + 4.f + 17.f + SAVE.x + 1.f + 16.f;
+        ImGui::SameLine();
+        ImGui::SetCursorPos(ImVec2(std::max(ImGui::GetCursorPosX() + 24.f,
+                                            ImGui::GetWindowWidth() - groupW - 14.f), y));
+
+        if (ToolButton("tb_undo", Icon::Undo, false,
+                       edit && m_history.canUndo(), "Geri al  (Ctrl/⌘+Z)", BTN))
+            doUndo();
+        ImGui::SameLine();
+        if (ToolButton("tb_redo", Icon::Redo, false,
+                       edit && m_history.canRedo(), "Yinele  (Ctrl/⌘+Y)", BTN))
+            doRedo();
+
+        EditorUI::VSep(18.f);
+
+        // Kaydedilmemiş değişiklik varken düğme aksan rengiyle dolar.
+        const float saveX = ImGui::GetCursorScreenPos().x;
+        if (EditorUI::FilledButton("tb_save", Icon::Save, "Kaydet",
+                                   EditorTheme::U32(m_dirty ? pal.accent : pal.bg1), SAVE,
+                                   m_dirty ? "Kaydet  (Ctrl/⌘+S)\nKaydedilmemiş değişiklik var."
+                                           : "Kaydet  (Ctrl/⌘+S)",
+                                   edit))
+            saveScene();
+        ImGui::SameLine(0.f, 1.f);
+        EditorUI::DropdownArrow("tb_save_more", "##save_opts", saveX,
+                                ImVec2(16.f, BTN.y), edit, "Diğer kayıt seçenekleri");
+        if (HeaderPopupStyle popupStyle; ImGui::BeginPopup("##save_opts")) {
+            if (ImGui::MenuItem("Kaydet", "Ctrl/⌘+S")) saveScene();
+            if (ImGui::MenuItem("Farklı kaydet...")) m_openSaveAsPopup = true;
+            if (ImGui::MenuItem("Seçiliyi prefab olarak kaydet", nullptr, false,
+                                m_selected != entt::null))
+                savePrefabOfSelected();
+            ImGui::Separator();
+            if (ImGui::MenuItem("Oyunu dışa aktar...")) m_openExportPopup = true;
+            ImGui::EndPopup();
+        }
+    }
+
+    ImGui::EndChild();
+    ImGui::PopStyleVar();
+    ImGui::PopStyleColor();
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+//  DURUM ÇUBUĞU: sol=mod rozeti + durum mesajı, sağ=canlı metrikler
+// ════════════════════════════════════════════════════════════════════════════
+void EditorApp::drawStatusBar() {
+    const auto& pal = EditorTheme::pal();
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.f, 0.f, 0.f, 0.f));
+    ImGui::BeginChild("##StatusBar", ImVec2(0.f, 0.f), false,
+                      ImGuiWindowFlags_NoScrollbar);
+
+    ImGui::SetCursorPos(ImVec2(14.f, (ImGui::GetWindowHeight() -
+                                     ImGui::GetTextLineHeight() - 6.f) * 0.5f));
+
+    // mod rozeti
+    if (m_playing) {
+        if (m_paused)
+            EditorUI::Badge("DURAKLATILDI", IM_COL32(236, 172, 52, 255),
+                            IM_COL32(20, 20, 20, 255));
+        else
+            EditorUI::Badge("OYNANIYOR", IM_COL32(222, 72, 64, 255),
+                            IM_COL32_WHITE, /*pulsing*/ true);
+    } else {
+        EditorUI::Badge("DÜZENLEME", EditorTheme::U32(EditorTheme::alpha(pal.accent, 0.16f)),
+                        EditorTheme::U32(pal.accent));
+    }
+
+    ImGui::SameLine(0.f, 10.f);
+    ImGui::AlignTextToFramePadding();
+    ImGui::PushStyleColor(ImGuiCol_Text, EditorTheme::mix(pal.text, pal.textDim, 0.3f));
+    ImGui::TextUnformatted(m_status.c_str());
+    ImGui::PopStyleColor();
+
+    // sağ blok: sade metrikler. FPS tıklanabilir → Profiler (ayrıntılı
+    // kare süresi, draw call, culling ve sahne CPU grafikleri orada).
+    {
+        auto st = Renderer2D::getStats();
+        Scene* sc = m_playing ? SceneManager::getCurrent() : m_editScene.get();
+        int ents = sc ? (int)sc->getRegistry().view<TagComponent>().size() : 0;
+
+        char fps[32];
+        std::snprintf(fps, sizeof(fps), "%.0f FPS", getFPS());
+        char right[128];
+        std::snprintf(right, sizeof(right), "%u çizim   ·   %d nesne   ·   %%%d",
+                      st.drawCalls, ents, (int)(m_zoom * 100.f));
+
+        const float gap = 18.f;
+        const float fpsW = ImGui::CalcTextSize(fps).x + 12.f;
+        const float w = fpsW + gap + ImGui::CalcTextSize(right).x;
+        ImGui::SameLine(std::max(ImGui::GetCursorPosX() + 20.f,
+                                 ImGui::GetWindowWidth() - w - 14.f));
+        ImGui::PushStyleColor(ImGuiCol_Text, pal.textDim);
+        ImGui::PushStyleVar(ImGuiStyleVar_SelectableTextAlign, ImVec2(0.5f, 0.5f));
+        if (ImGui::Selectable(fps, m_showProfiler, 0,
+                              ImVec2(fpsW, ImGui::GetTextLineHeight()))) {
+            m_showProfiler = !m_showProfiler;
+            m_focusProfilerPanel = m_showProfiler;
+        }
+        ImGui::PopStyleVar();
+        ImGui::PopStyleColor();
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("Profiler'ı aç/kapat\n%s",
+                              getConfig().vsync ? "VSync açık: FPS ekran hızına kilitli."
+                                                : "VSync kapalı: ham FPS ölçülüyor.");
+        ImGui::SameLine(0.f, gap);
+        ImGui::TextDisabled("%s", right);
+    }
+
+    ImGui::EndChild();
+    ImGui::PopStyleColor();
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+//  v3.5 — OYUN ÖNİZLEME: primary kameranın CANLI görüntüsü (Unity 'Game')
+//  Panel neyse oyuncunun çözünürlüğü odur — kamerayı editörde kaydır,
+//  oyuncunun tam olarak ne göreceğini yan panelde izle.
+// ════════════════════════════════════════════════════════════════════════════
+void EditorApp::drawGameView() {
+    if (!m_showGameView) {
+        m_gameViewVisible = false;
+        return;
+    }
+    m_gameViewVisible = ImGui::Begin(kGameViewWindow, &m_showGameView);
+    if (!m_gameViewVisible) { ImGui::End(); return; }
+
+    if (m_playing) {
+        ImGui::TextDisabled("Oynarken oyun Sahne sekmesinde görünür.");
+        ImGui::End();
+        return;
+    }
+    if (!m_editScene || m_editScene->getPrimaryCamera() == entt::null) {
+        ImGui::TextWrapped("Sahnede ana kamera yok.");
+        ImGui::TextDisabled("Sahnede + Ekle > Kamera ile ekleyin;\n"
+                            "Inspector'da 'Ana kamera' işaretli olsun.");
+        ImGui::End();
+        return;
+    }
+
+    ImVec2 avail = ImGui::GetContentRegionAvail();
+    avail.x = std::max(avail.x, 8.f);
+    avail.y = std::max(avail.y, 8.f);
+    m_gameViewSize = { avail.x, avail.y };   // GL fazı gelecek frame bu boyuta çizer
+
+    ImGui::Image((ImTextureID)m_gameFbo.getImGuiTextureID(),
+                 avail, ImVec2(0, 1), ImVec2(1, 0));
+
+    // köşe: çözünürlük etiketi
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    char res[48];
+    std::snprintf(res, sizeof(res), "%dx%d", (int)avail.x, (int)avail.y);
+    ImVec2 p(ImGui::GetItemRectMin().x + 8.f, ImGui::GetItemRectMax().y - 24.f);
+    dl->AddRectFilled(p, ImVec2(p.x + ImGui::CalcTextSize(res).x + 12.f, p.y + 18.f),
+                      IM_COL32(0, 0, 0, 140), 4.f);
+    dl->AddText(ImVec2(p.x + 6.f, p.y + 2.f), IM_COL32(230, 230, 230, 220), res);
+
+    ImGui::End();
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+//  v3.5 — DIŞA AKTARMA diyaloğu
+// ════════════════════════════════════════════════════════════════════════════
+void EditorApp::drawExportPopup() {
+    if (m_openExportPopup) {
+        ImGui::OpenPopup("Oyunu Dışa Aktar");
+        const std::string defaultScene = m_startScene.empty()
+            ? relativeToProject(m_scenePath) : m_startScene;
+        std::strncpy(m_expScene, defaultScene.c_str(), sizeof(m_expScene) - 1);
+        m_expScene[sizeof(m_expScene) - 1] = 0;
+        m_openExportPopup = false;
+    }
+    ImVec2 cn = ImGui::GetMainViewport()->GetCenter();
+    ImGui::SetNextWindowPos(cn, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+
+    static std::string lastErr;
+    if (!ImGui::BeginPopupModal("Oyunu Dışa Aktar", nullptr,
+                                ImGuiWindowFlags_AlwaysAutoResize))
+        return;
+
+    ImGui::TextWrapped("Dağıtılabilir bir oyun paketi üretir: motorun "
+                       "runtime'ı + tüm varlıklar + başlangıç ayarları. "
+                       "Klasörü zip'leyip paylaşın — oynayan kişi uygulamaya "
+                       "çift tıklar, editör açılmaz.");
+    ImGui::Separator();
+
+    float w = 320.f;
+    ImGui::SetNextItemWidth(w);
+    ImGui::InputText("Hedef klasör", m_expDir, sizeof(m_expDir));
+    ImGui::SetNextItemWidth(w);
+    ImGui::InputText("Uygulama adı", m_expName, sizeof(m_expName));
+    ImGui::SetNextItemWidth(w);
+    ImGui::InputText("Pencere başlığı", m_expTitle, sizeof(m_expTitle));
+    ImGui::SetNextItemWidth(w);
+    ImGui::InputText("Başlangıç sahnesi", m_expScene, sizeof(m_expScene));
+
+    ImGui::SetNextItemWidth(150.f);
+    ImGui::DragInt("##expw", &m_expW, 4, 320, 7680, "Genişlik %d");
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(150.f);
+    ImGui::DragInt("##exph", &m_expH, 4, 200, 4320, "Yükseklik %d");
+
+    ImGui::Checkbox("Tam ekran", &m_expFull);
+    ImGui::SameLine(0.f, 24.f);
+
+    if (!lastErr.empty()) {
+        ImGui::Separator();
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.95f, 0.45f, 0.4f, 1.f));
+        ImGui::TextWrapped("HATA: %s", lastErr.c_str());
+        ImGui::PopStyleColor();
+    }
+    ImGui::Separator();
+
+    if (ImGui::Button("Dışa Aktar", ImVec2(140, 0))) {
+        ExportOptions o;
+        o.projectRoot = m_projectRoot;
+        o.outDir  = m_expDir;
+        o.exeName = m_expName[0] ? m_expName : "Oyun";
+        o.scene   = m_expScene;
+        o.title   = m_expTitle;
+        o.width = m_expW; o.height = m_expH;
+        o.fullscreen = m_expFull;
+
+        std::string sum, err;
+        if (GameExporter::run(o, sum, err)) {
+            lastErr.clear();
+            m_status = "Dışa aktarıldı: " + sum;
+            ImGui::CloseCurrentPopup();
+        } else {
+            lastErr = err;
+        }
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("İptal", ImVec2(90, 0))) {
+        lastErr.clear();
+        ImGui::CloseCurrentPopup();
+    }
+    ImGui::EndPopup();
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+//  HIZLI KOMUT — modern uygulamalardaki Ctrl/⌘+K iş akışı
+//  Menülerde yol aramadan tüm önemli eylemler yazılarak bulunabilir.
+// ════════════════════════════════════════════════════════════════════════════
+void EditorApp::drawCommandPalette() {
+    using EditorUI::Icon;
+    enum CommandId {
+        FocusProject, OpenProject, NewFolder, ImportFile,
+        NewSceneCmd, SaveSceneAs, SceneSettingsCmd, SetStartScene,
+        SaveScene, PlayStop, Undo, Redo, ExportGame,
+        ShowConsole, ShowProfiler, ResetLayout,
+    };
+    struct Command {
+        CommandId id;
+        const char* title;
+        const char* keywords;
+        const char* shortcut;
+        Icon icon;
+        bool editOnly;
+    };
+    static const Command commands[] = {
+        { FocusProject, "Proje dosyalarını göster", "asset browser klasor panel", "Ctrl/⌘+P", Icon::Folder, false },
+        { OpenProject,  "Başka proje klasörü aç...", "project root klasor sec", "", Icon::Folder, true },
+        { NewFolder,    "Projede yeni klasör oluştur", "folder dizin yeni", "", Icon::Plus, true },
+        { ImportFile,   "Projeye dosya ekle...", "import copy asset ekle", "", Icon::Import, true },
+        { SaveScene,    "Sahneyi kaydet", "save scene", "Ctrl/⌘+S", Icon::Save, true },
+        { SaveSceneAs,  "Sahneyi farklı kaydet...", "save as scene yeni ad", "", Icon::Save, true },
+        { NewSceneCmd,  "Yeni sahne...", "new scene sahne olustur sablon", "Ctrl/⌘+N", Icon::Plus, true },
+        { SceneSettingsCmd, "Sahne ayarları (yerçekimi, müzik)", "scene settings gravity music", "", Icon::Scene, true },
+        { SetStartScene, "Bu sahneyi başlangıç sahnesi yap", "start scene baslangic ilk", "", Icon::Play, true },
+        { PlayStop,     "Oyunu oynat / durdur", "play run stop", "F5", Icon::Play, false },
+        { Undo,         "Geri al", "undo", "Ctrl/⌘+Z", Icon::Undo, true },
+        { Redo,         "Yinele", "redo", "Ctrl/⌘+Y", Icon::Redo, true },
+        { ExportGame,   "Oyunu dışa aktar...", "export build paket", "", Icon::Export, true },
+        { ShowConsole,  "Konsolu göster", "log console", "", Icon::Terminal, false },
+        { ShowProfiler, "Performans / Profiler'ı göster", "fps frame draw call stres test", "", Icon::Chart, false },
+        { ResetLayout,  "Yerleşimi sıfırla", "layout dock reset panel", "", Icon::Refresh, false },
+    };
+
+    if (m_openCommandPalette) {
+        m_commandFilter[0] = '\0';
+        m_commandSelection = 0;
+        ImGui::OpenPopup("Hızlı Komut");
+        m_openCommandPalette = false;
+    }
+
+    ImGuiViewport* viewport = ImGui::GetMainViewport();
+    const float popupWidth = std::min(580.f, viewport->WorkSize.x - 32.f);
+    const float popupHeight = std::min(430.f, viewport->WorkSize.y - 32.f);
+    ImGui::SetNextWindowPos(viewport->GetCenter(), ImGuiCond_Appearing,
+                            ImVec2(0.5f, 0.38f));
+    ImGui::SetNextWindowSize(ImVec2(popupWidth, popupHeight),
+                             ImGuiCond_Appearing);
+    if (!ImGui::BeginPopupModal("Hızlı Komut", nullptr,
+            ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings))
+        return;
+
+    if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
+    ImGui::SetNextItemWidth(-1.f);
+    const bool changed = ImGui::InputTextWithHint(
+        "##command_search", "Bir komut ara... (örn. FPS, proje, kaydet)",
+        m_commandFilter, sizeof(m_commandFilter));
+    if (changed) m_commandSelection = 0;
+
+    auto folded = [](const char* value) {
+        std::string result = value ? value : "";
+        std::transform(result.begin(), result.end(), result.begin(),
+            [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        return result;
+    };
+    const std::string needle = folded(m_commandFilter);
+    std::vector<int> matches;
+    for (int i = 0; i < static_cast<int>(std::size(commands)); ++i) {
+        const std::string haystack = folded(commands[i].title) + " " +
+                                     folded(commands[i].keywords);
+        if (needle.empty() || haystack.find(needle) != std::string::npos)
+            matches.push_back(i);
+    }
+
+    if (!matches.empty()) {
+        if (ImGui::IsKeyPressed(ImGuiKey_DownArrow, false))
+            m_commandSelection = std::min(m_commandSelection + 1,
+                                           static_cast<int>(matches.size()) - 1);
+        if (ImGui::IsKeyPressed(ImGuiKey_UpArrow, false))
+            m_commandSelection = std::max(m_commandSelection - 1, 0);
+    } else {
+        m_commandSelection = 0;
+    }
+
+    ImGui::Spacing();
+    ImGui::BeginChild("##command_results", ImVec2(0.f, -34.f), false);
+    int execute = -1;
+    for (int row = 0; row < static_cast<int>(matches.size()); ++row) {
+        const int index = matches[row];
+        const Command& command = commands[index];
+        const bool enabled = !command.editOnly || !m_playing;
+        ImGui::PushID(index);
+        if (!enabled) ImGui::BeginDisabled();
+        if (EditorUI::RowSelectable("##command", command.title,
+                                    row == m_commandSelection, &command.icon))
+            execute = index;
+        if (ImGui::IsItemHovered()) m_commandSelection = row;
+        EditorUI::RowTrailingText(command.shortcut);
+        if (!enabled) ImGui::EndDisabled();
+        ImGui::PopID();
+    }
+    if (matches.empty()) {
+        ImGui::Spacing();
+        ImGui::TextDisabled("Eşleşen komut yok.");
+    }
+    ImGui::EndChild();
+
+    if (!matches.empty() && ImGui::IsKeyPressed(ImGuiKey_Enter, false)) {
+        const int index = matches[static_cast<std::size_t>(m_commandSelection)];
+        if (!commands[index].editOnly || !m_playing) execute = index;
+    }
+    ImGui::TextDisabled("↑↓ seç  •  Enter çalıştır  •  Esc kapat");
+
+    if (execute >= 0) ImGui::CloseCurrentPopup();
+    ImGui::EndPopup();
+
+    if (execute < 0) return;
+    switch (commands[execute].id) {
+        case FocusProject:
+            m_focusProjectPanel = true;
+            break;
+        case OpenProject:
+            m_focusProjectPanel = true;
+            m_assets.chooseProjectRoot();
+            break;
+        case NewFolder:
+            m_focusProjectPanel = true;
+            m_assets.beginCreateFolder();
+            break;
+        case ImportFile:
+            m_focusProjectPanel = true;
+            m_assets.chooseFileToImport();
+            break;
+        case SaveScene:
+            saveScene();
+            break;
+        case SaveSceneAs:
+            m_openSaveAsPopup = true;
+            break;
+        case NewSceneCmd:
+            requestNewScene();
+            break;
+        case SceneSettingsCmd:
+            showSceneSettings();
+            break;
+        case SetStartScene:
+            if (ProjectSettings::setStartScene(m_scenePath, m_projectRoot)) {
+                m_startScene = relativeToProject(m_scenePath);
+                m_status = "Başlangıç sahnesi: " + m_startScene;
+            }
+            break;
+        case PlayStop:
+            if (m_playing) stopPlay(); else startPlay();
+            break;
+        case Undo:
+            doUndo();
+            break;
+        case Redo:
+            doRedo();
+            break;
+        case ExportGame:
+            m_openExportPopup = true;
+            break;
+        case ShowConsole:
+            m_showConsole = true;
+            ImGui::SetWindowFocus("Konsol");
+            break;
+        case ShowProfiler:
+            m_showProfiler = true;
+            m_focusProfilerPanel = true;
+            break;
+        case ResetLayout:
+            m_resetLayout = true;
+            break;
+    }
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+//  v3.5 — Hakkında / Kısayollar
+// ════════════════════════════════════════════════════════════════════════════
+void EditorApp::drawAboutPopup() {
+    if (m_openAboutPopup) {
+        ImGui::OpenPopup("Hakkında");
+        m_openAboutPopup = false;
+    }
+    ImVec2 cn = ImGui::GetMainViewport()->GetCenter();
+    ImGui::SetNextWindowPos(cn, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+
+    if (!ImGui::BeginPopupModal("Hakkında", nullptr,
+                                ImGuiWindowFlags_AlwaysAutoResize))
+        return;
+
+    ImGui::Text("MyEngine 2D — v3.10");
+    if (GraphicsDevice* device = m_window.getDevice()) {
+        ImGui::TextDisabled("SDL2 · %s · %s · EnTT · Box2D v3 · Dear ImGui",
+                            RHI::backendName(device->backend()),
+                            device->deviceName());
+    } else {
+        ImGui::TextDisabled("SDL2 · EnTT · Box2D v3 · Dear ImGui");
+    }
+    ImGui::Separator();
+
+    if (ImGui::BeginTable("##keys", 2,
+            ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_RowBg)) {
+        auto row = [](const char* k, const char* v) {
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn(); ImGui::TextUnformatted(k);
+            ImGui::TableNextColumn(); ImGui::TextDisabled("%s", v);
+        };
+        row("F5",            "Oynat / Durdur");
+        row("F6 / F7",       "Duraklat / Tek kare ilerle");
+        row("Q / W / E / R", "Seç / Taşı / Döndür / Ölçekle");
+        row("Ctrl+Z / Y",    "Geri al / Yinele");
+        row("Ctrl+D · Del",  "Çoğalt · Sil");
+        row("F",             "Seçiliye odaklan");
+        row("Ctrl/⌘+S",      "Kaydet");
+        row("Ctrl/⌘+N",      "Yeni sahne");
+        row("Ctrl/⌘+O",      "Sahne listesi (sahne aç)");
+        row("Sağ tık (sahne)", "Buraya nesne ekle / nesne eylemleri");
+        row("Ctrl/⌘+K",      "Hızlı komut araması");
+        row("Ctrl/⌘+P",      "Proje dosyalarını göster");
+        row("Ctrl (bas-tut)","Kenetlemeyi geçici tersine çevir");
+        row("F1",            "Collider görünümü");
+        row("Tekerlek",      "Yakınlaştır / uzaklaştır");
+        row("Sağ / orta tuşla sürükle", "Görünümü kaydır");
+        ImGui::EndTable();
+    }
+
+    ImGui::Separator();
+    if (ImGui::Button("Kapat", ImVec2(120, 0)))
+        ImGui::CloseCurrentPopup();
+    ImGui::EndPopup();
+}

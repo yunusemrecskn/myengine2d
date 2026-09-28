@@ -1,0 +1,194 @@
+#pragma once
+#include <entt/entt.hpp>
+#include <string>
+#include <memory>
+#include <functional>
+#include <vector>
+#include "ECS/Components.h"
+#include "Scene/EventBus.h"
+#include "Scene/Timers.h"
+#include "Scene/TweenManager.h"
+
+class Entity;
+class PhysicsWorld;
+struct CollisionInfo;
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  SceneSettings — Sahneye ait çalışma zamanı ayarları
+//
+//  Sahne dosyasına ("settings") yazılır. Editörün Oynat modu ve dışa aktarılan
+//  oyun sahneyi AYNI değerlerle çalıştırır; ayar editörde değil sahnededir.
+// ══════════════════════════════════════════════════════════════════════════════
+struct SceneSettings {
+    glm::vec2   gravity = { 0.f, -800.f };  // px/s² (25 m/s² × 32 px/m)
+    std::string music;                     // boş → sahne açılınca müzik susar
+    float       musicVolume = 0.5f;        // 0..1
+
+    bool operator==(const SceneSettings& o) const {
+        return gravity == o.gravity && music == o.music && musicVolume == o.musicVolume;
+    }
+};
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  Scene
+//  Entity'lerin + opsiyonel bir PhysicsWorld'ün yaşadığı ortam.
+//
+//  Sahne yaşam döngüsü:
+//    1) Entity'leri oluştur (createEntity, component ekle)
+//    2) enablePhysics() çağır — RigidBody'leri Box2D'ye aktarır
+//    3) setCollisionHandler() ile çarpışma callback'lerini kaydet
+//    4) onUpdate() her frame çağrılır
+//
+//  JSON yüklerken:
+//    1) SceneSerializer::deserialize entity'leri yükler
+//       (RigidBody, Collider, Script ismi dahil — her şey JSON'dan gelir)
+//    2) Scene::enablePhysics() ile fizik aktif edilir
+//    3) Scene::setCollisionHandler() ile callback'ler bağlanır (önceden kaydedilmişse
+//       aynı handler LoadedScene'de de kullanılır)
+// ══════════════════════════════════════════════════════════════════════════════
+
+class Scene {
+public:
+    explicit Scene(std::string name = "New Scene");
+    virtual ~Scene();
+
+    // Entity
+    Entity createEntity(const std::string& name = "Entity");
+    void   destroyEntity(Entity entity);
+
+    // Güncelleme
+    virtual void onUpdate(float dt);
+
+    // Erişim
+    entt::registry& getRegistry() { return m_registry; }
+    const std::string& getName() const { return m_name; }
+    void setName(const std::string& n) { m_name = n; }   // v3: yüklemede geri al
+    entt::entity       getPrimaryCamera() const;
+
+    // Tag ile entity bul (birden fazlaysa ilkini döndürür)
+    entt::entity findByTag(const std::string& tag) const;
+    // Aynı ada sahip TÜM entity'ler ("Coin", "Enemy" ...).
+    std::vector<Entity> findAllByTag(const std::string& tag);
+
+    // ── Gruplar (Godot node groups) ────────────────────────────────────
+    // Tag tek bir isimdir; grup ise bir entity'nin ait olabileceği çoklu,
+    // sorgulanabilir kümedir. Oyun kodu tek tek nesne aramak yerine anlamlı
+    // kümelerle çalışır: "enemy", "pickup", "solid", "checkpoint" ...
+    void addToGroup(entt::entity e, const std::string& group);
+    void removeFromGroup(entt::entity e, const std::string& group);
+    bool isInGroup(entt::entity e, const std::string& group) const;
+    std::vector<Entity> findAllInGroup(const std::string& group);
+    Entity findFirstInGroup(const std::string& group);
+    // Gruptaki her entity için çağır (silme güvenli: önce liste toplanır).
+    void forEachInGroup(const std::string& group,
+                        const std::function<void(Entity)>& fn);
+
+    // Ad ya da grup adıyla arar — kamera takibi gibi "hangisi olursa" durumları
+    // için tek çağrı yeter.
+    entt::entity findByTagOrGroup(const std::string& name) const;
+
+    // ── Sahne servisleri ───────────────────────────────────────────────
+    // Üçü de sahneye aittir: oyun duraklayınca donar, sahne değişince silinir.
+    TimerManager& timers() { return m_timers; }
+    TweenManager& tweens() { return m_tweens; }
+    EventBus&     events() { return m_events; }
+
+    // Sahne ayarları (yerçekimi, müzik) — sahne dosyasıyla birlikte saklanır.
+    SceneSettings&       settings()       { return m_settings; }
+    const SceneSettings& settings() const { return m_settings; }
+
+    // Kısayollar — en sık kullanılan üç çağrı.
+    //   after(2.f, [&]{ ... });            // 2 saniye sonra bir kez
+    //   every(0.5f, [&]{ ... });           // her yarım saniyede
+    //   tween(e).moveBy({0,40}, 0.3f);     // özellik animasyonu
+    TimerHandle after(float seconds, std::function<void()> fn,
+                      entt::entity owner = entt::null) {
+        return m_timers.after(seconds, std::move(fn), owner);
+    }
+    TimerHandle every(float seconds, std::function<void()> fn,
+                      entt::entity owner = entt::null) {
+        return m_timers.every(seconds, std::move(fn), owner);
+    }
+    void cancelTimer(TimerHandle handle) { m_timers.cancel(handle); }
+    TweenManager::Builder tween(entt::entity e) { return m_tweens.on(e); }
+
+    // Birincil kamerayı sarsar (hasar/patlama geri bildirimi).
+    void shakeCamera(float strength, float duration);
+
+    // ── Fizik ──────────────────────────────────────────────────────────
+    void enablePhysics(const glm::vec2& gravity = { 0.f, -600.f });
+    PhysicsWorld* getPhysicsWorld() { return m_physicsWorld.get(); }
+    bool hasPhysics() const { return m_physicsWorld != nullptr; }
+
+    // ── Collision handler (rebind edilebilir) ──────────────────────────
+    // Bu callback'ler sahne tarafından hatırlanır. enablePhysics'ten sonra
+    // tekrar setCollisionHandler çağırmak yeterli — yüklenen sahneler de
+    // aynı handler'ı kullanır.
+    using CollisionHandler = std::function<void(Scene&, const CollisionInfo&)>;
+    void setOnCollisionBegin(CollisionHandler h);
+    void setOnCollisionEnd(CollisionHandler h);
+
+    template<typename... Components, typename Func>
+    void forEach(Func fn) {
+        m_registry.view<Components...>().each(fn);
+    }
+
+protected:
+    // Kamera takibi/sınırları/sarsıntısı — CameraComponent alanlarına göre.
+    void updateCameras(float dt);
+
+    std::string    m_name;
+    entt::registry m_registry;
+    std::unique_ptr<PhysicsWorld> m_physicsWorld;
+
+    TimerManager m_timers;
+    TweenManager m_tweens;
+    EventBus     m_events;
+    SceneSettings m_settings;
+
+    CollisionHandler m_onBegin;
+    CollisionHandler m_onEnd;
+
+    friend class Entity;
+};
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  Entity (ince sarmalayıcı)
+// ══════════════════════════════════════════════════════════════════════════════
+class Entity {
+public:
+    Entity() = default;
+    Entity(entt::entity handle, Scene* scene) : m_handle(handle), m_scene(scene) {}
+
+    template<typename T, typename... Args>
+    T& addComponent(Args&&... args) {
+        return m_scene->m_registry.emplace<T>(m_handle, std::forward<Args>(args)...);
+    }
+
+    template<typename T>
+    T& getComponent() {
+        return m_scene->m_registry.get<T>(m_handle);
+    }
+
+    template<typename T>
+    bool hasComponent() const {
+        return m_scene->m_registry.all_of<T>(m_handle);
+    }
+
+    template<typename T>
+    void removeComponent() {
+        m_scene->m_registry.remove<T>(m_handle);
+    }
+
+    bool isValid() const {
+        return m_scene && m_scene->m_registry.valid(m_handle);
+    }
+
+    entt::entity getHandle() const { return m_handle; }
+    operator bool() const { return isValid(); }
+    bool operator==(const Entity& other) const { return m_handle == other.m_handle; }
+
+private:
+    entt::entity m_handle = entt::null;
+    Scene* m_scene = nullptr;
+};

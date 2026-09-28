@@ -1,0 +1,422 @@
+#include "Renderer/Renderer2D.h"
+#include "Renderer/Font.h"
+#include "Renderer/QuadMath.h"
+#include "Renderer/RHI/GraphicsDevice.h"
+#include "Core/Types.h"
+#include <glm/gtc/matrix_transform.hpp>
+#define STB_IMAGE_IMPLEMENTATION
+#include "stb_image.h"
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <limits>
+
+// ─── Statik üyeler ──────────────────────────────────────────────────────────
+TextureHandle Renderer2D::s_whiteTexture = kInvalidTexture;
+bool          Renderer2D::s_initialized = false;
+
+QuadInstance* Renderer2D::s_instanceBuffer = nullptr;
+QuadInstance* Renderer2D::s_instancePtr = nullptr;
+size_t Renderer2D::s_quadCount = 0;
+
+std::array<TextureHandle, Renderer2D::MAX_TEXTURES> Renderer2D::s_textureSlots{};
+size_t Renderer2D::s_textureSlotCount = 0;
+TextureHandle Renderer2D::s_lastSlotTexture = kInvalidTexture;
+int           Renderer2D::s_lastSlot = 0;
+
+glm::mat4         Renderer2D::s_viewProjection = glm::mat4(1.f);
+glm::vec4         Renderer2D::s_viewBounds{};
+bool              Renderer2D::s_hasViewBounds = false;
+Renderer2D::Stats Renderer2D::s_stats{};
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  INIT / SHUTDOWN
+// ═══════════════════════════════════════════════════════════════════════════
+void Renderer2D::init() {
+    if (s_initialized) return;
+    GraphicsDevice* dev = RHI::device();
+    if (!dev) {
+        LOG_ERROR("Renderer2D::init — aktif GraphicsDevice yok.");
+        return;
+    }
+
+    // CPU instance buffer — flush'ta tek parça halinde GPU'ya yüklenir.
+    s_instanceBuffer = new QuadInstance[MAX_QUADS];
+    s_instancePtr    = s_instanceBuffer;
+
+    // 1x1 beyaz doku: dokusuz renkli quad'lar bunu örnekler.
+    const std::uint32_t white = 0xFFFFFFFFu;
+    TextureDesc desc;
+    desc.pixels    = &white;
+    desc.width     = 1;
+    desc.height    = 1;
+    desc.channels  = 4;
+    desc.filter    = TextureFilter::Nearest;
+    desc.generateMipmaps = false;
+    desc.debugName = "renderer2d_white";
+    s_whiteTexture = dev->createTexture(desc);
+
+    s_textureSlots.fill(s_whiteTexture);
+    s_textureSlotCount = 1;
+    s_quadCount = 0;
+    s_initialized = true;
+
+    LOG_INFO("Renderer2D (batch) hazır — " << RHI::backendName(dev->backend())
+             << ", batch başına en fazla " << MAX_QUADS << " quad");
+}
+
+void Renderer2D::shutdown() {
+    if (s_whiteTexture != kInvalidTexture) {
+        if (GraphicsDevice* dev = RHI::device()) dev->destroyTexture(s_whiteTexture);
+        s_whiteTexture = kInvalidTexture;
+    }
+    delete[] s_instanceBuffer;
+    s_instanceBuffer = nullptr;
+    s_instancePtr    = nullptr;
+    s_textureSlots.fill(kInvalidTexture);
+    s_textureSlotCount = 0;
+    s_quadCount        = 0;
+    s_hasViewBounds    = false;
+    s_viewProjection   = glm::mat4(1.f);
+    s_stats            = {};
+    s_initialized      = false;
+}
+
+void Renderer2D::clear(float r, float g, float b, float a) {
+    if (GraphicsDevice* dev = RHI::device()) dev->clear(r, g, b, a);
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  BATCH YÖNETİMİ
+// ═══════════════════════════════════════════════════════════════════════════
+void Renderer2D::startBatch() {
+    s_instancePtr = s_instanceBuffer;
+    s_quadCount = 0;
+    s_textureSlotCount = 1;
+    // Kullanılmayan sampler unit'leri de her zaman geçerli bir fallback'e
+    // bakar. Bu, Apple OpenGL'deki "texture unloadable" uyarısını önler.
+    s_textureSlots.fill(s_whiteTexture);
+    s_lastSlotTexture = kInvalidTexture;
+    s_lastSlot = 0;
+}
+
+void Renderer2D::flushBatch() {
+    if (s_quadCount == 0) return;
+
+    GraphicsDevice* dev = RHI::device();
+    if (dev) {
+        BatchDrawDesc draw;
+        draw.instances      = s_instanceBuffer;
+        draw.quadCount      = s_quadCount;
+        draw.textures       = s_textureSlots.data();
+        draw.textureCount   = s_textureSlotCount;
+        draw.viewProjection = s_viewProjection;
+        dev->submitBatch(draw);
+        s_stats.drawCalls++;
+    }
+
+    // Bir sonraki batch için reset
+    startBatch();
+}
+
+void Renderer2D::beginScene(const glm::mat4& vp) {
+    s_viewProjection = vp;
+
+    // Parçacık renderer'ının kullanacağı konservatif dünya AABB'si.
+    s_hasViewBounds = false;
+    const glm::mat4 invVP = glm::inverse(vp);
+    glm::vec2 mn(std::numeric_limits<float>::max());
+    glm::vec2 mx(std::numeric_limits<float>::lowest());
+    const glm::vec2 ndcCorners[4] = {
+        {-1.f, -1.f}, {1.f, -1.f}, {1.f, 1.f}, {-1.f, 1.f}
+    };
+    bool valid = true;
+    for (const glm::vec2& ndc : ndcCorners) {
+        glm::vec4 world = invVP * glm::vec4(ndc, 0.f, 1.f);
+        if (!std::isfinite(world.w) || std::abs(world.w) < 1e-7f) {
+            valid = false;
+            break;
+        }
+        world /= world.w;
+        if (!std::isfinite(world.x) || !std::isfinite(world.y)) {
+            valid = false;
+            break;
+        }
+        mn = glm::min(mn, glm::vec2(world));
+        mx = glm::max(mx, glm::vec2(world));
+    }
+    if (valid) {
+        s_viewBounds = {mn.x, mn.y, mx.x, mx.y};
+        s_hasViewBounds = true;
+    }
+    startBatch();
+}
+
+void Renderer2D::endScene() {
+    flushBatch();
+}
+
+// ─── Texture slot bulucu / ayırıcı ─────────────────────────────────────────
+// İstenen texture zaten batch'te var mı? Varsa slot'unu döndür.
+// Yoksa ve yer varsa yeni slot aç. Yer yoksa -1 döner (flush gerekir).
+int Renderer2D::getTextureSlot(unsigned int textureID) {
+    if (textureID == 0) return 0; // beyaz texture
+    if (textureID == s_lastSlotTexture) return s_lastSlot;
+
+    for (size_t i = 0; i < s_textureSlotCount; i++) {
+        if (s_textureSlots[i] == textureID) {
+            s_lastSlotTexture = textureID;
+            s_lastSlot = (int)i;
+            return s_lastSlot;
+        }
+    }
+
+    if (s_textureSlotCount >= MAX_TEXTURES) return -1; // dolu → flush
+
+    int slot = (int)s_textureSlotCount;
+    s_textureSlots[slot] = textureID;
+    s_textureSlotCount++;
+    s_lastSlotTexture = textureID;
+    s_lastSlot = slot;
+    return slot;
+}
+
+int Renderer2D::reserveQuad(unsigned int textureID) {
+    if (s_quadCount >= MAX_QUADS) {
+        s_stats.flushQuadFull++;
+        flushBatch();
+    }
+    int slot = getTextureSlot(textureID);
+    if (slot < 0) {
+        // 16 texture slot doldu → flush, yeni batch'te yeniden dene
+        s_stats.flushTextureFull++;
+        flushBatch();
+        slot = getTextureSlot(textureID);
+    }
+    return slot;
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  DRAW API
+// ═══════════════════════════════════════════════════════════════════════════
+void Renderer2D::pushInstance(const glm::vec3& center, const glm::vec4& axes,
+    const glm::vec2& uvOffset, const glm::vec2& uvSize,
+    std::uint32_t colorBL, std::uint32_t colorBR,
+    std::uint32_t colorTR, std::uint32_t colorTL, int texSlot) {
+    QuadInstance& q = *s_instancePtr++;
+    q.center    = center;
+    q.texIndex  = static_cast<float>(texSlot);
+    q.axes      = axes;
+    q.uvRect    = { uvOffset.x, uvOffset.y, uvSize.x, uvSize.y };
+    q.colors[0] = colorBL;
+    q.colors[1] = colorBR;
+    q.colors[2] = colorTR;
+    q.colors[3] = colorTL;
+    s_quadCount++;
+    s_stats.quadCount++;
+}
+
+void Renderer2D::drawQuad(const glm::vec3& pos, const glm::vec2& size,
+    const glm::vec4& color) {
+    drawSpriteFast(pos, size, 0, color);
+}
+
+void Renderer2D::drawQuadGradient(const glm::vec3& center, const glm::vec2& size,
+    const glm::vec4& cBL, const glm::vec4& cBR,
+    const glm::vec4& cTR, const glm::vec4& cTL) {
+    const int texSlot = reserveQuad(s_whiteTexture);   // beyaz doku → saf renk
+    pushInstance(center, { size.x, 0.f, 0.f, size.y }, { 0.f, 0.f }, { 1.f, 1.f },
+                 packRGBA8(cBL), packRGBA8(cBR), packRGBA8(cTR), packRGBA8(cTL),
+                 texSlot);
+}
+
+// Genel yol: yerel (0,0)..(1,1) quad'ı dönüştüren tam matris (X/Y eğimi
+// dahil). Ortografik izdüşüm doğrusal olduğundan quad yine merkez + iki
+// eksenle tam olarak ifade edilir:
+//   merkez = M·(0.5, 0.5, 0, 1),  eksenX = M·(1,0,0,0),  eksenY = M·(0,1,0,0)
+void Renderer2D::drawSprite(const glm::mat4& transform,
+    unsigned int textureID,
+    const glm::vec4& color,
+    const glm::vec2& uvOffset,
+    const glm::vec2& uvSize) {
+    const int texSlot = reserveQuad(textureID);
+    const glm::vec4 c = transform * glm::vec4(0.5f, 0.5f, 0.f, 1.f);
+    const glm::vec4 axes{ transform[0].x, transform[0].y,
+                          transform[1].x, transform[1].y };
+    const std::uint32_t rgba = packRGBA8(color);
+    pushInstance({ c.x, c.y, c.z }, axes, uvOffset, uvSize, rgba, rgba, rgba, rgba,
+                 texSlot);
+}
+
+// 2D dönüşlü yol — eksenler QuadMath ile tek sin/cos'tan hesaplanır.
+void Renderer2D::drawSpriteRotated(const glm::vec3& center,
+    const glm::vec2& signedSize,
+    float rotationRad,
+    unsigned int textureID,
+    const glm::vec4& color,
+    const glm::vec2& uvOffset,
+    const glm::vec2& uvSize) {
+    const int texSlot = reserveQuad(textureID);
+    const QuadAxes a = quadAxes(signedSize, rotationRad);
+    const std::uint32_t rgba = packRGBA8(color);
+    pushInstance(center, { a.x.x, a.x.y, a.y.x, a.y.y }, uvOffset, uvSize,
+                 rgba, rgba, rgba, rgba, texSlot);
+}
+
+// Hızlı path — dönüşsüz sprite: eksenler doğrudan boyuttur (w,0) / (0,h).
+// Negatif boyut aynalar. 10K+ sprite senaryolarında en sık yol budur.
+void Renderer2D::drawSpriteFast(const glm::vec3& centerPos,
+    const glm::vec2& size,
+    unsigned int textureID,
+    const glm::vec4& color,
+    const glm::vec2& uvOffset,
+    const glm::vec2& uvSize) {
+    const int texSlot = reserveQuad(textureID);
+    const std::uint32_t rgba = packRGBA8(color);
+    pushInstance(centerPos, { size.x, 0.f, 0.f, size.y }, uvOffset, uvSize,
+                 rgba, rgba, rgba, rgba, texSlot);
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  TEXT RENDERING
+// ═══════════════════════════════════════════════════════════════════════════
+void Renderer2D::drawText(const Font& font,
+    const std::string& text,
+    const glm::vec2& position,
+    const glm::vec4& color,
+    float scale) {
+    unsigned int atlas = font.getAtlasTexture();
+    if (!atlas) return;
+
+    float cursorX = position.x;
+    float baselineY = position.y - font.getAscent() * scale;
+
+    for (char c : text) {
+        if (c == '\n') {
+            cursorX = position.x;
+            baselineY -= font.getLineHeight() * scale;
+            continue;
+        }
+
+        const GlyphInfo* g = font.getGlyph(c);
+        if (!g) continue;
+
+        float glyphLeft = cursorX + g->offset.x * scale;
+        float glyphTop = baselineY - g->offset.y * scale;
+        float glyphBottom = glyphTop - g->size.y * scale;
+        float w = g->size.x * scale;
+        float h = g->size.y * scale;
+
+        // UV flip — atlas y-down, quad y-up
+        glm::vec2 uvOffset = { g->uv0.x, g->uv1.y };
+        glm::vec2 uvSize = { g->uv1.x - g->uv0.x,
+                              -(g->uv1.y - g->uv0.y) };
+
+        drawSpriteFast({glyphLeft + w * 0.5f, glyphBottom + h * 0.5f, 0.f},
+                       {w, h}, atlas, color, uvOffset, uvSize);
+
+        cursorX += g->advance * scale;
+    }
+}
+
+void Renderer2D::drawTextScreen(const Font& font, const std::string& text,
+    const glm::vec2& screenPos, const glm::vec4& color,
+    float scale, float screenW, float screenH) {
+    // Ayrı bir "scene" gibi davran: önce mevcut batch'i flush, sonra ortho, yeni batch
+    flushBatch();
+
+    const glm::mat4 savedVP = s_viewProjection;
+    s_viewProjection = glm::ortho(0.f, screenW, 0.f, screenH, -1.f, 1.f);
+    startBatch();
+
+    glm::vec2 flipped = { screenPos.x, screenH - screenPos.y };
+    drawText(font, text, flipped, color, scale);
+
+    flushBatch();
+    s_viewProjection = savedVP;
+    startBatch();  // ana batch'i yeniden başlat (çağıran endScene'e kadar yazmaya devam edebilir)
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  TEXTURE LOADING
+// ═══════════════════════════════════════════════════════════════════════════
+unsigned int Renderer2D::loadTexture(const std::string& path) {
+    GraphicsDevice* dev = RHI::device();
+    if (!dev) {
+        LOG_ERROR("Doku yüklenemedi (cihaz yok): " << path);
+        return kInvalidTexture;
+    }
+
+    int w = 0, h = 0, ch = 0;
+    stbi_set_flip_vertically_on_load(true);
+    unsigned char* data = stbi_load(path.c_str(), &w, &h, &ch, 0);
+    if (!data) {
+        const char* reason = stbi_failure_reason();
+        LOG_ERROR("Texture load failed: " << path
+                  << (reason ? std::string(" (") + reason + ")" : std::string{}));
+        // 0 açık bir başarısızlık değeridir. Ortak white texture'ı döndürmek,
+        // AssetManager'ın onu bu dosyanın sahibi sanıp silmesine yol açıyordu.
+        return kInvalidTexture;
+    }
+    if (ch < 1 || ch > 4) {
+        LOG_ERROR("Texture has unsupported channel count " << ch << ": " << path);
+        stbi_image_free(data);
+        return kInvalidTexture;
+    }
+
+    TextureDesc desc;
+    desc.pixels    = data;
+    desc.width     = w;
+    desc.height    = h;
+    desc.channels  = ch;
+    desc.filter    = TextureFilter::LinearMipmap;
+    desc.generateMipmaps = true;
+    desc.debugName = path;
+
+    const TextureHandle id = dev->createTexture(desc);
+    stbi_image_free(data);
+
+    if (id == kInvalidTexture) {
+        LOG_ERROR("GPU dokusu ayrılamadı: " << path);
+        return kInvalidTexture;
+    }
+    LOG_INFO("Texture loaded: " << path << " (" << w << "x" << h << ")");
+    return id;
+}
+
+unsigned int Renderer2D::createTexture(const void* pixels, int width, int height,
+                                       int channels, TextureFilter filter) {
+    GraphicsDevice* dev = RHI::device();
+    if (!dev || !pixels || width <= 0 || height <= 0) return kInvalidTexture;
+    TextureDesc desc;
+    desc.pixels    = pixels;
+    desc.width     = width;
+    desc.height    = height;
+    desc.channels  = channels;
+    desc.filter    = filter;
+    desc.generateMipmaps = (filter == TextureFilter::LinearMipmap);
+    return dev->createTexture(desc);
+}
+
+void Renderer2D::destroyTexture(unsigned int textureID) {
+    if (textureID == kInvalidTexture || textureID == s_whiteTexture) return;
+    if (GraphicsDevice* dev = RHI::device()) dev->destroyTexture(textureID);
+}
+
+bool Renderer2D::getViewBounds(glm::vec4& out) {
+    if (!s_hasViewBounds) return false;
+    out = s_viewBounds;
+    return true;
+}
+
+bool Renderer2D::isQuadVisible(const glm::vec2& center, const glm::vec2& size) {
+    if (!s_hasViewBounds) return true;
+    const glm::vec2 half = glm::abs(size) * 0.5f;
+    return center.x + half.x >= s_viewBounds.x &&
+           center.x - half.x <= s_viewBounds.z &&
+           center.y + half.y >= s_viewBounds.y &&
+           center.y - half.y <= s_viewBounds.w;
+}
+
+Renderer2D::Stats Renderer2D::getStats() { return s_stats; }
+void Renderer2D::resetStats() { s_stats = {}; }

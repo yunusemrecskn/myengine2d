@@ -1,0 +1,397 @@
+// ══════════════════════════════════════════════════════════════════════════
+//  test_v3.cpp — v3 çekirdek mantık testleri (GL bağlamı GEREKTİRMEZ)
+//  Kapsam: serializer round-trip, duplicate, EditorHistory, Tilemap resize,
+//  greedy collider meshing, Tiled importer, ParticleSystem yaşam döngüsü.
+// ══════════════════════════════════════════════════════════════════════════
+#include "Scene/Scene.h"
+#include "Scene/SceneSerializer.h"
+#include "ECS/Components.h"
+#include "ECS/ScriptRegistry.h"
+#include "Editor/EditorHistory.h"
+#include "Renderer/TilemapRenderer.h"
+#include "Renderer/QuadMath.h"
+#include "Renderer/RHI/RHITypes.h"
+#include "Assets/TiledImporter.h"
+#include "Systems/ParticleSystem.h"
+#include "Core/Input.h"
+#include "Physics/PhysicsWorld.h"
+#include <SDL2/SDL.h>
+#include <cstdio>
+#include <fstream>
+#include <cmath>
+#include <cstring>
+#include <limits>
+#include <glm/gtc/matrix_transform.hpp>
+
+static int g_pass = 0, g_fail = 0;
+#define CHECK(cond, name) do { \
+    if (cond) { g_pass++; printf("  [PASS] %s\n", name); } \
+    else      { g_fail++; printf("  [FAIL] %s  (satir %d)\n", name, __LINE__); } \
+} while(0)
+
+struct DummyScript : NativeScriptComponent::ScriptBase {};
+
+static int countEntities(Scene& s) {
+    return (int)s.getRegistry().view<TagComponent>().size();
+}
+
+int main() {
+    printf("=== v3 cekirdek testleri ===\n");
+    ScriptRegistry::registerScript<DummyScript>("Dummy");
+
+    // ── 1) Serializer round-trip ────────────────────────────────────────
+    printf("\n[1] Serializer round-trip\n");
+    {
+        Scene a("T");
+        Entity sp = a.createEntity("Kutu");
+        sp.getComponent<TransformComponent>().position = { 10, 20, 0 };
+        auto& s = sp.addComponent<SpriteComponent>();
+        s.size = { 48, 48 }; s.color = { 1, .5f, .25f, 1 }; s.layer = 3;
+        auto& rb = sp.addComponent<RigidBodyComponent>();
+        rb.type = RigidBodyComponent::BodyType::Kinematic;
+        sp.addComponent<BoxColliderComponent>().size = { 48, 48 };
+        ScriptRegistry::bindTo(a.getRegistry(), sp.getHandle(), "Dummy");
+
+        Entity cam = a.createEntity("Cam");
+        cam.addComponent<CameraComponent>().zoom = 1.5f;
+
+        Entity tmE = a.createEntity("Harita");
+        auto& tm = tmE.addComponent<TilemapComponent>();
+        tm.width = 6; tm.height = 4; tm.cellSize = 32; tm.ensureSize();
+        tm.set(0, 3, 1); tm.set(1, 3, 2); tm.set(5, 0, 7);
+        tm.tilesetColumns = 4; tm.tilesetRows = 2;
+
+        Entity pe = a.createEntity("FX");
+        auto& em = pe.addComponent<ParticleEmitterComponent>();
+        em.emissionRate = 77.f; em.colorStart = { .1f, .2f, .3f, .4f };
+
+        std::string s1, s2;
+        CHECK(SceneSerializer::serializeToString(a, s1), "serializeToString");
+
+        Scene b("T2");
+        CHECK(SceneSerializer::deserializeFromString(b, s1), "deserializeFromString");
+        CHECK(countEntities(b) == 4, "entity sayisi korunur (4)");
+
+        SceneSerializer::serializeToString(b, s2);
+        CHECK(s1 == s2, "round-trip bayt-esit (s1 == s2)");
+
+        // içerik doğrulama
+        auto h = b.findByTag("Harita");
+        CHECK(h != entt::null, "Tilemap entity bulunur");
+        auto& tmB = b.getRegistry().get<TilemapComponent>(h);
+        CHECK(tmB.at(0, 3) == 1 && tmB.at(1, 3) == 2 && tmB.at(5, 0) == 7,
+              "tile verisi korunur");
+        auto fx = b.findByTag("FX");
+        CHECK(std::fabs(b.getRegistry().get<ParticleEmitterComponent>(fx)
+                        .emissionRate - 77.f) < 1e-4, "emitter alanlari korunur");
+        auto k = b.findByTag("Kutu");
+        CHECK(b.getRegistry().get<NativeScriptComponent>(k).scriptName == "Dummy",
+              "script adi korunur");
+    }
+
+    // ── 2) duplicateEntity ──────────────────────────────────────────────
+    printf("\n[2] duplicateEntity\n");
+    {
+        Scene a("T");
+        Entity e = a.createEntity("Orijinal");
+        e.getComponent<TransformComponent>().position = { 100, 100, 0 };
+        e.addComponent<SpriteComponent>().layer = 5;
+        e.addComponent<CameraComponent>().primary = true;
+
+        entt::entity copy = SceneSerializer::duplicateEntity(a, e.getHandle());
+        CHECK(copy != entt::null, "kopya olusur");
+        CHECK(countEntities(a) == 2, "entity sayisi 2");
+        auto& reg = a.getRegistry();
+        CHECK(reg.get<TagComponent>(copy).name == "Orijinal (kopya)", "isim (kopya)");
+        CHECK(reg.get<TransformComponent>(copy).position.x == 124.f, "konum kaydirilir");
+        CHECK(reg.get<SpriteComponent>(copy).layer == 5, "sprite alanlari kopyalanir");
+        CHECK(reg.get<CameraComponent>(copy).primary == false, "kopya primary DEGIL");
+    }
+
+    // ── 3) EditorHistory undo/redo ──────────────────────────────────────
+    printf("\n[3] EditorHistory\n");
+    {
+        auto sc = std::make_shared<Scene>("Editor");
+        sc->createEntity("A");
+        EditorHistory hist;
+        hist.reset(*sc);
+        CHECK(!hist.canUndo(), "baslangicta undo yok");
+        CHECK(!hist.push(*sc), "degisiklik yokken push=false (dedupe)");
+
+        sc->createEntity("B");
+        CHECK(hist.push(*sc), "degisiklikte push=true");
+        sc->createEntity("C");
+        hist.push(*sc);
+        CHECK(countEntities(*sc) == 3 && hist.undoDepth() == 2, "2 adim birikti");
+
+        CHECK(hist.undo(sc), "undo calisir");
+        CHECK(countEntities(*sc) == 2, "undo: 3 -> 2 entity");
+        CHECK(hist.undo(sc) && countEntities(*sc) == 1, "undo: 2 -> 1");
+        CHECK(!hist.canUndo(), "taban asilamaz");
+        CHECK(hist.redo(sc) && countEntities(*sc) == 2, "redo: 1 -> 2");
+        sc->createEntity("D");
+        hist.push(*sc);
+        CHECK(!hist.canRedo(), "yeni dal redo'yu temizler");
+    }
+
+    // ── 4) Tilemap resize ───────────────────────────────────────────────
+    printf("\n[4] Tilemap resize\n");
+    {
+        TilemapComponent tm;
+        tm.width = 4; tm.height = 4; tm.ensureSize();
+        tm.set(2, 1, 5);
+        tm.resize(10, 10);
+        CHECK(tm.at(2, 1) == 5, "buyutmede icerik korunur");
+        CHECK((int)tm.tiles.size() == 100, "tiles boyutu 100");
+        tm.resize(3, 2);
+        CHECK(tm.at(2, 1) == 5, "kucultmede kesisim korunur");
+        CHECK(tm.at(9, 9) == 0 && (int)tm.tiles.size() == 6, "tasan hucreler atilir");
+    }
+
+    // ── 5) Greedy collider meshing ──────────────────────────────────────
+    printf("\n[5] Greedy collider uretimi\n");
+    {
+        Scene a("T");
+        Entity mE = a.createEntity("M");
+        mE.getComponent<TransformComponent>().position = { 0, 0, 0 };
+        auto& tm = mE.addComponent<TilemapComponent>();
+        tm.width = 8; tm.height = 3; tm.cellSize = 32; tm.ensureSize();
+        // 2x2 blok (satir 0-1, sutun 2-3) + tam dolu alt satir (satir 2)
+        tm.set(2, 0, 1); tm.set(3, 0, 1);
+        tm.set(2, 1, 1); tm.set(3, 1, 1);
+        for (int c = 0; c < 8; c++) tm.set(c, 2, 1);
+
+        int made = TilemapRenderer::generateColliders(a);
+        // Beklenen: sutun2-3 tam boy (2x3) + kalan alt satir 2 parca (2x1, 4x1)
+        CHECK(made == 3, "12 dolu hucre -> 3 birlesik collider");
+
+        bool foundTall = false;
+        a.getRegistry().view<TagComponent, BoxColliderComponent>().each(
+            [&](const TagComponent& t, const BoxColliderComponent& bc) {
+                if (t.name != "TilemapCollider") return;
+                if (std::fabs(bc.size.x - 64.f) < 0.1f &&
+                    std::fabs(bc.size.y - 96.f) < 0.1f) foundTall = true;
+            });
+        CHECK(foundTall, "2x3'luk (64x96 px) birlesik kutu var");
+    }
+
+    // ── 6) Tiled importer ───────────────────────────────────────────────
+    printf("\n[6] TiledImporter (.tmj)\n");
+    {
+        const char* tmj = R"({
+          "width": 4, "height": 3, "tilewidth": 32, "tileheight": 32,
+          "tilesets": [{ "firstgid": 1, "columns": 4, "tilecount": 8,
+                         "image": "yok_boyle_dosya.png",
+                         "imagewidth": 128, "imageheight": 64 }],
+          "layers": [
+            { "type": "tilelayer", "name": "Zemin", "visible": true,
+              "width": 4, "height": 3, "opacity": 0.8,
+              "data": [0,0,0,0, 2147483649, 2, 0, 0, 1,1,1,1] },
+            { "type": "tilelayer", "name": "Dekor", "visible": true,
+              "width": 4, "height": 3, "data": [0,6,0,0, 0,0,0,0, 0,0,0,0],
+              "properties": [{ "name": "colliders", "type": "bool", "value": false }] },
+            { "type": "tilelayer", "name": "Gizli", "visible": false,
+              "width": 4, "height": 3, "data": [1,1,1,1,1,1,1,1,1,1,1,1] },
+            { "type": "objectgroup", "name": "Nesneler", "objects": [] }
+          ]
+        })";
+        std::ofstream("test_map.tmj") << tmj;
+
+        Scene a("T");
+        std::string err;
+        int n = TiledImporter::importTMJ(a, "test_map.tmj", &err);
+        CHECK(n == 2, "2 gorunur katman aktarilir (gizli atlanir)");
+
+        auto h = a.findByTag("Zemin");
+        CHECK(h != entt::null, "katman adi entity adi olur");
+        auto& tm = a.getRegistry().get<TilemapComponent>(h);
+        CHECK(tm.width == 4 && tm.height == 3, "harita boyutu 4x3");
+        CHECK(tm.at(0, 1) == 1, "flip bayragi (0x80000000) temizlenir -> gid 1");
+        CHECK(tm.at(1, 1) == 2 && tm.at(0, 2) == 1, "gid'ler dogru esler");
+        CHECK(std::fabs(tm.tint.a - 0.8f) < 1e-4, "opacity -> tint.a");
+        CHECK(tm.tilesetColumns == 4 && tm.tilesetRows == 2, "tileset 4x2");
+        CHECK(tm.generateColliders == true, "Zemin: collider uretimi varsayilan ACIK");
+        auto d = a.findByTag("Dekor");
+        CHECK(d != entt::null &&
+              a.getRegistry().get<TilemapComponent>(d).generateColliders == false,
+              "Dekor: colliders=false ozelligi okunur");
+        std::remove("test_map.tmj");
+    }
+
+    // ── 7) ParticleSystem yasam dongusu ─────────────────────────────────
+    printf("\n[7] ParticleSystem\n");
+    {
+        Scene a("T");
+        Entity e = a.createEntity("Emitter");
+        auto& em = e.addComponent<ParticleEmitterComponent>();
+        em.emissionRate = 100.f; em.maxParticles = 50;
+        em.lifeMin = em.lifeMax = 0.5f;
+
+        ParticleSystem::update(a, 0.1f);
+        int alive = ParticleSystem::aliveCount(a.getRegistry());
+        CHECK(alive >= 9 && alive <= 11, "0.1s @ 100/s -> ~10 parcacik");
+
+        for (int i = 0; i < 100; i++) ParticleSystem::update(a, 0.05f);
+        CHECK(ParticleSystem::aliveCount(a.getRegistry()) <= 50, "maxParticles asilamaz");
+
+        // preview filtresi
+        em.emitting = false;
+        for (int i = 0; i < 30; i++) ParticleSystem::update(a, 0.05f);
+        CHECK(ParticleSystem::aliveCount(a.getRegistry()) == 0, "yayilim durunca havuz boşalir");
+
+        // burst + autoDestroy
+        int before = countEntities(a);
+        ParticleSystem::spawnBurst(a, { 0, 0 }, 20, { 1,1,1,1 }, { 1,1,1,0 });
+        CHECK(countEntities(a) == before + 1, "burst FX entity'si dogar");
+        CHECK(ParticleSystem::aliveCount(a.getRegistry()) == 20, "20 parcacik doldu");
+        for (int i = 0; i < 60; i++) ParticleSystem::update(a, 0.05f);
+        CHECK(countEntities(a) == before, "havuz bosalinca FX kendini yok eder");
+    }
+
+    // ── 8) Input kenar olaylari ─────────────────────────────────────────
+    printf("\n[8] Input edge events\n");
+    {
+        Input::beginFrame();
+        SDL_Event down{};
+        down.type = SDL_KEYDOWN;
+        down.key.keysym.sym = SDLK_a;
+        down.key.repeat = 0;
+        Input::processEvent(down);
+        SDL_Event up{};
+        up.type = SDL_KEYUP;
+        up.key.keysym.sym = SDLK_a;
+        Input::processEvent(up);
+        CHECK(Input::isKeyPressed(SDLK_a),
+              "ayni karede keydown kaybolmaz");
+        CHECK(Input::isKeyReleased(SDLK_a),
+              "ayni karede keyup kaybolmaz");
+        CHECK(!Input::isKeyHeld(SDLK_a), "keyup sonrasi held=false");
+
+        Input::beginFrame();
+        SDL_Event motion{};
+        motion.type = SDL_MOUSEMOTION;
+        motion.motion.xrel = 3; motion.motion.yrel = -2;
+        Input::processEvent(motion);
+        motion.motion.xrel = 4; motion.motion.yrel = 5;
+        Input::processEvent(motion);
+        const glm::vec2 delta = Input::getMouseDelta();
+        CHECK(delta.x == 7.f && delta.y == 3.f,
+              "mouse delta olaylari frame boyunca birikir");
+
+        Input::beginFrame();
+        down.key.keysym.sym = SDLK_d;
+        Input::processEvent(down);
+        SDL_Event focus{};
+        focus.type = SDL_WINDOWEVENT;
+        focus.window.event = SDL_WINDOWEVENT_FOCUS_LOST;
+        Input::processEvent(focus);
+        CHECK(!Input::isKeyHeld(SDLK_d) && Input::isKeyReleased(SDLK_d),
+              "odak kaybinda takili tus temizlenir");
+    }
+
+    // ── 9) Box2D sensor ve idempotent body ──────────────────────────────
+    printf("\n[9] Physics sensor events\n");
+    {
+        Scene a("PhysicsTest");
+        Entity sensor = a.createEntity("Sensor");
+        auto& sensorBody = sensor.addComponent<RigidBodyComponent>();
+        sensorBody.type = RigidBodyComponent::BodyType::Static;
+        auto& sensorShape = sensor.addComponent<BoxColliderComponent>();
+        sensorShape.size = {64.f, 64.f};
+        sensorShape.isSensor = true;
+
+        Entity visitor = a.createEntity("Visitor");
+        auto& visitorBody = visitor.addComponent<RigidBodyComponent>();
+        visitorBody.type = RigidBodyComponent::BodyType::Dynamic;
+        visitorBody.gravityScale = 0.f;
+        visitor.addComponent<BoxColliderComponent>().size = {32.f, 32.f};
+
+        int begins = 0, ends = 0;
+        a.setOnCollisionBegin([&](Scene&, const CollisionInfo&) { ++begins; });
+        a.setOnCollisionEnd([&](Scene&, const CollisionInfo&) { ++ends; });
+        a.enablePhysics({0.f, 0.f});
+        PhysicsWorld* physics = a.getPhysicsWorld();
+        physics->step(1.f / 60.f);
+        CHECK(begins > 0, "sensor overlap begin callback gelir");
+
+        void* originalHandle = visitorBody.runtimeBody;
+        physics->createBodyForEntity(visitor.getHandle());
+        CHECK(visitorBody.runtimeBody == originalHandle,
+              "createBodyForEntity ikinci govde uretmez");
+
+        auto bodyId = *static_cast<b2BodyId*>(visitorBody.runtimeBody);
+        b2Body_SetTransform(bodyId, {10.f, 0.f}, b2Rot_identity);
+        physics->step(1.f / 60.f);
+        CHECK(ends > 0, "sensor overlap end callback gelir");
+    }
+
+    // ── 10) QuadMath: 2D afin yol == eski matris yolu ───────────────────
+    printf("\n[10] QuadMath kose esitligi\n");
+    {
+        struct Case { glm::vec2 pos, size, scale; float deg; };
+        const Case cases[] = {
+            { {   0.f,    0.f }, { 40.f, 40.f }, {  1.f,   1.f },    0.f },
+            { { 100.f,  -50.f }, { 64.f, 32.f }, {  1.f,   1.f },   90.f },
+            { { 1234.5f, -987.25f }, { 48.f, 20.f }, { 1.3f, 0.7f }, 33.7f },
+            { { -310.f,  77.f }, { 40.f, 40.f }, { -1.f,   1.f }, -145.f },
+            { {   12.f,  12.f }, { 16.f, 24.f }, {  1.f,  -2.f },  271.f },
+            { {  -64.f, 500.f }, { 90.f, 10.f }, { -0.5f, -1.5f },  12.5f },
+        };
+        const glm::vec4 local[4] = { {0,0,0,1}, {1,0,0,1}, {1,1,0,1}, {0,1,0,1} };
+        float worst = 0.f;
+        for (const Case& c : cases) {
+            // Eski yol: TransformComponent::getMatrix · scale(size) · translate(-0.5)
+            glm::mat4 m(1.f);
+            m = glm::translate(m, glm::vec3(c.pos, 0.f));
+            m = glm::rotate(m, glm::radians(c.deg), glm::vec3(0.f, 0.f, 1.f));
+            m = glm::scale(m, glm::vec3(c.scale, 1.f));
+            m = glm::scale(m, glm::vec3(c.size, 1.f));
+            m = glm::translate(m, glm::vec3(-0.5f, -0.5f, 0.f));
+
+            glm::vec2 got[4];
+            quadCorners(c.pos, quadAxes(c.size * c.scale, glm::radians(c.deg)), got);
+            for (int i = 0; i < 4; ++i) {
+                const glm::vec4 want = m * local[i];
+                const float tol = 1e-4f * std::max(1.f, std::fabs(want.x) + std::fabs(want.y));
+                const float err = std::max(std::fabs(want.x - got[i].x),
+                                           std::fabs(want.y - got[i].y));
+                worst = std::max(worst, err / tol);
+            }
+        }
+        CHECK(worst <= 1.f, "koseler (BL,BR,TR,TL) matris yoluyla ayni (aci, olcek, ayna)");
+
+        glm::vec2 id[4];
+        quadCorners({ 10.f, 20.f }, quadAxes({ 4.f, 2.f }, 0.f), id);
+        CHECK(id[0] == glm::vec2(8.f, 19.f) && id[2] == glm::vec2(12.f, 21.f),
+              "donussuz quad tam sayilarda birebir");
+    }
+
+    // ── 11) Instance biçimi: RGBA8 paketleme + bellek düzeni ─────────────
+    printf("\n[11] QuadInstance / packRGBA8\n");
+    {
+        CHECK(packRGBA8({ 1.f, 0.f, 0.f, 1.f }) == 0xFF0000FFu, "kirmizi opak = 0xFF0000FF");
+        CHECK(packRGBA8({ 0.f, 0.f, 0.f, 0.f }) == 0u, "saydam siyah = 0");
+        const float nan = std::numeric_limits<float>::quiet_NaN();
+        CHECK(packRGBA8({ 2.f, -1.f, nan, 0.25f }) == (255u | (64u << 24)),
+              "kirpma: >1 -> 255, <0 ve NaN -> 0, 0.25 -> 64");
+        bool roundTrip = true;
+        for (int i = 0; i <= 255; ++i) {
+            const float v = static_cast<float>(i) / 255.f;
+            roundTrip &= (packRGBA8({ v, v, v, v }) & 0xFFu) == static_cast<unsigned>(i);
+        }
+        CHECK(roundTrip, "k/255 -> k (256 degerin hepsi en yakina yuvarlanir)");
+
+        // Bellekte bayt sırası R,G,B,A (GL/Vulkan/Metal normalize formatlarıyla aynı)
+        const std::uint32_t packed = packRGBA8({ 10.f / 255.f, 20.f / 255.f,
+                                                 30.f / 255.f, 40.f / 255.f });
+        unsigned char bytes[4];
+        std::memcpy(bytes, &packed, 4);
+        CHECK(bytes[0] == 10 && bytes[1] == 20 && bytes[2] == 30 && bytes[3] == 40,
+              "bayt sirasi R,G,B,A");
+        CHECK(sizeof(QuadInstance) == 64 && RHI::kMaxInstanceBytesPerBatch == 640000,
+              "instance 64 bayt, batch 640 KB");
+    }
+
+    printf("\n=== SONUC: %d PASS / %d FAIL ===\n", g_pass, g_fail);
+    return g_fail == 0 ? 0 : 1;
+}

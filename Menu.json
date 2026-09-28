@@ -1,0 +1,325 @@
+{
+  "entities": [
+    {
+      "Camera": {
+        "far": 1.0,
+        "near": -1.0,
+        "primary": true,
+        "zoom": 1.0
+      },
+      "Tag": {
+        "name": "Camera"
+      },
+      "Transform": {
+        "position": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "Sprite": {
+        "color": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "flipX": false,
+        "flipY": false,
+        "layer": 0,
+        "size": [
+          1320.0,
+          760.0
+        ],
+        "texturePath": "menu_bg.png",
+        "uvOffset": [
+          0.0,
+          0.0
+        ],
+        "uvSize": [
+          1.0,
+          1.0
+        ]
+      },
+      "Tag": {
+        "name": "Background"
+      },
+      "Transform": {
+        "position": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "Script": {
+        "name": "MenuLogo"
+      },
+      "Sprite": {
+        "color": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "flipX": false,
+        "flipY": false,
+        "layer": 5,
+        "size": [
+          620.0,
+          246.0
+        ],
+        "texturePath": "title.png",
+        "uvOffset": [
+          0.0,
+          0.0
+        ],
+        "uvSize": [
+          1.0,
+          1.0
+        ]
+      },
+      "Tag": {
+        "name": "Title"
+      },
+      "Transform": {
+        "position": [
+          0.0,
+          110.0,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "Tag": {
+        "name": "StartText"
+      },
+      "Text": {
+        "anchor": [
+          0.0,
+          1.0
+        ],
+        "centered": true,
+        "color": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "fontPath": "arial.ttf",
+        "fontSize": 28.0,
+        "layer": 6,
+        "scale": 0.95,
+        "screenSpace": false,
+        "text": "Press ENTER to start"
+      },
+      "Transform": {
+        "position": [
+          0.0,
+          -90.0,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "Tag": {
+        "name": "ControlsText"
+      },
+      "Text": {
+        "anchor": [
+          0.0,
+          1.0
+        ],
+        "centered": true,
+        "color": [
+          0.85,
+          0.88,
+          0.96,
+          1.0
+        ],
+        "fontPath": "arial.ttf",
+        "fontSize": 28.0,
+        "layer": 6,
+        "scale": 0.6,
+        "screenSpace": false,
+        "text": "A / D  move      SPACE  jump      ESC  pause"
+      },
+      "Transform": {
+        "position": [
+          0.0,
+          -170.0,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "Tag": {
+        "name": "GoalText"
+      },
+      "Text": {
+        "anchor": [
+          0.0,
+          1.0
+        ],
+        "centered": true,
+        "color": [
+          1.0,
+          0.9,
+          0.5,
+          1.0
+        ],
+        "fontPath": "arial.ttf",
+        "fontSize": 28.0,
+        "layer": 6,
+        "scale": 0.6,
+        "screenSpace": false,
+        "text": "Collect all the coins. Don't fall!"
+      },
+      "Transform": {
+        "position": [
+          0.0,
+          -215.0,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "Tag": {
+        "name": "DebugText"
+      },
+      "Text": {
+        "anchor": [
+          0.0,
+          1.0
+        ],
+        "centered": true,
+        "color": [
+          0.7,
+          0.72,
+          0.8,
+          1.0
+        ],
+        "fontPath": "arial.ttf",
+        "fontSize": 28.0,
+        "layer": 6,
+        "scale": 0.5,
+        "screenSpace": false,
+        "text": "F1  collider debug view"
+      },
+      "Transform": {
+        "position": [
+          0.0,
+          -270.0,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "Script": {
+        "name": "Menu"
+      },
+      "Tag": {
+        "name": "MenuController"
+      },
+      "Transform": {
+        "position": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    }
+  ],
+  "name": "Menu",
+  "settings": {
+    "gravity": [
+      0.0,
+      -800.0
+    ],
+    "music": "menu_music.wav",
+    "musicVolume": 0.5
+  }
+}

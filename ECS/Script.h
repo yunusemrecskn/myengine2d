@@ -1,0 +1,292 @@
+#pragma once
+#include "Scene/Scene.h"
+#include "Scene/SceneManager.h"
+#include "Scene/GameData.h"
+#include "Physics/PhysicsHelpers.h"
+#include "Physics/PhysicsQuery.h"
+#include "Audio/AudioEngine.h"
+#include "Core/Input.h"
+#include "Core/MathUtils.h"
+#include "Core/Random.h"
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  Script — Oyun davranışı yazmanın KISA yolu
+//
+//  Ham `NativeScriptComponent::ScriptBase` yalnız `entity` ve `registry` verir;
+//  bu yüzden basit işler bile uzun yazılır:
+//
+//      auto* rb = registry->try_get<RigidBodyComponent>(entity);
+//      if (!rb || !Physics::isValid(*rb)) return;
+//      glm::vec2 v = Physics::getLinearVelocity(*rb);
+//      Physics::setLinearVelocity(*rb, { hiz, v.y });
+//
+//  `Script`'ten türeyince aynı iş tek satır olur:
+//
+//      setVelocityX(hiz);
+//
+//  Motorun bütün oyun kolaylıkları (girdi eylemleri, gruplar, zamanlayıcılar,
+//  tween'ler, olaylar, fizik sorguları, kamera, ses) buradan tek noktadan
+//  erişilir. Tam örnek:
+//
+//      struct DusmanScript : Script {
+//          float hiz = 40.f;
+//          void onCreate() override {
+//              addToGroup("enemy");
+//              every(2.f, [this]{ atesEt(); });     // her 2 saniyede
+//          }
+//          void onUpdate(float dt) override {
+//              Entity oyuncu = find("Player");
+//              if (!oyuncu) return;
+//              if (isNear(oyuncu, 300.f)) moveToward(oyuncu, hiz * dt);
+//              if (hasar) { shakeCamera(5.f, 0.2f); tween().shake(4.f, 0.2f); }
+//          }
+//      };
+// ══════════════════════════════════════════════════════════════════════════════
+struct Script : NativeScriptComponent::ScriptBase {
+
+    // ── Kimlik ve erişim ────────────────────────────────────────────────
+    Entity self() const { return Entity{entity, scene}; }
+    Scene& world() const { return *scene; }
+    entt::registry& reg() const { return *registry; }
+    bool valid() const { return registry && registry->valid(entity); }
+
+    // ── Bileşenler ──────────────────────────────────────────────────────
+    template <typename T> T& get() { return registry->get<T>(entity); }
+    template <typename T> T* tryGet() { return registry->try_get<T>(entity); }
+    template <typename T> bool has() const { return registry->all_of<T>(entity); }
+    template <typename T, typename... Args> T& add(Args&&... args) {
+        return registry->emplace_or_replace<T>(entity, std::forward<Args>(args)...);
+    }
+    template <typename T> void remove() { registry->remove<T>(entity); }
+
+    TransformComponent& transform() { return registry->get<TransformComponent>(entity); }
+    SpriteComponent*    sprite()    { return registry->try_get<SpriteComponent>(entity); }
+
+    const std::string& name() const {
+        static const std::string empty;
+        auto* tag = registry->try_get<TagComponent>(entity);
+        return tag ? tag->name : empty;
+    }
+
+    // ── Konum ───────────────────────────────────────────────────────────
+    glm::vec2 position() const {
+        auto* t = registry->try_get<TransformComponent>(entity);
+        return t ? glm::vec2{t->position.x, t->position.y} : glm::vec2{0.f, 0.f};
+    }
+    void setPosition(const glm::vec2& p) {
+        if (auto* t = registry->try_get<TransformComponent>(entity)) {
+            t->position.x = p.x; t->position.y = p.y;
+        }
+    }
+    void translate(const glm::vec2& delta) { setPosition(position() + delta); }
+
+    float rotation() const {
+        auto* t = registry->try_get<TransformComponent>(entity);
+        return t ? t->rotation.z : 0.f;
+    }
+    void setRotation(float degrees) {
+        if (auto* t = registry->try_get<TransformComponent>(entity))
+            t->rotation.z = degrees;
+    }
+
+    // ── Yaşam döngüsü ───────────────────────────────────────────────────
+    // Entity'yi yok eder. Script'in geri kalanı çalışmaya devam eder, bu
+    // yüzden çağrıdan sonra bileşenlere DOKUNMA.
+    void destroy() { if (scene) scene->destroyEntity(self()); }
+    // `seconds` sonra yok eder (mermi ömrü, geçici efekt).
+    TimerHandle destroyAfter(float seconds) {
+        if (!scene) return kInvalidTimer;
+        const entt::entity target = entity;
+        Scene* s = scene;
+        return s->after(seconds, [s, target] {
+            if (s->getRegistry().valid(target)) s->destroyEntity(Entity{target, s});
+        }, entity);
+    }
+
+    // ── Arama ───────────────────────────────────────────────────────────
+    Entity find(const std::string& tag) const {
+        if (!scene) return {};
+        const entt::entity e = scene->findByTag(tag);
+        return e == entt::null ? Entity{} : Entity{e, scene};
+    }
+    std::vector<Entity> findAll(const std::string& tag) const {
+        return scene ? scene->findAllByTag(tag) : std::vector<Entity>{};
+    }
+    Entity findInGroup(const std::string& group) const {
+        return scene ? scene->findFirstInGroup(group) : Entity{};
+    }
+    std::vector<Entity> findAllInGroup(const std::string& group) const {
+        return scene ? scene->findAllInGroup(group) : std::vector<Entity>{};
+    }
+
+    // ── Gruplar ─────────────────────────────────────────────────────────
+    void addToGroup(const std::string& group) {
+        if (scene) scene->addToGroup(entity, group);
+    }
+    void removeFromGroup(const std::string& group) {
+        if (scene) scene->removeFromGroup(entity, group);
+    }
+    bool inGroup(const std::string& group) const {
+        return scene && scene->isInGroup(entity, group);
+    }
+
+    // ── Mesafe / yön ────────────────────────────────────────────────────
+    float distanceTo(const glm::vec2& point) const {
+        return Math::distance(position(), point);
+    }
+    float distanceTo(Entity other) const {
+        if (!other.isValid()) return 1e9f;
+        auto& t = other.getComponent<TransformComponent>();
+        return distanceTo({t.position.x, t.position.y});
+    }
+    bool isNear(Entity other, float range) const {
+        return other.isValid() && distanceTo(other) <= range;
+    }
+    glm::vec2 directionTo(const glm::vec2& point) const {
+        return Math::normalizedOrZero(point - position());
+    }
+    glm::vec2 directionTo(Entity other) const {
+        if (!other.isValid()) return {0.f, 0.f};
+        auto& t = other.getComponent<TransformComponent>();
+        return directionTo({t.position.x, t.position.y});
+    }
+    // Hedefe doğru `step` piksel ilerler (fizik kullanmayan basit takip).
+    void moveToward(const glm::vec2& target, float step) {
+        setPosition(Math::moveToward(position(), target, step));
+    }
+    void moveToward(Entity other, float step) {
+        if (!other.isValid()) return;
+        auto& t = other.getComponent<TransformComponent>();
+        moveToward({t.position.x, t.position.y}, step);
+    }
+
+    // ── Fizik ───────────────────────────────────────────────────────────
+    RigidBodyComponent* body() { return registry->try_get<RigidBodyComponent>(entity); }
+
+    glm::vec2 velocity() {
+        auto* rb = body();
+        return (rb && Physics::isValid(*rb)) ? Physics::getLinearVelocity(*rb)
+                                             : glm::vec2{0.f, 0.f};
+    }
+    void setVelocity(const glm::vec2& v) {
+        if (auto* rb = body(); rb && Physics::isValid(*rb))
+            Physics::setLinearVelocity(*rb, v);
+    }
+    void setVelocityX(float x) { const glm::vec2 v = velocity(); setVelocity({x, v.y}); }
+    void setVelocityY(float y) { const glm::vec2 v = velocity(); setVelocity({v.x, y}); }
+    void applyImpulse(const glm::vec2& impulse) {
+        if (auto* rb = body(); rb && Physics::isValid(*rb))
+            Physics::applyImpulse(*rb, impulse);
+    }
+
+    // Ayakların altında zemin var mı? (Box2D uzamsal sorgusu — tüm entity'leri
+    // elle dolaşmaz.) Yükselirken false döner: zıplama tepesinde çift zıplama yok.
+    bool isOnFloor(float probe = 4.f) const {
+        return scene && Physics::isOnFloor(*scene, entity, probe);
+    }
+    bool isOnWall(float direction, float probe = 3.f) const {
+        return scene && Physics::isOnWall(*scene, entity, direction, probe);
+    }
+    Physics::RayHit raycast(const glm::vec2& direction, float length,
+                            std::uint16_t mask = CollisionLayer::All) const {
+        if (!scene) return {};
+        return Physics::raycastIgnoring(
+            *scene, position(),
+            position() + Math::normalizedOrZero(direction) * length, entity, mask);
+    }
+    std::vector<entt::entity> overlapCircle(float radius,
+                                            std::uint16_t mask = CollisionLayer::All) const {
+        return scene ? Physics::overlapCircle(*scene, position(), radius, mask)
+                     : std::vector<entt::entity>{};
+    }
+
+    // ── Zaman ───────────────────────────────────────────────────────────
+    // Zamanlayıcılar bu entity'ye bağlıdır: entity yok edilirse iptal olur.
+    TimerHandle after(float seconds, std::function<void()> fn) {
+        return scene ? scene->after(seconds, std::move(fn), entity) : kInvalidTimer;
+    }
+    TimerHandle every(float seconds, std::function<void()> fn) {
+        return scene ? scene->every(seconds, std::move(fn), entity) : kInvalidTimer;
+    }
+    void cancelTimer(TimerHandle handle) { if (scene) scene->cancelTimer(handle); }
+
+    // ── Tween ───────────────────────────────────────────────────────────
+    TweenManager::Builder tween() { return scene->tweens().on(entity); }
+    TweenManager::Builder tween(Entity other) {
+        return scene->tweens().on(other.getHandle());
+    }
+
+    // ── Olaylar ─────────────────────────────────────────────────────────
+    template <typename E> void emit(const E& event) {
+        if (scene) scene->events().emit(event);
+    }
+    template <typename E> void on(std::function<void(const E&)> handler) {
+        if (scene) scene->events().template on<E>(std::move(handler));
+    }
+
+    // ── Tetik alanı ─────────────────────────────────────────────────────
+    // İki entity'nin kutuları örtüşüyor mu? (Eksen hizalı; dönüş yok sayılır.)
+    // Kutu, varsa BoxCollider'dan, yoksa Sprite'tan (ölçek dahil) gelir.
+    // "Oyuncu paraya/ölüm bölgesine/kapıya değdi mi?" gibi tetiklerin en
+    // basit ve her Box2D sürümünde güvenilir yolu.
+    bool overlaps(Entity other) const {
+        if (!other || !registry || !valid()) return false;
+        glm::vec2 aMin, aMax, bMin, bMax;
+        return boundsOf(*registry, entity, aMin, aMax) &&
+               boundsOf(*registry, other.getHandle(), bMin, bMax) &&
+               aMin.x < bMax.x && bMin.x < aMax.x && aMin.y < bMax.y && bMin.y < aMax.y;
+    }
+    bool overlaps(const std::string& tag) const { return overlaps(find(tag)); }
+
+    // ── Sahneler ────────────────────────────────────────────────────────
+    // Yollar proje köküne göredir ("level2.json"). Geçiş kare sonunda olur;
+    // çağıran script o karenin geri kalanını güvenle bitirir.
+    //   loadScene   : her şeyi kapat, bu sahneyi aç (fade > 0 → kararıp açılır)
+    //   pushScene   : üstüne aç (duraklatma menüsü); alttaki sahne donar
+    //   popScene    : üstteki sahneyi kapat, alttaki kaldığı yerden sürer
+    //   reloadScene : bu sahneyi baştan başlat
+    // Sahneler arası veri (skor, can...) için GameData::setInt/getInt vb.
+    void loadScene(const std::string& path, float fade = 0.35f) {
+        SceneManager::loadScene(path, fade);
+    }
+    void pushScene(const std::string& path) { SceneManager::pushSceneFile(path); }
+    void popScene() { SceneManager::pop(); }
+    void reloadScene(float fade = 0.35f) { SceneManager::reloadScene(fade); }
+
+    // ── Ses & kamera ────────────────────────────────────────────────────
+    void playSound(const std::string& path, float volume = 1.f) {
+        AudioEngine::playSound(path, volume);
+    }
+    void shakeCamera(float strength, float duration) {
+        if (scene) scene->shakeCamera(strength, duration);
+    }
+
+    // ── Girdi kısayolu ──────────────────────────────────────────────────
+    // Sabit tuş yerine isimli eylem kullan: Core/InputMap.h'a bak.
+    static Input::ActionRef action(const std::string& name) { return Input::action(name); }
+    static float axis(const std::string& negative, const std::string& positive) {
+        return Input::axis(negative, positive);
+    }
+
+private:
+    static bool boundsOf(entt::registry& reg, entt::entity e,
+                         glm::vec2& outMin, glm::vec2& outMax) {
+        const auto* t = reg.try_get<TransformComponent>(e);
+        if (!t) return false;
+        glm::vec2 size, offset{ 0.f, 0.f };
+        if (const auto* bc = reg.try_get<BoxColliderComponent>(e)) {
+            size = bc->size;
+            offset = bc->offset;
+        } else if (const auto* s = reg.try_get<SpriteComponent>(e)) {
+            size = s->size;
+        } else {
+            return false;
+        }
+        const glm::vec2 scale{ std::abs(t->scale.x), std::abs(t->scale.y) };
+        const glm::vec2 half = size * scale * 0.5f;
+        const glm::vec2 c = glm::vec2(t->position.x, t->position.y) + offset * scale;
+        outMin = c - half;
+        outMax = c + half;
+        return true;
+    }
+};
