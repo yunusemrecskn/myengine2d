@@ -203,12 +203,16 @@ int main() {
         scene.createEntity("Saved");
         CHECK(SceneSerializer::serialize(scene, path.string()),
               "scene saves through temporary file");
-        std::ifstream file(path);
-        std::string contents((std::istreambuf_iterator<char>(file)),
-                             std::istreambuf_iterator<char>());
+        std::string contents;
+        {   // Windows açık dosyanın silinmesine izin vermez: önce kapat.
+            std::ifstream file(path);
+            contents.assign(std::istreambuf_iterator<char>(file),
+                            std::istreambuf_iterator<char>());
+        }
         CHECK(contents.find("\"Saved\"") != std::string::npos,
               "atomic save produced the destination file");
-        fs::remove(path);
+        std::error_code removeEc;
+        fs::remove(path, removeEc);
     }
 
     std::puts("\n[6] Scene settings and screen-space text");
