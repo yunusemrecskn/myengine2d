@@ -32,6 +32,7 @@
 // derlenir ve kendini MYENGINE_REGISTER_SCRIPT ile kaydeder.
 
 #include "Scene/ProjectSettings.h"
+#include "ECS/ScriptModule.h"
 
 #if EDITOR_BUILD
 #include "Editor/EditorApp.h"
@@ -166,6 +167,13 @@ int main() {
 
     SDL_SetMainReady();
     selectContentRoot();
+
+    // Geliştirme derlemesinde script'ler ayrı bir modüldedir (hot reload).
+    if (ScriptModule::enabled()) {
+        std::string error;
+        if (!ScriptModule::load(error))
+            LOG_ERROR("Script modülü yüklenemedi: " << error);
+    }
 
     AppConfig cfg;
     cfg.width = 1280;

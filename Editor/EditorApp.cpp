@@ -24,6 +24,8 @@
 #include "Assets/AssetManager.h"
 #include "Systems/ParticleSystem.h"
 #include "Editor/EditorWidgets.h"
+#include "ECS/ScriptModule.h"
+#include "ECS/ScriptRegistry.h"
 #include "Editor/GameExporter.h"
 #include "nlohmann/json.hpp"
 
@@ -560,8 +562,9 @@ void EditorApp::onInit() {
 
     // Kod editöründe bir dosya kaydedilince: eğer kaydedilen dosya şu an açık
     // sahnenin JSON'u ise sahneyi diskten yeniden yükle (görsel tazelik).
-    // NOT: .h/.cpp script kaydı çalışan koda YANSIMAZ — C++ yeniden derleme gerekir.
-    // (Jüriye: editörde yaz → kaydet → Visual Studio'da derle.)
+    // Script (.cpp/.h) kaydı hot reload açıksa modülü derleyip yeniden yükler;
+    // kapalıysa (Release, Windows) motor yeniden derlenmelidir.
+    m_hotReload.onBuildSucceeded = [this] { reloadScripts(); };
     m_code.onFontSelected = [this](int index) { m_pendingCodeFont = index; };
     m_code.onFontSizeSelected = [this](float size) {
         // Punto değişimi atlasın YAPISINI değiştirmez (ImGui 1.92 glifi istenen
@@ -580,8 +583,17 @@ void EditorApp::onInit() {
                 m_status = "Sahne JSON'dan tazelendi: " + m_scenePath;
             }
         } else {
-            m_status = "Kaydedildi: " + p +
-                (sameAsScene ? "" : "  (script değiştiyse motoru yeniden başlatın)");
+            const std::string ext = fs::path(p).extension().string();
+            const bool script = ext == ".cpp" || ext == ".h" || ext == ".hpp";
+            if (script && m_hotReload.enabled()) {
+                m_hotReload.requestBuild();
+                m_status = "Kaydedildi: " + fs::path(p).filename().string() +
+                           " — script'ler derleniyor, bitince yeni kod yüklenecek";
+            } else {
+                m_status = "Kaydedildi: " + p +
+                    (script ? "  (script'ler bu derlemede motora gömülü: motoru yeniden derleyin)"
+                            : "");
+            }
         }
     };
 
@@ -679,6 +691,15 @@ bool EditorApp::onEvent(const SDL_Event& e) {
 //  Güncelleme — kısayollar
 // ════════════════════════════════════════════════════════════════════════════
 void EditorApp::onUpdate(float) {
+    // Script değişti mi? Derleme arka planda; bitince reloadScripts.
+    m_hotReload.update();
+    // Görsel/otomatik doğrulama: belirli bir karede derlemeyi zorla.
+    static const int reloadAtFrame = [] {
+        const char* v = std::getenv("MYENGINE_EDITOR_RELOAD_AT_FRAME");
+        return v ? std::atoi(v) : -1;
+    }();
+    if (reloadAtFrame > 0 && ImGui::GetFrameCount() == reloadAtFrame) m_hotReload.requestBuild();
+
     // F5 → Play/Stop
     if (Input::isKeyPressed(SDLK_F5)) {
         if (m_playing) stopPlay(); else startPlay();
@@ -736,6 +757,7 @@ void EditorApp::handleEditorShortcuts() {
         if (primary && ImGui::IsKeyPressed(ImGuiKey_D, false)) duplicateSelected();
         if (primary && ImGui::IsKeyPressed(ImGuiKey_N, false)) requestNewScene();
         if (primary && ImGui::IsKeyPressed(ImGuiKey_O, false)) m_openSceneList = true;
+        if (primary && ImGui::IsKeyPressed(ImGuiKey_R, false)) m_hotReload.requestBuild();
         if (ImGui::IsKeyPressed(ImGuiKey_Delete, false)) deleteSelected();
         if (ImGui::IsKeyPressed(ImGuiKey_F, false)) focusSelected();
 
@@ -1063,7 +1085,8 @@ void EditorApp::onRender() {
 
     // Durum çubuğu yüksekliği font/tema boşluklarına göre türetilir; sabit
     // bir sayı font büyüyünce metni kırpardı.
-    const float kStatusH = ImGui::GetTextLineHeight() + 12.f;
+    // Rozetlerin (yazı + 6 px) üstünde ve altında nefes payı kalsın.
+    const float kStatusH = ImGui::GetTextLineHeight() + 20.f;
     unsigned int dockId = ImGui::GetID("EditorDockspace");
     ImGuiDockNode* existingDock = ImGui::DockBuilderGetNode(dockId);
     const bool hasSavedLayout = existingDock &&
@@ -1946,6 +1969,46 @@ void EditorApp::setupDockLayout(unsigned int dockspaceId) {
 // ════════════════════════════════════════════════════════════════════════════
 //  Play / Stop
 // ════════════════════════════════════════════════════════════════════════════
+// ════════════════════════════════════════════════════════════════════════════
+//  Script hot reload — derlenen modülü çalışırken yükle
+//  Modülün kodu (script sınıfları, fabrika fonksiyonları, zamanlayıcı ve olay
+//  geri çağrıları) kapanmadan önce hiçbir yerde kalmamalı: oynanıyorsa oyun
+//  durdurulur, düzenleme sahnesindeki bağlar bırakılır; yeni modül
+//  yüklendikten sonra script'ler adlarıyla yeniden bağlanır ve oyun
+//  yeniden başlatılır.
+// ════════════════════════════════════════════════════════════════════════════
+void EditorApp::reloadScripts() {
+    const bool wasPlaying = m_playing;
+    if (wasPlaying) stopPlay();
+    // Durdur, oyun sahnelerini bir sonraki karede siler; modül kapanmadan ÖNCE
+    // silinmeleri gerekir (script örnekleri ve fabrikaları modülün kodudur).
+    // onUpdate sahne güncellemesinin dışında çalıştığı için burada güvenlidir.
+    SceneManager::processPending();
+    if (m_editScene) ScriptRegistry::releaseBindings(m_editScene->getRegistry());
+    ScriptModule::unload();
+
+    std::string error;
+    if (!ScriptModule::load(error)) {
+        m_status = "Script modülü yüklenemedi: " + error;
+        LOG_ERROR(m_status);
+        return;
+    }
+    if (m_editScene) {
+        auto& reg = m_editScene->getRegistry();
+        std::vector<std::pair<entt::entity, std::string>> bound;
+        reg.view<NativeScriptComponent>().each([&](entt::entity e, NativeScriptComponent& ns) {
+            if (!ns.scriptName.empty()) bound.emplace_back(e, ns.scriptName);
+        });
+        for (const auto& [e, name] : bound) ScriptRegistry::bindTo(reg, e, name);
+    }
+    ScriptRegistry::logRegistered();
+    if (wasPlaying) startPlay();
+    char secs[32];
+    std::snprintf(secs, sizeof(secs), "%.1f", m_hotReload.lastBuildSeconds());
+    m_status = std::string("Script'ler güncellendi (") + secs + " sn)" +
+               (wasPlaying ? " — oyun yeni kodla yeniden başladı" : "");
+}
+
 void EditorApp::startPlay() {
     m_paused = false; m_stepOnce = false;
     if (m_playing || !m_editScene) return;
@@ -2963,6 +3026,12 @@ void EditorApp::drawToolbar() {
             ImGui::Separator();
             if (ImGui::MenuItem("Oyunu dışa aktar...", nullptr, false, edit))
                 m_openExportPopup = true;
+            if (m_hotReload.enabled()) {
+                ImGui::Separator();
+                if (ImGui::MenuItem("Script'leri yeniden derle", "Ctrl/⌘+R",
+                                    false, m_hotReload.state() != ScriptHotReload::State::Building))
+                    m_hotReload.requestBuild();
+            }
             ImGui::Separator();
             if (ImGui::MenuItem("Çık")) requestQuit();
             break;
@@ -3196,8 +3265,13 @@ void EditorApp::drawStatusBar() {
     ImGui::BeginChild("##StatusBar", ImVec2(0.f, 0.f), false,
                       ImGuiWindowFlags_NoScrollbar);
 
-    ImGui::SetCursorPos(ImVec2(14.f, (ImGui::GetWindowHeight() -
-                                     ImGui::GetTextLineHeight() - 6.f) * 0.5f));
+    // Bütün öğeler aynı orta çizgiye hizalanır: rozetler, durum yazısı, FPS
+    // hapı ve metrikler. (AlignTextToFramePadding yazıyı rozetten aşağı itiyordu.)
+    const float line = ImGui::GetTextLineHeight();
+    const float midY = ImGui::GetWindowHeight() * 0.5f;
+    const float badgeY = midY - (line + 6.f) * 0.5f;
+    const float textY = midY - line * 0.5f;
+    ImGui::SetCursorPos(ImVec2(14.f, badgeY));
 
     // mod rozeti
     if (m_playing) {
@@ -3212,8 +3286,29 @@ void EditorApp::drawStatusBar() {
                         EditorTheme::U32(pal.accent));
     }
 
+    // Script derleme durumu (hot reload)
+    if (m_hotReload.state() == ScriptHotReload::State::Building) {
+        ImGui::SameLine(0.f, 8.f);
+        ImGui::SetCursorPosY(badgeY);
+        EditorUI::Badge("SCRIPT DERLENİYOR", EditorTheme::U32(EditorTheme::alpha(pal.accent2, 0.22f)),
+                        EditorTheme::U32(pal.accent2), /*pulsing*/ true);
+    } else if (m_hotReload.state() == ScriptHotReload::State::Failed) {
+        ImGui::SameLine(0.f, 8.f);
+        ImGui::SetCursorPosY(badgeY);
+        const ImVec2 at = ImGui::GetCursorScreenPos();
+        EditorUI::Badge("SCRIPT HATASI", IM_COL32(222, 72, 64, 255), IM_COL32_WHITE);
+        const ImVec2 end(ImGui::GetItemRectMax());
+        if (ImGui::IsMouseHoveringRect(at, end)) {
+            ImGui::SetTooltip("%s\nTıkla: Konsol", m_hotReload.lastError().c_str());
+            if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+                m_showConsole = true;
+                m_focusRequest = "Konsol";
+            }
+        }
+    }
+
     ImGui::SameLine(0.f, 10.f);
-    ImGui::AlignTextToFramePadding();
+    ImGui::SetCursorPosY(textY);
     ImGui::PushStyleColor(ImGuiCol_Text, EditorTheme::mix(pal.text, pal.textDim, 0.3f));
     ImGui::TextUnformatted(m_status.c_str());
     ImGui::PopStyleColor();
@@ -3238,10 +3333,9 @@ void EditorApp::drawStatusBar() {
                                  ImGui::GetWindowWidth() - w - 14.f));
         // FPS, Profiler'ı açıp kapatan küçük bir haptır (açıkken aksan tonunda).
         {
-            const ImVec2 pos = ImGui::GetCursorScreenPos();
-            const ImVec2 size(fpsW, ImGui::GetTextLineHeight() + 4.f);
-            const ImVec2 at(pos.x, pos.y + (ImGui::GetFrameHeight() - size.y) * 0.5f);
-            ImGui::SetCursorScreenPos(at);
+            const ImVec2 size(fpsW, line + 6.f);
+            ImGui::SetCursorPosY(midY - size.y * 0.5f);
+            const ImVec2 at = ImGui::GetCursorScreenPos();
             if (ImGui::InvisibleButton("##fps", size)) {
                 m_showProfiler = !m_showProfiler;
                 m_focusProfilerPanel = m_showProfiler;
@@ -3262,6 +3356,7 @@ void EditorApp::drawStatusBar() {
                               getConfig().vsync ? "VSync açık: FPS ekran hızına kilitli."
                                                 : "VSync kapalı: ham FPS ölçülüyor.");
         ImGui::SameLine(0.f, gap);
+        ImGui::SetCursorPosY(textY);
         ImGui::TextDisabled("%s", right);
     }
 
@@ -3451,7 +3546,7 @@ void EditorApp::drawCommandPalette() {
         FocusProject, OpenProject, NewFolder, ImportFile,
         NewSceneCmd, SaveSceneAs, SceneSettingsCmd, SetStartScene,
         SaveScene, PlayStop, Undo, Redo, ExportGame,
-        ShowConsole, ShowProfiler, ResetLayout,
+        ShowConsole, ShowProfiler, ResetLayout, RebuildScripts,
     };
     struct Command {
         CommandId id;
@@ -3475,6 +3570,7 @@ void EditorApp::drawCommandPalette() {
         { Undo,         "Geri al", "undo", "Ctrl/⌘+Z", Icon::Undo, true },
         { Redo,         "Yinele", "redo", "Ctrl/⌘+Y", Icon::Redo, true },
         { ExportGame,   "Oyunu dışa aktar...", "export build paket", "", Icon::Export, true },
+        { RebuildScripts, "Script'leri yeniden derle (hot reload)", "script derle reload cpp", "Ctrl/⌘+R", Icon::Refresh, false },
         { ShowConsole,  "Konsolu göster", "log console", "", Icon::Terminal, false },
         { ShowProfiler, "Performans / Profiler'ı göster", "fps frame draw call stres test", "", Icon::Chart, false },
         { ResetLayout,  "Yerleşimi sıfırla", "layout dock reset panel", "", Icon::Refresh, false },
@@ -3605,6 +3701,10 @@ void EditorApp::drawCommandPalette() {
             break;
         case Redo:
             doRedo();
+            break;
+        case RebuildScripts:
+            if (m_hotReload.enabled()) m_hotReload.requestBuild();
+            else m_status = "Bu derlemede script'ler motora gömülü; hot reload yok.";
             break;
         case ExportGame:
             m_openExportPopup = true;

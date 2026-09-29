@@ -45,6 +45,7 @@ public:
         FactoryEntry entry;
         entry.instantiate = []() -> NativeScriptComponent::ScriptBase* { return new T(); };
         entry.destroy     = [](NativeScriptComponent::ScriptBase* s) { delete static_cast<T*>(s); };
+        entry.module      = currentModule();
         factories()[name] = entry;
         if (announce) LOG_INFO("Script registered: " << name);
     }
@@ -75,10 +76,27 @@ public:
     // hazır olduktan sonra (uygulama başlangıcında) bir kez çağrılır.
     static void logRegistered();
 
+    // ── Hot reload: script modülü ───────────────────────────────────────
+    // Script'ler yeniden yüklenebilir bir modülde derlendiğinde (ECS/ScriptModule)
+    // modül açılırken yapılan kayıtlar o modülün kimliğiyle işaretlenir.
+    // 0 = çalıştırılabilir dosyanın içindeki (statik) kayıtlar.
+    static void beginModule(int moduleId);
+    static void endModule();
+    static int  currentModule();
+    // Modülün kayıtlarını siler. Önce releaseBindings ile bütün sahnelerdeki
+    // örnekler ve fabrika kopyaları bırakılmış olmalıdır (kodları modüldedir).
+    static void unregisterModule(int moduleId);
+    // Registry'deki script örneklerini yok eder ve bileşenlerdeki fabrika
+    // kopyalarını bırakır; script ADI korunur. Modül yeniden yüklenince
+    // Scene::onUpdate script'i adıyla kendiliğinden yeniden bağlar.
+    // Dönen değer: bırakılan bileşen sayısı.
+    static int releaseBindings(entt::registry& reg);
+
 private:
     struct FactoryEntry {
         ScriptFactory instantiate;
         ScriptDeleter destroy;
+        int           module = 0;   // kaydı yapan modül (0 = statik)
     };
 
     // Fonksiyon içi static: statik başlatma sırası sorununa karşı güvenlidir.

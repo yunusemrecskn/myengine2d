@@ -309,8 +309,52 @@ if(MYENGINE_GAME_SCRIPTS)
     message(STATUS "Oyun scriptleri: ${MYENGINE_GAME_SCRIPT_COUNT} dosya (Scripts/)")
 endif()
 
-add_executable(MyEngine main.cpp ${MYENGINE_GAME_SCRIPTS})
-target_link_libraries(MyEngine PRIVATE MyEngineRuntime)
+# ---- Script hot reload (C++ Live Coding) --------------------------------------
+# Geliştirme (Debug) editör derlemelerinde Scripts/ ayrı bir modüle derlenir
+# (ECS/ScriptModule.h). Editör bir script değişince yalnız modülü yeniden
+# derleyip çalışırken yükler; oynarken değiştiyse oyun yeni kodla baştan
+# başlar. Release, paket ve Windows derlemelerinde script'ler
+# çalıştırılabilir dosyanın içindedir.
+set(_myengine_hot_reload_default OFF)
+if(MYENGINE_BUILD_EDITOR AND NOT WIN32 AND CMAKE_BUILD_TYPE STREQUAL "Debug"
+   AND CMAKE_VERSION VERSION_GREATER_EQUAL 3.27)
+    set(_myengine_hot_reload_default ON)
+endif()
+option(MYENGINE_HOT_RELOAD "Script'leri yeniden yüklenebilir modül olarak derle"
+       ${_myengine_hot_reload_default})
+if(MYENGINE_HOT_RELOAD AND (WIN32 OR CMAKE_VERSION VERSION_LESS 3.27))
+    message(WARNING "Script hot reload bu platformda/CMake sürümünde desteklenmiyor; kapatılıyor.")
+    set(MYENGINE_HOT_RELOAD OFF CACHE BOOL "" FORCE)
+endif()
+
+if(MYENGINE_HOT_RELOAD)
+    message(STATUS "Script hot reload: AÇIK (Scripts/ -> GameScripts modülü)")
+    add_executable(MyEngine main.cpp)
+    # Motorun tamamı çalıştırılabilir dosyada kalır ve sembolleri dışa açılır;
+    # modül bunları çalışırken oradan kullanır (motor durumunun tek kopyası).
+    target_link_libraries(MyEngine PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,MyEngineRuntime>")
+    set_target_properties(MyEngine PROPERTIES ENABLE_EXPORTS ON)
+
+    add_library(GameScripts MODULE ${MYENGINE_GAME_SCRIPTS})
+    # Yalnız başlıklar ve tanımlar: motor modüle ikinci kez bağlanmaz.
+    target_link_libraries(GameScripts PRIVATE "$<COMPILE_ONLY:MyEngineRuntime>")
+    if(APPLE)
+        target_link_options(GameScripts PRIVATE -undefined dynamic_lookup)
+    endif()
+    set_target_properties(GameScripts PROPERTIES
+        LIBRARY_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:MyEngine>")
+    add_dependencies(MyEngine GameScripts)
+
+    target_compile_definitions(MyEngineRuntime PUBLIC
+        MYENGINE_HOT_RELOAD=1
+        MYENGINE_SCRIPTS_MODULE_NAME="$<TARGET_FILE_NAME:GameScripts>"
+        MYENGINE_SCRIPTS_DIR="${CMAKE_SOURCE_DIR}/Scripts"
+        MYENGINE_BUILD_DIR="${CMAKE_BINARY_DIR}"
+        MYENGINE_CMAKE_COMMAND="${CMAKE_COMMAND}")
+else()
+    add_executable(MyEngine main.cpp ${MYENGINE_GAME_SCRIPTS})
+    target_link_libraries(MyEngine PRIVATE MyEngineRuntime)
+endif()
 target_compile_definitions(MyEngine PRIVATE
     EDITOR_BUILD=$<IF:$<BOOL:${MYENGINE_BUILD_EDITOR}>,1,0>
     MYENGINE_SOURCE_DIR="${CMAKE_SOURCE_DIR}"

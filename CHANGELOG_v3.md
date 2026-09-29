@@ -2,7 +2,7 @@
 
 ---
 
-# v3.11 — SAHNE AĞACI, PREFAB'LAR VE UNICODE METİN (Faz 1: Godot seviyesine doğru)
+# v3.11 — SAHNE AĞACI, PREFAB'LAR, C++ HOT RELOAD VE UNICODE METİN (Faz 1)
 
 ## 🌳 Sahne ağacı
 
@@ -52,6 +52,30 @@ Godot'un düğüm ağacının karşılığı: bir nesne başka bir nesnenin çoc
   silinmiş örnek için referansı koruyan yer tutucu.
 - Devre dışı alanlarda editörün kendi çizdiği bileşenler de soluklaşır.
 - `scene_correctness` 77 → 95 kontrol; toplam 282.
+
+## 🔥 C++ script'lerde anında yeniden yükleme (Live Coding)
+
+Script'ler C++ olarak kalır (Lua gibi ikinci bir dil yok); editör kapanmadan
+yeni kod yüklenir.
+
+- Debug editör derlemesinde (macOS/Linux) `Scripts/` ayrı bir modüle derlenir
+  (`GameScripts`); motor çalıştırılabilir dosyada kalır ve sembollerini modüle
+  açar, motor durumunun tek kopyası olur.
+- Editör `Scripts/` klasörünü izler: dosya kaydedilince (içeride ya da harici
+  editörde) yalnız modül arka planda derlenir (~1 sn), bütün sahnelerdeki script
+  örnekleri ve fabrika kopyaları bırakılır, eski modül kapanır, yenisi açılır;
+  script'ler adlarıyla yeniden bağlanır. Oynanıyorsa oyun yeni kodla baştan
+  başlar. Eklenen/silinen script'ler Inspector listesine anında yansır.
+- Derleme hatasında eski kod çalışır; hatalar Konsol'da, durum çubuğunda
+  **SCRIPT HATASI** rozeti. Elle derleme: Dosya menüsü, komut paleti, `Ctrl/⌘+R`.
+- Modül her yüklemede benzersiz bir geçici kopyadan açılır (derleme asıl
+  dosyanın üstüne yazabilir, işletim sistemi eski kodu önbellekten vermez).
+- Düzeltme: Durdur sahneleri bir sonraki karede sildiği için eski oyun sahnesi
+  kapatılmış modülün koduna dokunup çöküyordu; yeniden yüklemeden önce bekleyen
+  sahne işlemleri uygulanır.
+- Release, dışa aktarılan oyunlar ve Windows: script'ler motora gömülü (değişmedi).
+- Durum çubuğu: rozet, mesaj ve metrikler aynı orta çizgide, alt kenara yapışmıyor.
+- `scene_correctness` 95 → 100 kontrol (modül kayıtları). Toplam 287.
 
 ## 🔤 Unicode metin
 

@@ -119,3 +119,44 @@ bool ScriptRegistry::bindTo(entt::registry& reg, entt::entity e,
     component->destroy = factoryIt->second.destroy;
     return true;
 }
+
+// ── Hot reload ───────────────────────────────────────────────────────────────
+namespace {
+int& moduleSlot() {
+    static int current = 0;
+    return current;
+}
+} // namespace
+
+void ScriptRegistry::beginModule(int moduleId) { moduleSlot() = moduleId; }
+void ScriptRegistry::endModule() { moduleSlot() = 0; }
+int  ScriptRegistry::currentModule() { return moduleSlot(); }
+
+void ScriptRegistry::unregisterModule(int moduleId) {
+    auto& map = factories();
+    for (auto it = map.begin(); it != map.end();) {
+        if (it->second.module == moduleId) it = map.erase(it);
+        else ++it;
+    }
+}
+
+int ScriptRegistry::releaseBindings(entt::registry& reg) {
+    int released = 0;
+    // Önce listeyi topla: onDestroy başka bileşenleri değiştirebilir.
+    std::vector<entt::entity> entities;
+    reg.view<NativeScriptComponent>().each([&](entt::entity e, NativeScriptComponent&) {
+        entities.push_back(e);
+    });
+    for (const entt::entity e : entities) {
+        if (!reg.valid(e)) continue;
+        auto* ns = reg.try_get<NativeScriptComponent>(e);
+        if (!ns) continue;
+        destroyInstance(*ns);
+        ns = reg.try_get<NativeScriptComponent>(e);   // onDestroy sonrası güncel
+        if (!ns) continue;
+        ns->instantiate = {};
+        ns->destroy = {};
+        ++released;
+    }
+    return released;
+}

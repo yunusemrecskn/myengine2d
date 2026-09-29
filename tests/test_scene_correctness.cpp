@@ -61,6 +61,13 @@ struct LateScript final : NativeScriptComponent::ScriptBase {
 };
 int LateScript::creates = 0;
 
+// Hot reload testi: "modülden" kaydolan script.
+struct ModScript final : NativeScriptComponent::ScriptBase {
+    static int destroyed;
+    ~ModScript() override { ++destroyed; }
+};
+int ModScript::destroyed = 0;
+
 std::size_t entityCount(Scene& scene) {
     return scene.getRegistry().storage<entt::entity>().free_list();
 }
@@ -608,6 +615,43 @@ int main() {
               "after unpack the inner instance is still a reference");
         fs::remove_all(dir);
         (void)hat;
+    }
+
+    std::puts("\n[13] Script hot reload bookkeeping");
+    {
+        ScriptRegistry::beginModule(77);
+        ScriptRegistry::registerScript<ModScript>("HotModScript", false);
+        ScriptRegistry::endModule();
+        CHECK(ScriptRegistry::has("HotModScript") && ScriptRegistry::currentModule() == 0,
+              "module registration is tagged and closed");
+
+        Scene scene("HotReload");
+        auto& reg = scene.getRegistry();
+        Entity e = scene.createEntity("Scripted");
+        ScriptRegistry::bindTo(reg, e.getHandle(), "HotModScript");
+        scene.onUpdate(1.f / 60.f);
+        CHECK(reg.get<NativeScriptComponent>(e.getHandle()).instance != nullptr,
+              "module script instantiates");
+
+        const int released = ScriptRegistry::releaseBindings(reg);
+        const auto& ns = reg.get<NativeScriptComponent>(e.getHandle());
+        CHECK(released == 1 && ns.instance == nullptr && !ns.instantiate && !ns.destroy &&
+              ns.scriptName == "HotModScript" && ModScript::destroyed == 1,
+              "release destroys instances and drops factories but keeps the name");
+
+        ScriptRegistry::unregisterModule(77);
+        CHECK(!ScriptRegistry::has("HotModScript") && ScriptRegistry::has("CorrectnessLifecycleA"),
+              "unregistering a module keeps static registrations");
+
+        // Yeni modül aynı adı kaydedince sahne script'i kendiliğinden bağlar.
+        ScriptRegistry::beginModule(78);
+        ScriptRegistry::registerScript<ModScript>("HotModScript", false);
+        ScriptRegistry::endModule();
+        scene.onUpdate(1.f / 60.f);
+        CHECK(reg.get<NativeScriptComponent>(e.getHandle()).instance != nullptr,
+              "scene rebinds the script by name after reload");
+        ScriptRegistry::releaseBindings(reg);
+        ScriptRegistry::unregisterModule(78);
     }
 
     std::printf("\nResult: %d passed, %d failed\n", passes, failures);

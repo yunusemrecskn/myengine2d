@@ -12,6 +12,7 @@
 #include "Editor/ProfilerPanel.h"
 #include "Editor/TilePalettePanel.h"
 #include "Editor/EntityTemplates.h"
+#include "Editor/ScriptHotReload.h"
 #include "Physics/PhysicsWorld.h"
 #include <entt/entt.hpp>
 #include <glm/glm.hpp>
@@ -97,6 +98,8 @@ private:
     // ── Play / Stop ──────────────────────────────────────────────────────
     void startPlay();
     void stopPlay();
+    // Derlenen script modülünü yükler (oynuyorsa oyunu yeni kodla yeniden başlatır).
+    void reloadScripts();
 
     // ── v3: düzenleme eylemleri ──────────────────────────────────────────
     bool pushHistory(bool force = false);     // sahneyi geçmişe kaydet (+dirty)
@@ -154,6 +157,7 @@ private:
     TilePalettePanel    m_tiles;
     EditorHistory       m_history;
     Gizmo               m_gizmo;
+    ScriptHotReload     m_hotReload;
     entt::entity        m_selected = entt::null;
 
     // Ana çalışma panelleri (Sahne, Hiyerarşi, Inspector, Proje) her zaman

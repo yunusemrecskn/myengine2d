@@ -82,7 +82,18 @@ MYENGINE_REGISTER_SCRIPT(DusmanScript, "Dusman");
 
 Son satırdaki ikinci değer scriptin **editörde görünen adıdır**. Sahne dosyaları da scriptleri bu adla saklar, bu yüzden bir scripti yayınladıktan sonra adını değiştirmek eski sahnelerdeki bağlantıyı koparır.
 
-Script yazıldıktan sonra motoru **MyEngine.command** ile yeniden başlatın: derleme sırasında `Scripts/` klasörü yeniden taranır ve script, Inspector'daki script listesine gelir. Bir entity'ye bağlamak için Inspector'da **Native Script** bileşenini ekleyip listeden adı seçin.
+### Anında yeniden yükleme (hot reload)
+
+Geliştirme derlemesinde (`MyEngine.command`'ın varsayılanı olan `mac-debug` ya da Linux Debug) editörü kapatmanız gerekmez. Bir script dosyasını kaydettiğinizde, ister editörün kod editöründe ister VS Code gibi harici bir editörde, motor yalnız script'leri birkaç saniyede yeniden derler ve çalışan editöre yükler (Unreal'daki Live Coding gibi):
+
+- Durum çubuğunda **SCRIPT DERLENİYOR** rozeti görünür; bitince "Script'ler güncellendi" yazar. Yeni eklenen script Inspector'daki listeye kendiliğinden gelir.
+- Oyun oynanırken kaydederseniz oyun yeni kodla baştan başlar.
+- Derleme hatası olursa eski kod çalışmaya devam eder. Hatalar Konsol'a düşer; durum çubuğundaki **SCRIPT HATASI** rozetine tıklayınca Konsol açılır.
+- Elle derlemek için **Dosya > Script'leri yeniden derle** ya da `Ctrl/⌘+R`.
+
+Script'ler bu derlemede çalıştırılabilir dosyanın yanındaki ayrı bir modüle derlenir (`GameScripts`). Release derlemeleri, dışa aktarılan oyunlar ve şimdilik Windows derlemeleri script'leri doğrudan motora gömer; orada script değiştirince motor yeniden derlenmelidir. Ayar `MYENGINE_HOT_RELOAD` CMake seçeneğidir.
+
+Bir nesneye script bağlamak için Inspector'da **Bileşen ekle > Script** deyip listeden adı seçin.
 
 `Script` tabanı hareket, girdi eylemleri, gruplar, zamanlayıcılar, tween'ler, fizik sorguları, tetik alanları (`overlaps`), sahne geçişleri, kamera ve ses için kısayollar sunar; tamamı [ECS/Script.h](ECS/Script.h) başlığında belgelidir.
 
@@ -248,6 +259,7 @@ Paket adları dağıtıma göre değişir.
 | Seçenek | Varsayılan | Açıklama |
 |---|---:|---|
 | `MYENGINE_BUILD_EDITOR` | `ON` | Editör arayüzünü derler |
+| `MYENGINE_HOT_RELOAD` | Debug editörde `ON` (macOS/Linux) | Script'leri yeniden yüklenebilir bir modüle derler; editör script değişince çalışırken yükler |
 | `MYENGINE_ENABLE_OPENGL` | `ON` | OpenGL arka ucunu etkinleştirir |
 | `MYENGINE_ENABLE_METAL` | Apple’da `ON` | Metal arka ucunu etkinleştirir |
 | `MYENGINE_ENABLE_VULKAN` | `ON` | Vulkan arka ucunu etkinleştirir; Vulkan SDK gerektirir |
@@ -359,10 +371,10 @@ CTest beş başlıksız test hedefini çalıştırır:
 | `engine_core` | 71 | Çekirdek veri yapıları, serileştirme, giriş/fizik mantığı, render instance matematiği, UTF-8 ve font glyph'leri |
 | `game_exporter` | 21 | Proje kökü, varlık toplama, runtime ve güvenli dışa aktarma |
 | `gameplay_layer` | 75 | Gameplay yardımcıları, zamanlama, sinyaller ve sorgular |
-| `scene_correctness` | 95 | Sahne yaşam döngüsü, serileştirme, sahne ayarları, sahne geçişleri, GameData, proje ayarları, sahne/nesne şablonları, sahne ağacı ve prefab örnekleri |
+| `scene_correctness` | 100 | Sahne yaşam döngüsü, serileştirme, sahne ayarları, sahne geçişleri, GameData, proje ayarları, sahne/nesne şablonları, sahne ağacı, prefab örnekleri ve script hot reload kayıtları |
 | `demo_game` | 20 | Örnek oyunun gerçek script'lerle uçtan uca akışı: menü, bölüm, para, duraklatma, kazanma/kaybetme |
 
-Toplam 282 kontrolün tamamı CMake/CTest akışıyla çalıştırılabilir:
+Toplam 287 kontrolün tamamı CMake/CTest akışıyla çalıştırılabilir:
 
 ```bash
 cmake -S . -B build/test -DCMAKE_BUILD_TYPE=Debug -DMYENGINE_ENABLE_VULKAN=OFF -DBUILD_TESTING=ON
