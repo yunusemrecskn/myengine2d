@@ -1,5 +1,6 @@
 #define _CRT_SECURE_NO_WARNINGS
 #include "Editor/TilePalettePanel.h"
+#include "Editor/EditorWidgets.h"
 #include "Renderer/RHI/GraphicsDevice.h"
 #include "Scene/Scene.h"
 #include "ECS/Components.h"
@@ -9,17 +10,18 @@
 
 bool TilePalettePanel::draw(Scene* scene, entt::entity selected, bool* open) {
     if (open && !*open) return false;
-    ImGui::Begin("Tile Paleti", open);
+    EditorUI::BeginPanel("Tile Paleti", open);
 
     TilemapComponent* tm = nullptr;
     if (scene && selected != entt::null && scene->getRegistry().valid(selected))
         tm = scene->getRegistry().try_get<TilemapComponent>(selected);
 
     if (!tm) {
-        ImGui::TextWrapped("Tilemap bileşeni olan bir entity seç.");
-        ImGui::TextDisabled("Hiyerarşi > sağ tık > Tilemap ile yenisini\n"
-                            "oluşturabilir ya da Araçlar menüsünden bir\n"
-                            "Tiled (.tmj) haritası içe aktarabilirsin.");
+        ImGui::TextWrapped("Tilemap bileşeni olan bir nesne seç.");
+        ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+        ImGui::TextWrapped("Yenisi için sahnede + Ekle > Tilemap. Tiled'da hazırlanmış "
+                           "bir harita için Dosya > Tiled haritası içe aktar.");
+        ImGui::PopStyleColor();
         ImGui::End();
         return false;
     }
@@ -27,11 +29,12 @@ bool TilePalettePanel::draw(Scene* scene, entt::entity selected, bool* open) {
     bool structural = false;
 
     // ── Araçlar ─────────────────────────────────────────────────────────
-    ImGui::Checkbox("Boyama modu", &paintMode);
+    EditorUI::ToggleChip("Boyama modu", &paintMode, ImGui::CalcTextSize("Boyama modu").x + 24.f);
+    ImGui::SameLine(0.f, 4.f);
+    EditorUI::ToggleChip("Silgi", &eraser, ImGui::CalcTextSize("Silgi").x + 24.f);
     ImGui::SameLine();
-    ImGui::Checkbox("Silgi", &eraser);
     ImGui::SetNextItemWidth(120.f);
-    ImGui::SliderInt("Fırça", &brush, 1, 4, "%d hücre");
+    EditorUI::SliderInt("##brush", &brush, 1, 4, "Fırça: %d hücre");
     if (paintMode)
         ImGui::TextDisabled("Sahnede: sol tık = boya, Shift+sol = sil");
 
@@ -46,12 +49,12 @@ bool TilePalettePanel::draw(Scene* scene, entt::entity selected, bool* open) {
     ImGui::SameLine(); ImGui::Text("x"); ImGui::SameLine();
     ImGui::SetNextItemWidth(70.f);  ImGui::DragInt("##mh", &h, 1, 1, 512);
     ImGui::SameLine();
-    if (ImGui::SmallButton("Boyutlandır")) {
+    if (ImGui::Button("Boyutlandır")) {
         tm->resize(w, h);
         structural = true;
     }
     ImGui::SameLine();
-    if (ImGui::SmallButton("Temizle")) {
+    if (ImGui::Button("Temizle")) {
         std::fill(tm->tiles.begin(), tm->tiles.end(), 0);
         structural = true;
     }

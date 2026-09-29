@@ -112,7 +112,7 @@ const std::vector<CodeFontEntry>& CodeFontCatalog();
 // Araç çubuğu grupları arasına ince dikey ayraç.
 void VSep(float height = 18.f);
 
-// Küçük renkli rozet (durum çubuğu: EDIT / OYNANIYOR / DURAKLATILDI).
+// Küçük renkli rozet (durum çubuğu: DÜZENLEME / OYNANIYOR / DURAKLATILDI).
 // pulsing=true → rozet yumuşakça nefes alır (çalışan simülasyon göstergesi).
 void Badge(const char* text, ImU32 bg, ImU32 fg, bool pulsing = false);
 
@@ -172,6 +172,27 @@ bool ColorField(const char* id, float* col);
 // Aç/kapa düğmesi: açıkken aksan tonunda dolar (Aynala: Yatay / Dikey gibi).
 // width <= 0 → kalan genişlik. Dönen değer: değişti mi.
 bool ToggleChip(const char* label, bool* value, float width = 0.f);
+
+// Açılır liste: ImGui::BeginCombo gibi kullanılır (EndCombo ile kapanır) ama
+// sağda editörün geri kalanıyla aynı ince ok çizilir; önizleme yazısı oka
+// taşmaz. Dönen değer: liste açık mı.
+bool BeginCombo(const char* id, const char* preview);
+
+// Parçalı seçim (ör. Platform · Ay · Yok): alan genişliği yazı uzunluklarıyla
+// orantılı paylaşılır, böylece hiçbir yazı kırpılmaz; seçili parça vurgulanır.
+// selected < 0 → hiçbiri. Dönen değer: tıklanan parçanın indeksi ya da -1.
+int Segmented(const char* id, const char* const* labels, int count, int selected);
+
+// Kaydırıcı: tutamaç yerine alan değerle orantılı dolar, değer ortada okunur
+// (tutamaç değerin üstüne binmez). ImGui::SliderFloat/SliderInt yerine.
+bool SliderFloat(const char* id, float* v, float vMin, float vMax, const char* fmt = "%.2f");
+bool SliderInt(const char* id, int* v, int vMin, int vMax, const char* fmt = "%d");
+
+// Panel penceresi (ImGui::Begin gibi; End çağıran tarafta). Sekmede çarpı
+// çizilmez: ImGui kapatılabilir sekmelere görünmeyen çarpı için yer ayırıyor,
+// sekmeler arasında düzensiz boşluk kalıyordu. open verilirse sekmeye sağ
+// tıklayınca "Paneli kapat" çıkar; paneller Görünüm menüsünden de açılıp kapanır.
+bool BeginPanel(const char* name, bool* open, ImGuiWindowFlags flags = 0);
 
 // ── Proje dosyası seçici ─────────────────────────────────────────────────────
 //  Yol yazmak yerine: alan dosyanın küçük önizlemesini ve adını gösterir,

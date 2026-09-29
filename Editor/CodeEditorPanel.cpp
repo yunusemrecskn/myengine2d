@@ -1063,7 +1063,7 @@ void CodeEditorPanel::drawAppearanceMenu() {
     // ── Renk şeması ─────────────────────────────────────────────────────
     ImGui::TextDisabled("Renk şeması");
     ImGui::SetNextItemWidth(240.f);
-    if (ImGui::BeginCombo("##code_theme", CodeTheme::name(m_theme))) {
+    if (EditorUI::BeginCombo("##code_theme", CodeTheme::name(m_theme))) {
         for (int i = 0; i < static_cast<int>(CodeTheme::Id::COUNT); ++i) {
             const CodeTheme::Id id = static_cast<CodeTheme::Id>(i);
             if (ImGui::Selectable(CodeTheme::name(id), id == m_theme))
@@ -1101,7 +1101,7 @@ void CodeEditorPanel::drawAppearanceMenu() {
     } else {
         const char* current = m_fontName.empty() ? "(varsayılan)" : m_fontName.c_str();
         ImGui::SetNextItemWidth(240.f);
-        if (ImGui::BeginCombo("##code_font", current)) {
+        if (EditorUI::BeginCombo("##code_font", current)) {
             for (int i = 0; i < static_cast<int>(catalog.size()); ++i) {
                 const EditorUI::CodeFontEntry& entry = catalog[static_cast<std::size_t>(i)];
                 const bool selected = entry.name == m_fontName;
@@ -1120,7 +1120,7 @@ void CodeEditorPanel::drawAppearanceMenu() {
 
     float size = EditorUI::CodeFontSize();
     ImGui::SetNextItemWidth(240.f);
-    if (ImGui::SliderFloat("##code_font_size", &size, 10.f, 26.f, "%.0f punto")) {
+    if (EditorUI::SliderFloat("##code_font_size", &size, 10.f, 26.f, "%.0f punto")) {
         if (onFontSizeSelected) onFontSizeSelected(size);
     }
 
@@ -1132,14 +1132,14 @@ void CodeEditorPanel::drawAppearanceMenu() {
 
 void CodeEditorPanel::draw(bool* open) {
     if (open && !*open) return;
-    ImGui::Begin("Kod Editörü", open);
+    EditorUI::BeginPanel("Kod Editörü", open);
     m_focused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
 
     if (!m_error.empty()) {
         ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.00f, 0.48f, 0.42f, 1.0f));
         ImGui::TextWrapped("%s", m_error.c_str());
         ImGui::PopStyleColor();
-        if (ImGui::SmallButton("Hata mesajını kapat")) m_error.clear();
+        if (ImGui::Button("Hata mesajını kapat")) m_error.clear();
         ImGui::Separator();
     }
 

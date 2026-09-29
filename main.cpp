@@ -171,6 +171,14 @@ int main() {
     cfg.width = 1280;
     cfg.height = 720;
     cfg.vsync = true;
+    // Görsel doğrulama: pencere boyutu ("1600x1200"). Normal açılışta yoktur.
+    if (const char* requestedSize = std::getenv("MYENGINE_WINDOW_SIZE")) {
+        int w = 0, h = 0;
+        if (std::sscanf(requestedSize, "%dx%d", &w, &h) == 2 && w >= 320 && h >= 240) {
+            cfg.width = w;
+            cfg.height = h;
+        }
+    }
     if (const char* requestedVsync = std::getenv("MYENGINE_VSYNC")) {
         const std::string value(requestedVsync);
         cfg.vsync = !(value == "0" || value == "false" || value == "off");

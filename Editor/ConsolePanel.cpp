@@ -33,10 +33,17 @@ void ConsolePanel::add(Log::Level lvl, const std::string& msg) {
 // ════════════════════════════════════════════════════════════════════════════
 void ConsolePanel::draw(bool* open) {
     if (open && !*open) return;
-    ImGui::Begin("Konsol", open);
+    EditorUI::BeginPanel("Konsol", open);
 
     // ── Araç çubuğu ─────────────────────────────────────────────────────
-    if (ImGui::SmallButton("Temizle")) clear();
+    // Bütün öğeler aynı yükseklikte (çerçeve yüksekliği): düğmeler, seviye
+    // filtreleri, oto-kaydırma ve arama kutusu tek bir hizada durur.
+    const float rowH = ImGui::GetFrameHeight();
+    if (EditorUI::ToolButton("con_clear", EditorUI::Icon::Trash, false, true,
+                             "Günlüğü temizle",
+                             ImVec2(ImGui::CalcTextSize("Temizle").x + rowH + 10.f, rowH), 0,
+                             "Temizle"))
+        clear();
     ImGui::SameLine();
 
     static const ImVec4 kCol[3] = {
@@ -46,17 +53,25 @@ void ConsolePanel::draw(bool* open) {
     };
     static const char* kName[3] = { "Bilgi", "Uyarı", "Hata" };
 
+    // Seviye filtreleri: açıkken seviyenin renginde yazı ve hafif zemin.
     for (int i = 0; i < 3; i++) {
         char lbl[48];
         std::snprintf(lbl, sizeof(lbl), "%s (%d)###lvl%d", kName[i], m_counts[i], i);
-        ImGui::PushStyleColor(ImGuiCol_Text,
-            m_show[i] ? kCol[i] : ImVec4(0.45f, 0.45f, 0.45f, 1.f));
-        if (ImGui::SmallButton(lbl)) m_show[i] = !m_show[i];
-        ImGui::PopStyleColor();
+        const ImVec4 tint(kCol[i].x, kCol[i].y, kCol[i].z, 0.14f);
+        ImGui::PushStyleColor(ImGuiCol_Text, m_show[i] ? kCol[i]
+                                                       : ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+        if (m_show[i]) ImGui::PushStyleColor(ImGuiCol_Button, tint);
+        if (ImGui::Button(lbl)) m_show[i] = !m_show[i];
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+            ImGui::SetTooltip(m_show[i] ? "Gizlemek için tıkla" : "Göstermek için tıkla");
+        ImGui::PopStyleColor(m_show[i] ? 2 : 1);
         ImGui::SameLine();
     }
 
-    ImGui::Checkbox("Oto-kaydır", &m_autoScroll);
+    EditorUI::ToggleChip("Oto-kaydır", &m_autoScroll,
+                         ImGui::CalcTextSize("Oto-kaydır").x + 20.f);
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+        ImGui::SetTooltip("Yeni satır gelince en alta kaydır");
     ImGui::SameLine();
     ImGui::SetNextItemWidth(-1.f);
     ImGui::InputTextWithHint("##confilter", "Ara...", m_filter, sizeof(m_filter));

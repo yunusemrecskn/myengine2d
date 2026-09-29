@@ -608,6 +608,16 @@ void EditorApp::onInit() {
             static const char* names[] = { "menu-file", "menu-edit", "menu-view", "menu-help" };
             for (int i = 0; i < 4; ++i)
                 if (target == names[i]) m_openHeaderMenu = i;
+        } else if (target == "export") {
+            m_openExportPopup = true;
+        } else if (target == "about") {
+            m_openAboutPopup = true;
+        } else if (target == "console") {
+            m_showConsole = true;
+            m_focusRequest = "Konsol";
+        } else if (target == "tiles") {
+            m_showTiles = true;
+            m_focusRequest = "Tile Paleti";
         } else if (target == "settings") {
             m_openSettings = true;
         } else if (target == "play") {
@@ -3144,15 +3154,27 @@ void EditorApp::drawStatusBar() {
         const float w = fpsW + gap + ImGui::CalcTextSize(right).x;
         ImGui::SameLine(std::max(ImGui::GetCursorPosX() + 20.f,
                                  ImGui::GetWindowWidth() - w - 14.f));
-        ImGui::PushStyleColor(ImGuiCol_Text, pal.textDim);
-        ImGui::PushStyleVar(ImGuiStyleVar_SelectableTextAlign, ImVec2(0.5f, 0.5f));
-        if (ImGui::Selectable(fps, m_showProfiler, 0,
-                              ImVec2(fpsW, ImGui::GetTextLineHeight()))) {
-            m_showProfiler = !m_showProfiler;
-            m_focusProfilerPanel = m_showProfiler;
+        // FPS, Profiler'ı açıp kapatan küçük bir haptır (açıkken aksan tonunda).
+        {
+            const ImVec2 pos = ImGui::GetCursorScreenPos();
+            const ImVec2 size(fpsW, ImGui::GetTextLineHeight() + 4.f);
+            const ImVec2 at(pos.x, pos.y + (ImGui::GetFrameHeight() - size.y) * 0.5f);
+            ImGui::SetCursorScreenPos(at);
+            if (ImGui::InvisibleButton("##fps", size)) {
+                m_showProfiler = !m_showProfiler;
+                m_focusProfilerPanel = m_showProfiler;
+            }
+            const bool hov = ImGui::IsItemHovered();
+            ImDrawList* dl = ImGui::GetWindowDrawList();
+            const ImVec2 mx(at.x + size.x, at.y + size.y);
+            if (m_showProfiler || hov)
+                dl->AddRectFilled(at, mx, EditorTheme::U32(m_showProfiler
+                                          ? EditorTheme::alpha(pal.accent, 0.18f) : pal.bg2),
+                                  size.y * 0.5f);
+            const ImVec2 ts = ImGui::CalcTextSize(fps);
+            dl->AddText(ImVec2(at.x + (size.x - ts.x) * 0.5f, at.y + (size.y - ts.y) * 0.5f),
+                        EditorTheme::U32(m_showProfiler ? pal.accent : pal.textDim), fps);
         }
-        ImGui::PopStyleVar();
-        ImGui::PopStyleColor();
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip("Profiler'ı aç/kapat\n%s",
                               getConfig().vsync ? "VSync açık: FPS ekran hızına kilitli."
@@ -3175,7 +3197,7 @@ void EditorApp::drawGameView() {
         m_gameViewVisible = false;
         return;
     }
-    m_gameViewVisible = ImGui::Begin(kGameViewWindow, &m_showGameView);
+    m_gameViewVisible = EditorUI::BeginPanel(kGameViewWindow, &m_showGameView);
     if (!m_gameViewVisible) { ImGui::End(); return; }
 
     if (m_playing) {
@@ -3215,56 +3237,107 @@ void EditorApp::drawGameView() {
 //  v3.5 — DIŞA AKTARMA diyaloğu
 // ════════════════════════════════════════════════════════════════════════════
 void EditorApp::drawExportPopup() {
+    const char* kTitle = "Oyunu Dışa Aktar";
+    static std::string lastErr;
     if (m_openExportPopup) {
-        ImGui::OpenPopup("Oyunu Dışa Aktar");
+        ImGui::OpenPopup(kTitle);
         const std::string defaultScene = m_startScene.empty()
             ? relativeToProject(m_scenePath) : m_startScene;
-        std::strncpy(m_expScene, defaultScene.c_str(), sizeof(m_expScene) - 1);
-        m_expScene[sizeof(m_expScene) - 1] = 0;
+        std::snprintf(m_expScene, sizeof(m_expScene), "%s", defaultScene.c_str());
+        m_sceneListDirty = true;
+        lastErr.clear();
         m_openExportPopup = false;
     }
-    ImVec2 cn = ImGui::GetMainViewport()->GetCenter();
-    ImGui::SetNextWindowPos(cn, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-
-    static std::string lastErr;
-    if (!ImGui::BeginPopupModal("Oyunu Dışa Aktar", nullptr,
-                                ImGuiWindowFlags_AlwaysAutoResize))
+    ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing,
+                            ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowSize(ImVec2(560.f, 0.f), ImGuiCond_Appearing);
+    if (!ImGui::BeginPopupModal(kTitle, nullptr,
+                                ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings))
         return;
+    if (m_sceneListDirty) refreshSceneList();
 
-    ImGui::TextWrapped("Dağıtılabilir bir oyun paketi üretir: motorun "
-                       "runtime'ı + tüm varlıklar + başlangıç ayarları. "
-                       "Klasörü zip'leyip paylaşın — oynayan kişi uygulamaya "
-                       "çift tıklar, editör açılmaz.");
-    ImGui::Separator();
+    const auto& pal = EditorTheme::pal();
+    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + 536.f);
+    ImGui::TextDisabled("Dağıtılabilir bir oyun klasörü üretir: motorun çalışma zamanı, "
+                        "bütün varlıklar ve başlangıç ayarları. Klasörü zip'leyip "
+                        "paylaşın; oynayan kişi uygulamaya çift tıklar, editör açılmaz.");
+    ImGui::PopTextWrapPos();
+    ImGui::Spacing();
 
-    float w = 320.f;
-    ImGui::SetNextItemWidth(w);
-    ImGui::InputText("Hedef klasör", m_expDir, sizeof(m_expDir));
-    ImGui::SetNextItemWidth(w);
-    ImGui::InputText("Uygulama adı", m_expName, sizeof(m_expName));
-    ImGui::SetNextItemWidth(w);
-    ImGui::InputText("Pencere başlığı", m_expTitle, sizeof(m_expTitle));
-    ImGui::SetNextItemWidth(w);
-    ImGui::InputText("Başlangıç sahnesi", m_expScene, sizeof(m_expScene));
+    ImGui::PushItemWidth(-FLT_MIN);
+    if (ImGui::BeginTable("##export_props", 2, ImGuiTableFlags_SizingFixedFit,
+                          ImVec2(536.f, 0.f))) {
+        ImGui::TableSetupColumn("##l", ImGuiTableColumnFlags_WidthFixed, 150.f);
+        ImGui::TableSetupColumn("##v", ImGuiTableColumnFlags_WidthStretch);
+        auto label = [&](const char* text) {
+            ImGui::TableNextRow();
+            ImGui::TableSetColumnIndex(0);
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextColored(pal.textDim, "%s", text);
+            ImGui::TableSetColumnIndex(1);
+            ImGui::SetNextItemWidth(-FLT_MIN);
+        };
 
-    ImGui::SetNextItemWidth(150.f);
-    ImGui::DragInt("##expw", &m_expW, 4, 320, 7680, "Genişlik %d");
-    ImGui::SameLine();
-    ImGui::SetNextItemWidth(150.f);
-    ImGui::DragInt("##exph", &m_expH, 4, 200, 4320, "Yükseklik %d");
-
-    ImGui::Checkbox("Tam ekran", &m_expFull);
-    ImGui::SameLine(0.f, 24.f);
+        label("Hedef klasör");
+        {
+            const float browseW = ImGui::CalcTextSize("Seç...").x + 24.f;
+            ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - browseW - 4.f);
+            ImGui::InputText("##exp_dir", m_expDir, sizeof(m_expDir));
+            ImGui::SameLine(0.f, 4.f);
+            if (ImGui::Button("Seç...", ImVec2(browseW, 0.f))) {
+                if (auto dir = NativeFileDialog::chooseFolder("Dışa aktarma klasörü", m_projectRoot))
+                    std::snprintf(m_expDir, sizeof(m_expDir), "%s", dir->string().c_str());
+            }
+        }
+        label("Uygulama adı");
+        ImGui::InputText("##exp_name", m_expName, sizeof(m_expName));
+        label("Pencere başlığı");
+        ImGui::InputText("##exp_title", m_expTitle, sizeof(m_expTitle));
+        label("Başlangıç sahnesi");
+        if (EditorUI::BeginCombo("##exp_scene", m_expScene[0] ? m_expScene : "Seç...")) {
+            for (const std::string& rel : m_sceneList)
+                if (ImGui::Selectable(rel.c_str(), rel == m_expScene))
+                    std::snprintf(m_expScene, sizeof(m_expScene), "%s", rel.c_str());
+            ImGui::EndCombo();
+        }
+        label("Pencere boyutu");
+        {
+            const float half = (ImGui::GetContentRegionAvail().x - 4.f) * 0.5f;
+            ImGui::SetNextItemWidth(half);
+            ImGui::DragInt("##expw", &m_expW, 4, 320, 7680, "Genişlik %d");
+            ImGui::SameLine(0.f, 4.f);
+            ImGui::SetNextItemWidth(half);
+            ImGui::DragInt("##exph", &m_expH, 4, 200, 4320, "Yükseklik %d");
+        }
+        label("Tam ekran");
+        ImGui::Checkbox("##exp_full", &m_expFull);
+        ImGui::EndTable();
+    }
+    ImGui::PopItemWidth();
 
     if (!lastErr.empty()) {
-        ImGui::Separator();
-        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.95f, 0.45f, 0.4f, 1.f));
-        ImGui::TextWrapped("HATA: %s", lastErr.c_str());
-        ImGui::PopStyleColor();
+        ImGui::Spacing();
+        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + 536.f);
+        ImGui::TextColored(ImVec4(0.96f, 0.42f, 0.38f, 1.f), "%s", lastErr.c_str());
+        ImGui::PopTextWrapPos();
     }
-    ImGui::Separator();
+    ImGui::Spacing();
 
-    if (ImGui::Button("Dışa Aktar", ImVec2(140, 0))) {
+    // Düğmeler sağa yaslı: İptal · Dışa aktar (ana eylem aksan renginde)
+    const float bw = 120.f;
+    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + 536.f - bw * 2.f - 8.f);
+    if (ImGui::Button("İptal", ImVec2(bw, 0)) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+        lastErr.clear();
+        ImGui::CloseCurrentPopup();
+    }
+    ImGui::SameLine(0.f, 8.f);
+    ImGui::PushStyleColor(ImGuiCol_Button, pal.accent);
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, pal.accentHi);
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, pal.accentLo);
+    ImGui::PushStyleColor(ImGuiCol_Text, EditorTheme::onAccent());
+    const bool doExport = ImGui::Button("Dışa aktar", ImVec2(bw, 0));
+    ImGui::PopStyleColor(4);
+    if (doExport) {
         ExportOptions o;
         o.projectRoot = m_projectRoot;
         o.outDir  = m_expDir;
@@ -3282,11 +3355,6 @@ void EditorApp::drawExportPopup() {
         } else {
             lastErr = err;
         }
-    }
-    ImGui::SameLine();
-    if (ImGui::Button("İptal", ImVec2(90, 0))) {
-        lastErr.clear();
-        ImGui::CloseCurrentPopup();
     }
     ImGui::EndPopup();
 }
@@ -3508,8 +3576,8 @@ void EditorApp::drawAboutPopup() {
         row("F5",            "Oynat / Durdur");
         row("F6 / F7",       "Duraklat / Tek kare ilerle");
         row("Q / W / E / R", "Seç / Taşı / Döndür / Ölçekle");
-        row("Ctrl+Z / Y",    "Geri al / Yinele");
-        row("Ctrl+D · Del",  "Çoğalt · Sil");
+        row("Ctrl/⌘+Z / Y",  "Geri al / Yinele");
+        row("Ctrl/⌘+D · Del", "Çoğalt · Sil");
         row("F",             "Seçiliye odaklan");
         row("Ctrl/⌘+S",      "Kaydet");
         row("Ctrl/⌘+N",      "Yeni sahne");
@@ -3518,14 +3586,16 @@ void EditorApp::drawAboutPopup() {
         row("Ctrl/⌘+K",      "Hızlı komut araması");
         row("Ctrl/⌘+P",      "Proje dosyalarını göster");
         row("Ctrl (bas-tut)","Kenetlemeyi geçici tersine çevir");
-        row("F1",            "Collider görünümü");
+        row("F1",            "Çarpıştırıcıları göster");
         row("Tekerlek",      "Yakınlaştır / uzaklaştır");
         row("Sağ / orta tuşla sürükle", "Görünümü kaydır");
         ImGui::EndTable();
     }
 
-    ImGui::Separator();
-    if (ImGui::Button("Kapat", ImVec2(120, 0)))
+    ImGui::Spacing();
+    // Tek düğme sağa yaslı (diğer pencerelerle aynı düzen).
+    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - 120.f);
+    if (ImGui::Button("Kapat", ImVec2(120, 0)) || ImGui::IsKeyPressed(ImGuiKey_Escape))
         ImGui::CloseCurrentPopup();
     ImGui::EndPopup();
 }

@@ -93,9 +93,11 @@ void drawCollisionLayers(std::uint16_t& category, std::uint16_t& mask) {
     grid("Bu nesnenin katmanı", category, 0);
     ImGui::Spacing();
     grid("Çarpıştığı katmanlar", mask, 100);
-    if (ImGui::SmallButton("Hepsiyle")) mask = CollisionLayer::All;
-    ImGui::SameLine();
-    if (ImGui::SmallButton("Hiçbiriyle")) mask = 0;
+    ImGui::Spacing();
+    const float half = (ImGui::GetContentRegionAvail().x - 4.f) * 0.5f;
+    if (ImGui::Button("Hepsiyle", ImVec2(half, 0.f))) mask = CollisionLayer::All;
+    ImGui::SameLine(0.f, 4.f);
+    if (ImGui::Button("Hiçbiriyle", ImVec2(half, 0.f))) mask = 0;
     ImGui::TreePop();
 }
 
@@ -225,7 +227,7 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
                     s.size = { static_cast<float>(w) * s.uvSize.x, static_cast<float>(h) * s.uvSize.y };
             }
             Property("Katman", "Büyük katman üstte çizilir.");
-            ImGui::SliderInt("##layer", &s.layer, 0, 15);
+            EditorUI::SliderInt("##layer", &s.layer, 0, 15);
             Property("Aynala");
             {
                 const float half = (ImGui::GetContentRegionAvail().x - 4.f) * 0.5f;
@@ -269,7 +271,7 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
                 const char* current = "Özel";
                 for (const Anchor& a : kAnchors) if (a.at == tx.anchor) current = a.name;
                 Property("Ekran köşesi");
-                if (ImGui::BeginCombo("##anchor", current)) {
+                if (EditorUI::BeginCombo("##anchor", current)) {
                     for (const Anchor& a : kAnchors)
                         if (ImGui::Selectable(a.name, a.at == tx.anchor)) tx.anchor = a.at;
                     ImGui::EndCombo();
@@ -305,8 +307,12 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
                                             "Kinematik (kodla hareket)" };
             int ti = static_cast<int>(rb.type);
             Property("Tür");
-            if (ImGui::Combo("##type", &ti, kTypes, 3))
-                rb.type = static_cast<RigidBodyComponent::BodyType>(ti);
+            if (EditorUI::BeginCombo("##type", kTypes[std::clamp(ti, 0, 2)])) {
+                for (int i = 0; i < 3; ++i)
+                    if (ImGui::Selectable(kTypes[i], i == ti))
+                        rb.type = static_cast<RigidBodyComponent::BodyType>(i);
+                ImGui::EndCombo();
+            }
             Property("Yerçekimi çarpanı");
             ImGui::DragFloat("##gs", &rb.gravityScale, 0.05f, -10.f, 10.f, "%.2f×");
             Property("Dönmeyi kilitle", "Karakterler için: çarpınca devrilmez.");
@@ -369,7 +375,7 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
     componentCard<AudioSourceComponent>(reg, e, "audio", Icon::Sound, "Ses Kaynağı", true,
         [](AudioSourceComponent& a) {
             Property("Ses");        EditorUI::AssetField("##clip", a.filePath, EditorUI::AssetKind::Audio);
-            Property("Ses düzeyi"); ImGui::SliderFloat("##vol", &a.volume, 0.f, 1.f, "%.2f");
+            Property("Ses düzeyi"); EditorUI::SliderFloat("##vol", &a.volume, 0.f, 1.f, "%.2f");
             Property("Döngü");      ImGui::Checkbox("##aloop", &a.loop);
             Property("Başta çal", "Sahne açılınca kendiliğinden çalar.");
             ImGui::Checkbox("##auto", &a.playOnStart);
@@ -391,7 +397,7 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
                 tm.tilesetColumns = grid[0]; tm.tilesetRows = grid[1];
             }
             Property("Hücre boyutu"); ImGui::DragFloat("##cell", &tm.cellSize, 1.f, 4.f, 512.f, "%.0f px");
-            Property("Katman");       ImGui::SliderInt("##tlayer", &tm.layer, 0, 15);
+            Property("Katman");       EditorUI::SliderInt("##tlayer", &tm.layer, 0, 15);
             Property("Renk tonu");    EditorUI::ColorField("##tint", &tm.tint.x);
             Property("Çarpışma üret", "Oynarken dolu hücreler az sayıda sabit kutuya dönüşür.");
             ImGui::Checkbox("##gencol", &tm.generateColliders);
@@ -418,7 +424,7 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
                 Property("Hız en çok"); EditorUI::DragVec2("##vmax", &p.velMax.x, 2.f);
                 Property("Yerçekimi");  ImGui::DragFloat("##pgrav", &p.gravity, 5.f);
                 Property("Çıkış yarıçapı"); ImGui::DragFloat("##spawn", &p.spawnRadius, 0.5f, 0.f, 256.f);
-                Property("Katman");     ImGui::SliderInt("##player", &p.layer, 0, 15);
+                Property("Katman");     EditorUI::SliderInt("##player", &p.layer, 0, 15);
                 Property("Görsel");
                 if (EditorUI::AssetField("##ptex", p.texturePath, EditorUI::AssetKind::Image,
                                          "Düz kare"))
@@ -441,7 +447,7 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
             }
             const std::string preview = ns.scriptName.empty() ? "Seç..." : ns.scriptName;
             std::string bindTo;
-            if (ImGui::BeginCombo("##script", preview.c_str())) {
+            if (EditorUI::BeginCombo("##script", preview.c_str())) {
                 for (const std::string& n : names)
                     if (ImGui::Selectable(n.c_str(), n == ns.scriptName)) bindTo = n;
                 ImGui::EndCombo();
@@ -609,21 +615,14 @@ void InspectorPanel::drawScene(Scene& scene, const SceneInspectorInfo* info) {
         // Hazır değerler: alanın genişliğini paylaşan parçalı düğme; geçerli
         // değere denk gelen parça vurgulanır.
         Property("Hazır", "Platform: -800 · Ay: -260 · Yok: kuşbakışı oyunlar");
-        struct Preset { const char* label; float y; };
-        static const Preset presets[] = { { "Platform", -800.f }, { "Ay", -260.f }, { "Yok", 0.f } };
-        const float gap = 4.f;
-        const float w = (ImGui::GetContentRegionAvail().x - gap * 2.f) / 3.f;
-        const auto& pal = EditorTheme::pal();
-        for (int i = 0; i < 3; ++i) {
-            if (i) ImGui::SameLine(0.f, gap);
-            const bool on = st.gravity.x == 0.f && st.gravity.y == presets[i].y;
-            if (on) {
-                ImGui::PushStyleColor(ImGuiCol_Button, EditorTheme::alpha(pal.accent, 0.22f));
-                ImGui::PushStyleColor(ImGuiCol_Text, pal.light ? pal.accentLo : pal.accentHi);
-            }
-            if (ImGui::Button(presets[i].label, ImVec2(w, 0.f))) st.gravity = { 0.f, presets[i].y };
-            if (on) ImGui::PopStyleColor(2);
-        }
+        static const char* kPresetNames[] = { "Platform", "Ay", "Yok" };
+        static const float kPresetY[] = { -800.f, -260.f, 0.f };
+        int current = -1;
+        for (int i = 0; i < 3; ++i)
+            if (st.gravity.x == 0.f && st.gravity.y == kPresetY[i]) current = i;
+        if (const int picked = EditorUI::Segmented("##grav_presets", kPresetNames, 3, current);
+            picked >= 0)
+            st.gravity = { 0.f, kPresetY[picked] };
         EditorUI::EndProperties();
     }
     ImGui::Spacing();
@@ -632,7 +631,7 @@ void InspectorPanel::drawScene(Scene& scene, const SceneInspectorInfo* info) {
         Property("Parça", "Sahne açılınca çalar. Boşsa açılınca müzik susar.");
         EditorUI::AssetField("##music", st.music, EditorUI::AssetKind::Audio, "Müzik yok");
         Property("Ses düzeyi");
-        ImGui::SliderFloat("##mvol", &st.musicVolume, 0.f, 1.f, "%.2f");
+        EditorUI::SliderFloat("##mvol", &st.musicVolume, 0.f, 1.f, "%.2f");
         EditorUI::EndProperties();
     }
     if (!editable) ImGui::EndDisabled();

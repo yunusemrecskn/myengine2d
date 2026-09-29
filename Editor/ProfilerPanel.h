@@ -1,5 +1,6 @@
 #pragma once
 #include <imgui.h>
+#include "Editor/EditorWidgets.h"
 #include <algorithm>
 #include <cfloat>
 #include <cmath>
@@ -46,7 +47,7 @@ public:
 
     void draw(bool* open = nullptr) {
         if (open && !*open) return;
-        ImGui::Begin("Profiler", open);
+        EditorUI::BeginPanel("Profiler", open);
 
         // ── Frame süresi istatistikleri ─────────────────────────────────
         float mn = FLT_MAX, mx = 0.f, sum = 0.f;

@@ -1028,6 +1028,127 @@ bool ColorField(const char* id, float* col) {
     return changed;
 }
 
+bool BeginCombo(const char* id, const char* preview) {
+    const auto& pal = EditorTheme::pal();
+    // Çerçeve, ImGui'nin gizli etiketli combo'suyla aynı yere düşer. Açıkken
+    // BeginCombo liste penceresine geçtiği için çizim listesi ÖNCEDEN alınır.
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const ImVec2 mn = ImGui::GetCursorScreenPos();
+    const ImVec2 mx(mn.x + ImGui::CalcItemWidth(), mn.y + ImGui::GetFrameHeight());
+    const bool hovered = ImGui::IsMouseHoveringRect(mn, mx) && ImGui::IsWindowHovered();
+
+    const bool open = ImGui::BeginCombo(id, "", ImGuiComboFlags_NoArrowButton);
+
+    const float arrowW = 26.f;
+    const float padX = ImGui::GetStyle().FramePadding.x;
+    const float cy = (mn.y + mx.y) * 0.5f;
+    if (preview && preview[0]) {
+        const ImVec2 ts = ImGui::CalcTextSize(preview);
+        dl->PushClipRect(ImVec2(mn.x + padX, mn.y), ImVec2(mx.x - arrowW, mx.y), true);
+        dl->AddText(ImVec2(mn.x + padX, cy - ts.y * 0.5f), EditorTheme::U32(pal.text), preview);
+        dl->PopClipRect();
+    }
+    DrawChevron(dl, ImVec2(mx.x - arrowW * 0.5f - 2.f, cy + 0.5f), 3.6f,
+                EditorTheme::U32(hovered || open ? pal.text : pal.textDim));
+    return open;
+}
+
+int Segmented(const char* id, const char* const* labels, int count, int selected) {
+    if (count <= 0) return -1;
+    const auto& pal = EditorTheme::pal();
+    const float gap = 4.f;
+    const float avail = ImGui::GetContentRegionAvail().x;
+    std::vector<float> widths(static_cast<std::size_t>(count));
+    float textTotal = 0.f;
+    for (int i = 0; i < count; ++i) {
+        widths[static_cast<std::size_t>(i)] = ImGui::CalcTextSize(labels[i]).x;
+        textTotal += widths[static_cast<std::size_t>(i)];
+    }
+    // Kalan boşluk parçalara EŞİT dağıtılır: her yazının iki yanında aynı
+    // pay kalır. Yer yetmezse eşit genişliğe düşülür.
+    const float spare = avail - gap * static_cast<float>(count - 1) - textTotal;
+    for (auto& w : widths)
+        w = spare > 0.f ? w + spare / static_cast<float>(count)
+                        : (avail - gap * static_cast<float>(count - 1)) / static_cast<float>(count);
+
+    int clicked = -1;
+    ImGui::PushID(id);
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,
+                        ImVec2(4.f, ImGui::GetStyle().FramePadding.y));
+    for (int i = 0; i < count; ++i) {
+        if (i) ImGui::SameLine(0.f, gap);
+        const bool on = i == selected;
+        if (on) {
+            ImGui::PushStyleColor(ImGuiCol_Button, EditorTheme::alpha(pal.accent, 0.22f));
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, EditorTheme::alpha(pal.accent, 0.30f));
+            ImGui::PushStyleColor(ImGuiCol_ButtonActive, EditorTheme::alpha(pal.accent, 0.38f));
+            ImGui::PushStyleColor(ImGuiCol_Text, pal.light ? pal.accentLo : pal.accentHi);
+        }
+        ImGui::PushID(i);
+        if (ImGui::Button(labels[i], ImVec2(widths[static_cast<std::size_t>(i)], 0.f)))
+            clicked = i;
+        ImGui::PopID();
+        if (on) ImGui::PopStyleColor(4);
+    }
+    ImGui::PopStyleVar();
+    ImGui::PopID();
+    return clicked;
+}
+
+namespace {
+// Dolan kaydırıcının ortak kısmı: zemin ve dolgu ImGui'nin kaydırıcısından
+// ÖNCE çizilir; onun çerçevesi ve tutamacı saydamdır, değer yazısı üstte kalır.
+template <typename Slide>
+bool fillSlider(float fraction, Slide&& slide) {
+    const auto& pal = EditorTheme::pal();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const ImVec2 mn = ImGui::GetCursorScreenPos();
+    const ImVec2 mx(mn.x + ImGui::CalcItemWidth(), mn.y + ImGui::GetFrameHeight());
+    const float rounding = ImGui::GetStyle().FrameRounding;
+    const bool hovered = ImGui::IsMouseHoveringRect(mn, mx) && ImGui::IsWindowHovered();
+    dl->AddRectFilled(mn, mx, ImGui::GetColorU32(hovered ? ImGuiCol_FrameBgHovered
+                                                         : ImGuiCol_FrameBg), rounding);
+    const float f = std::clamp(fraction, 0.f, 1.f);
+    if (f > 0.f) {
+        dl->AddRectFilled(mn, ImVec2(mn.x + (mx.x - mn.x) * f, mx.y),
+                          EditorTheme::U32(EditorTheme::alpha(pal.accent, pal.light ? 0.28f : 0.34f)),
+                          rounding, f >= 1.f ? ImDrawFlags_RoundCornersAll
+                                             : ImDrawFlags_RoundCornersLeft);
+    }
+    const ImVec4 clear(0.f, 0.f, 0.f, 0.f);
+    ImGui::PushStyleColor(ImGuiCol_FrameBg, clear);
+    ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, clear);
+    ImGui::PushStyleColor(ImGuiCol_FrameBgActive, clear);
+    ImGui::PushStyleColor(ImGuiCol_SliderGrab, clear);
+    ImGui::PushStyleColor(ImGuiCol_SliderGrabActive, clear);
+    const bool changed = slide();
+    ImGui::PopStyleColor(5);
+    return changed;
+}
+} // namespace
+
+bool SliderFloat(const char* id, float* v, float vMin, float vMax, const char* fmt) {
+    const float range = vMax - vMin;
+    return fillSlider(range != 0.f ? (*v - vMin) / range : 0.f,
+                      [&] { return ImGui::SliderFloat(id, v, vMin, vMax, fmt); });
+}
+
+bool SliderInt(const char* id, int* v, int vMin, int vMax, const char* fmt) {
+    const int range = vMax - vMin;
+    return fillSlider(range != 0 ? static_cast<float>(*v - vMin) / static_cast<float>(range) : 0.f,
+                      [&] { return ImGui::SliderInt(id, v, vMin, vMax, fmt); });
+}
+
+bool BeginPanel(const char* name, bool* open, ImGuiWindowFlags flags) {
+    const bool visible = ImGui::Begin(name, nullptr, flags);
+    // Begin'den sonra "son öğe" pencerenin sekmesi/başlığıdır.
+    if (open && ImGui::BeginPopupContextItem("##panel_tab_menu")) {
+        if (ImGui::MenuItem("Paneli kapat")) *open = false;
+        ImGui::EndPopup();
+    }
+    return visible;
+}
+
 bool ToggleChip(const char* label, bool* value, float width) {
     const auto& pal = EditorTheme::pal();
     const bool on = *value;
