@@ -2,7 +2,7 @@
 
 ---
 
-# v3.11 — SAHNE AĞACI VE UNICODE METİN (Faz 1: Godot seviyesine doğru)
+# v3.11 — SAHNE AĞACI, PREFAB'LAR VE UNICODE METİN (Faz 1: Godot seviyesine doğru)
 
 ## 🌳 Sahne ağacı
 
@@ -34,6 +34,24 @@ Godot'un düğüm ağacının karşılığı: bir nesne başka bir nesnenin çoc
   çocuğun ataları kendiliğinden açılır. Sahnede seçim, çerçeve, gizmo ve
   sürükleme dünya uzayında; Inspector'da değerlerin hangi ebeveyne göre olduğu
   yazar.
+
+## 🧩 Prefab'lar: iç içe sahneler
+
+- Prefab örnekleri kaynağa **bağlıdır**: sahneye yalnız kaynak yolu, ad,
+  dönüşüm, gruplar ve örneğe sonradan eklenen çocuklar yazılır. Prefab
+  düzenlenince bütün örnekler bir sonraki yüklemede güncellenir.
+- Prefab dosyası tek köklü bir sahnedir; editörde çift tıklayıp sahne gibi
+  düzenlenir. Eski `{"entity": ...}` biçimi de okunur.
+- "Prefab olarak kaydet" nesneyi alt ağacıyla kaydeder ve nesneyi o prefab'ın
+  örneğine çevirir; ad çakışırsa başka prefab'ın üstüne yazılmaz, dosya adında
+  Türkçe harfler korunur.
+- Hiyerarşide örnek tek düğüm (iç nesneler gizli); sahnede parçaya tıklamak
+  kökü seçer. Inspector'da kaynak kartı, **Prefab'ı aç**, **Bağlantıyı kopar**;
+  prefab'dan gelen bileşenler salt okunur.
+- İç içe prefab'lar, kendini içeren prefab'a karşı döngü koruması, kaynağı
+  silinmiş örnek için referansı koruyan yer tutucu.
+- Devre dışı alanlarda editörün kendi çizdiği bileşenler de soluklaşır.
+- `scene_correctness` 77 → 95 kontrol; toplam 282.
 
 ## 🔤 Unicode metin
 

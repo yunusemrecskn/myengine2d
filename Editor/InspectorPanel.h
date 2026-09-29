@@ -25,11 +25,16 @@ struct SceneInspectorInfo {
 //    Proje panelinden sürükle-bırak)
 //  • "Bileşen ekle" aranabilir, kategorili bir liste açar
 //  • Seçim yokken sahne ayarları (yerçekimi, müzik, başlangıç sahnesi)
+//  • Prefab örneğinde kaynak bilgisi; içerik salt okunur (prefab açılarak düzenlenir)
 // ══════════════════════════════════════════════════════════════════════════════
 class InspectorPanel {
 public:
     void draw(Scene* scene, entt::entity& selected,
               const SceneInspectorInfo* sceneInfo = nullptr);
+
+    // Prefab örneği kartının eylemleri (editör bağlar).
+    std::function<void(const std::string&)> onOpenPrefab;   // kaynak (projeye göreli)
+    std::function<void(entt::entity)>       onUnpackPrefab;
 
 private:
     void drawScene(Scene& scene, const SceneInspectorInfo* info);

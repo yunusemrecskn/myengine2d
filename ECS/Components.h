@@ -73,6 +73,23 @@ struct RelationshipComponent {
     std::vector<entt::entity> children;   // sıralı: hiyerarşi ve dosya sırası
 };
 
+// ─── Prefab örneği (iç içe sahne) ─────────────────────────────────────────
+// Godot'ta bir sahneyi başka bir sahneye örnek olarak koymanın karşılığı.
+// Örneğin kökünde kaynak dosya tutulur; alt ağaç o dosyadan kurulur. Sahne
+// dosyasına yalnız kökün adı, dönüşümü, grupları ve örneğe SONRADAN eklenen
+// çocuklar yazılır. Böylece prefab düzenlenince bütün örnekler bir sonraki
+// yüklemede güncellenir.
+struct PrefabInstanceComponent {
+    std::string source;     // proje köküne göreli prefab (ya da sahne) dosyası
+    bool missing = false;   // kaynak açılamadı: yer tutucu, referans korunur
+};
+
+// Bir örneğin içinden (kaynak dosyadan) gelen nesne. Sahneye yazılmaz;
+// değiştirmek için prefab açılır ya da örneğin bağlantısı koparılır.
+struct PrefabPartComponent {
+    entt::entity instanceRoot = entt::null;
+};
+
 // ─── Sprite: 2D çizim bileşeni ────────────────────────────────────────────
 struct SpriteComponent {
     unsigned int textureID = 0;  // OpenGL texture handle

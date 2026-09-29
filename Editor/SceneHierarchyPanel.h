@@ -2,6 +2,7 @@
 #include <entt/entt.hpp>
 #include <glm/glm.hpp>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <unordered_set>
 
@@ -19,6 +20,8 @@ class Scene;
 //    yeni nesne sahnede görünen alanın ortasında (spawnPosition) oluşur
 //  • Çift tık ya da F2: yerinde yeniden adlandırma
 //  • Sağ tık: alt nesne ekle, ebeveynden ayır, yeniden adlandır, çoğalt, sil
+//  • Prefab örnekleri: kök prefab renginde; kaynaktan gelen iç nesneler
+//    gizlidir (Godot gibi). Sağ tık: prefab'ı aç, bağlantıyı kopar.
 //  Yapısal değişiklikler structuralChange ile bildirilir (geri alma geçmişi).
 // ══════════════════════════════════════════════════════════════════════════════
 class SceneHierarchyPanel {
@@ -27,6 +30,8 @@ public:
 
     // Yeni nesnelerin oluşacağı dünya konumu (editör kamerasının merkezi).
     glm::vec2 spawnPosition{ 0.f, 0.f };
+    // Prefab örneğinin kaynağını düzenlemek için açar (proje köküne göreli yol).
+    std::function<void(const std::string&)> onOpenPrefab;
 
 private:
     struct Frame;   // bir çizimin ortak durumu (SceneHierarchyPanel.cpp)

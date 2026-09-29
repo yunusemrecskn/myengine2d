@@ -7,7 +7,7 @@ C++17 ile geliştirilen, masaüstü odaklı bir 2D oyun motoru ve editörü. Mot
 - Entity/Component tabanlı sahne yapısı ve Godot tarzı sahne ağacı (ebeveyn-çocuk dönüşümleri)
 - 2D fizik, çarpışma ve sensör desteği
 - Sprite batching, görünürlük ayıklama ve kamera katmanları
-- Tilemap, parçacık, ses, animasyon ve prefab iş akışları
+- Tilemap, parçacık, ses, animasyon ve bağlı prefab'lar (iç içe sahneler)
 - OpenGL, Apple Metal ve Vulkan RHI arka uçları
 - Modern editör: tek satırlık başlık (menüler, sahne listesi, Oynat, Kaydet), sol etkinlik çubuğu, sahnede araç kutusu ve sağ tıkla nesne ekleme, şablonlu Yeni Sahne penceresi, yedi canlı tema
 - CMake ile Windows, macOS ve Linux derleme akışı; Windows'ta çift tıklamayla derleyip açan `MyEngine.bat` ve taşınabilir paket üreten `Paketle-Windows.bat`
@@ -109,6 +109,24 @@ setGlobalPosition({ 100.f, 200.f });
 ```
 
 `distanceTo`, `directionTo`, `moveToward`, `raycast` ve `overlapCircle` dünya konumlarıyla çalışır. Motor tarafında aynı işlemler `Scene/Hierarchy.h` içindedir (`Hierarchy::setParent`, `Hierarchy::world`...).
+
+## Prefab'lar (iç içe sahneler)
+
+Bir nesneyi (çocuklarıyla birlikte) prefab olarak kaydedip başka sahnelere **bağlı örnek** olarak koyabilirsiniz; Godot'taki iç içe sahnelerin karşılığıdır. Prefab'ı değiştirdiğinizde bütün örnekler bir sonraki yüklemede güncellenir.
+
+- **Kaydetmek:** Nesneyi seçin, **Kaydet ▾ > Seçiliyi prefab olarak kaydet** (ya da sahnede sağ tık > Prefab olarak kaydet). Nesne `<ad>.prefab.json` olarak kaydedilir ve kendisi de o prefab'ın örneğine döner.
+- **Sahneye koymak:** Proje panelinden prefab'ı sahneye sürükleyin ya da sağ tık > **Sahneye örnekle**.
+- **Düzenlemek:** Proje panelinde prefab'a çift tıklayın ya da örneğin Inspector kartında **Prefab'ı aç**. Prefab tek köklü bir sahne olarak açılır; kaydedince bütün örnekler güncellenir.
+- **Örnekte değişen ne?** Hiyerarşide örnek tek bir düğümdür; prefab'dan gelen iç nesneler gizlidir, sahnede onlara tıklamak örneğin kökünü seçer. Örneğin adı, dönüşümü ve grupları değişebilir; örneğe sonradan eklenen çocuklar da korunur. Prefab'dan gelen bileşenler Inspector'da salt okunurdur.
+- **Bağlantıyı koparmak:** Inspector'da **Bağlantıyı kopar**. Örnek sıradan nesnelere döner ve içi düzenlenebilir hâle gelir, ama prefab'daki değişiklikler artık gelmez. İç içe prefab'lar örnek olarak kalır.
+- Prefab başka prefab'lar içerebilir. Kendini içeren bir prefab sonsuz döngüye girmez; kaynağı silinmiş bir örnek sahneyi bozmaz, yer tutucu olarak referansını korur.
+
+Sahne dosyasında örnek yalnız bir referanstır:
+
+```json
+{ "Tag": { "name": "Düşman" }, "Prefab": { "source": "dusman.prefab.json" },
+  "Transform": { "position": [120, -120, 0], "rotation": [0, 0, 0], "scale": [1, 1, 1] } }
+```
 
 ## Sahneler ve sahne geçişleri
 
@@ -341,10 +359,10 @@ CTest beş başlıksız test hedefini çalıştırır:
 | `engine_core` | 71 | Çekirdek veri yapıları, serileştirme, giriş/fizik mantığı, render instance matematiği, UTF-8 ve font glyph'leri |
 | `game_exporter` | 21 | Proje kökü, varlık toplama, runtime ve güvenli dışa aktarma |
 | `gameplay_layer` | 75 | Gameplay yardımcıları, zamanlama, sinyaller ve sorgular |
-| `scene_correctness` | 77 | Sahne yaşam döngüsü, serileştirme, sahne ayarları, sahne geçişleri, GameData, proje ayarları, sahne/nesne şablonları ve sahne ağacı |
+| `scene_correctness` | 95 | Sahne yaşam döngüsü, serileştirme, sahne ayarları, sahne geçişleri, GameData, proje ayarları, sahne/nesne şablonları, sahne ağacı ve prefab örnekleri |
 | `demo_game` | 20 | Örnek oyunun gerçek script'lerle uçtan uca akışı: menü, bölüm, para, duraklatma, kazanma/kaybetme |
 
-Toplam 264 kontrolün tamamı CMake/CTest akışıyla çalıştırılabilir:
+Toplam 282 kontrolün tamamı CMake/CTest akışıyla çalıştırılabilir:
 
 ```bash
 cmake -S . -B build/test -DCMAKE_BUILD_TYPE=Debug -DMYENGINE_ENABLE_VULKAN=OFF -DBUILD_TESTING=ON

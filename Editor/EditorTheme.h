@@ -124,7 +124,9 @@ inline Id      g_currentId = Id::Grafit;
 inline Palette g_current   = palette(Id::Grafit);
 inline const Palette& pal()     { return g_current; }
 inline Id             current() { return g_currentId; }
-inline ImU32 U32(const ImVec4& v) { return ImGui::ColorConvertFloat4ToU32(v); }
+// ImGui'nin genel saydamlığı (BeginDisabled içinde DisabledAlpha) uygulanır:
+// elle çizilen bileşenler de devre dışıyken soluklaşır.
+inline ImU32 U32(const ImVec4& v) { return ImGui::GetColorU32(v); }
 inline ImVec4 mix(const ImVec4& a, const ImVec4& b, float t) {
     return ImVec4(a.x+(b.x-a.x)*t, a.y+(b.y-a.y)*t, a.z+(b.z-a.z)*t, a.w+(b.w-a.w)*t);
 }

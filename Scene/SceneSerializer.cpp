@@ -219,6 +219,7 @@ bool writeJsonAtomically(const json& value, const std::string& path,
 // ══════════════════════════════════════════════════════════════════════════════
 static json entityToJson(entt::registry& reg, entt::entity e) {
     json ej;
+    const auto* instance = reg.try_get<PrefabInstanceComponent>(e);
 
     // Tag
     if (reg.all_of<TagComponent>(e))
@@ -236,6 +237,18 @@ static json entityToJson(entt::registry& reg, entt::entity e) {
             {"rotation", vec3ToJson(t.rotation)},
             {"scale",    vec3ToJson(t.scale)},
         };
+    }
+
+    // Prefab örneği: kaynaktan gelen her şey (bileşenler, alt ağaç) dosyaya
+    // YAZILMAZ; yalnız kaynak yolu ve örneğe sonradan eklenen çocuklar.
+    if (instance) {
+        ej["Prefab"] = { {"source", instance->source} };
+        json extra = json::array();
+        for (const entt::entity child : Hierarchy::children(reg, e))
+            if (reg.valid(child) && !reg.all_of<PrefabPartComponent>(child))
+                extra.push_back(entityToJson(reg, child));
+        if (!extra.empty()) ej["Children"] = std::move(extra);
+        return ej;
     }
 
     // Sprite
@@ -422,12 +435,48 @@ static json entityToJson(entt::registry& reg, entt::entity e) {
 // ══════════════════════════════════════════════════════════════════════════════
 //  JSON → ENTITY
 // ══════════════════════════════════════════════════════════════════════════════
+static Entity instantiateSource(Scene& scene, const std::string& source,
+                                const std::string& fallbackName);
+
 static Entity entityFromJson(Scene& scene, const json& ej) {
     requireObject(ej, "entity");
 
     std::string name = "Entity";
     if (const auto* tag = optionalObject(ej, "Tag", "entity"))
         name = readString(*tag, "name", name, "entity.Tag");
+
+    // ── Prefab örneği: alt ağaç kaynaktan, üstüne kökün ad/dönüşüm/grupları
+    //    ve örneğe eklenmiş çocuklar.
+    if (const auto* jp = optionalObject(ej, "Prefab", "entity")) {
+        const std::string source = readString(*jp, "source", "", "entity.Prefab");
+        if (source.empty()) schemaError("entity.Prefab.source", "expected a file path");
+        Entity e = instantiateSource(scene, source, name);
+        auto& reg = scene.getRegistry();
+        if (ej.contains("Tag")) reg.get<TagComponent>(e.getHandle()).name = name;
+        if (const auto* jt = optionalObject(ej, "Transform", "entity")) {
+            auto& t = e.getComponent<TransformComponent>();
+            t.position = readOptionalVector<3>(*jt, "position", t.position, "entity.Transform");
+            t.rotation = readOptionalVector<3>(*jt, "rotation", t.rotation, "entity.Transform");
+            t.scale = readOptionalVector<3>(*jt, "scale", t.scale, "entity.Transform");
+        }
+        if (const auto it = ej.find("Groups"); it != ej.end()) {
+            if (!it->is_array()) schemaError("entity.Groups", "expected an array of strings");
+            auto& gc = reg.get_or_emplace<GroupComponent>(e.getHandle());
+            gc.groups.clear();
+            for (const json& item : *it) {
+                if (!item.is_string()) schemaError("entity.Groups", "expected an array of strings");
+                gc.add(item.get<std::string>());
+            }
+        }
+        if (const auto it = ej.find("Children"); it != ej.end()) {
+            if (!it->is_array()) schemaError("entity.Children", "expected an array");
+            for (const auto& cj : *it) {
+                const Entity child = entityFromJson(scene, cj);
+                Hierarchy::setParent(reg, child.getHandle(), e.getHandle(), /*keepWorld=*/false);
+            }
+        }
+        return e;
+    }
 
     Entity e = scene.createEntity(name);
     auto& reg = scene.getRegistry();
@@ -789,6 +838,110 @@ static void rollbackNewEntities(Scene& scene,
         scene.destroyEntity(Entity{entity, &scene});
 }
 
+// ══════════════════════════════════════════════════════════════════════════════
+//  PREFAB ÖRNEKLERİ (iç içe sahneler)
+// ══════════════════════════════════════════════════════════════════════════════
+namespace {
+// Şu an kurulmakta olan kaynaklar: bir prefab kendini (doğrudan ya da dolaylı)
+// içerirse sonsuz özyineleme yerine yer tutucu kurulur.
+std::vector<std::string>& loadingSources() {
+    static thread_local std::vector<std::string> stack;
+    return stack;
+}
+constexpr std::size_t kMaxPrefabDepth = 16;
+
+Entity makePlaceholder(Scene& scene, const std::string& source, const std::string& name) {
+    Entity e = scene.createEntity(name);
+    auto& inst = e.addComponent<PrefabInstanceComponent>();
+    inst.source = source;
+    inst.missing = true;
+    return e;
+}
+
+// Kök örnek olur; altındaki (başka bir örneğe ait olmayan) nesneler parçası.
+// İç içe örneğin parçaları kendi köküne bağlı kalır: bağlantı koparılınca
+// iç örnek yine örnek olarak kalsın diye.
+void markInstance(entt::registry& reg, entt::entity root, const std::string& source) {
+    reg.remove<PrefabPartComponent>(root);
+    auto& inst = reg.emplace_or_replace<PrefabInstanceComponent>(root);
+    inst.source = source;
+    inst.missing = false;
+    std::vector<entt::entity> subtree;
+    Hierarchy::collectSubtree(reg, root, subtree);
+    for (std::size_t i = 1; i < subtree.size(); ++i)
+        if (!reg.all_of<PrefabPartComponent>(subtree[i]))
+            reg.emplace<PrefabPartComponent>(subtree[i]).instanceRoot = root;
+}
+} // namespace
+
+// Kaynağı okuyup sahnede kurar. Kök PrefabInstance, altındaki her nesne
+// PrefabPart alır. Açılamayan kaynak sahneyi bozmaz: referansı koruyan bir
+// yer tutucu kurulur (kaydedince kaynak yolu kaybolmaz).
+static Entity instantiateSource(Scene& scene, const std::string& source,
+                                const std::string& fallbackName) {
+    auto& stack = loadingSources();
+    if (std::find(stack.begin(), stack.end(), source) != stack.end() ||
+        stack.size() >= kMaxPrefabDepth) {
+        LOG_ERROR("Prefab kendini içeriyor ya da çok derin: " << source);
+        return makePlaceholder(scene, source, fallbackName);
+    }
+
+    json in;
+    {
+        std::ifstream file(source);
+        if (!file) {
+            LOG_WARN("Prefab kaynağı bulunamadı: " << source);
+            return makePlaceholder(scene, source, fallbackName);
+        }
+        try { file >> in; }
+        catch (const std::exception& ex) {
+            LOG_ERROR("Prefab okunamadı: " << source << " (" << ex.what() << ")");
+            return makePlaceholder(scene, source, fallbackName);
+        }
+    }
+
+    auto& reg = scene.getRegistry();
+    const auto before = captureEntities(reg);
+    stack.push_back(source);
+    Entity root;
+    try {
+        const json* rootJson = nullptr;
+        const json* entities = nullptr;
+        requireObject(in, "prefab");
+        if (in.contains("entity")) rootJson = &in["entity"];          // eski biçim
+        else if (in.contains("entities")) {
+            if (!in["entities"].is_array()) schemaError("prefab.entities", "expected an array");
+            entities = &in["entities"];
+            if (entities->size() == 1) rootJson = &(*entities)[0];
+        } else rootJson = &in;
+
+        if (rootJson) {
+            root = entityFromJson(scene, *rootJson);
+        } else {
+            // Birden çok kök (bütün bir sahne): dosya adında ortak bir kök.
+            std::string stem = std::filesystem::path(source).stem().string();
+            if (stem.size() > 7 && stem.compare(stem.size() - 7, 7, ".prefab") == 0)
+                stem.resize(stem.size() - 7);
+            root = scene.createEntity(stem.empty() ? fallbackName : stem);
+            for (const auto& ej : *entities) {
+                const Entity child = entityFromJson(scene, ej);
+                Hierarchy::setParent(reg, child.getHandle(), root.getHandle(), false);
+            }
+        }
+    }
+    catch (const std::exception& ex) {
+        stack.pop_back();
+        rollbackNewEntities(scene, before);
+        LOG_ERROR("Prefab kurulamadı: " << source << " (" << ex.what() << ")");
+        return makePlaceholder(scene, source, fallbackName);
+    }
+    stack.pop_back();
+
+    markInstance(reg, root.getHandle(), source);
+    return root;
+}
+
+
 // Parse + tüm component inşası önce geçici bir sahnede tamamlanır.
 // Böylece bozuk bir entity, canlı sahneye kendinden önceki entity'leri eklemiş
 // halde bırakamaz. Başarılı commit sırasında beklenmedik bir exception
@@ -968,64 +1121,87 @@ entt::entity SceneSerializer::duplicateEntity(Scene& scene, entt::entity src) {
     return h;
 }
 
+namespace {
+// Kaynak yolları proje köküne (çalışma dizinine) göreli saklanır: proje
+// başka bir makineye taşınınca da çözülür.
+std::string projectRelative(const std::string& path) {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    const fs::path absolute = fs::weakly_canonical(path, ec);
+    const fs::path root = fs::weakly_canonical(fs::current_path(ec), ec);
+    if (ec || absolute.empty() || root.empty()) return path;
+    const fs::path rel = absolute.lexically_relative(root);
+    if (!rel.empty() && !rel.is_absolute() && *rel.begin() != "..") return rel.generic_string();
+    return path;
+}
+
+} // namespace
+
 bool SceneSerializer::saveEntityAsPrefab(Scene& scene, entt::entity e,
                                          const std::string& path) {
     auto& reg = scene.getRegistry();
     if (!reg.valid(e)) return false;
+    if (reg.all_of<PrefabPartComponent>(e)) {
+        LOG_ERROR("Bir prefab örneğinin parçası ayrıca prefab yapılamaz; önce bağlantıyı koparın.");
+        return false;
+    }
 
-    json out;
-    out["prefab"] = true;
-    try { out["entity"] = entityToJson(reg, e); }
+    json root;
+    try { root = entityToJson(reg, e); }
     catch (const std::exception& ex) {
         LOG_ERROR("saveEntityAsPrefab: " << ex.what());
         return false;
     }
+    // Kök prefab'ın orijininde durur; örnekler kendi konumlarına yerleşir.
+    if (root.contains("Transform")) root["Transform"]["position"] = json::array({ 0.f, 0.f, 0.f });
 
+    std::string name = std::filesystem::path(path).stem().string();
+    if (name.size() > 7 && name.compare(name.size() - 7, 7, ".prefab") == 0) name.resize(name.size() - 7);
+    json out;
+    out["name"] = name;
+    out["prefab"] = true;
+    out["entities"] = json::array({ root });
     if (!writeJsonAtomically(out, path, "prefab")) return false;
+
+    // Nesne artık bu prefab'ın örneği: alt ağacı dosyadan gelir.
+    markInstance(reg, e, projectRelative(path));
     LOG_INFO("Prefab kaydedildi: " << path);
     return true;
 }
 
-entt::entity SceneSerializer::instantiatePrefab(Scene& scene,
-                                                const std::string& path) {
-    std::ifstream file(path);
-    if (!file) {
-        LOG_ERROR("Prefab bulunamadı: " << path);
-        return entt::null;
-    }
-    json in;
-    try { file >> in; }
-    catch (const std::exception& ex) {
-        LOG_ERROR("Prefab parse: " << ex.what());
-        return entt::null;
-    }
-
-    // Esnek kabul: {"entity":{...}} | sahne dosyasının ilk entity'si | düz nesne
-    const json* obj = nullptr;
-    try {
-        requireObject(in, "prefab");
-        if (in.contains("entity")) {
-            obj = &in["entity"];
-        }
-        else if (in.contains("entities")) {
-            if (!in["entities"].is_array())
-                schemaError("prefab.entities", "expected an array");
-            if (in["entities"].empty())
-                schemaError("prefab.entities", "array is empty");
-            obj = &in["entities"][0];
-        }
-        else {
-            obj = &in;
-        }
-    }
-    catch (const std::exception& ex) {
-        LOG_ERROR("Prefab schema: " << ex.what());
-        return entt::null;
-    }
-
-    const entt::entity entity = addEntityTransactional(scene, *obj,
-                                                        "Prefab schema");
+entt::entity SceneSerializer::instantiatePrefab(Scene& scene, const std::string& path) {
+    const json input = { {"Prefab", { {"source", projectRelative(path)} }} };
+    const entt::entity entity = addEntityTransactional(scene, input, "Prefab");
     if (entity == entt::null) return entt::null;
+    auto& reg = scene.getRegistry();
+    if (const auto* inst = reg.try_get<PrefabInstanceComponent>(entity); inst && inst->missing) {
+        scene.destroyEntity(Entity{ entity, &scene });
+        LOG_ERROR("Prefab açılamadı: " << path);
+        return entt::null;
+    }
     LOG_INFO("Prefab örneği oluşturuldu: " << path);
     return entity;
+}
+
+bool SceneSerializer::unpackPrefab(Scene& scene, entt::entity instanceRoot) {
+    auto& reg = scene.getRegistry();
+    if (!reg.valid(instanceRoot) || !reg.all_of<PrefabInstanceComponent>(instanceRoot))
+        return false;
+    std::vector<entt::entity> subtree;
+    Hierarchy::collectSubtree(reg, instanceRoot, subtree);
+    for (std::size_t i = 1; i < subtree.size(); ++i) {
+        const auto* part = reg.try_get<PrefabPartComponent>(subtree[i]);
+        if (part && part->instanceRoot == instanceRoot) reg.remove<PrefabPartComponent>(subtree[i]);
+    }
+    reg.remove<PrefabInstanceComponent>(instanceRoot);
+    return true;
+}
+
+entt::entity SceneSerializer::outermostInstance(const entt::registry& reg, entt::entity e) {
+    for (int guard = 0; guard < 64 && reg.valid(e); ++guard) {
+        const auto* part = reg.try_get<PrefabPartComponent>(e);
+        if (!part || !reg.valid(part->instanceRoot)) return e;
+        e = part->instanceRoot;
+    }
+    return e;
 }

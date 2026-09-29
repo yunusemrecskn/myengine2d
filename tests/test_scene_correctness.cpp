@@ -505,6 +505,111 @@ int main() {
               "raw registry destroy orphans children instead of dangling");
     }
 
+    std::puts("\n[12] Prefab instances (nested scenes)");
+    {
+        namespace fs = std::filesystem;
+        const fs::path dir = fs::temp_directory_path() / "myengine_prefabs";
+        fs::remove_all(dir);
+        fs::create_directories(dir);
+        const std::string enemyPath = (dir / "enemy.prefab.json").string();
+
+        // Bir dalı prefab olarak kaydet: nesne o prefab'ın örneğine döner.
+        Scene level("Level");
+        auto& reg = level.getRegistry();
+        Entity enemy = level.createEntity("Enemy");
+        enemy.getComponent<TransformComponent>().position = { 300.f, 40.f, 0.f };
+        Entity gun = level.createChild(enemy.getHandle(), "Gun");
+        gun.addComponent<SpriteComponent>().color = { 1.f, 0.f, 0.f, 1.f };
+        CHECK(SceneSerializer::saveEntityAsPrefab(level, enemy.getHandle(), enemyPath),
+              "branch saves as prefab");
+        CHECK(reg.all_of<PrefabInstanceComponent>(enemy.getHandle()) &&
+              reg.all_of<PrefabPartComponent>(gun.getHandle()),
+              "saved branch becomes an instance of the prefab");
+
+        // Sahneye yalnız referans + örneğe eklenen çocuk yazılır.
+        Entity hat = level.createChild(enemy.getHandle(), "Hat");   // örneğe sonradan eklendi
+        std::string text;
+        SceneSerializer::serializeToString(level, text);
+        CHECK(text.find("\"Prefab\"") != std::string::npos && text.find("\"Gun\"") == std::string::npos &&
+              text.find("\"Hat\"") != std::string::npos,
+              "scene stores the reference and only instance-added children");
+
+        // Prefab değişince örnek de değişir.
+        {
+            Scene edit("Edit");
+            CHECK(SceneSerializer::deserialize(edit, enemyPath), "prefab opens like a scene");
+            Entity g = Entity{ edit.findByTag("Gun"), &edit };
+            g.getComponent<SpriteComponent>().color = { 0.f, 1.f, 0.f, 1.f };
+            edit.createChild(g.getHandle(), "Scope");
+            CHECK(SceneSerializer::serialize(edit, enemyPath), "edited prefab saves");
+        }
+        Scene reloaded("Reloaded");
+        CHECK(SceneSerializer::deserializeFromString(reloaded, text), "scene with instance loads");
+        auto& rreg = reloaded.getRegistry();
+        const entt::entity rEnemy = reloaded.findByTag("Enemy");
+        const entt::entity rGun = reloaded.findByTag("Gun");
+        CHECK(rGun != entt::null && rreg.get<SpriteComponent>(rGun).color.y == 1.f &&
+              reloaded.findByTag("Scope") != entt::null,
+              "instance picks up changes made to the prefab");
+        CHECK(std::abs(rreg.get<TransformComponent>(rEnemy).position.x - 300.f) < 1e-3f,
+              "instance keeps its own placement");
+        const entt::entity rHat = reloaded.findByTag("Hat");
+        CHECK(rHat != entt::null && Hierarchy::parent(rreg, rHat) == rEnemy &&
+              !rreg.all_of<PrefabPartComponent>(rHat),
+              "instance-added child survives and is not a prefab part");
+        CHECK(SceneSerializer::outermostInstance(rreg, reloaded.findByTag("Scope")) == rEnemy,
+              "a part resolves to its instance root");
+
+        // Bağlı örnek kurma ve kayıp kaynak.
+        const entt::entity second = SceneSerializer::instantiatePrefab(reloaded, enemyPath);
+        CHECK(second != entt::null && rreg.all_of<PrefabInstanceComponent>(second) &&
+              Hierarchy::children(rreg, second).size() == 1,
+              "instantiatePrefab creates a linked instance");
+        CHECK(SceneSerializer::instantiatePrefab(reloaded, (dir / "yok.prefab.json").string()) == entt::null,
+              "instantiating a missing prefab fails cleanly");
+        Scene broken("Broken");
+        const std::string missingRef =
+            R"({"entities":[{"Tag":{"name":"Ghost"},"Prefab":{"source":"yok/boyle.prefab.json"}}]})";
+        std::string brokenOut;
+        CHECK(SceneSerializer::deserializeFromString(broken, missingRef) &&
+              SceneSerializer::serializeToString(broken, brokenOut) &&
+              brokenOut.find("yok/boyle.prefab.json") != std::string::npos,
+              "missing source keeps a placeholder and its reference");
+
+        // Kendini içeren prefab sonsuz döngüye girmez.
+        const std::string selfPath = (dir / "self.prefab.json").string();
+        std::ofstream(selfPath) << R"({"entities":[{"Tag":{"name":"Self"},"Children":[)"
+                                << R"({"Tag":{"name":"Again"},"Prefab":{"source":")" << selfPath
+                                << R"("}}]}]})";
+        Scene cyc("Cycle");
+        CHECK(SceneSerializer::instantiatePrefab(cyc, selfPath) != entt::null,
+              "self-referencing prefab stops at the cycle");
+
+        // Bağlantıyı koparma: alt ağaç sahneye yazılır; iç içe örnek örnek kalır.
+        const std::string squadPath = (dir / "squad.prefab.json").string();
+        {
+            Scene squadScene("Squad");
+            Entity squad = squadScene.createEntity("Squad");
+            const entt::entity inner = SceneSerializer::instantiatePrefab(squadScene, enemyPath);
+            Hierarchy::setParent(squadScene.getRegistry(), inner, squad.getHandle(), false);
+            CHECK(SceneSerializer::saveEntityAsPrefab(squadScene, squad.getHandle(), squadPath),
+                  "prefab containing another prefab saves");
+        }
+        Scene host("Host");
+        const entt::entity squadInst = SceneSerializer::instantiatePrefab(host, squadPath);
+        CHECK(squadInst != entt::null && host.findByTag("Gun") != entt::null,
+              "nested prefab instantiates recursively");
+        CHECK(SceneSerializer::unpackPrefab(host, squadInst), "unpack succeeds");
+        std::string hostText;
+        SceneSerializer::serializeToString(host, hostText);
+        CHECK(hostText.find("\"Squad\"") != std::string::npos &&
+              hostText.find("enemy.prefab.json") != std::string::npos &&
+              hostText.find("\"Gun\"") == std::string::npos,
+              "after unpack the inner instance is still a reference");
+        fs::remove_all(dir);
+        (void)hat;
+    }
+
     std::printf("\nResult: %d passed, %d failed\n", passes, failures);
     return failures == 0 ? 0 : 1;
 }

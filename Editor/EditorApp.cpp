@@ -1103,6 +1103,14 @@ void EditorApp::onRender() {
     // Ana paneller: her zaman çizilir, sekmelerinde kapatma çarpısı yoktur.
     bool structural = false;                     // hiyerarşi oluştur/sil/çoğalt
     m_hierarchy.spawnPosition = m_camPos;        // yeni nesne görünen alanın ortasında
+    m_hierarchy.onOpenPrefab = [this](const std::string& source) { openPrefab(source); };
+    m_inspector.onOpenPrefab = [this](const std::string& source) { openPrefab(source); };
+    m_inspector.onUnpackPrefab = [this](entt::entity e) {
+        if (!m_playing && m_editScene && SceneSerializer::unpackPrefab(*m_editScene, e)) {
+            pushHistory(/*force=*/true);
+            m_status = "Prefab bağlantısı koparıldı: içi artık düzenlenebilir";
+        }
+    };
     m_hierarchy.draw(uiScene, m_selected, &structural);
     if (structural && !m_playing) pushHistory();
 
@@ -1499,7 +1507,8 @@ entt::entity EditorApp::pickEntityAt(const glm::vec2& world) const {
                 consider(e, kMarkerRank, 0.f);
         }
     }
-    return best;
+    // Prefab'ın iç parçasına tıklamak örneğin kökünü seçer (Godot gibi).
+    return best == entt::null ? best : SceneSerializer::outermostInstance(reg, best);
 }
 
 void EditorApp::addViewOverlayRect(ImVec2 mn, ImVec2 mx) {
@@ -2236,7 +2245,10 @@ void EditorApp::openScene(const std::string& path, bool force) {
             m_camPos = { t.position.x, t.position.y };
         }
         markDirty(false);
-        m_status = "Açıldı: " + relativeToProject(path);
+        const std::string rel = relativeToProject(path);
+        m_status = rel.size() > 12 && rel.compare(rel.size() - 12, 12, ".prefab.json") == 0
+            ? "Prefab düzenleniyor: " + rel + " — kaydedince bütün örnekler güncellenir"
+            : "Açıldı: " + rel;
         persistEditorPreferences();
     } else {
         m_status = "Açılamadı: " + relativeToProject(path) + " (Konsol'a bakın)";
@@ -2423,6 +2435,18 @@ void EditorApp::requestOpenScene(const std::string& path) {
     openScene(path);
 }
 
+void EditorApp::openPrefab(const std::string& source) {
+    namespace fs = std::filesystem;
+    const fs::path p(source);
+    const fs::path full = p.is_absolute() ? p : fs::path(m_projectRoot) / p;
+    std::error_code ec;
+    if (!fs::exists(full, ec)) {
+        m_status = "Prefab bulunamadı: " + source;
+        return;
+    }
+    requestOpenScene(full.string());
+}
+
 void EditorApp::requestNewScene() {
     if (m_playing) return;
     if (m_dirty) {
@@ -2592,20 +2616,35 @@ void EditorApp::savePrefabOfSelected() {
     auto& reg = m_editScene->getRegistry();
     if (!reg.valid(m_selected)) return;
 
-    // Dosya adı = tag adı (güvenli karakterlere indirgenmiş) + .prefab.json
-    std::string name = "entity";
+    // Dosya adı = nesnenin adı. Türkçe harfler korunur; yalnız dosya adında
+    // sorun çıkaran karakterler "_" olur.
+    std::string name = "Nesne";
     if (auto* tag = reg.try_get<TagComponent>(m_selected)) name = tag->name;
     std::string safe;
-    for (char c : name)
-        safe += (isalnum((unsigned char)c) ? c : '_');
-    if (safe.empty()) safe = "entity";
-    const std::string path =
-        (std::filesystem::path(m_projectRoot) / (safe + ".prefab.json")).string();
+    for (char c : name) {
+        const unsigned char u = static_cast<unsigned char>(c);
+        safe += (u < 0x20 || std::strchr("/\\:*?\"<>| .", c)) ? '_' : c;
+    }
+    if (safe.empty()) safe = "Nesne";
+    // Başka bir prefab'ın üstüne yazılmaz: ad çakışırsa sayı eklenir. Nesne
+    // zaten bu dosyanın örneğiyse aynı dosya güncellenir.
+    namespace fs = std::filesystem;
+    std::string currentSource;
+    if (const auto* inst = reg.try_get<PrefabInstanceComponent>(m_selected))
+        currentSource = inst->source;
+    fs::path path = fs::path(m_projectRoot) / (safe + ".prefab.json");
+    std::error_code ec;
+    for (int n = 2; fs::exists(path, ec) && relativeToProject(path.string()) != currentSource; ++n)
+        path = fs::path(m_projectRoot) / (safe + "_" + std::to_string(n) + ".prefab.json");
 
-    if (SceneSerializer::saveEntityAsPrefab(*m_editScene, m_selected, path))
-        m_status = "Prefab: " + path + "  (Proje panelinden sahneye sürükle)";
-    else
-        m_status = "Prefab kaydedilemedi";
+    if (SceneSerializer::saveEntityAsPrefab(*m_editScene, m_selected, path.string())) {
+        pushHistory(/*force=*/true);   // nesne artık prefab örneği
+        m_sceneListDirty = true;
+        m_status = "Prefab kaydedildi: " + relativeToProject(path.string()) +
+                   " — nesne artık onun örneği; Proje panelinden başka sahnelere sürükleyebilirsin";
+    } else {
+        m_status = "Prefab kaydedilemedi (Konsol'a bakın)";
+    }
 }
 
 // ════════════════════════════════════════════════════════════════════════════

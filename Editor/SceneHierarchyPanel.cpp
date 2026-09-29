@@ -67,6 +67,7 @@ struct SceneHierarchyPanel::Frame {
     entt::entity    toDelete = entt::null;
     entt::entity    toDuplicate = entt::null;
     entt::entity    toUnparent = entt::null;
+    entt::entity    toUnpack = entt::null;
     // Sürükle-bırak: dragged → target (entt::null = köke), index (-1 = sona).
     entt::entity    dragged = entt::null;
     entt::entity    dropParent = entt::null;
@@ -95,10 +96,16 @@ EditorUI::Icon iconOf(const entt::registry& reg, entt::entity e) {
 void SceneHierarchyPanel::drawNode(Frame& f, entt::entity e, int depth) {
     auto& reg = *f.reg;
     if (!reg.valid(e)) return;
+    // Prefab'dan gelen iç nesneler gösterilmez: örnek tek bir düğümdür.
+    if (reg.all_of<PrefabPartComponent>(e)) return;
     auto& tag = reg.get<TagComponent>(e);
     const auto& kids = Hierarchy::children(reg, e);
     const bool filtering = !f.needle.empty();
-    const bool hasKids = !kids.empty() && !filtering;
+    const auto* instance = reg.try_get<PrefabInstanceComponent>(e);
+    const bool hasKids = !filtering &&
+        std::any_of(kids.begin(), kids.end(), [&](entt::entity c) {
+            return reg.valid(c) && !reg.all_of<PrefabPartComponent>(c);
+        });
     const bool collapsed = m_collapsed.count(static_cast<std::uint32_t>(e)) != 0;
 
     bool matches = true;
@@ -130,9 +137,13 @@ void SceneHierarchyPanel::drawNode(Frame& f, entt::entity e, int depth) {
                 m_renaming = entt::null;
             }
         } else {
-            const EditorUI::Icon icon = iconOf(reg, e);
-            const bool clicked = EditorUI::RowSelectable("##row", tag.name.c_str(), isSel, &icon, 0,
-                                                         indent);
+            const EditorUI::Icon icon = instance ? EditorUI::Icon::Copy : iconOf(reg, e);
+            const auto& palRow = EditorTheme::pal();
+            const ImU32 iconColor = !instance ? 0u
+                : instance->missing ? IM_COL32(236, 96, 88, 255)
+                                    : EditorTheme::U32(palRow.accent2);
+            const bool clicked = EditorUI::RowSelectable("##row", tag.name.c_str(), isSel, &icon,
+                                                         iconColor, indent);
             const ImVec2 mn = ImGui::GetItemRectMin(), mx = ImGui::GetItemRectMax();
             const float cy = (mn.y + mx.y) * 0.5f;
 
@@ -166,8 +177,14 @@ void SceneHierarchyPanel::drawNode(Frame& f, entt::entity e, int depth) {
                 (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) ||
                 (isSel && ImGui::IsWindowFocused() && ImGui::IsKeyPressed(ImGuiKey_F2, false));
 
-            // Sağda grup rozetleri: nesnenin ait olduğu kümeler.
-            if (const auto* gc = reg.try_get<GroupComponent>(e); gc && !gc->groups.empty()) {
+            // Sağda: prefab bilgisi ya da grup rozetleri.
+            if (instance) {
+                EditorUI::RowTrailingText(instance->missing ? "prefab kayıp" : "prefab");
+                if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+                    ImGui::SetTooltip("Prefab örneği: %s%s", instance->source.c_str(),
+                                      instance->missing ? "\nKaynak dosya bulunamadı." :
+                                      "\nİçini düzenlemek için sağ tık > Prefab'ı aç.");
+            } else if (const auto* gc = reg.try_get<GroupComponent>(e); gc && !gc->groups.empty()) {
                 std::string trailing;
                 for (const std::string& g : gc->groups) {
                     if (!trailing.empty()) trailing += " · ";
@@ -238,6 +255,17 @@ void SceneHierarchyPanel::drawNode(Frame& f, entt::entity e, int depth) {
                 }
                 if (Hierarchy::hasParent(reg, e) && ImGui::MenuItem("Ebeveynden ayır"))
                     f.toUnparent = e;
+                if (instance) {
+                    ImGui::Separator();
+                    if (ImGui::MenuItem("Prefab'ı aç", nullptr, false, !instance->missing) &&
+                        onOpenPrefab)
+                        onOpenPrefab(instance->source);
+                    if (ImGui::MenuItem("Bağlantıyı kopar"))
+                        f.toUnpack = e;
+                    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+                        ImGui::SetTooltip("Örnek sıradan nesnelere döner: içi düzenlenebilir,\n"
+                                          "ama prefab'daki değişiklikler artık gelmez.");
+                }
                 ImGui::Separator();
                 if (ImGui::MenuItem("Yeniden adlandır", "F2")) renameFromMenu = true;
                 if (ImGui::MenuItem("Çoğalt", "Ctrl+D")) f.toDuplicate = e;
@@ -373,6 +401,8 @@ void SceneHierarchyPanel::draw(Scene* scene, entt::entity& selected, bool* struc
         selected = child;
         markChanged();
     }
+    if (f.toUnpack != entt::null && SceneSerializer::unpackPrefab(*scene, f.toUnpack))
+        markChanged();
     if (f.toUnparent != entt::null &&
         Hierarchy::setParent(reg, f.toUnparent, entt::null, /*keepWorld=*/true))
         markChanged();

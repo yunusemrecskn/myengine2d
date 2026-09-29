@@ -3,11 +3,10 @@
 # indirilir. Elle başlatmak için: Actions > Windows paketi > Run workflow.
 name: Windows paketi
 
+# Yalnız elle başlatılır (Actions > Windows paketi > Run workflow): paket,
+# geliştirme bitince tek seferde üretilir; her gönderimde CI dakikası harcanmaz.
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    tags: ['v*']
 
 jobs:
   windows:

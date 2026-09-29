@@ -11,8 +11,9 @@
 //    • serializeToString / deserializeFromString — editörün UNDO/REDO
 //      sistemi anlık görüntüleri (snapshot) bellekte JSON metni olarak tutar.
 //    • duplicateEntity — entity'yi TÜM component'leriyle kopyalar (Ctrl+D).
-//    • saveEntityAsPrefab / instantiatePrefab — tek entity'lik .prefab.json
-//      dosyaları: bir kez kur, istediğin sahnede yeniden üret.
+//    • Prefab'lar: bir nesneyi (alt ağacıyla) .prefab.json olarak kaydet,
+//      başka sahnelere BAĞLI örnek olarak koy; kaynak değişince örnekler de
+//      değişir (Godot'taki iç içe sahneler).
 //
 //  Desteklenen component'ler: Tag, Transform, Sprite, Camera, Text, AudioSource,
 //  RigidBody, BoxCollider, CircleCollider, SpriteAnimation, Script(isim),
@@ -38,11 +39,22 @@ public:
     // Başarısızsa entt::null döner.
     static entt::entity duplicateEntity(Scene& scene, entt::entity src);
 
-    // Tek entity'yi .prefab.json olarak diske yazar.
+    // ── Prefab'lar (iç içe sahneler) ────────────────────────────────────
+    // Nesneyi alt ağacıyla .prefab.json olarak yazar (tek köklü bir sahne
+    // dosyası; editörde sahne gibi açılıp düzenlenir) ve nesneyi o prefab'ın
+    // ÖRNEĞİNE çevirir (Godot: "Dalı sahne olarak kaydet").
     static bool saveEntityAsPrefab(Scene& scene, entt::entity e,
                                    const std::string& path);
 
-    // .prefab.json dosyasından sahneye yeni bir entity üretir.
-    // (Esnek: düz entity nesnesi ya da sahne dosyasının ilk entity'si de kabul.)
+    // Prefab (ya da herhangi bir sahne) dosyasından BAĞLI bir örnek kurar.
+    // Sahneye yalnız referans yazılır; kaynak değişince örnekler de değişir.
+    // Birden çok köklü sahnede kökler dosya adında ortak bir kökün altına girer.
     static entt::entity instantiatePrefab(Scene& scene, const std::string& path);
+
+    // Örneğin bağlantısını koparır: alt ağaç sıradan nesnelere döner ve
+    // bundan sonra sahneye olduğu gibi yazılır. İç içe örnekler örnek kalır.
+    static bool unpackPrefab(Scene& scene, entt::entity instanceRoot);
+
+    // Bir nesnenin ait olduğu en dıştaki örnek kökü (parça değilse kendisi).
+    static entt::entity outermostInstance(const entt::registry& reg, entt::entity e);
 };

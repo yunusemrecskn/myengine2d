@@ -995,7 +995,7 @@ bool ColorField(const char* id, float* col) {
                       rounding);
     const ImVec2 in0(mn.x + 3.f, mn.y + 3.f), in1(mx.x - 3.f, mx.y - 3.f);
     const ImVec4 c(col[0], col[1], col[2], col[3]);
-    ImGui::RenderColorRectWithAlphaCheckerboard(dl, in0, in1, ImGui::ColorConvertFloat4ToU32(c),
+    ImGui::RenderColorRectWithAlphaCheckerboard(dl, in0, in1, ImGui::GetColorU32(c),
                                                 6.f, ImVec2(0.f, 0.f), rounding - 2.f);
 
     // Değer: renk opaksa renge göre koyu/beyaz, saydamsa tema metni.

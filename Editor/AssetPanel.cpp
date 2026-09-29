@@ -449,7 +449,9 @@ void AssetPanel::openEntry(const Entry& entry) {
         return;
     }
     const std::string full = entry.path.string();
-    if (entry.prefab && onInstantiatePrefab) onInstantiatePrefab(full);
+    // Prefab çift tıklamayla düzenlemek için açılır (Godot gibi); sahneye
+    // koymak için sürüklenir ya da sağ tık > Sahneye örnekle.
+    if (entry.prefab && onOpenScene) onOpenScene(full);
     else if (entry.extension == ".tmj" && onImportTilemap) onImportTilemap(full);
     else if (entry.extension == ".json" && onOpenScene) onOpenScene(full);
     else if (isEditableText(entry.extension) && onOpenText) onOpenText(full);
@@ -491,8 +493,10 @@ void AssetPanel::drawEntries() {
             if (entry.directory) {
                 if (ImGui::MenuItem("Klasörü Aç")) navigateTo(entry.path);
             } else {
-                if (entry.prefab && ImGui::MenuItem("Sahneye Örnekle") &&
+                if (entry.prefab && ImGui::MenuItem("Sahneye örnekle") &&
                     onInstantiatePrefab) onInstantiatePrefab(entry.path.string());
+                if (entry.prefab && ImGui::MenuItem("Prefab'ı düzenle") && onOpenScene)
+                    onOpenScene(entry.path.string());
                 if (entry.extension == ".json" && !entry.prefab &&
                     ImGui::MenuItem("Sahne Olarak Aç") && onOpenScene)
                     onOpenScene(entry.path.string());

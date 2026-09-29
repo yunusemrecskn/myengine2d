@@ -120,6 +120,7 @@ private:
     // ── Sahne yönetimi (araç çubuğundaki sahne listesi) ─────────────────
     void requestOpenScene(const std::string& path);  // gerekirse "kaydet?" sorar
     void requestNewScene();
+    void openPrefab(const std::string& source);      // prefab'ı düzenlemek için aç
     void refreshSceneList();
     std::string relativeToProject(const std::string& path) const;
     void drawSceneSwitchPopup();

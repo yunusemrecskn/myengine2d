@@ -201,6 +201,55 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
         ImGui::Spacing();
     }
 
+    // ── Prefab örneği ───────────────────────────────────────────────────
+    // Örneğin içi prefab dosyasından gelir: burada yalnız ad, dönüşüm ve
+    // gruplar değişir; gerisi prefab açılarak düzenlenir.
+    const PrefabInstanceComponent* instance = reg.try_get<PrefabInstanceComponent>(e);
+    if (instance) {
+        const std::string source = instance->source;
+        const bool missing = instance->missing;
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        dl->ChannelsSplit(2);
+        dl->ChannelsSetCurrent(1);
+        const float pad = 10.f;
+        ImGui::SetCursorPos(ImVec2(ImGui::GetCursorPosX() + pad, ImGui::GetCursorPosY() + pad));
+        ImGui::BeginGroup();
+        const float inner = ImGui::GetContentRegionAvail().x - pad;
+        const ImVec2 ic = ImGui::GetCursorScreenPos();
+        EditorUI::DrawIcon(dl, Icon::Copy, ImVec2(ic.x + 8.f, ic.y + ImGui::GetTextLineHeight() * 0.5f),
+                           6.5f, EditorTheme::U32(missing ? ImVec4(0.93f, 0.38f, 0.35f, 1.f) : pal.accent2),
+                           1.6f);
+        ImGui::SetCursorScreenPos(ImVec2(ic.x + 22.f, ic.y));
+        ImGui::TextUnformatted("Prefab örneği");
+        ImGui::PushStyleColor(ImGuiCol_Text, missing ? ImVec4(0.93f, 0.38f, 0.35f, 1.f) : pal.textDim);
+        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + inner);
+        ImGui::TextUnformatted(missing ? ("Kaynak dosya bulunamadı: " + source).c_str() : source.c_str());
+        ImGui::PopTextWrapPos();
+        ImGui::PopStyleColor();
+        const float half = (inner - 6.f) * 0.5f;
+        if (missing) ImGui::BeginDisabled();
+        if (ImGui::Button("Prefab'ı aç", ImVec2(half, 0.f)) && onOpenPrefab) onOpenPrefab(source);
+        if (missing) ImGui::EndDisabled();
+        ImGui::SameLine(0.f, 6.f);
+        bool unpack = ImGui::Button("Bağlantıyı kopar", ImVec2(half, 0.f));
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+            ImGui::SetTooltip("Örnek sıradan nesnelere döner: içi burada düzenlenebilir,\n"
+                              "ama prefab'daki değişiklikler artık gelmez.");
+        ImGui::EndGroup();
+        const ImVec2 gmin = ImGui::GetItemRectMin(), gmax = ImGui::GetItemRectMax();
+        const ImVec2 cmin(gmin.x - pad, gmin.y - pad), cmax(gmin.x + inner + pad, gmax.y + pad);
+        dl->ChannelsSetCurrent(0);
+        dl->AddRectFilled(cmin, cmax, EditorTheme::U32(EditorTheme::alpha(pal.accent2, 0.08f)), 10.f);
+        dl->AddRect(cmin, cmax, EditorTheme::U32(EditorTheme::alpha(pal.accent2, 0.35f)), 10.f);
+        dl->ChannelsMerge();
+        ImGui::SetCursorScreenPos(ImVec2(gmin.x - pad, cmax.y + 8.f));
+        ImGui::Dummy(ImVec2(0.f, 0.f));
+        if (unpack && onUnpackPrefab) {
+            onUnpackPrefab(e);
+            instance = reg.try_get<PrefabInstanceComponent>(e);
+        }
+    }
+
     // ── Dönüşüm ─────────────────────────────────────────────────────────
     // Ağaçtaki nesnede değerler ebeveyne göredir (Godot'taki gibi); kart bunu söyler.
     std::string parentName;
@@ -218,6 +267,10 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
             Property("Açı");    ImGui::DragFloat("##rot", &t.rotation.z, 0.5f, 0.f, 0.f, "%.1f°");
             Property("Ölçek");  EditorUI::DragVec2("##scale", &t.scale.x, 0.01f, 0.f, 0.f, "%.2f");
         });
+
+    // Prefab örneğinde kaynaktan gelen bileşenler salt okunurdur.
+    const bool readOnly = instance != nullptr;
+    if (readOnly) ImGui::BeginDisabled();
 
     // ── Sprite ──────────────────────────────────────────────────────────
     componentCard<SpriteComponent>(reg, e, "sp", Icon::Scene, "Sprite", true,
@@ -466,6 +519,11 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
             if (!bindTo.empty()) ScriptRegistry::bindTo(reg, e, bindTo);   // ns geçersiz olabilir
         });
 
+    if (readOnly) {
+        ImGui::EndDisabled();
+        ImGui::End();
+        return;
+    }
     ImGui::Spacing();
     drawAddComponent(*scene, e);
     ImGui::End();
