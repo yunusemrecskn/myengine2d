@@ -15,6 +15,8 @@
 #include "Systems/ParticleSystem.h"
 #include "Core/Input.h"
 #include "Physics/PhysicsWorld.h"
+#include "Renderer/Font.h"
+#include "Core/Utf8.h"
 #include <SDL2/SDL.h>
 #include <cstdio>
 #include <fstream>
@@ -390,6 +392,40 @@ int main() {
               "bayt sirasi R,G,B,A");
         CHECK(sizeof(QuadInstance) == 64 && RHI::kMaxInstanceBytesPerBatch == 640000,
               "instance 64 bayt, batch 640 KB");
+    }
+
+    // ── Unicode metin: UTF-8 çözme ve Türkçe glyph'ler ────────────────────
+    printf("\n[Unicode] UTF-8 ve font glyph'leri\n");
+    {
+        auto decode = [](const std::string& text) {
+            std::vector<uint32_t> out;
+            for (std::size_t i = 0; i < text.size();) out.push_back(Utf8::next(text, i));
+            return out;
+        };
+        const auto tr = decode("a\xC5\x9F\xC4\xB0\xE2\x82\xAC");   // a ş İ €
+        CHECK(tr.size() == 4 && tr[0] == 'a' && tr[1] == 0x15F && tr[2] == 0x130 && tr[3] == 0x20AC,
+              "UTF-8: 1, 2 ve 3 baytlik harfler cozulur");
+        const auto bad = decode("\xC5" "a\xFF\xC0\xAF");   // yarim, gecersiz, asiri uzun
+        CHECK(bad.size() == 5 && bad[0] == Utf8::kReplacement && bad[1] == 'a' &&
+              bad[2] == Utf8::kReplacement && bad[3] == Utf8::kReplacement,
+              "UTF-8: bozuk bayt sonraki harfi yutmaz");
+
+        Font font;
+        const std::string path = std::string(MYENGINE_TEST_SOURCE_DIR) + "/arial.ttf";
+        CHECK(font.buildFromFile(path, 32.f), "font atlasi GPU'suz kurulur");
+        bool turkish = true;
+        for (uint32_t cp : { 0x15Fu, 0x15Eu, 0x11Fu, 0x11Eu, 0x131u, 0x130u,
+                             0xE7u, 0xC7u, 0xF6u, 0xD6u, 0xFCu, 0xDCu })
+            turkish = turkish && font.hasGlyph(cp);
+        CHECK(turkish, "Turkce harflerin hepsi atlasta");
+        CHECK(font.glyphCount() > 300 && font.getAtlasSize() >= 256, "Latin-1 ve Latin-A atlasta");
+        const GlyphInfo* unknown = font.getGlyph(0x4E2D);   // atlasta olmayan harf
+        CHECK(unknown != nullptr && unknown == font.getGlyph('?'), "olmayan harf '?' ile cizilir");
+        CHECK(font.measureWidth("\xC5\x9F" "e") > font.measureWidth("e"),
+              "cok baytli harf genislige bir kez sayilir");
+        CHECK(std::fabs(font.measureWidth("abc\nabcdef") - font.measureWidth("abcdef")) < 0.01f,
+              "cok satirli metinde en genis satir olculur");
+        CHECK(font.kerning('A', 'V') < 0.f, "kerning uygulanir (AV)");
     }
 
     printf("\n=== SONUC: %d PASS / %d FAIL ===\n", g_pass, g_fail);

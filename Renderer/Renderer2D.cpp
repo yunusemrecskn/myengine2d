@@ -1,4 +1,5 @@
 #include "Renderer/Renderer2D.h"
+#include "Core/Utf8.h"
 #include "Renderer/Font.h"
 #include "Renderer/QuadMath.h"
 #include "Renderer/RHI/GraphicsDevice.h"
@@ -291,15 +292,26 @@ void Renderer2D::drawText(const Font& font,
     float cursorX = position.x;
     float baselineY = position.y - font.getAscent() * scale;
 
-    for (char c : text) {
-        if (c == '\n') {
+    // UTF-8: bayt değil kod noktası ilerlenir (ş, ğ, İ iki bayttır).
+    uint32_t prev = 0;
+    for (std::size_t i = 0; i < text.size();) {
+        const uint32_t cp = Utf8::next(text, i);
+        if (cp == '\n') {
             cursorX = position.x;
             baselineY -= font.getLineHeight() * scale;
+            prev = 0;
+            continue;
+        }
+        if (cp == '\t') {
+            if (const GlyphInfo* space = font.getGlyph(' ')) cursorX += space->advance * 4.f * scale;
+            prev = 0;
             continue;
         }
 
-        const GlyphInfo* g = font.getGlyph(c);
+        const GlyphInfo* g = font.getGlyph(cp);
         if (!g) continue;
+        cursorX += font.kerning(prev, cp) * scale;
+        prev = cp;
 
         float glyphLeft = cursorX + g->offset.x * scale;
         float glyphTop = baselineY - g->offset.y * scale;

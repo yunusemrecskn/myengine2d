@@ -426,6 +426,8 @@ endif()
 if(BUILD_TESTING)
     add_executable(MyEngineCoreTests tests/test_v3.cpp)
     target_link_libraries(MyEngineCoreTests PRIVATE MyEngineRuntime)
+    target_compile_definitions(MyEngineCoreTests PRIVATE
+        MYENGINE_TEST_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
     add_test(NAME engine_core COMMAND MyEngineCoreTests)
 
     add_executable(MyEngineExporterTests tests/test_exporter.cpp)
