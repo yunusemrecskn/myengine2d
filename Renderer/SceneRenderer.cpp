@@ -4,6 +4,7 @@
 #include "Renderer/Font.h"
 #include "Renderer/TilemapRenderer.h"
 #include "Scene/Scene.h"
+#include "Scene/Hierarchy.h"
 #include "Systems/ParticleSystem.h"
 #include <glm/gtc/matrix_transform.hpp>
 #include <algorithm>
@@ -23,7 +24,13 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
         auto camEnt = scene.getPrimaryCamera();
         if (camEnt == entt::null) return false;
         auto& cam      = reg.get<CameraComponent>(camEnt);
-        auto& camTrans = reg.get<TransformComponent>(camEnt);
+        // Ağaçtaki kamera (ör. oyuncunun çocuğu) dünya konumundan bakar; kendi
+        // açısı ve ölçeği yereldir (Godot Camera2D gibi ebeveynin dönüşünü almaz).
+        TransformComponent camTrans = reg.get<TransformComponent>(camEnt);
+        if (Hierarchy::hasParent(reg, camEnt)) {
+            const Hierarchy::World w = Hierarchy::world(reg, camEnt);
+            camTrans.position = { w.position.x, w.position.y, w.z };
+        }
         glm::mat4 proj = cam.getProjection((float)width, (float)height);
         glm::mat4 view = glm::inverse(camTrans.getMatrix());
         viewProj = proj * view;
@@ -45,6 +52,7 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
     struct SpriteRef {
         const TransformComponent* t;
         const SpriteComponent*    s;
+        int                       world = -1;   // ağaçtaki çocuk: s_worlds indeksi
     };
     struct TilemapRef {
         const TransformComponent* t;
@@ -53,11 +61,35 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
     static constexpr int MAX_LAYERS = 16;
     static std::vector<SpriteRef>  layerBuckets[MAX_LAYERS];
     static std::vector<TilemapRef> tilemapBuckets[MAX_LAYERS];
+    // Ebeveyni olan nesnelerin dünya dönüşümleri (kare boyunca). Kök
+    // nesneler buraya hiç girmez; yolları ağaçtan önceki haliyle aynıdır.
+    static std::vector<Hierarchy::World> s_worlds;
+    static std::vector<TransformComponent> s_worldTilemaps;
     for (auto& b : layerBuckets) b.clear();
     for (auto& b : tilemapBuckets) b.clear();
+    s_worlds.clear();
+    s_worldTilemaps.clear();
+    const auto& relations = reg.storage<RelationshipComponent>();
+    auto isChild = [&](entt::entity e) {
+        return relations.contains(e) && Hierarchy::hasParent(reg, e);
+    };
 
     reg.view<TransformComponent, SpriteComponent>().each(
-        [&](const TransformComponent& t, const SpriteComponent& s) {
+        [&](entt::entity e, const TransformComponent& t, const SpriteComponent& s) {
+            if (isChild(e)) {
+                const Hierarchy::World w = Hierarchy::world(reg, e);
+                const float rad = 0.5f * (glm::length(w.axisX) * std::abs(s.size.x) +
+                                          glm::length(w.axisY) * std::abs(s.size.y));
+                if (w.position.x + rad < camAABB.x || w.position.x - rad > camAABB.z ||
+                    w.position.y + rad < camAABB.y || w.position.y - rad > camAABB.w) {
+                    if (options.culledOut) (*options.culledOut)++;
+                    return;
+                }
+                const int layer = std::clamp(s.layer, 0, MAX_LAYERS - 1);
+                s_worlds.push_back(w);
+                layerBuckets[layer].push_back({ &t, &s, static_cast<int>(s_worlds.size()) - 1 });
+                return;
+            }
             // ── Frustum culling: kamera dışındaki sprite batch'e hiç girmez ──
             // Konservatif yarıçap: en büyük yarı-kenar × √2 (her rotasyonu kapsar).
             const float hx = std::abs(s.size.x * t.scale.x) * 0.5f;
@@ -74,10 +106,23 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
 
     // Tilemap'ler sprite'lardan farklı olarak kırpılmaz: 0..15 dışındaki
     // katmanlar çizilmez (eski davranış).
+    // Çocuk tilemap'lerin dünya konumu ayrı tutulur (dönüşü yok sayılır).
+    // Vektör önce doldurulur, sonra işaretçiler alınır: büyürken yer değiştirmesin.
     reg.view<TransformComponent, TilemapComponent>().each(
-        [&](const TransformComponent& t, const TilemapComponent& tm) {
+        [&](entt::entity e, const TransformComponent& t, const TilemapComponent&) {
+            if (!isChild(e)) return;
+            const Hierarchy::World w = Hierarchy::world(reg, e);
+            TransformComponent wt = t;
+            wt.position = { w.position.x, w.position.y, w.z };
+            s_worldTilemaps.push_back(wt);
+        });
+    std::size_t worldTilemap = 0;
+    reg.view<TransformComponent, TilemapComponent>().each(
+        [&](entt::entity e, const TransformComponent& t, const TilemapComponent& tm) {
+            const TransformComponent* placed =
+                isChild(e) ? &s_worldTilemaps[worldTilemap++] : &t;
             if (tm.layer >= 0 && tm.layer < MAX_LAYERS)
-                tilemapBuckets[tm.layer].push_back({ &t, &tm });
+                tilemapBuckets[tm.layer].push_back({ placed, &tm });
         });
 
     for (int L = 0; L < MAX_LAYERS; L++) {
@@ -93,6 +138,14 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
             glm::vec2 uvSz = s.uvSize;
             if (s.flipX) { uvOff.x += uvSz.x; uvSz.x = -uvSz.x; }
             if (s.flipY) { uvOff.y += uvSz.y; uvSz.y = -uvSz.y; }
+
+            if (ref.world >= 0) {   // ağaçtaki çocuk: eksenler dünya dönüşümünden
+                const Hierarchy::World& w = s_worlds[static_cast<std::size_t>(ref.world)];
+                Renderer2D::drawSpriteAxes({ w.position.x, w.position.y, w.z },
+                                           w.axisX * s.size.x, w.axisY * s.size.y,
+                                           s.textureID, s.color, uvOff, uvSz);
+                continue;
+            }
 
             // Ölçek boyuta katılır; negatif ölçek işaretli boyutla aynalar.
             const glm::vec2 signedSize{ s.size.x * t.scale.x, s.size.y * t.scale.y };
@@ -120,19 +173,25 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
     }
 
     // Metin: "position" ortalanmışsa metnin merkezi, değilse sol üst köşesi.
-    auto drawTextAt = [](const TextComponent& txt, glm::vec2 pos) {
+    auto drawTextAt = [](const TextComponent& txt, glm::vec2 pos, float scaleMul = 1.f) {
+        const float scale = txt.scale * scaleMul;
         if (txt.centered) {
-            pos.x -= txt.font->measureWidth(txt.text) * txt.scale * 0.5f;
-            pos.y += txt.font->getAscent() * txt.scale * 0.5f;
+            pos.x -= txt.font->measureWidth(txt.text) * scale * 0.5f;
+            pos.y += txt.font->getAscent() * scale * 0.5f;
         }
-        Renderer2D::drawText(*txt.font, txt.text, pos, txt.color, txt.scale);
+        Renderer2D::drawText(*txt.font, txt.text, pos, txt.color, scale);
     };
 
     auto textView = reg.view<TransformComponent, TextComponent>();
     bool hasScreenText = false;
-    textView.each([&](const TransformComponent& t, const TextComponent& txt) {
+    textView.each([&](entt::entity e, const TransformComponent& t, const TextComponent& txt) {
         if (!txt.font || txt.text.empty()) return;
         if (txt.screenSpace) { hasScreenText = true; return; }
+        if (isChild(e)) {   // ebeveynin konumu ve ölçeği uygulanır (dönüş değil)
+            const Hierarchy::World w = Hierarchy::world(reg, e);
+            drawTextAt(txt, w.position, std::abs(w.scale().x));
+            return;
+        }
         drawTextAt(txt, { t.position.x, t.position.y });
         });
 

@@ -3,6 +3,7 @@
 #include "Editor/EditorWidgets.h"
 #include "Editor/EditorTheme.h"
 #include "Scene/Scene.h"
+#include "Scene/Hierarchy.h"
 #include "ECS/Components.h"
 #include "ECS/ScriptRegistry.h"
 #include "Assets/AssetManager.h"
@@ -201,8 +202,18 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
     }
 
     // ── Dönüşüm ─────────────────────────────────────────────────────────
+    // Ağaçtaki nesnede değerler ebeveyne göredir (Godot'taki gibi); kart bunu söyler.
+    std::string parentName;
+    if (const entt::entity parent = Hierarchy::parent(reg, e); parent != entt::null)
+        if (const auto* pt = reg.try_get<TagComponent>(parent)) parentName = pt->name;
     componentCard<TransformComponent>(reg, e, "tr", Icon::Move, "Dönüşüm", false,
-        [](TransformComponent& t) {
+        [&parentName](TransformComponent& t) {
+            if (!parentName.empty()) {
+                Property("Göre", "Konum, açı ve ölçek bu ebeveyne göredir; ebeveyn "
+                                 "hareket edince nesne onunla birlikte gider.");
+                ImGui::AlignTextToFramePadding();
+                ImGui::TextDisabled("%s (ebeveyn)", parentName.c_str());
+            }
             Property("Konum");  EditorUI::DragVec2("##pos", &t.position.x, 1.f);
             Property("Açı");    ImGui::DragFloat("##rot", &t.rotation.z, 0.5f, 0.f, 0.f, "%.1f°");
             Property("Ölçek");  EditorUI::DragVec2("##scale", &t.scale.x, 0.01f, 0.f, 0.f, "%.2f");

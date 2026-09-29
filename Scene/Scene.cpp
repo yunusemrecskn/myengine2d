@@ -1,4 +1,5 @@
 #include "Scene/Scene.h"
+#include "Scene/Hierarchy.h"
 #include "ECS/ScriptRegistry.h"
 #include "Physics/PhysicsWorld.h"
 #include "Systems/ParticleSystem.h"
@@ -23,6 +24,10 @@ void onNativeScriptRemoved(entt::registry& registry, entt::entity entity) {
 Scene::Scene(std::string name) : m_name(std::move(name)) {
     m_registry.on_destroy<NativeScriptComponent>()
         .connect<&onNativeScriptRemoved>();
+    // Hangi yoldan silinirse silinsin (Scene, registry.destroy, clear) ağaçta
+    // sarkık handle kalmaz: ebeveynin listesinden çıkar, çocuklar köke geçer.
+    m_registry.on_destroy<RelationshipComponent>()
+        .connect<&Hierarchy::onRelationshipDestroyed>();
 }
 
 Scene::~Scene() {
@@ -38,22 +43,38 @@ Entity Scene::createEntity(const std::string& name) {
     return e;
 }
 
+Entity Scene::createChild(entt::entity parent, const std::string& name) {
+    Entity e = createEntity(name);
+    if (m_registry.valid(parent))
+        Hierarchy::setParent(m_registry, e.getHandle(), parent, /*keepWorld=*/false);
+    return e;
+}
+
 void Scene::destroyEntity(Entity entity) {
     entt::entity h = entity.getHandle();
     if (!m_registry.valid(h)) return;
 
-    // Entity'ye bağlı bekleyen işleri iptal et: ölü nesneye dokunan bir geri
-    // çağrı ya da onu hareket ettirmeye çalışan bir tween kalmasın.
-    m_timers.cancelAllOwnedBy(h);
-    m_tweens.cancelAllOn(h);
+    // Nesne çocuklarıyla birlikte gider (Godot'taki queue_free gibi).
+    // Çocuklar önce yok edilir; her biri ebeveyninin listesinden kendini çıkarır.
+    std::vector<entt::entity> subtree;
+    Hierarchy::collectSubtree(m_registry, h, subtree);
+    for (auto it = subtree.rbegin(); it != subtree.rend(); ++it) {
+        const entt::entity node = *it;
+        if (!m_registry.valid(node)) continue;
 
-    // Önce fizik tarafını yık — Box2D gövdesi dünyada 'hayalet' kalmasın
-    if (m_physicsWorld)
-        m_physicsWorld->destroyBody(h);
+        // Entity'ye bağlı bekleyen işleri iptal et: ölü nesneye dokunan bir geri
+        // çağrı ya da onu hareket ettirmeye çalışan bir tween kalmasın.
+        m_timers.cancelAllOwnedBy(node);
+        m_tweens.cancelAllOn(node);
 
-    // registry.destroy, NativeScriptComponent için yukarıdaki on_destroy
-    // callback'ini çalıştırır.
-    m_registry.destroy(h);
+        // Önce fizik tarafını yık — Box2D gövdesi dünyada 'hayalet' kalmasın
+        if (m_physicsWorld)
+            m_physicsWorld->destroyBody(node);
+
+        // registry.destroy, NativeScriptComponent ve RelationshipComponent için
+        // yukarıdaki on_destroy callback'lerini çalıştırır.
+        m_registry.destroy(node);
+    }
 }
 
 entt::entity Scene::getPrimaryCamera() const {
@@ -322,32 +343,33 @@ void Scene::updateCameras(float dt) {
         // ── Takip ───────────────────────────────────────────────────────
         if (!cam.followTag.empty()) {
             const entt::entity target = findByTagOrGroup(cam.followTag);
-            if (target != entt::null && target != e) {
-                if (auto* tt = m_registry.try_get<TransformComponent>(target)) {
-                    const glm::vec2 desired{ tt->position.x + cam.followOffset.x,
-                                             tt->position.y + cam.followOffset.y };
-                    const glm::vec2 current{ transform.position.x,
-                                             transform.position.y };
-                    // damp: kare hızından bağımsız yumuşatma. Sabit katsayılı
-                    // lerp 30 ve 144 FPS'te farklı hızda takip ederdi.
-                    const glm::vec2 next =
-                        cam.followSmoothing > 0.f
-                            ? Math::damp(current, desired, cam.followSmoothing, dt)
-                            : desired;
-                    transform.position.x = next.x;
-                    transform.position.y = next.y;
-                }
+            // Kamera takip ettiği nesnenin çocuğuysa zaten onunla gider.
+            if (target != entt::null && target != e &&
+                m_registry.all_of<TransformComponent>(target) &&
+                !Hierarchy::isAncestorOrSelf(m_registry, target, e)) {
+                // Konumlar dünya uzayındadır: hedef ya da kamera bir ağacın
+                // içinde olsa da doğru takip edilir.
+                const glm::vec2 desired =
+                    Hierarchy::world(m_registry, target).position + cam.followOffset;
+                const glm::vec2 current = Hierarchy::world(m_registry, e).position;
+                // damp: kare hızından bağımsız yumuşatma. Sabit katsayılı
+                // lerp 30 ve 144 FPS'te farklı hızda takip ederdi.
+                const glm::vec2 next =
+                    cam.followSmoothing > 0.f
+                        ? Math::damp(current, desired, cam.followSmoothing, dt)
+                        : desired;
+                Hierarchy::setWorldPosition(m_registry, e, next);
             }
         }
 
         // ── Sınırlar ────────────────────────────────────────────────────
         if (cam.useLimits) {
-            transform.position.x = Math::clamp(transform.position.x,
-                                               std::min(cam.limits.x, cam.limits.z),
-                                               std::max(cam.limits.x, cam.limits.z));
-            transform.position.y = Math::clamp(transform.position.y,
-                                               std::min(cam.limits.y, cam.limits.w),
-                                               std::max(cam.limits.y, cam.limits.w));
+            glm::vec2 p = Hierarchy::world(m_registry, e).position;
+            p.x = Math::clamp(p.x, std::min(cam.limits.x, cam.limits.z),
+                              std::max(cam.limits.x, cam.limits.z));
+            p.y = Math::clamp(p.y, std::min(cam.limits.y, cam.limits.w),
+                              std::max(cam.limits.y, cam.limits.w));
+            Hierarchy::setWorldPosition(m_registry, e, p);
         }
 
         // ── Sarsıntı ────────────────────────────────────────────────────

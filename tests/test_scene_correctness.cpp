@@ -6,6 +6,7 @@
 #include "Scene/GameData.h"
 #include "Scene/ProjectSettings.h"
 #include "Editor/EntityTemplates.h"
+#include "Scene/Hierarchy.h"
 #include "ECS/Components.h"
 
 #include <cmath>
@@ -425,6 +426,83 @@ int main() {
         CHECK(reg.get<CameraComponent>(cam).primary && !reg.get<CameraComponent>(cam2).primary,
               "only the first camera template becomes primary");
         fs::remove_all(dir);
+    }
+
+    std::puts("\n[11] Scene tree (parent/child transforms)");
+    {
+        auto near = [](glm::vec2 a, glm::vec2 b) { return glm::length(a - b) < 1e-3f; };
+        Scene scene("Tree");
+        auto& reg = scene.getRegistry();
+        Entity player = scene.createEntity("Player");
+        player.getComponent<TransformComponent>().position = { 100.f, 50.f, 0.f };
+        Entity gun = scene.createChild(player.getHandle(), "Gun");
+        gun.getComponent<TransformComponent>().position = { 20.f, 0.f, 0.f };
+
+        CHECK(near(Hierarchy::world(reg, gun.getHandle()).position, { 120.f, 50.f }),
+              "child world position = parent + local");
+        auto& pt = player.getComponent<TransformComponent>();
+        pt.rotation.z = 90.f;
+        pt.scale = { 2.f, 2.f, 1.f };
+        CHECK(near(Hierarchy::world(reg, gun.getHandle()).position, { 100.f, 90.f }),
+              "parent rotation and scale move the child");
+        CHECK(std::abs(Hierarchy::world(reg, gun.getHandle()).rotationDegrees() - 90.f) < 1e-3f,
+              "child inherits parent rotation");
+
+        // Ebeveyn değişince dünyada yerinde kalır (editörde sürükle-bırak).
+        Entity box = scene.createEntity("Box");
+        box.getComponent<TransformComponent>().position = { -30.f, 10.f, 0.f };
+        const glm::vec2 before = Hierarchy::world(reg, box.getHandle()).position;
+        CHECK(Hierarchy::setParent(reg, box.getHandle(), gun.getHandle()),
+              "reparent succeeds");
+        CHECK(near(Hierarchy::world(reg, box.getHandle()).position, before),
+              "reparent keeps the world position");
+        CHECK(!Hierarchy::setParent(reg, player.getHandle(), box.getHandle()),
+              "parenting to own descendant is rejected");
+        CHECK(!Hierarchy::setParent(reg, player.getHandle(), player.getHandle()),
+              "parenting to self is rejected");
+
+        Hierarchy::setWorldPosition(reg, box.getHandle(), { 7.f, 8.f });
+        CHECK(near(Hierarchy::world(reg, box.getHandle()).position, { 7.f, 8.f }),
+              "setWorldPosition converts to local");
+
+        // Kaydet → yükle: iç içe, sıra ve yerel dönüşüm korunur, bayt-kararlı.
+        Entity second = scene.createChild(player.getHandle(), "Shield");
+        std::string first, again;
+        CHECK(SceneSerializer::serializeToString(scene, first), "tree serializes");
+        Scene loaded("Loaded");
+        CHECK(SceneSerializer::deserializeFromString(loaded, first), "tree deserializes");
+        CHECK(SceneSerializer::serializeToString(loaded, again) && again == first,
+              "tree round-trip is byte-stable");
+        auto& lreg = loaded.getRegistry();
+        const entt::entity lp = loaded.findByTag("Player");
+        const auto& kids = Hierarchy::children(lreg, lp);
+        CHECK(kids.size() == 2 && lreg.get<TagComponent>(kids[0]).name == "Gun" &&
+              lreg.get<TagComponent>(kids[1]).name == "Shield",
+              "children keep their order");
+        CHECK(near(Hierarchy::world(lreg, loaded.findByTag("Box")).position, { 7.f, 8.f }),
+              "grandchild world position survives save/load");
+        CHECK(Hierarchy::roots(lreg).size() == 1, "only the root is top-level after load");
+
+        // Çoğaltma alt ağacı kopyalar ve kardeş olarak yerleşir.
+        const entt::entity gunCopy = SceneSerializer::duplicateEntity(scene, gun.getHandle());
+        CHECK(gunCopy != entt::null && Hierarchy::parent(reg, gunCopy) == player.getHandle() &&
+              Hierarchy::children(reg, gunCopy).size() == 1,
+              "duplicate copies the subtree next to the source");
+        CHECK(Hierarchy::children(reg, player.getHandle())[1] == gunCopy,
+              "duplicate is placed right after the source");
+
+        // Silme alt ağacı götürür; registry.destroy sarkık bağ bırakmaz.
+        const auto count = entityCount(scene);
+        scene.destroyEntity(gun);
+        CHECK(entityCount(scene) == count - 2 && !reg.valid(box.getHandle()),
+              "destroying a parent destroys its subtree");
+        const auto& remaining = Hierarchy::children(reg, player.getHandle());
+        CHECK(std::find(remaining.begin(), remaining.end(), gun.getHandle()) == remaining.end(),
+              "destroyed child leaves the parent's list");
+        const entt::entity orphan = Hierarchy::children(reg, gunCopy).at(0);
+        reg.destroy(gunCopy);
+        CHECK(reg.valid(orphan) && !Hierarchy::hasParent(reg, orphan),
+              "raw registry destroy orphans children instead of dangling");
     }
 
     std::printf("\nResult: %d passed, %d failed\n", passes, failures);

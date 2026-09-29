@@ -68,6 +68,16 @@ public:
         const glm::vec2& uvOffset = { 0,0 },
         const glm::vec2& uvSize = { 1,1 });
 
+    // Genel 2D afin sprite: yerel X ve Y eksenleri (boyut, dönüş, ölçek ve
+    // eğilme dahil) doğrudan verilir. Sahne ağacındaki çocuklar böyle çizilir.
+    static void drawSpriteAxes(const glm::vec3& center,
+        const glm::vec2& axisX,
+        const glm::vec2& axisY,
+        unsigned int     textureID,
+        const glm::vec4& color = { 1,1,1,1 },
+        const glm::vec2& uvOffset = { 0,0 },
+        const glm::vec2& uvSize = { 1,1 });
+
     // Tam transform matrisi ile sprite (X/Y eğimi dahil genel durum)
     static void drawSprite(const glm::mat4& transform,
         unsigned int     textureID,

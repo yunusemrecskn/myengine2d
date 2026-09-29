@@ -16,6 +16,7 @@
 #include "Core/Input.h"
 #include "Physics/PhysicsWorld.h"
 #include "Renderer/Font.h"
+#include "Scene/Hierarchy.h"
 #include "Core/Utf8.h"
 #include <SDL2/SDL.h>
 #include <cstdio>
@@ -175,6 +176,21 @@ int main() {
                     std::fabs(bc.size.y - 96.f) < 0.1f) foundTall = true;
             });
         CHECK(foundTall, "2x3'luk (64x96 px) birlesik kutu var");
+
+        // Collider'lar haritanın çocuğudur: harita taşınınca onlar da gider.
+        mE.getComponent<TransformComponent>().position = { 100.f, 50.f, 0.f };
+        bool followsMap = true;
+        int children = 0;
+        a.getRegistry().view<TagComponent, BoxColliderComponent>().each(
+            [&](entt::entity e, const TagComponent& t, const BoxColliderComponent& bc) {
+                if (t.name != "TilemapCollider") return;
+                ++children;
+                const glm::vec2 w = Hierarchy::world(a.getRegistry(), e).position;
+                followsMap = followsMap && Hierarchy::parent(a.getRegistry(), e) == mE.getHandle() &&
+                             w.x >= 100.f && w.x <= 100.f + 8 * 32.f &&
+                             w.y <= 50.f && w.y >= 50.f - 3 * 32.f && bc.size.x > 0.f;
+            });
+        CHECK(children == 3 && followsMap, "collider'lar haritanin cocugu, onunla tasinir");
     }
 
     // ── 6) Tiled importer ───────────────────────────────────────────────

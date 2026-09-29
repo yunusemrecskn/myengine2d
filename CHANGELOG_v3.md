@@ -2,6 +2,63 @@
 
 ---
 
+# v3.11 — SAHNE AĞACI VE UNICODE METİN (Faz 1: Godot seviyesine doğru)
+
+## 🌳 Sahne ağacı
+
+Godot'un düğüm ağacının karşılığı: bir nesne başka bir nesnenin çocuğu olabilir;
+çocuğun dönüşümü ebeveynine görelidir.
+
+- **Çekirdek (`Scene/Hierarchy.h`):** `RelationshipComponent` (ebeveyn + sıralı
+  çocuklar), 2D afin dünya dönüşümü (dönüş, ölçek, eğilme dahil), ebeveyn
+  değiştirirken dünyada yerinde kalma, döngü engeli (kendi torununa bağlanamaz).
+- **Silme alt ağaçla birlikte.** `registry.destroy` ile doğrudan silinse bile
+  ağaçta sarkık bağ kalmaz (çocuklar köke geçer).
+- **Kaydet/yükle:** Çocuklar ebeveynin içinde `"Children"` olarak, sıralarıyla;
+  bayt-kararlı. Eski sahneler değişmeden açılır. Çoğaltma ve prefab alt ağacı
+  kapsar; kopya kaynağın hemen arkasına kardeş olarak yerleşir.
+- **Çizim:** Çocuk sprite'lar dünya eksenleriyle çizilir; kök nesnelerin yolu
+  değişmedi (10.000 sprite'ta ek maliyet ölçülemeyecek kadar küçük, üç
+  backend'de görüntü eşitliği korunuyor). Metin, tilemap ve kamera da ağaçta
+  doğru yerde (kamera ebeveynin konumunu alır, açısını almaz — Godot Camera2D).
+- **Fizik:** Gövdeler dünya dönüşümüyle kurulur. Dinamik gövdeler ebeveyni
+  izlemez; sabit/kinematik çocuk gövdeler her adımda ebeveynle taşınır.
+  Tilemap çarpıştırıcıları haritanın çocuğu. Kamera takibi, parçacık yayıcılar,
+  collider çizimi ve `isOnFloor/isOnWall` dünya konumuyla çalışır.
+- **Script API:** `parent()`, `children()`, `findChild("Ad")`,
+  `createChild("Ad")`, `setParent(...)`, `globalPosition()`,
+  `setGlobalPosition()`, `globalRotation()`. `distanceTo`, `moveToward`,
+  `raycast`, `overlapCircle`, `overlaps` dünya konumu kullanır.
+- **Editör:** Hiyerarşi bir ağaç: girinti, aç/kapa okları, sürükle-bırakla
+  bağlama/sıralama/köke taşıma, "Alt nesne ekle", "Ebeveynden ayır". Seçilen
+  çocuğun ataları kendiliğinden açılır. Sahnede seçim, çerçeve, gizmo ve
+  sürükleme dünya uzayında; Inspector'da değerlerin hangi ebeveyne göre olduğu
+  yazar.
+
+## 🔤 Unicode metin
+
+- Oyun içi yazılarda Türkçe (ş, ğ, ı, İ ...) ve Latin harfleri, yaygın
+  noktalama (– — “ ” … € ₺) görünür. Metin UTF-8 çözülür, fontta olmayan harf
+  "?" ile çizilir, harf aralıkları kerning tablosundan gelir (GPOS okunamazsa
+  eski `kern` tablosuna düşülür). Atlas fonta göre büyür.
+
+## 🎛 Arayüz düzeltmeleri
+
+- Sahne ayarlarındaki "Platform · Ay · Yok" yazıları kırpılıp sola kayıyordu;
+  parçalı düğme alanı yazı uzunluğuna göre paylaştırır.
+- Açılır listelerde editörün ince oku, kaydırıcılarda dolan çubuk, sekmelerde
+  düzgün aralık (görünmez çarpı boşluğu kalktı; sağ tık "Paneli kapat").
+- Konsol araç çubuğu tek hizada, Tile Paleti ve Dışa Aktar penceresi yeni
+  düzende, Hakkında'da tutarlı kısayol yazımı.
+
+## ✅ Testler
+
+- `engine_core` 61 → 71 (UTF-8, Türkçe glyph'ler, kerning, tilemap
+  çarpıştırıcılarının haritayla taşınması), `scene_correctness` 58 → 77 (sahne
+  ağacı). Toplam 264 kontrol.
+
+---
+
 # v3.10 — YENİ EDİTÖR GÖRÜNÜMÜ, CANLI TEMALAR, SEZGİSEL SAHNE DÜZENLEME
 
 ## 🎨 Görünüm

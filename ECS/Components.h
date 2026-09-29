@@ -61,6 +61,18 @@ struct TransformComponent {
     }
 };
 
+// ─── Sahne ağacı: ebeveyn ve sıralı çocuklar ─────────────────────────────
+// Godot'taki düğüm ağacının karşılığı. Bir nesnenin TransformComponent'i
+// EBEVEYNİNE GÖRELİDİR: ebeveyn hareket edince, döndükçe ya da ölçeklendikçe
+// çocuklar onunla birlikte gider (oyuncunun silahı, kameranın oyuncuyu
+// izlemesi, bir aracın tekerlekleri...). Ebeveyni olmayan nesnelerde yerel ve
+// dünya dönüşümü aynıdır. Yalnız ağaçta yer alan nesnelerde bulunur; ilişkiler
+// Scene/Hierarchy.h ile kurulur (elle değiştirmeyin).
+struct RelationshipComponent {
+    entt::entity parent = entt::null;
+    std::vector<entt::entity> children;   // sıralı: hiyerarşi ve dosya sırası
+};
+
 // ─── Sprite: 2D çizim bileşeni ────────────────────────────────────────────
 struct SpriteComponent {
     unsigned int textureID = 0;  // OpenGL texture handle

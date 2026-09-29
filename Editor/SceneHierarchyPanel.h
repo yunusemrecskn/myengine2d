@@ -1,17 +1,24 @@
 #pragma once
 #include <entt/entt.hpp>
 #include <glm/glm.hpp>
+#include <cstdint>
+#include <string>
+#include <unordered_set>
 
 class Scene;
 
 // ══════════════════════════════════════════════════════════════════════════════
 //  SceneHierarchyPanel — Sahnedeki nesnelerin listesi
 //
-//  • Arama, tür ikonları, grup rozetleri
+//  • Sahne ağacı: çocuklar girintili, ok ile açılır/kapanır. Satırı başka
+//    bir satırın üstüne sürüklemek onu çocuğu yapar; satırın üst/alt
+//    kenarına bırakmak kardeş olarak sıralar; boş alana bırakmak köke taşır.
+//    Nesne dünyada yerinde kalır.
+//  • Arama (düz liste), tür ikonları, grup rozetleri
 //  • "+" düğmesi ve boş alana sağ tık: hazır nesneler (EntityTemplates);
 //    yeni nesne sahnede görünen alanın ortasında (spawnPosition) oluşur
 //  • Çift tık ya da F2: yerinde yeniden adlandırma
-//  • Sağ tık: yeniden adlandır, çoğalt, sil
+//  • Sağ tık: alt nesne ekle, ebeveynden ayır, yeniden adlandır, çoğalt, sil
 //  Yapısal değişiklikler structuralChange ile bildirilir (geri alma geçmişi).
 // ══════════════════════════════════════════════════════════════════════════════
 class SceneHierarchyPanel {
@@ -22,8 +29,14 @@ public:
     glm::vec2 spawnPosition{ 0.f, 0.f };
 
 private:
+    struct Frame;   // bir çizimin ortak durumu (SceneHierarchyPanel.cpp)
+    void drawNode(Frame& f, entt::entity e, int depth);
+
     char         m_filter[96] = "";
+    std::unordered_set<std::uint32_t> m_collapsed;   // kapalı düğümler
     entt::entity m_renaming = entt::null;
     char         m_renameBuf[128] = "";
     bool         m_focusRename = false;
+    bool         m_renamed = false;            // bu karede ad değişti
+    entt::entity m_lastSelected = entt::null;  // seçim değişince ataları aç
 };

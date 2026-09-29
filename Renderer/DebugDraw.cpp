@@ -2,6 +2,7 @@
 #include "Renderer/Renderer2D.h"
 #include "ECS/Components.h"
 #include "Physics/PhysicsHelpers.h"
+#include "Scene/Hierarchy.h"
 
 #include <algorithm>
 #include <cmath>
@@ -85,11 +86,23 @@ void DebugDraw::drawPoint(const glm::vec2& center, float sizeWorld,
 // ══════════════════════════════════════════════════════════════════════════
 //  FİZİK DEBUG PASS
 // ══════════════════════════════════════════════════════════════════════════
+namespace {
+// Çarpıştırıcının dünyadaki yeri: ağaçtaki nesnelerde ebeveynin dönüşümü dahil.
+struct Pose { glm::vec3 position; glm::vec3 rotation; glm::vec3 scale; };
+Pose poseOf(const entt::registry& reg, entt::entity e, const TransformComponent& t) {
+    if (!Hierarchy::hasParent(reg, e)) return { t.position, t.rotation, t.scale };
+    const Hierarchy::World w = Hierarchy::world(reg, e);
+    const glm::vec2 s = w.scale();
+    return { { w.position.x, w.position.y, w.z }, { 0.f, 0.f, w.rotationDegrees() },
+             { s.x, s.y, 1.f } };
+}
+} // namespace
+
 void DebugDraw::drawPhysics(entt::registry& reg, bool drawVelocities) {
     // ── Box collider'lar ──────────────────────────────────────────────────
     auto boxView = reg.view<TransformComponent, BoxColliderComponent>();
     for (auto e : boxView) {
-        auto& t = boxView.get<TransformComponent>(e);
+        const Pose t = poseOf(reg, e, boxView.get<TransformComponent>(e));
         if (std::abs(t.scale.x) <= 0.001f || std::abs(t.scale.y) <= 0.001f)
             continue;   // gizlenen entity (örn. scale=0)
         auto& bc = boxView.get<BoxColliderComponent>(e);
@@ -115,7 +128,7 @@ void DebugDraw::drawPhysics(entt::registry& reg, bool drawVelocities) {
     // ── Circle collider'lar ───────────────────────────────────────────────
     auto circView = reg.view<TransformComponent, CircleColliderComponent>();
     for (auto e : circView) {
-        auto& t = circView.get<TransformComponent>(e);
+        const Pose t = poseOf(reg, e, circView.get<TransformComponent>(e));
         if (std::abs(t.scale.x) <= 0.001f || std::abs(t.scale.y) <= 0.001f)
             continue;
         auto& cc = circView.get<CircleColliderComponent>(e);
@@ -137,7 +150,7 @@ void DebugDraw::drawPhysics(entt::registry& reg, bool drawVelocities) {
     // ── Gövde merkezleri + hız vektörleri ─────────────────────────────────
     auto rbView = reg.view<TransformComponent, RigidBodyComponent>();
     for (auto e : rbView) {
-        auto& t = rbView.get<TransformComponent>(e);
+        const Pose t = poseOf(reg, e, rbView.get<TransformComponent>(e));
         if (std::abs(t.scale.x) <= 0.001f || std::abs(t.scale.y) <= 0.001f)
             continue;
         auto& rb = rbView.get<RigidBodyComponent>(e);

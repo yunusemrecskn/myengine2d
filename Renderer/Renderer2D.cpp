@@ -264,6 +264,19 @@ void Renderer2D::drawSpriteRotated(const glm::vec3& center,
                  rgba, rgba, rgba, rgba, texSlot);
 }
 
+void Renderer2D::drawSpriteAxes(const glm::vec3& center,
+    const glm::vec2& axisX,
+    const glm::vec2& axisY,
+    unsigned int textureID,
+    const glm::vec4& color,
+    const glm::vec2& uvOffset,
+    const glm::vec2& uvSize) {
+    const int texSlot = reserveQuad(textureID);
+    const std::uint32_t rgba = packRGBA8(color);
+    pushInstance(center, { axisX.x, axisX.y, axisY.x, axisY.y }, uvOffset, uvSize,
+                 rgba, rgba, rgba, rgba, texSlot);
+}
+
 // Hızlı path — dönüşsüz sprite: eksenler doğrudan boyuttur (w,0) / (0,h).
 // Negatif boyut aynalar. 10K+ sprite senaryolarında en sık yol budur.
 void Renderer2D::drawSpriteFast(const glm::vec3& centerPos,

@@ -1,10 +1,10 @@
-# MyEngine 2D v3.10
+# MyEngine 2D v3.11
 
 C++17 ile geliştirilen, masaüstü odaklı bir 2D oyun motoru ve editörü. Motor; OpenGL, Metal ve Vulkan arka uçlarını ortak bir RHI katmanı üzerinden kullanır. Kullanılabilir arka uçlar derleme seçeneklerine ve işletim sistemine bağlıdır.
 
 ## Öne çıkanlar
 
-- Entity/Component tabanlı sahne yapısı
+- Entity/Component tabanlı sahne yapısı ve Godot tarzı sahne ağacı (ebeveyn-çocuk dönüşümleri)
 - 2D fizik, çarpışma ve sensör desteği
 - Sprite batching, görünürlük ayıklama ve kamera katmanları
 - Tilemap, parçacık, ses, animasyon ve prefab iş akışları
@@ -85,6 +85,30 @@ Son satırdaki ikinci değer scriptin **editörde görünen adıdır**. Sahne do
 Script yazıldıktan sonra motoru **MyEngine.command** ile yeniden başlatın: derleme sırasında `Scripts/` klasörü yeniden taranır ve script, Inspector'daki script listesine gelir. Bir entity'ye bağlamak için Inspector'da **Native Script** bileşenini ekleyip listeden adı seçin.
 
 `Script` tabanı hareket, girdi eylemleri, gruplar, zamanlayıcılar, tween'ler, fizik sorguları, tetik alanları (`overlaps`), sahne geçişleri, kamera ve ses için kısayollar sunar; tamamı [ECS/Script.h](ECS/Script.h) başlığında belgelidir.
+
+## Sahne ağacı (ebeveyn ve çocuk nesneler)
+
+Godot'taki düğüm ağacında olduğu gibi bir nesne başka bir nesnenin çocuğu olabilir. Çocuğun konumu, açısı ve ölçeği **ebeveynine göredir**: ebeveyn hareket ettiğinde, döndüğünde ya da büyüdüğünde çocuklar da onunla gider. Oyuncunun elindeki silah, bir aracın tekerlekleri ya da oyuncuyu izleyen kamera için kullanılır.
+
+- **Editörde:** Hiyerarşi'de bir satırı başka bir satırın üstüne sürükleyince onun çocuğu olur. Satırın üst ya da alt kenarına bırakınca kardeş olarak sıralanır. Listenin boş alanına bırakınca köke taşınır. Nesne sahnede yerinde kalır. Sağ tık menüsünde **Alt nesne ekle** ve **Ebeveynden ayır** vardır. Inspector'daki Dönüşüm kartı değerlerin hangi ebeveyne göre olduğunu yazar.
+- **Silme ve çoğaltma** bütün alt ağaçla birlikte yapılır. Sahne dosyasında çocuklar ebeveynin içinde `"Children"` dizisi olarak saklanır; eski sahneler olduğu gibi açılır.
+- **Fizik:** Dinamik gövdeler fizikle hareket eder, ebeveynlerini izlemez (Godot'taki RigidBody2D gibi). Sabit ve kinematik gövdeler ebeveynleriyle birlikte taşınır; oyuncuya bağlı bir tetik alanı böyle yapılır. Tilemap'in ürettiği çarpıştırıcılar haritanın çocuklarıdır.
+- **Script'ten:**
+
+```cpp
+Entity kilic = createChild("Kılıç");        // bu nesnenin çocuğu olarak oluştur
+Entity kalkan = findChild("Kalkan");        // doğrudan çocuklar arasında ada göre
+for (Entity cocuk : children()) { ... }
+parent();                                   // ebeveyn (yoksa geçersiz Entity)
+setParent(digerNesne);                      // başka bir nesneye bağla (dünyada yerinde kalır)
+setParent(Entity{});                        // köke taşı
+
+position();          // ebeveyne göre konum (Godot: position)
+globalPosition();    // dünyadaki konum (Godot: global_position)
+setGlobalPosition({ 100.f, 200.f });
+```
+
+`distanceTo`, `directionTo`, `moveToward`, `raycast` ve `overlapCircle` dünya konumlarıyla çalışır. Motor tarafında aynı işlemler `Scene/Hierarchy.h` içindedir (`Hierarchy::setParent`, `Hierarchy::world`...).
 
 ## Sahneler ve sahne geçişleri
 
@@ -314,13 +338,13 @@ CTest beş başlıksız test hedefini çalıştırır:
 
 | CTest hedefi | Güncel kontrol sayısı | Kapsam |
 |---|---:|---|
-| `engine_core` | 61 | Çekirdek veri yapıları, serileştirme, giriş/fizik mantığı ve render instance matematiği |
+| `engine_core` | 71 | Çekirdek veri yapıları, serileştirme, giriş/fizik mantığı, render instance matematiği, UTF-8 ve font glyph'leri |
 | `game_exporter` | 21 | Proje kökü, varlık toplama, runtime ve güvenli dışa aktarma |
 | `gameplay_layer` | 75 | Gameplay yardımcıları, zamanlama, sinyaller ve sorgular |
-| `scene_correctness` | 58 | Sahne yaşam döngüsü, serileştirme, sahne ayarları, sahne geçişleri, GameData, proje ayarları ve sahne/nesne şablonları |
+| `scene_correctness` | 77 | Sahne yaşam döngüsü, serileştirme, sahne ayarları, sahne geçişleri, GameData, proje ayarları, sahne/nesne şablonları ve sahne ağacı |
 | `demo_game` | 20 | Örnek oyunun gerçek script'lerle uçtan uca akışı: menü, bölüm, para, duraklatma, kazanma/kaybetme |
 
-Toplam 235 kontrolün tamamı CMake/CTest akışıyla çalıştırılabilir:
+Toplam 264 kontrolün tamamı CMake/CTest akışıyla çalıştırılabilir:
 
 ```bash
 cmake -S . -B build/test -DCMAKE_BUILD_TYPE=Debug -DMYENGINE_ENABLE_VULKAN=OFF -DBUILD_TESTING=ON

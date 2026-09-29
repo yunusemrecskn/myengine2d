@@ -117,7 +117,6 @@ int TilemapRenderer::generateColliders(Scene& scene) {
         // Üretilen collider'lara TilemapComponent eklenmediğinden bu storage
         // değişmez; büyük tile dizisini gereksiz yere kopyalamaya gerek yok.
         const TilemapComponent& tm = reg.get<TilemapComponent>(mapEnt);
-        glm::vec3 mpos      = reg.get<TransformComponent>(mapEnt).position;
         const float cell = std::max(1.f, tm.cellSize);
         const int W = tm.width, H = tm.height;
 
@@ -147,11 +146,12 @@ int TilemapRenderer::generateColliders(Scene& scene) {
                     for (int cc = c; cc < c + rw; cc++)
                         used[(size_t)rr * W + cc] = 1;
 
-                Entity col = scene.createEntity("TilemapCollider");
+                // Collider haritanın ÇOCUĞUDUR ve yerel koordinattadır: harita
+                // (ya da haritanın bağlı olduğu nesne) hareket ederse çarpışma
+                // alanları da onunla gider.
+                Entity col = scene.createChild(mapEnt, "TilemapCollider");
                 auto& ct = col.getComponent<TransformComponent>();
-                ct.position = { mpos.x + (c + rw * 0.5f) * cell,
-                                mpos.y - (r + rh * 0.5f) * cell,
-                                0.f };
+                ct.position = { (c + rw * 0.5f) * cell, -(r + rh * 0.5f) * cell, 0.f };
                 auto& rb = col.addComponent<RigidBodyComponent>();
                 rb.type = RigidBodyComponent::BodyType::Static;
                 auto& bc = col.addComponent<BoxColliderComponent>();

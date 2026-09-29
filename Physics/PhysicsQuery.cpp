@@ -1,6 +1,7 @@
 #include "Physics/PhysicsQuery.h"
 #include "Physics/PhysicsWorld.h"
 #include "Scene/Scene.h"
+#include "Scene/Hierarchy.h"
 #include "Core/MathUtils.h"
 
 #include <algorithm>
@@ -248,8 +249,7 @@ bool isOnFloor(Scene& scene, entt::entity entity, float probeDistance,
     glm::vec2 half{16.f, 16.f}, offset{0.f, 0.f};
     colliderHalfExtents(reg, entity, half, offset);
 
-    const glm::vec2 center{transform->position.x + offset.x,
-                           transform->position.y + offset.y};
+    const glm::vec2 center = Hierarchy::world(reg, entity).position + offset;
     const float bottom = center.y - half.y;
     const float probe  = std::max(probeDistance, 0.5f);
 
@@ -275,8 +275,7 @@ bool isOnWall(Scene& scene, entt::entity entity, float direction,
     glm::vec2 half{16.f, 16.f}, offset{0.f, 0.f};
     colliderHalfExtents(reg, entity, half, offset);
 
-    const glm::vec2 center{transform->position.x + offset.x,
-                           transform->position.y + offset.y};
+    const glm::vec2 center = Hierarchy::world(reg, entity).position + offset;
     const float sign  = direction >= 0.f ? 1.f : -1.f;
     const float edge  = center.x + sign * half.x;
     const float probe = std::max(probeDistance, 0.5f);

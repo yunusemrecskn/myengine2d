@@ -1,4 +1,5 @@
 #include "Scene/SceneSerializer.h"
+#include "Scene/Hierarchy.h"
 #include "ECS/Components.h"
 #include "ECS/ScriptRegistry.h"
 #include "Assets/AssetManager.h"
@@ -406,6 +407,15 @@ static json entityToJson(entt::registry& reg, entt::entity e) {
         };
     }
 
+    // Sahne ağacı: çocuklar ebeveynin içinde, sıralarıyla (dönüşümleri yerel).
+    const auto& kids = Hierarchy::children(reg, e);
+    if (!kids.empty()) {
+        json children = json::array();
+        for (const entt::entity child : kids)
+            if (reg.valid(child)) children.push_back(entityToJson(reg, child));
+        if (!children.empty()) ej["Children"] = std::move(children);
+    }
+
     return ej;
 }
 
@@ -684,6 +694,15 @@ static Entity entityFromJson(Scene& scene, const json& ej) {
             p.textureID = AssetManager::loadTexture(p.texturePath);
     }
 
+    // Çocuklar (iç içe). Dönüşümleri dosyada zaten yereldir.
+    if (const auto it = ej.find("Children"); it != ej.end()) {
+        if (!it->is_array()) schemaError("entity.Children", "expected an array");
+        for (const auto& cj : *it) {
+            const Entity child = entityFromJson(scene, cj);
+            Hierarchy::setParent(reg, child.getHandle(), e.getHandle(), /*keepWorld=*/false);
+        }
+    }
+
     return e;
 }
 
@@ -720,16 +739,8 @@ static json sceneToJson(Scene& scene) {
     // ters çevirirdi (dosyada diff gürültüsü + undo sonrası sahte fark).
     // Handle'a göre artan sıralama oluşturma sırasını verir ve çıktıyı
     // BAYT-KARARLI yapar: serialize(deserialize(s)) == s.
-    std::vector<entt::entity> ordered;
-    auto view = reg.view<TagComponent>();
-    ordered.reserve(view.size());
-    for (auto e : view) ordered.push_back(e);
-    std::sort(ordered.begin(), ordered.end(),
-              [](entt::entity a, entt::entity b) {
-                  return (uint32_t)a < (uint32_t)b;
-              });
-
-    for (auto e : ordered)
+    // Yalnız kökler yazılır; çocuklar ebeveynlerinin içinde ("Children").
+    for (auto e : Hierarchy::roots(reg))
         out["entities"].push_back(entityToJson(reg, e));
     return out;
 }
@@ -933,6 +944,15 @@ entt::entity SceneSerializer::duplicateEntity(Scene& scene, entt::entity src) {
 
     const entt::entity h = addEntityTransactional(scene, ej, "duplicateEntity");
     if (h == entt::null) return entt::null;
+
+    // Kopya, kaynağın kardeşi olarak hemen arkasına yerleşir (alt ağacıyla).
+    if (const entt::entity parent = Hierarchy::parent(reg, src); parent != entt::null) {
+        const auto& siblings = Hierarchy::children(reg, parent);
+        const auto at = std::find(siblings.begin(), siblings.end(), src);
+        const int index = at == siblings.end() ? -1
+                                               : static_cast<int>(at - siblings.begin()) + 1;
+        Hierarchy::setParent(reg, h, parent, /*keepWorld=*/false, index);
+    }
 
     // Kopyayı ayırt edilir yap: isim + hafif konum kayması
     if (auto* tag = reg.try_get<TagComponent>(h))

@@ -1,5 +1,6 @@
 #include "Systems/ParticleSystem.h"
 #include "Scene/Scene.h"
+#include "Scene/Hierarchy.h"
 #include "ECS/Components.h"
 #include "Renderer/Renderer2D.h"
 #include <random>
@@ -47,7 +48,10 @@ void ParticleSystem::update(Scene& scene, float dt, bool onlyPreview) {
         if (onlyPreview && !em.preview) continue;
 
         const auto& t = view.get<TransformComponent>(e);
-        glm::vec2 origin{ t.position.x, t.position.y };
+        // Parçacıklar dünya uzayında doğar: ağaçtaki yayıcı (ör. geminin
+        // egzozu) ebeveyniyle birlikte hareket eder.
+        const glm::vec2 origin = Hierarchy::hasParent(reg, e)
+            ? Hierarchy::world(reg, e).position : glm::vec2{ t.position.x, t.position.y };
 
         // ── Yayma ────────────────────────────────────────────────────────
         if (em.emitting && em.emissionRate > 0.f) {

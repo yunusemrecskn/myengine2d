@@ -54,6 +54,10 @@ public:
 
     // Entity
     Entity createEntity(const std::string& name = "Entity");
+    // parent'ın çocuğu olarak oluşturur; yerel (0,0) ebeveynin konumudur.
+    // Ağaç işlemleri (ebeveyn değiştirme, dünya konumu): Scene/Hierarchy.h
+    Entity createChild(entt::entity parent, const std::string& name = "Entity");
+    // Nesneyi bütün çocuklarıyla birlikte yok eder.
     void   destroyEntity(Entity entity);
 
     // Güncelleme

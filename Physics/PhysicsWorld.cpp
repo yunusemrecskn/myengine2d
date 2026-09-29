@@ -1,5 +1,6 @@
 #include "Physics/PhysicsWorld.h"
 #include "Scene/Scene.h"
+#include "Scene/Hierarchy.h"
 #include "ECS/Components.h"
 #include "Core/Types.h"
 #include <algorithm>
@@ -119,8 +120,12 @@ void PhysicsWorld::createBodyForEntity(entt::entity e) {
     case RigidBodyComponent::BodyType::Dynamic:   bd.type = b2_dynamicBody;   break;
     case RigidBodyComponent::BodyType::Kinematic: bd.type = b2_kinematicBody; break;
     }
-    bd.position = toMetersVec(glm::vec2{ t.position.x, t.position.y });
-    bd.rotation = b2MakeRot(glm::radians(t.rotation.z));
+    // Gövde dünya uzayındadır: ağaçtaki bir nesne ebeveyninin konumu, açısı
+    // ve ölçeğiyle birlikte yerleşir. Kök nesnelerde dünya = yerel.
+    const bool inTree = Hierarchy::hasParent(reg, e);
+    const Hierarchy::World world = inTree ? Hierarchy::world(reg, e) : Hierarchy::local(t);
+    bd.position = toMetersVec(world.position);
+    bd.rotation = b2MakeRot(glm::radians(inTree ? world.rotationDegrees() : t.rotation.z));
     bd.fixedRotation = rb.fixedRotation;
     bd.gravityScale = rb.gravityScale;
     bd.linearDamping = rb.linearDamping;
@@ -136,8 +141,9 @@ void PhysicsWorld::createBodyForEntity(entt::entity e) {
     }
     rb.runtimeBody = new b2BodyId(body);
 
-    const float scaleX = std::max(std::abs(t.scale.x), 0.0001f);
-    const float scaleY = std::max(std::abs(t.scale.y), 0.0001f);
+    const glm::vec2 worldScale = inTree ? world.scale() : glm::vec2{ t.scale.x, t.scale.y };
+    const float scaleX = std::max(std::abs(worldScale.x), 0.0001f);
+    const float scaleY = std::max(std::abs(worldScale.y), 0.0001f);
 
     // Box collider
     if (reg.all_of<BoxColliderComponent>(e)) {
@@ -203,6 +209,30 @@ void PhysicsWorld::step(float dt) {
     if (!std::isfinite(dt) || dt <= 0.f) return;
     dt = std::min(dt, 0.1f);
 
+    // Ağaçtaki sabit/kinematik gövdeler ebeveynleriyle birlikte hareket eder
+    // (oyuncuya bağlı bir kılıç alanı, hareketli platformun üstündeki tetik).
+    // Dinamik gövdeleri fizik sürer; onlar ebeveyni izlemez (Godot RigidBody2D).
+    {
+        auto& reg = m_scene->getRegistry();
+        const auto& relations = reg.storage<RelationshipComponent>();
+        auto bodies = reg.view<TransformComponent, RigidBodyComponent>();
+        for (auto e : bodies) {
+            if (!relations.contains(e) || !Hierarchy::hasParent(reg, e)) continue;
+            auto& rb = bodies.get<RigidBodyComponent>(e);
+            if (rb.type == RigidBodyComponent::BodyType::Dynamic || !rb.runtimeBody) continue;
+            const b2BodyId body = *static_cast<b2BodyId*>(rb.runtimeBody);
+            if (!b2Body_IsValid(body)) continue;
+            const Hierarchy::World w = Hierarchy::world(reg, e);
+            const b2Vec2 target = toMetersVec(w.position);
+            const b2Rot rot = b2MakeRot(glm::radians(w.rotationDegrees()));
+            const b2Vec2 current = b2Body_GetPosition(body);
+            const b2Rot currentRot = b2Body_GetRotation(body);
+            if (std::abs(current.x - target.x) > 1e-5f || std::abs(current.y - target.y) > 1e-5f ||
+                std::abs(b2Rot_GetAngle(currentRot) - b2Rot_GetAngle(rot)) > 1e-5f)
+                b2Body_SetTransform(body, target, rot);
+        }
+    }
+
     m_accumulator += dt;
     int stepCount = 0;
     while (m_accumulator >= FIXED_TIMESTEP && stepCount < MAX_STEPS_PER_FRAME) {
@@ -239,6 +269,15 @@ void PhysicsWorld::step(float dt) {
 
         auto& t = view.get<TransformComponent>(e);
         b2Vec2 pos = b2Body_GetPosition(body);
+        if (Hierarchy::hasParent(reg, e)) {
+            // Ağaçtaki nesne: gövdenin dünya konumu ebeveyne göre yerele çevrilir.
+            if (rb.type != RigidBodyComponent::BodyType::Dynamic) continue;  // ebeveyni izliyor
+            const float angle = rb.fixedRotation
+                ? Hierarchy::world(reg, e).rotationDegrees()
+                : glm::degrees(b2Rot_GetAngle(b2Body_GetRotation(body)));
+            Hierarchy::setWorldPose(reg, e, { toPixels(pos.x), toPixels(pos.y) }, angle);
+            continue;
+        }
         t.position.x = toPixels(pos.x);
         t.position.y = toPixels(pos.y);
         if (!rb.fixedRotation) {

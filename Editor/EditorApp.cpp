@@ -8,6 +8,7 @@
 #include "Scene/Scene.h"
 #include "Scene/SceneManager.h"
 #include "Scene/SceneSerializer.h"
+#include "Scene/Hierarchy.h"
 #include "ECS/Components.h"
 #include "Renderer/Renderer2D.h"
 #include "Renderer/DebugDraw.h"
@@ -761,7 +762,7 @@ struct VisualBounds {
 
 // Metnin kutusu. Konum, ortalanmamış metinde sol üst köşe, ortalanmışta
 // merkezdir (SceneRenderer ile aynı kural).
-bool textBox(const TextComponent& txt, glm::vec2 pos, VisualBounds& out) {
+bool textBox(const TextComponent& txt, glm::vec2 pos, VisualBounds& out, float scaleMul = 1.f) {
     if (!txt.font || txt.text.empty()) return false;
     float widest = 0.f;
     int lines = 0;
@@ -773,11 +774,12 @@ bool textBox(const TextComponent& txt, glm::vec2 pos, VisualBounds& out) {
         if (end == std::string::npos) break;
         start = end + 1;
     }
-    const float w = widest * txt.scale;
-    const float h = txt.font->getLineHeight() * txt.scale * static_cast<float>(lines);
+    const float scale = txt.scale * scaleMul;
+    const float w = widest * scale;
+    const float h = txt.font->getLineHeight() * scale * static_cast<float>(lines);
     if (txt.centered) {
         pos.x -= w * 0.5f;
-        pos.y += txt.font->getAscent() * txt.scale * 0.5f;
+        pos.y += txt.font->getAscent() * scale * 0.5f;
     }
     out.center = { pos.x + w * 0.5f, pos.y - h * 0.5f };
     out.size = { w, h };
@@ -804,30 +806,40 @@ bool hudBounds(const entt::registry& reg, entt::entity e, const glm::vec2& viewS
 // Görünür bir kapsamı olmayan nesneler (boş nesne, kamera, ses, parçacık
 // yayıcı, fontu seçilmemiş metin) için false döner: bunlar sahnede küçük bir
 // ikonla gösterilir ve o ikondan seçilir.
+// Nesnenin dünyadaki konum/açı/ölçeği (ağaçtaki nesnede ebeveynler dahil).
+struct EditorPose { glm::vec2 position; float rotationDeg; glm::vec2 scale; };
+EditorPose poseOf(const entt::registry& reg, entt::entity e, const TransformComponent& t) {
+    if (!Hierarchy::hasParent(reg, e))
+        return { { t.position.x, t.position.y }, t.rotation.z, { t.scale.x, t.scale.y } };
+    const Hierarchy::World w = Hierarchy::world(reg, e);
+    return { w.position, w.rotationDegrees(), w.scale() };
+}
+
 bool visualBounds(const entt::registry& reg, entt::entity e, VisualBounds& out) {
     const auto* t = reg.try_get<TransformComponent>(e);
     if (!t) return false;
-    const glm::vec2 pos{ t->position.x, t->position.y };
-    const glm::vec2 scale{ std::abs(t->scale.x), std::abs(t->scale.y) };
+    const EditorPose pose = poseOf(reg, e, *t);
+    const glm::vec2 pos = pose.position;
+    const glm::vec2 scale{ std::abs(pose.scale.x), std::abs(pose.scale.y) };
     auto withOffset = [&](glm::vec2 offset) {
-        const float r = glm::radians(t->rotation.z);
+        const float r = glm::radians(pose.rotationDeg);
         offset *= scale;
         return pos + glm::vec2(offset.x * std::cos(r) - offset.y * std::sin(r),
                                offset.x * std::sin(r) + offset.y * std::cos(r));
     };
     if (const auto* s = reg.try_get<SpriteComponent>(e)) {
-        out = { pos, s->size * scale, t->rotation.z, s->layer };
+        out = { pos, s->size * scale, pose.rotationDeg, s->layer };
         return out.size.x > 0.f && out.size.y > 0.f;
     }
     if (const auto* txt = reg.try_get<TextComponent>(e); txt && !txt->screenSpace)
-        if (textBox(*txt, pos, out)) return true;
+        if (textBox(*txt, pos, out, Hierarchy::hasParent(reg, e) ? scale.x : 1.f)) return true;
     if (const auto* tm = reg.try_get<TilemapComponent>(e)) {
         const glm::vec2 sz{ tm->width * tm->cellSize, tm->height * tm->cellSize };
         out = { { pos.x + sz.x * 0.5f, pos.y - sz.y * 0.5f }, sz, 0.f, tm->layer };
         return sz.x > 0.f && sz.y > 0.f;
     }
     if (const auto* bc = reg.try_get<BoxColliderComponent>(e)) {
-        out = { withOffset(bc->offset), bc->size * scale, t->rotation.z, 0 };
+        out = { withOffset(bc->offset), bc->size * scale, pose.rotationDeg, 0 };
         return out.size.x > 0.f && out.size.y > 0.f;
     }
     if (const auto* cc = reg.try_get<CircleColliderComponent>(e)) {
@@ -859,10 +871,29 @@ EditorUI::Icon markerIcon(const entt::registry& reg, entt::entity e) {
 // diğerlerinde sabit bir kutu.
 glm::vec2 gizmoHalfSize(const entt::registry& reg, entt::entity e) {
     const auto* t = reg.try_get<TransformComponent>(e);
-    if (const auto* sp = reg.try_get<SpriteComponent>(e); t && sp)
-        return { sp->size.x * 0.5f * std::abs(t->scale.x),
-                 sp->size.y * 0.5f * std::abs(t->scale.y) };
+    if (const auto* sp = reg.try_get<SpriteComponent>(e); t && sp) {
+        const glm::vec2 s = poseOf(reg, e, *t).scale;
+        return { sp->size.x * 0.5f * std::abs(s.x), sp->size.y * 0.5f * std::abs(s.y) };
+    }
     return { 20.f, 20.f };
+}
+
+// Gizmo dünya uzayında çalışır. Ağaçtaki nesne için dünya dönüşümüyle bir
+// vekil kurulur; gizmo onu değiştirince sonuç yerel dönüşüme geri yazılır.
+TransformComponent worldProxy(const entt::registry& reg, entt::entity e) {
+    TransformComponent proxy = reg.get<TransformComponent>(e);
+    if (!Hierarchy::hasParent(reg, e)) return proxy;
+    const EditorPose pose = poseOf(reg, e, proxy);
+    const Hierarchy::World w = Hierarchy::world(reg, e);
+    proxy.position = { pose.position.x, pose.position.y, w.z };
+    proxy.rotation = { 0.f, 0.f, pose.rotationDeg };
+    proxy.scale = { pose.scale.x, pose.scale.y, proxy.scale.z };
+    return proxy;
+}
+
+void applyWorldProxy(entt::registry& reg, entt::entity e, const TransformComponent& proxy) {
+    Hierarchy::setWorldTransform(reg, e, { proxy.position.x, proxy.position.y },
+                                 proxy.rotation.z, { proxy.scale.x, proxy.scale.y });
 }
 
 } // namespace
@@ -956,7 +987,9 @@ void EditorApp::onRender() {
                 float gw = (float)m_window.getWidth()  / std::max(cam.zoom, 0.01f);
                 float gh = (float)m_window.getHeight() / std::max(cam.zoom, 0.01f);
                 const ImVec4 a = EditorTheme::pal().accent;
-                DebugDraw::drawRect({ ct.position.x, ct.position.y }, { gw, gh },
+                const glm::vec2 camWorld = Hierarchy::world(reg, camEnt).position;
+                (void)ct;
+                DebugDraw::drawRect(camWorld, { gw, gh },
                     0.f, { a.x, a.y, a.z, 0.55f }, 1.5f / m_zoom);
             }
         }
@@ -965,9 +998,8 @@ void EditorApp::onRender() {
         // transform tutamaçları (Q/W/E/R) sahneyle aynı VP'de çizilir.
         if (m_selected != entt::null && m_editScene->getRegistry().valid(m_selected)) {
             auto& reg = m_editScene->getRegistry();
-            if (auto* t = reg.try_get<TransformComponent>(m_selected);
-                t && !isScreenText(reg, m_selected))
-                m_gizmo.draw(*t, gizmoHalfSize(reg, m_selected), m_zoom);
+            if (reg.all_of<TransformComponent>(m_selected) && !isScreenText(reg, m_selected))
+                m_gizmo.draw(worldProxy(reg, m_selected), gizmoHalfSize(reg, m_selected), m_zoom);
         }
         Renderer2D::endScene();
     }
@@ -1259,7 +1291,13 @@ void EditorApp::drawViewport() {
                 gc.snapMove  = m_snapMove;
                 gc.snapAngle = m_snapAngle;
 
-                gizmoUsed = m_gizmo.update(*t, gizmoHalfSize(reg, m_selected), gc);
+                if (Hierarchy::hasParent(reg, m_selected)) {
+                    TransformComponent proxy = worldProxy(reg, m_selected);
+                    gizmoUsed = m_gizmo.update(proxy, gizmoHalfSize(reg, m_selected), gc);
+                    if (gizmoUsed) applyWorldProxy(reg, m_selected, proxy);
+                } else {
+                    gizmoUsed = m_gizmo.update(*t, gizmoHalfSize(reg, m_selected), gc);
+                }
                 if (m_gizmo.finishedDrag()) pushHistory();
             }
         }
@@ -1296,9 +1334,14 @@ void EditorApp::drawViewport() {
             if (m_leftPressInView && m_selected != entt::null && reg.valid(m_selected) &&
                 ImGui::IsMouseDragging(ImGuiMouseButton_Left)) {
                 if (auto* t = reg.try_get<TransformComponent>(m_selected)) {
-                    const float k = isScreenText(reg, m_selected) ? 1.f : 1.f / m_zoom;
-                    t->position.x += io.MouseDelta.x * k;
-                    t->position.y -= io.MouseDelta.y * k;
+                    if (isScreenText(reg, m_selected)) {
+                        t->position.x += io.MouseDelta.x;
+                        t->position.y -= io.MouseDelta.y;
+                    } else {   // dünya uzayında taşı (çocukta yerele çevrilir)
+                        const glm::vec2 wp = Hierarchy::world(reg, m_selected).position;
+                        Hierarchy::setWorldPosition(reg, m_selected,
+                            wp + glm::vec2(io.MouseDelta.x, -io.MouseDelta.y) / m_zoom);
+                    }
                     m_dragMoved = true;
                 }
             }
@@ -1374,7 +1417,7 @@ void EditorApp::drawViewport() {
             VisualBounds b;
             if (isScreenText(reg, e) || visualBounds(reg, e, b)) continue;
             const auto& t = view.get<const TransformComponent>(e);
-            const glm::vec2 s = worldToScreen({ t.position.x, t.position.y });
+            const glm::vec2 s = worldToScreen(poseOf(reg, e, t).position);
             const ImVec2 c(s.x, s.y);
             const bool sel = e == m_selected, hov = e == hovered;
             dl->AddCircleFilled(c, 12.f, EditorTheme::U32(EditorTheme::alpha(pal.bg0, 0.88f)));
@@ -1452,7 +1495,7 @@ entt::entity EditorApp::pickEntityAt(const glm::vec2& world) const {
             if (insideBox(b, world)) consider(e, b.layer, b.size.x * b.size.y);
         } else {
             const auto& t = view.get<const TransformComponent>(e);
-            if (glm::length(world - glm::vec2(t.position.x, t.position.y)) <= markerRadius)
+            if (glm::length(world - poseOf(reg, e, t).position) <= markerRadius)
                 consider(e, kMarkerRank, 0.f);
         }
     }
@@ -2158,8 +2201,8 @@ void EditorApp::focusSelected() {
     if (m_selected == entt::null || !m_editScene) return;
     auto& reg = m_editScene->getRegistry();
     if (!reg.valid(m_selected)) return;
-    if (auto* t = reg.try_get<TransformComponent>(m_selected)) {
-        m_camPos = { t->position.x, t->position.y };
+    if (reg.all_of<TransformComponent>(m_selected)) {
+        m_camPos = Hierarchy::world(reg, m_selected).position;
         m_status = "Odaklandı";
     }
 }
@@ -3556,7 +3599,7 @@ void EditorApp::drawAboutPopup() {
                                 ImGuiWindowFlags_AlwaysAutoResize))
         return;
 
-    ImGui::Text("MyEngine 2D — v3.10");
+    ImGui::Text("MyEngine 2D — v3.11");
     if (GraphicsDevice* device = m_window.getDevice()) {
         ImGui::TextDisabled("SDL2 · %s · %s · EnTT · Box2D v3 · Dear ImGui",
                             RHI::backendName(device->backend()),

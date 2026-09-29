@@ -1,5 +1,6 @@
 #pragma once
 #include "Scene/Scene.h"
+#include "Scene/Hierarchy.h"
 #include "Scene/SceneManager.h"
 #include "Scene/GameData.h"
 #include "Physics/PhysicsHelpers.h"
@@ -69,6 +70,8 @@ struct Script : NativeScriptComponent::ScriptBase {
     }
 
     // ── Konum ───────────────────────────────────────────────────────────
+    // position/rotation EBEVEYNE GÖREDİR (Godot'taki position). Dünyadaki yer
+    // için globalPosition/setGlobalPosition. Ebeveyni olmayan nesnede aynıdır.
     glm::vec2 position() const {
         auto* t = registry->try_get<TransformComponent>(entity);
         return t ? glm::vec2{t->position.x, t->position.y} : glm::vec2{0.f, 0.f};
@@ -87,6 +90,52 @@ struct Script : NativeScriptComponent::ScriptBase {
     void setRotation(float degrees) {
         if (auto* t = registry->try_get<TransformComponent>(entity))
             t->rotation.z = degrees;
+    }
+
+    glm::vec2 globalPosition() const {
+        return registry ? Hierarchy::world(*registry, entity).position : glm::vec2{ 0.f, 0.f };
+    }
+    void setGlobalPosition(const glm::vec2& p) {
+        if (registry) Hierarchy::setWorldPosition(*registry, entity, p);
+    }
+    float globalRotation() const {
+        return registry ? Hierarchy::world(*registry, entity).rotationDegrees() : 0.f;
+    }
+
+    // ── Sahne ağacı ─────────────────────────────────────────────────────
+    //   Entity silah = createChild("Silah");      // oyuncuyla birlikte gider
+    //   findChild("Kalkan");  parent();  children();
+    //   mermi.setParent...  → setParent(Entity{}) ile köke taşınır
+    Entity parent() const {
+        if (!registry) return {};
+        const entt::entity p = Hierarchy::parent(*registry, entity);
+        return p == entt::null ? Entity{} : Entity{ p, scene };
+    }
+    std::vector<Entity> children() const {
+        std::vector<Entity> out;
+        if (!registry) return out;
+        for (const entt::entity c : Hierarchy::children(*registry, entity))
+            if (registry->valid(c)) out.emplace_back(c, scene);
+        return out;
+    }
+    // Doğrudan çocuklar arasında adıyla arar (Godot: get_node("Ad")).
+    Entity findChild(const std::string& childName) const {
+        if (!registry) return {};
+        for (const entt::entity c : Hierarchy::children(*registry, entity)) {
+            const auto* tag = registry->try_get<TagComponent>(c);
+            if (tag && tag->name == childName) return Entity{ c, scene };
+        }
+        return {};
+    }
+    Entity createChild(const std::string& childName) {
+        return scene ? scene->createChild(entity, childName) : Entity{};
+    }
+    // Bu nesneyi other'ın çocuğu yapar (Entity{} → köke taşır). keepWorld:
+    // dünyada yerinde kalır. Kendi alt ağacına bağlanamaz (false döner).
+    bool setParent(Entity other, bool keepWorld = true) {
+        return registry && Hierarchy::setParent(*registry, entity,
+                                                other ? other.getHandle() : entt::null,
+                                                keepWorld);
     }
 
     // ── Yaşam döngüsü ───────────────────────────────────────────────────
@@ -132,32 +181,29 @@ struct Script : NativeScriptComponent::ScriptBase {
 
     // ── Mesafe / yön ────────────────────────────────────────────────────
     float distanceTo(const glm::vec2& point) const {
-        return Math::distance(position(), point);
+        return Math::distance(globalPosition(), point);
     }
     float distanceTo(Entity other) const {
         if (!other.isValid()) return 1e9f;
-        auto& t = other.getComponent<TransformComponent>();
-        return distanceTo({t.position.x, t.position.y});
+        return distanceTo(Hierarchy::world(*registry, other.getHandle()).position);
     }
     bool isNear(Entity other, float range) const {
         return other.isValid() && distanceTo(other) <= range;
     }
     glm::vec2 directionTo(const glm::vec2& point) const {
-        return Math::normalizedOrZero(point - position());
+        return Math::normalizedOrZero(point - globalPosition());
     }
     glm::vec2 directionTo(Entity other) const {
         if (!other.isValid()) return {0.f, 0.f};
-        auto& t = other.getComponent<TransformComponent>();
-        return directionTo({t.position.x, t.position.y});
+        return directionTo(Hierarchy::world(*registry, other.getHandle()).position);
     }
-    // Hedefe doğru `step` piksel ilerler (fizik kullanmayan basit takip).
+    // Hedefe (dünya noktası) doğru `step` piksel ilerler (fizik kullanmayan basit takip).
     void moveToward(const glm::vec2& target, float step) {
-        setPosition(Math::moveToward(position(), target, step));
+        setGlobalPosition(Math::moveToward(globalPosition(), target, step));
     }
     void moveToward(Entity other, float step) {
         if (!other.isValid()) return;
-        auto& t = other.getComponent<TransformComponent>();
-        moveToward({t.position.x, t.position.y}, step);
+        moveToward(Hierarchy::world(*registry, other.getHandle()).position, step);
     }
 
     // ── Fizik ───────────────────────────────────────────────────────────
@@ -190,13 +236,13 @@ struct Script : NativeScriptComponent::ScriptBase {
     Physics::RayHit raycast(const glm::vec2& direction, float length,
                             std::uint16_t mask = CollisionLayer::All) const {
         if (!scene) return {};
+        const glm::vec2 from = globalPosition();
         return Physics::raycastIgnoring(
-            *scene, position(),
-            position() + Math::normalizedOrZero(direction) * length, entity, mask);
+            *scene, from, from + Math::normalizedOrZero(direction) * length, entity, mask);
     }
     std::vector<entt::entity> overlapCircle(float radius,
                                             std::uint16_t mask = CollisionLayer::All) const {
-        return scene ? Physics::overlapCircle(*scene, position(), radius, mask)
+        return scene ? Physics::overlapCircle(*scene, globalPosition(), radius, mask)
                      : std::vector<entt::entity>{};
     }
 
@@ -282,9 +328,12 @@ private:
         } else {
             return false;
         }
-        const glm::vec2 scale{ std::abs(t->scale.x), std::abs(t->scale.y) };
+        // Ağaçtaki nesnede ebeveynin konumu ve ölçeği de hesaba katılır.
+        const Hierarchy::World w = Hierarchy::world(reg, e);
+        const glm::vec2 ws = w.scale();
+        const glm::vec2 scale{ std::abs(ws.x), std::abs(ws.y) };
         const glm::vec2 half = size * scale * 0.5f;
-        const glm::vec2 c = glm::vec2(t->position.x, t->position.y) + offset * scale;
+        const glm::vec2 c = w.position + offset * scale;
         outMin = c - half;
         outMax = c + half;
         return true;

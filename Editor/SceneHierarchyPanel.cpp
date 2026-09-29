@@ -5,12 +5,14 @@
 #include "Editor/EntityTemplates.h"
 #include "Scene/Scene.h"
 #include "Scene/SceneSerializer.h"
+#include "Scene/Hierarchy.h"
 #include "ECS/Components.h"
 #include "Renderer/Renderer2D.h"
 #include <imgui.h>
 #include <algorithm>
 #include <cfloat>
 #include <cstdio>
+#include <cstring>
 #include <vector>
 #include <string>
 
@@ -53,6 +55,213 @@ void drawHierarchyEmptyState(EditorUI::Icon icon, const char* title,
 } // namespace
 
 // ════════════════════════════════════════════════════════════════════════════
+//  Bir çizimin ortak durumu: satırlar ertelenmiş işleri buraya yazar; ağaç
+//  çizilirken registry'yi değiştirmemek için işler kare sonunda uygulanır.
+// ════════════════════════════════════════════════════════════════════════════
+struct SceneHierarchyPanel::Frame {
+    Scene*          scene = nullptr;
+    entt::registry* reg = nullptr;
+    entt::entity*   selected = nullptr;
+    std::string     needle;
+    int             shown = 0;
+    entt::entity    toDelete = entt::null;
+    entt::entity    toDuplicate = entt::null;
+    entt::entity    toUnparent = entt::null;
+    // Sürükle-bırak: dragged → target (entt::null = köke), index (-1 = sona).
+    entt::entity    dragged = entt::null;
+    entt::entity    dropParent = entt::null;
+    int             dropIndex = -1;
+    bool            dropRequested = false;
+    // "Alt nesne ekle": ebeveyn + şablon
+    entt::entity    addChildTo = entt::null;
+    EntityTemplates::Kind addKind{};
+};
+
+namespace {
+constexpr float kIndent = 16.f;       // derinlik başına girinti
+constexpr const char* kDragPayload = "HIER_ENTITY";
+
+EditorUI::Icon iconOf(const entt::registry& reg, entt::entity e) {
+    if (reg.all_of<CameraComponent>(e))          return EditorUI::Icon::Camera;
+    if (reg.all_of<TilemapComponent>(e))         return EditorUI::Icon::Grid;
+    if (reg.all_of<ParticleEmitterComponent>(e)) return EditorUI::Icon::Spark;
+    if (reg.all_of<TextComponent>(e))            return EditorUI::Icon::Text;
+    if (reg.all_of<SpriteComponent>(e))          return EditorUI::Icon::Scene;
+    if (reg.all_of<AudioSourceComponent>(e))     return EditorUI::Icon::Sound;
+    return EditorUI::Icon::Box;
+}
+} // namespace
+
+void SceneHierarchyPanel::drawNode(Frame& f, entt::entity e, int depth) {
+    auto& reg = *f.reg;
+    if (!reg.valid(e)) return;
+    auto& tag = reg.get<TagComponent>(e);
+    const auto& kids = Hierarchy::children(reg, e);
+    const bool filtering = !f.needle.empty();
+    const bool hasKids = !kids.empty() && !filtering;
+    const bool collapsed = m_collapsed.count(static_cast<std::uint32_t>(e)) != 0;
+
+    bool matches = true;
+    if (filtering) {
+        std::string low = tag.name;
+        std::transform(low.begin(), low.end(), low.begin(), ::tolower);
+        matches = low.find(f.needle) != std::string::npos;
+    }
+
+    if (matches) {
+        ++f.shown;
+        ImGui::PushID(static_cast<int>(static_cast<std::uint32_t>(e)));
+        const bool isSel = (*f.selected == e);
+        const float indent = filtering ? 0.f : static_cast<float>(depth) * kIndent + kIndent;
+
+        if (m_renaming == e) {
+            // Yerinde yeniden adlandırma
+            if (m_focusRename) { ImGui::SetKeyboardFocusHere(); m_focusRename = false; }
+            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + indent);
+            ImGui::SetNextItemWidth(-FLT_MIN);
+            const bool done = ImGui::InputText("##rename", m_renameBuf, sizeof(m_renameBuf),
+                                               ImGuiInputTextFlags_EnterReturnsTrue |
+                                               ImGuiInputTextFlags_AutoSelectAll);
+            if (done || ImGui::IsItemDeactivated()) {
+                if (m_renameBuf[0] != '\0' && tag.name != m_renameBuf) {
+                    tag.name = m_renameBuf;
+                    m_renamed = true;   // değişiklik kare sonunda bildirilir
+                }
+                m_renaming = entt::null;
+            }
+        } else {
+            const EditorUI::Icon icon = iconOf(reg, e);
+            const bool clicked = EditorUI::RowSelectable("##row", tag.name.c_str(), isSel, &icon, 0,
+                                                         indent);
+            const ImVec2 mn = ImGui::GetItemRectMin(), mx = ImGui::GetItemRectMax();
+            const float cy = (mn.y + mx.y) * 0.5f;
+
+            // Açma/kapama oku (girintinin içinde)
+            const ImVec2 arrowC(mn.x + 8.f + indent - kIndent * 0.5f, cy);
+            bool arrowClicked = false;
+            if (hasKids) {
+                const auto& pal = EditorTheme::pal();
+                ImDrawList* dl = ImGui::GetWindowDrawList();
+                const bool overArrow = ImGui::IsMouseHoveringRect(
+                    ImVec2(arrowC.x - 7.f, mn.y), ImVec2(arrowC.x + 7.f, mx.y));
+                const ImU32 col = EditorTheme::U32(overArrow ? pal.text : pal.textDim);
+                if (collapsed) {   // sağa bakan ok
+                    dl->AddTriangleFilled(ImVec2(arrowC.x - 2.f, cy - 4.f),
+                                          ImVec2(arrowC.x + 3.f, cy),
+                                          ImVec2(arrowC.x - 2.f, cy + 4.f), col);
+                } else {           // aşağı bakan ok
+                    dl->AddTriangleFilled(ImVec2(arrowC.x - 4.f, cy - 2.f),
+                                          ImVec2(arrowC.x + 4.f, cy - 2.f),
+                                          ImVec2(arrowC.x, cy + 3.f), col);
+                }
+                arrowClicked = overArrow && clicked;
+                if (arrowClicked) {
+                    if (collapsed) m_collapsed.erase(static_cast<std::uint32_t>(e));
+                    else m_collapsed.insert(static_cast<std::uint32_t>(e));
+                }
+            }
+            if (clicked && !arrowClicked) *f.selected = e;
+
+            const bool startRename =
+                (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) ||
+                (isSel && ImGui::IsWindowFocused() && ImGui::IsKeyPressed(ImGuiKey_F2, false));
+
+            // Sağda grup rozetleri: nesnenin ait olduğu kümeler.
+            if (const auto* gc = reg.try_get<GroupComponent>(e); gc && !gc->groups.empty()) {
+                std::string trailing;
+                for (const std::string& g : gc->groups) {
+                    if (!trailing.empty()) trailing += " · ";
+                    trailing += g;
+                }
+                EditorUI::RowTrailingText(trailing.c_str());
+            }
+
+            // ── Sürükle: satırı taşı ────────────────────────────────────
+            if (ImGui::BeginDragDropSource()) {
+                const std::uint32_t id = static_cast<std::uint32_t>(e);
+                ImGui::SetDragDropPayload(kDragPayload, &id, sizeof(id));
+                ImGui::TextUnformatted(tag.name.c_str());
+                ImGui::EndDragDropSource();
+            }
+            // ── Bırak: üst/alt kenar → kardeş, orta → çocuk ─────────────
+            if (ImGui::BeginDragDropTarget()) {
+                if (const ImGuiPayload* pl = ImGui::AcceptDragDropPayload(
+                        kDragPayload, ImGuiDragDropFlags_AcceptBeforeDelivery |
+                                      ImGuiDragDropFlags_AcceptNoDrawDefaultRect)) {
+                    entt::entity dragged = entt::null;
+                    std::memcpy(&dragged, pl->Data, sizeof(std::uint32_t));
+                    const float my = ImGui::GetIO().MousePos.y;
+                    const float h = mx.y - mn.y;
+                    const entt::entity parent = Hierarchy::parent(reg, e);
+                    const bool before = my < mn.y + h * 0.25f;
+                    const bool after = my > mx.y - h * 0.25f && !(hasKids && !collapsed);
+                    const bool valid = dragged != e && reg.valid(dragged) &&
+                                       !Hierarchy::isAncestorOrSelf(reg, dragged, e);
+                    const auto& pal = EditorTheme::pal();
+                    ImDrawList* dl = ImGui::GetWindowDrawList();
+                    const ImU32 lineCol = EditorTheme::U32(pal.accent);
+                    entt::entity targetParent = e;
+                    int targetIndex = -1;
+                    if ((before || after) && valid) {
+                        // Kardeş: aynı ebeveynde, bu satırın önüne/arkasına.
+                        targetParent = parent;
+                        if (parent != entt::null) {
+                            const auto& sib = Hierarchy::children(reg, parent);
+                            const auto it = std::find(sib.begin(), sib.end(), e);
+                            targetIndex = static_cast<int>(it - sib.begin()) + (after ? 1 : 0);
+                        }
+                        const float y = before ? mn.y : mx.y;
+                        dl->AddLine(ImVec2(mn.x + indent, y), ImVec2(mx.x, y), lineCol, 2.f);
+                    } else if (valid) {
+                        dl->AddRect(mn, mx, lineCol, 6.f, 0, 2.f);
+                    }
+                    if (valid && pl->IsDelivery()) {
+                        f.dragged = dragged;
+                        f.dropParent = targetParent;
+                        f.dropIndex = targetIndex;
+                        f.dropRequested = true;
+                    }
+                }
+                ImGui::EndDragDropTarget();
+            }
+
+            bool renameFromMenu = false;
+            if (ImGui::BeginPopupContextItem()) {
+                *f.selected = e;
+                if (ImGui::BeginMenu("Alt nesne ekle")) {
+                    EntityTemplates::Kind kind{};
+                    if (EntityTemplates::drawMenu(kind)) {
+                        f.addChildTo = e;
+                        f.addKind = kind;
+                    }
+                    ImGui::EndMenu();
+                }
+                if (Hierarchy::hasParent(reg, e) && ImGui::MenuItem("Ebeveynden ayır"))
+                    f.toUnparent = e;
+                ImGui::Separator();
+                if (ImGui::MenuItem("Yeniden adlandır", "F2")) renameFromMenu = true;
+                if (ImGui::MenuItem("Çoğalt", "Ctrl+D")) f.toDuplicate = e;
+                ImGui::Separator();
+                if (ImGui::MenuItem("Sil", "Del")) f.toDelete = e;
+                ImGui::EndPopup();
+            }
+            if (startRename || renameFromMenu) {
+                m_renaming = e;
+                m_focusRename = true;
+                std::snprintf(m_renameBuf, sizeof(m_renameBuf), "%s", tag.name.c_str());
+            }
+        }
+        ImGui::PopID();
+    }
+
+    // Aramada ağaç düzleşir: eşleşen her nesne kendi satırında görünür.
+    if (filtering || !collapsed) {
+        const std::vector<entt::entity> copy = kids;   // çizim sırasında değişmez ama güvenli
+        for (const entt::entity child : copy) drawNode(f, child, depth + 1);
+    }
+}
+
+// ════════════════════════════════════════════════════════════════════════════
 void SceneHierarchyPanel::draw(Scene* scene, entt::entity& selected, bool* structuralChange) {
     ImGui::Begin("Hiyerarşi");
 
@@ -91,92 +300,55 @@ void SceneHierarchyPanel::draw(Scene* scene, entt::entity& selected, bool* struc
         drawCreateMenu();
         ImGui::EndPopup();
     }
-
-    std::string needle = m_filter;
-    std::transform(needle.begin(), needle.end(), needle.begin(), ::tolower);
     ImGui::Spacing();
 
-    entt::entity toDelete = entt::null;
-    entt::entity toDuplicate = entt::null;
-    auto view = reg.view<TagComponent>();
-    int shown = 0;
-    for (auto e : view) {
-        auto& tag = view.get<TagComponent>(e);
-        if (!needle.empty()) {
-            std::string low = tag.name;
-            std::transform(low.begin(), low.end(), low.begin(), ::tolower);
-            if (low.find(needle) == std::string::npos) continue;
-        }
-        ++shown;
-        ImGui::PushID((int)(uint32_t)e);
-        const bool isSel = (selected == e);
+    Frame f;
+    f.scene = scene;
+    f.reg = &reg;
+    f.selected = &selected;
+    f.needle = m_filter;
+    std::transform(f.needle.begin(), f.needle.end(), f.needle.begin(), ::tolower);
+    m_renamed = false;
 
-        // Yerinde yeniden adlandırma
-        if (m_renaming == e) {
-            if (m_focusRename) { ImGui::SetKeyboardFocusHere(); m_focusRename = false; }
-            ImGui::SetNextItemWidth(-FLT_MIN);
-            const bool done = ImGui::InputText("##rename", m_renameBuf, sizeof(m_renameBuf),
-                                               ImGuiInputTextFlags_EnterReturnsTrue |
-                                               ImGuiInputTextFlags_AutoSelectAll);
-            if (done || ImGui::IsItemDeactivated()) {
-                if (m_renameBuf[0] != '\0' && tag.name != m_renameBuf) {
-                    tag.name = m_renameBuf;
-                    markChanged();
-                }
-                m_renaming = entt::null;
-            }
-            ImGui::PopID();
-            continue;
-        }
-
-        EditorUI::Icon icon = EditorUI::Icon::Box;
-        if      (reg.all_of<CameraComponent>(e))          icon = EditorUI::Icon::Camera;
-        else if (reg.all_of<TilemapComponent>(e))         icon = EditorUI::Icon::Grid;
-        else if (reg.all_of<ParticleEmitterComponent>(e)) icon = EditorUI::Icon::Spark;
-        else if (reg.all_of<TextComponent>(e))            icon = EditorUI::Icon::Text;
-        else if (reg.all_of<SpriteComponent>(e))          icon = EditorUI::Icon::Scene;
-        else if (reg.all_of<AudioSourceComponent>(e))     icon = EditorUI::Icon::Sound;
-
-        if (EditorUI::RowSelectable("##row", tag.name.c_str(), isSel, &icon))
-            selected = e;
-        const bool startRename =
-            (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) ||
-            (isSel && ImGui::IsWindowFocused() && ImGui::IsKeyPressed(ImGuiKey_F2, false));
-
-        // Sağda grup rozetleri: nesnenin ait olduğu kümeler.
-        if (const auto* gc = reg.try_get<GroupComponent>(e); gc && !gc->groups.empty()) {
-            std::string trailing;
-            for (const std::string& g : gc->groups) {
-                if (!trailing.empty()) trailing += " · ";
-                trailing += g;
-            }
-            EditorUI::RowTrailingText(trailing.c_str());
-        }
-
-        bool renameFromMenu = false;
-        if (ImGui::BeginPopupContextItem()) {
-            selected = e;
-            if (ImGui::MenuItem("Yeniden adlandır", "F2")) renameFromMenu = true;
-            if (ImGui::MenuItem("Çoğalt", "Ctrl+D")) toDuplicate = e;
-            ImGui::Separator();
-            if (ImGui::MenuItem("Sil", "Del")) toDelete = e;
-            ImGui::EndPopup();
-        }
-        if (startRename || renameFromMenu) {
-            m_renaming = e;
-            m_focusRename = true;
-            std::snprintf(m_renameBuf, sizeof(m_renameBuf), "%s", tag.name.c_str());
-        }
-        ImGui::PopID();
+    // Seçili nesnenin ataları açılır: sahnede seçilen çocuk ağaçta görünsün.
+    if (selected != entt::null && reg.valid(selected) && selected != m_lastSelected) {
+        for (entt::entity p = Hierarchy::parent(reg, selected); p != entt::null;
+             p = Hierarchy::parent(reg, p))
+            m_collapsed.erase(static_cast<std::uint32_t>(p));
     }
+    m_lastSelected = selected;
 
-    if (shown == 0) {
-        if (needle.empty())
+    for (const entt::entity root : Hierarchy::roots(reg)) drawNode(f, root, 0);
+    if (m_renamed) markChanged();
+
+    if (f.shown == 0) {
+        if (f.needle.empty())
             drawHierarchyEmptyState(EditorUI::Icon::Box, "Sahne boş",
                                     "+ düğmesiyle ya da sahnede", "sağ tıklayarak nesne ekle.");
         else
             drawHierarchyEmptyState(EditorUI::Icon::Crosshair, "Sonuç bulunamadı",
                                     "Arama metnini değiştirin", "veya temizleyin.");
+    } else {
+        // Listenin altındaki boş alan: buraya bırakılan nesne köke taşınır.
+        const float rest = std::max(ImGui::GetContentRegionAvail().y, 24.f);
+        ImGui::InvisibleButton("##hier_root_drop", ImVec2(ImGui::GetContentRegionAvail().x, rest));
+        if (ImGui::BeginDragDropTarget()) {
+            if (const ImGuiPayload* pl = ImGui::AcceptDragDropPayload(
+                    kDragPayload, ImGuiDragDropFlags_AcceptBeforeDelivery |
+                                  ImGuiDragDropFlags_AcceptNoDrawDefaultRect)) {
+                const ImVec2 mn = ImGui::GetItemRectMin(), mx = ImGui::GetItemRectMax();
+                ImGui::GetWindowDrawList()->AddLine(
+                    ImVec2(mn.x, mn.y + 1.f), ImVec2(mx.x, mn.y + 1.f),
+                    EditorTheme::U32(EditorTheme::pal().accent), 2.f);
+                if (pl->IsDelivery()) {
+                    std::memcpy(&f.dragged, pl->Data, sizeof(std::uint32_t));
+                    f.dropParent = entt::null;
+                    f.dropIndex = -1;
+                    f.dropRequested = true;
+                }
+            }
+            ImGui::EndDragDropTarget();
+        }
     }
 
     // Boş alana sağ tık → hazır nesneler
@@ -186,13 +358,32 @@ void SceneHierarchyPanel::draw(Scene* scene, entt::entity& selected, bool* struc
         ImGui::EndPopup();
     }
 
-    if (toDuplicate != entt::null) {
-        entt::entity h = SceneSerializer::duplicateEntity(*scene, toDuplicate);
+    // ── Ertelenen işler (ağaç çizildikten sonra) ───────────────────────
+    if (f.dropRequested && reg.valid(f.dragged) &&
+        Hierarchy::setParent(reg, f.dragged, f.dropParent, /*keepWorld=*/true, f.dropIndex)) {
+        if (f.dropParent != entt::null) m_collapsed.erase(static_cast<std::uint32_t>(f.dropParent));
+        selected = f.dragged;
+        markChanged();
+    }
+    if (f.addChildTo != entt::null && reg.valid(f.addChildTo)) {
+        const glm::vec2 at = Hierarchy::world(reg, f.addChildTo).position;
+        const entt::entity child = EntityTemplates::create(*scene, f.addKind, at);
+        Hierarchy::setParent(reg, child, f.addChildTo, /*keepWorld=*/true);
+        m_collapsed.erase(static_cast<std::uint32_t>(f.addChildTo));
+        selected = child;
+        markChanged();
+    }
+    if (f.toUnparent != entt::null &&
+        Hierarchy::setParent(reg, f.toUnparent, entt::null, /*keepWorld=*/true))
+        markChanged();
+    if (f.toDuplicate != entt::null) {
+        entt::entity h = SceneSerializer::duplicateEntity(*scene, f.toDuplicate);
         if (h != entt::null) { selected = h; markChanged(); }
     }
-    if (toDelete != entt::null) {
-        if (selected == toDelete) selected = entt::null;
-        scene->destroyEntity(Entity(toDelete, scene));
+    if (f.toDelete != entt::null) {
+        if (selected != entt::null && Hierarchy::isAncestorOrSelf(reg, f.toDelete, selected))
+            selected = entt::null;
+        scene->destroyEntity(Entity(f.toDelete, scene));
         markChanged();
     }
 
