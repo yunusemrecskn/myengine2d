@@ -28,6 +28,8 @@ void TilemapRenderer::renderMap(const TransformComponent& t, const TilemapCompon
 
     const float cell = std::max(1.f, tm.cellSize);
     const glm::vec2 origin{ t.position.x, t.position.y };   // sol-üst köşe
+    Renderer2D::setBlendMode(BlendMode::Mix);
+    Renderer2D::setSampler(makeSamplerCode(tm.filter, TextureWrap::Clamp));
 
     // Clamp tek başına yeterli değildir: kamera haritanın tamamen dışında
     // olsa bile en yakın kenar hücresini görünürmüş gibi seçer. Önce dünya

@@ -40,6 +40,52 @@ enum class TextureFilter {
     LinearMipmap,   // min: mipmap linear, mag: nearest (sprite atlasları için)
 };
 
+// ── Çizim başına örnekleme (sampler) ────────────────────────────────────────
+// Doku oluşturulurken bir varsayılan filtre alır (TextureDesc::filter). Sprite
+// gibi çizimler bunu ve kenar davranışını kendi başına değiştirebilir (Godot'taki
+// CanvasItem texture_filter / texture_repeat). Kod 0 = dokunun kendi filtresi +
+// kenara sabitle, yani eski davranış; backend'ler bu durumda hiçbir şey değiştirmez.
+enum class SamplerFilter : std::uint8_t {
+    Default = 0,   // dokunun oluşturulurkenki filtresi
+    Nearest,       // keskin (pixel-art)
+    Linear,        // yumuşak (büyütmede de doğrusal; mipmap varsa kullanılır)
+};
+enum class TextureWrap : std::uint8_t {
+    Clamp = 0,     // kenar pikseli uzar
+    Repeat,        // doku tekrarlanır (döşeme, kayan arka plan)
+    Mirror,        // aynalayarak tekrarlanır
+};
+using SamplerCode = std::uint8_t;
+constexpr SamplerCode makeSamplerCode(SamplerFilter filter, TextureWrap wrap) {
+    return static_cast<SamplerCode>(static_cast<unsigned>(filter) |
+                                    (static_cast<unsigned>(wrap) << 2));
+}
+constexpr SamplerFilter samplerFilterOf(SamplerCode code) {
+    return static_cast<SamplerFilter>(code & 3u);
+}
+constexpr TextureWrap samplerWrapOf(SamplerCode code) {
+    return static_cast<TextureWrap>((code >> 2) & 3u);
+}
+// Kod ve dokunun kendi filtresi → gerçekte kullanılacak filtre.
+constexpr TextureFilter resolveSamplerFilter(SamplerCode code, TextureFilter own) {
+    switch (samplerFilterOf(code)) {
+    case SamplerFilter::Nearest: return TextureFilter::Nearest;
+    case SamplerFilter::Linear:  return TextureFilter::Linear;
+    default:                     return own;
+    }
+}
+
+// ── Karışım (blend) modu ────────────────────────────────────────────────────
+// Batch shader'ları rengi ÖN-ÇARPILMIŞ (premultiplied: rgb·a, a) üretir; modların
+// sonucu (s = kaynak, d = hedef, sa = kaynak alfası):
+//   Mix       rgb = s + d·(1 - sa)        klasik saydamlık (varsayılan)
+//   Add       rgb = s + d                 ışık, ateş, kıvılcım, parıltı
+//   Subtract  rgb = d - s                 karartma, negatif ışık
+//   Multiply  rgb = d · lerp(1, src, sa)  gölge, renklendirme (saydam yer etkisiz)
+// Alfa kanalı: Mix ve Add kaplamayı ekler; Subtract ve Multiply hedefinkini korur.
+enum class BlendMode : std::uint8_t { Mix = 0, Add, Subtract, Multiply };
+inline constexpr std::size_t kBlendModeCount = 4;
+
 struct TextureDesc {
     const void*   pixels   = nullptr;   // RGBA8 veya `channels` kanallı ham veri
     int           width    = 0;
@@ -98,6 +144,9 @@ struct BatchDrawDesc {
     size_t               quadCount   = 0;     // instance sayısı (<= kMaxQuadsPerBatch)
     const TextureHandle* textures    = nullptr;
     size_t               textureCount = 0;    // <= RHI::kMaxBatchTextures
+    // Yuva başına örnekleme kodu (textureCount adet). nullptr → hepsi 0.
+    const SamplerCode*   samplers    = nullptr;
+    BlendMode            blend       = BlendMode::Mix;
     glm::mat4            viewProjection{1.f};
 };
 

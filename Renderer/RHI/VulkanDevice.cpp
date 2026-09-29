@@ -55,6 +55,54 @@ bool vkOk(VkResult r, const char* what) {
     return false;
 }
 
+// BlendMode → Vulkan karışım durumu (kaynak ön-çarpılmış). GL ve Metal
+// backend'lerindeki tablolarla birebir aynıdır.
+VkPipelineColorBlendAttachmentState blendStateFor(BlendMode mode) {
+    VkPipelineColorBlendAttachmentState b{};
+    b.blendEnable  = VK_TRUE;
+    b.colorBlendOp = VK_BLEND_OP_ADD;
+    b.alphaBlendOp = VK_BLEND_OP_ADD;
+    b.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
+                       VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+    switch (mode) {
+    case BlendMode::Add:
+        b.srcColorBlendFactor = VK_BLEND_FACTOR_ONE;
+        b.dstColorBlendFactor = VK_BLEND_FACTOR_ONE;
+        b.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+        b.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+        break;
+    case BlendMode::Subtract:
+        b.colorBlendOp        = VK_BLEND_OP_REVERSE_SUBTRACT;
+        b.srcColorBlendFactor = VK_BLEND_FACTOR_ONE;
+        b.dstColorBlendFactor = VK_BLEND_FACTOR_ONE;
+        b.srcAlphaBlendFactor = VK_BLEND_FACTOR_ZERO;
+        b.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+        break;
+    case BlendMode::Multiply:
+        b.srcColorBlendFactor = VK_BLEND_FACTOR_DST_COLOR;
+        b.dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+        b.srcAlphaBlendFactor = VK_BLEND_FACTOR_ZERO;
+        b.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+        break;
+    case BlendMode::Mix:
+    default:
+        b.srcColorBlendFactor = VK_BLEND_FACTOR_ONE;
+        b.dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+        b.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+        b.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+        break;
+    }
+    return b;
+}
+
+VkSamplerAddressMode addressFor(TextureWrap wrap) {
+    switch (wrap) {
+    case TextureWrap::Repeat: return VK_SAMPLER_ADDRESS_MODE_REPEAT;
+    case TextureWrap::Mirror: return VK_SAMPLER_ADDRESS_MODE_MIRRORED_REPEAT;
+    default:                  return VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    }
+}
+
 bool hasExtension(const std::vector<VkExtensionProperties>& list, const char* name) {
     for (const VkExtensionProperties& e : list)
         if (std::strcmp(e.extensionName, name) == 0) return true;
@@ -535,9 +583,9 @@ bool VulkanDevice::createPipelineResources() {
     return true;
 }
 
-VkPipeline VulkanDevice::pipelineFor(VkFormat format) {
-    for (const auto& entry : m_pipelines)
-        if (entry.first == format) return entry.second;
+VkPipeline VulkanDevice::pipelineFor(VkFormat format, BlendMode blendMode) {
+    for (const PipelineEntry& entry : m_pipelines)
+        if (entry.format == format && entry.blend == blendMode) return entry.pipeline;
 
     VkPipelineShaderStageCreateInfo stages[2]{};
     stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
@@ -599,17 +647,7 @@ VkPipeline VulkanDevice::pipelineFor(VkFormat format) {
     multisample.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
     multisample.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
 
-    // GL'deki glBlendFuncSeparate ile birebir aynı.
-    VkPipelineColorBlendAttachmentState blend{};
-    blend.blendEnable = VK_TRUE;
-    blend.srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
-    blend.dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
-    blend.colorBlendOp = VK_BLEND_OP_ADD;
-    blend.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
-    blend.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
-    blend.alphaBlendOp = VK_BLEND_OP_ADD;
-    blend.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
-                           VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+    const VkPipelineColorBlendAttachmentState blend = blendStateFor(blendMode);
 
     VkPipelineColorBlendStateCreateInfo blendState{};
     blendState.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
@@ -650,8 +688,43 @@ VkPipeline VulkanDevice::pipelineFor(VkFormat format) {
               "vkCreateGraphicsPipelines"))
         return VK_NULL_HANDLE;
 
-    m_pipelines.emplace_back(format, pipeline);
+    m_pipelines.push_back({ format, blendMode, pipeline });
     return pipeline;
+}
+
+VkSampler VulkanDevice::samplerFor(const Texture& tex, SamplerCode code) {
+    const TextureFilter filter = resolveSamplerFilter(code, tex.filter);
+    const TextureWrap   wrap   = samplerWrapOf(code);
+    const size_t index = (static_cast<size_t>(filter) * 3 + static_cast<size_t>(wrap)) * 2 +
+                         (tex.mips ? 1 : 0);
+    if (index >= kSamplerSlots) return tex.sampler;
+    if (m_samplers[index]) return m_samplers[index];
+
+    VkSamplerCreateInfo sci{};
+    sci.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
+    sci.addressModeU = addressFor(wrap);
+    sci.addressModeV = addressFor(wrap);
+    sci.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    // Tek seviyeli dokuda mip seçimi etkisizdir; çok seviyelide zincir kullanılır.
+    sci.maxLod = tex.mips ? VK_LOD_CLAMP_NONE : 0.f;
+    sci.mipmapMode = tex.mips ? VK_SAMPLER_MIPMAP_MODE_LINEAR : VK_SAMPLER_MIPMAP_MODE_NEAREST;
+    switch (filter) {
+    case TextureFilter::Nearest:
+        sci.minFilter = sci.magFilter = VK_FILTER_NEAREST;
+        sci.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
+        sci.maxLod = 0.f;
+        break;
+    case TextureFilter::Linear:
+        sci.minFilter = sci.magFilter = VK_FILTER_LINEAR;
+        break;
+    case TextureFilter::LinearMipmap:
+        sci.minFilter = VK_FILTER_LINEAR;
+        sci.magFilter = VK_FILTER_NEAREST;
+        break;
+    }
+    if (!vkOk(vkCreateSampler(m_device, &sci, nullptr, &m_samplers[index]), "vkCreateSampler"))
+        return tex.sampler;
+    return m_samplers[index];
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -871,9 +944,11 @@ void VulkanDevice::shutdown() {
         for (Buffer& b : frame.instanceChunks) destroyBuffer(b);
     destroyBuffer(m_indexBuffer);
 
-    for (const auto& entry : m_pipelines)
-        vkDestroyPipeline(m_device, entry.second, nullptr);
+    for (const PipelineEntry& entry : m_pipelines)
+        vkDestroyPipeline(m_device, entry.pipeline, nullptr);
     m_pipelines.clear();
+    for (VkSampler& smp : m_samplers)
+        if (smp) { vkDestroySampler(m_device, smp, nullptr); smp = VK_NULL_HANDLE; }
 
     if (m_vertModule)     vkDestroyShaderModule(m_device, m_vertModule, nullptr);
     if (m_fragModule)     vkDestroyShaderModule(m_device, m_fragModule, nullptr);
@@ -1252,6 +1327,8 @@ TextureHandle VulkanDevice::createTexture(const TextureDesc& desc) {
     tex.width = w;
     tex.height = h;
     tex.format = VK_FORMAT_R8G8B8A8_UNORM;
+    tex.filter = desc.filter;
+    tex.mips   = mipLevels > 1;
 
     VkImageCreateInfo ici{};
     ici.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
@@ -1453,6 +1530,7 @@ RenderTargetHandle VulkanDevice::createRenderTarget(int width, int height) {
     tex.width = width;
     tex.height = height;
     tex.format = VK_FORMAT_R8G8B8A8_UNORM;
+    tex.filter = TextureFilter::Linear;
     tex.isRenderTarget = true;
 
     VkImageCreateInfo ici{};
@@ -1629,7 +1707,7 @@ void VulkanDevice::submitBatch(const BatchDrawDesc& desc) {
 
     const size_t quadCount = std::min(desc.quadCount, RHI::kMaxQuadsPerBatch);
 
-    VkPipeline pipeline = pipelineFor(targetFormat(m_currentTarget));
+    VkPipeline pipeline = pipelineFor(targetFormat(m_currentTarget), desc.blend);
     if (!pipeline) return;
 
     FrameResources& frame = m_frames[m_frame];
@@ -1645,7 +1723,9 @@ void VulkanDevice::submitBatch(const BatchDrawDesc& desc) {
     TextureSetKey key;
     for (size_t i = 0; i < RHI::kMaxBatchTextures; ++i) {
         const TextureHandle h = (i < desc.textureCount) ? desc.textures[i] : kInvalidTexture;
-        key.handles[i] = lookupTexture(h) ? h : fallback;
+        const bool valid = lookupTexture(h) != nullptr;
+        key.handles[i]  = valid ? h : fallback;
+        key.samplers[i] = (valid && desc.samplers) ? desc.samplers[i] : 0;
     }
 
     VkDescriptorSet set = VK_NULL_HANDLE;
@@ -1661,7 +1741,8 @@ void VulkanDevice::submitBatch(const BatchDrawDesc& desc) {
         VkDescriptorImageInfo images[RHI::kMaxBatchTextures]{};
         for (size_t i = 0; i < RHI::kMaxBatchTextures; ++i) {
             const Texture* tex = lookupTexture(key.handles[i]);   // anahtar geçerli
-            images[i].sampler = tex->sampler;
+            images[i].sampler = key.samplers[i] ? samplerFor(*tex, key.samplers[i])
+                                                : tex->sampler;
             images[i].imageView = tex->view;
             images[i].imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
         }

@@ -115,6 +115,8 @@ void ParticleSystem::renderLayer(entt::registry& reg, int layer) {
 
         unsigned int tex = em.textureID ? em.textureID
                                         : Renderer2D::getWhiteTextureID();
+        Renderer2D::setBlendMode(em.blend);
+        Renderer2D::setSampler(0);
         for (const auto& p : em.pool) {
             float t = 1.f - (p.life / p.maxLife);          // 0=doğum, 1=ölüm
             float s = em.sizeStart + (em.sizeEnd - em.sizeStart) * t;

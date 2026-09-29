@@ -31,5 +31,7 @@ void main() {
     else if (vTexIndex == 14) texColor = texture(u_Textures[14], vUV);
     else if (vTexIndex == 15) texColor = texture(u_Textures[15], vUV);
 
-    FragColor = texColor * vColor;
+    // Ön-çarpılmış çıktı: karışım modları (RHITypes.h, BlendMode) buna göre.
+    vec4 c = texColor * vColor;
+    FragColor = vec4(c.rgb * c.a, c.a);
 }

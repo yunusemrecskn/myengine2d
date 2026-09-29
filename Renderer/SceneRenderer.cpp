@@ -134,8 +134,12 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
             const TransformComponent& t = *ref.t;
             const SpriteComponent&    s = *ref.s;
 
+            // Malzeme: karışım modu değişirse batch bölünür; örnekleme kodu yuvaya gider.
+            Renderer2D::setBlendMode(s.blend);
+            Renderer2D::setSampler(s.samplerCode());
+
             glm::vec2 uvOff = s.uvOffset;
-            glm::vec2 uvSz = s.uvSize;
+            glm::vec2 uvSz = s.uvSize * s.tiling;
             if (s.flipX) { uvOff.x += uvSz.x; uvSz.x = -uvSz.x; }
             if (s.flipY) { uvOff.y += uvSz.y; uvSz.y = -uvSz.y; }
 
@@ -171,6 +175,8 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
 
         ParticleSystem::renderLayer(reg, L);
     }
+    Renderer2D::setBlendMode(BlendMode::Mix);
+    Renderer2D::setSampler(0);
 
     // Metin: "position" ortalanmışsa metnin merkezi, değilse sol üst köşesi.
     auto drawTextAt = [](const TextComponent& txt, glm::vec2 pos, float scaleMul = 1.f) {

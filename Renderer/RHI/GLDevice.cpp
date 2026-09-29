@@ -77,9 +77,51 @@ static const char* kFragmentSrc = R"(
         else if (vTexIndex == 13) texColor = texture(u_Textures[13], vUV);
         else if (vTexIndex == 14) texColor = texture(u_Textures[14], vUV);
         else if (vTexIndex == 15) texColor = texture(u_Textures[15], vUV);
-        FragColor = texColor * vColor;
+        // Ön-çarpılmış çıktı: karışım modları (RHITypes.h, BlendMode) buna göre.
+        vec4 c = texColor * vColor;
+        FragColor = vec4(c.rgb * c.a, c.a);
     }
 )";
+
+namespace {
+
+// BlendMode → GL karışım durumu (kaynak ön-çarpılmış). Metal ve Vulkan
+// backend'lerindeki tablolarla birebir aynıdır.
+struct GLBlend {
+    GLenum rgbOp, srcRGB, dstRGB;
+    GLenum alphaOp, srcA, dstA;
+};
+GLBlend glBlendFor(BlendMode mode) {
+    switch (mode) {
+    case BlendMode::Add:
+        return { GL_FUNC_ADD, GL_ONE, GL_ONE, GL_FUNC_ADD, GL_ONE, GL_ONE };
+    case BlendMode::Subtract:
+        return { GL_FUNC_REVERSE_SUBTRACT, GL_ONE, GL_ONE, GL_FUNC_ADD, GL_ZERO, GL_ONE };
+    case BlendMode::Multiply:
+        return { GL_FUNC_ADD, GL_DST_COLOR, GL_ONE_MINUS_SRC_ALPHA,
+                 GL_FUNC_ADD, GL_ZERO, GL_ONE };
+    case BlendMode::Mix:
+    default:
+        return { GL_FUNC_ADD, GL_ONE, GL_ONE_MINUS_SRC_ALPHA,
+                 GL_FUNC_ADD, GL_ONE, GL_ONE_MINUS_SRC_ALPHA };
+    }
+}
+
+void applyGLBlend(BlendMode mode) {
+    const GLBlend b = glBlendFor(mode);
+    glBlendEquationSeparate(b.rgbOp, b.alphaOp);
+    glBlendFuncSeparate(b.srcRGB, b.dstRGB, b.srcA, b.dstA);
+}
+
+GLint glWrapFor(TextureWrap wrap) {
+    switch (wrap) {
+    case TextureWrap::Repeat: return GL_REPEAT;
+    case TextureWrap::Mirror: return GL_MIRRORED_REPEAT;
+    default:                  return GL_CLAMP_TO_EDGE;
+    }
+}
+
+}  // namespace
 
 static unsigned int compileProgram(const char* vs, const char* fs) {
     auto compile = [](GLenum type, const char* src) -> unsigned int {
@@ -155,8 +197,7 @@ bool GLDevice::init(SDL_Window* window, bool vsync) {
     createBatchResources();
 
     glEnable(GL_BLEND);
-    glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA,
-                        GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+    applyGLBlend(BlendMode::Mix);
 
     LOG_INFO("RHI: OpenGL — " << m_deviceName);
     return true;
@@ -236,6 +277,8 @@ void GLDevice::pointInstanceAttributes(size_t byteOffset) {
 
 void GLDevice::invalidateStateCache() const {
     for (unsigned int& tex : m_boundTex) tex = kUnknownGL;
+    for (unsigned int& smp : m_boundSampler) smp = kUnknownGL;
+    m_blendValid   = false;
     m_programBound = false;
     m_vaoBound     = false;
     m_vpValid      = false;
@@ -247,6 +290,8 @@ void GLDevice::destroyBatchResources() {
     if (m_ibo) { glDeleteBuffers(1, &m_ibo); m_ibo = 0; }
     if (m_fallbackTexture) { glDeleteTextures(1, &m_fallbackTexture); m_fallbackTexture = 0; }
     if (m_shader) { glDeleteProgram(m_shader); m_shader = 0; }
+    for (unsigned int& smp : m_samplers)
+        if (smp) { glDeleteSamplers(1, &smp); smp = 0; }
     m_vpLocation = -1;
     m_ringCapacity = 0;
     m_ringOffset   = 0;
@@ -407,6 +452,7 @@ TextureHandle GLDevice::createTexture(const TextureDesc& desc) {
     glPixelStorei(GL_UNPACK_ALIGNMENT, prevAlignment);
     glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(prevTexture));
     invalidateStateCache();
+    m_textureInfo[id] = { desc.filter, wantMips };
     return id;
 }
 
@@ -414,6 +460,7 @@ void GLDevice::destroyTexture(TextureHandle texture) {
     if (texture != kInvalidTexture && texture != m_fallbackTexture) {
         // Silinen doku bağlı olduğu unit'lerden düşer (0 olur) → önbellek bayat.
         glDeleteTextures(1, &texture);
+        m_textureInfo.erase(texture);
         invalidateStateCache();
     }
 }
@@ -478,6 +525,8 @@ RenderTargetHandle GLDevice::createRenderTarget(int width, int height) {
         return kDefaultRenderTarget;
     }
 
+    m_textureInfo[t.colorTex] = { TextureFilter::Linear, false };
+
     // Boş bir yuva varsa yeniden kullan; yoksa listeyi büyüt.
     for (size_t i = 0; i < m_targets.size(); ++i) {
         if (m_targets[i].fbo == 0) {
@@ -495,7 +544,7 @@ void GLDevice::destroyRenderTarget(RenderTargetHandle target) {
     if (index >= m_targets.size()) return;
     RenderTarget& t = m_targets[index];
     invalidateStateCache();
-    if (t.colorTex) glDeleteTextures(1, &t.colorTex);
+    if (t.colorTex) { glDeleteTextures(1, &t.colorTex); m_textureInfo.erase(t.colorTex); }
     if (t.depthRbo) glDeleteRenderbuffers(1, &t.depthRbo);
     if (t.fbo)      glDeleteFramebuffers(1, &t.fbo);
     t = RenderTarget{};
@@ -592,9 +641,15 @@ void GLDevice::submitBatch(const BatchDrawDesc& desc) {
     // Yalnız değişen unit'ler yeniden bağlanır.
     bool unitChanged = false;
     for (size_t i = 0; i < RHI::kMaxBatchTextures; ++i) {
-        const TextureHandle tex = (i < desc.textureCount && desc.textures[i] != kInvalidTexture)
-                                      ? desc.textures[i]
-                                      : m_fallbackTexture;
+        const bool used = i < desc.textureCount && desc.textures[i] != kInvalidTexture;
+        const TextureHandle tex = used ? desc.textures[i] : m_fallbackTexture;
+        // Örnekleme kodu 0 → dokunun kendi parametreleri (sampler nesnesi yok).
+        const SamplerCode code = (used && desc.samplers) ? desc.samplers[i] : 0;
+        const unsigned int smp = code ? samplerFor(tex, code) : 0u;
+        if (m_boundSampler[i] != smp) {
+            glBindSampler(static_cast<GLuint>(i), smp);
+            m_boundSampler[i] = smp;
+        }
         if (m_boundTex[i] == tex) continue;
         glActiveTexture(GL_TEXTURE0 + static_cast<GLenum>(i));
         glBindTexture(GL_TEXTURE_2D, tex);
@@ -602,6 +657,12 @@ void GLDevice::submitBatch(const BatchDrawDesc& desc) {
         unitChanged = true;
     }
     if (unitChanged) glActiveTexture(GL_TEXTURE0);
+
+    if (!m_blendValid || m_blend != desc.blend) {
+        applyGLBlend(desc.blend);
+        m_blend      = desc.blend;
+        m_blendValid = true;
+    }
 
     if (!m_programBound) {
         glUseProgram(m_shader);
@@ -616,6 +677,42 @@ void GLDevice::submitBatch(const BatchDrawDesc& desc) {
 
     glDrawElementsInstanced(GL_TRIANGLES, 6, GL_UNSIGNED_INT, nullptr,
                             static_cast<GLsizei>(quadCount));
+}
+
+// Örnekleme kodu için GL sampler nesnesi (tembel oluşturulur, önbellekli).
+// Sampler nesnesi bağlı olduğu unit'te dokunun kendi parametrelerini ezer.
+unsigned int GLDevice::samplerFor(TextureHandle texture, SamplerCode code) {
+    TextureFilter own = TextureFilter::LinearMipmap;
+    bool mips = false;
+    const auto it = m_textureInfo.find(texture);
+    if (it != m_textureInfo.end()) { own = it->second.filter; mips = it->second.mips; }
+    const TextureFilter filter = resolveSamplerFilter(code, own);
+    const TextureWrap   wrap   = samplerWrapOf(code);
+    const size_t index = (static_cast<size_t>(filter) * 3 + static_cast<size_t>(wrap)) * 2 +
+                         (mips ? 1 : 0);
+    if (index >= kSamplerSlots) return 0;
+    unsigned int& smp = m_samplers[index];
+    if (smp) return smp;
+
+    glGenSamplers(1, &smp);
+    GLint minFilter = GL_NEAREST, magFilter = GL_NEAREST;
+    switch (filter) {
+    case TextureFilter::Nearest:
+        break;
+    case TextureFilter::Linear:
+        minFilter = mips ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR;
+        magFilter = GL_LINEAR;
+        break;
+    case TextureFilter::LinearMipmap:
+        minFilter = mips ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR;
+        magFilter = GL_NEAREST;
+        break;
+    }
+    glSamplerParameteri(smp, GL_TEXTURE_MIN_FILTER, minFilter);
+    glSamplerParameteri(smp, GL_TEXTURE_MAG_FILTER, magFilter);
+    glSamplerParameteri(smp, GL_TEXTURE_WRAP_S, glWrapFor(wrap));
+    glSamplerParameteri(smp, GL_TEXTURE_WRAP_T, glWrapFor(wrap));
+    return smp;
 }
 
 // ═══════════════════════════════════════════════════════════════════════════

@@ -6,6 +6,7 @@
 #include <vector>
 #include <algorithm>
 #include <cstdint>
+#include "Renderer/RHI/RHITypes.h"   // BlendMode, SamplerFilter, TextureWrap
 
 // ─── EnTT kütüphanesi (header-only) ───────────────────────────────────────
 // vendor/entt/include/entt/entt.hpp dosyasının mevcut olduğunu varsayar
@@ -104,6 +105,16 @@ struct SpriteComponent {
     int          layer = 0;  // çizim sırası
     bool         flipX = false;
     bool         flipY = false;
+
+    // ── Malzeme (Godot'taki CanvasItem blend / texture_filter / texture_repeat) ──
+    BlendMode     blend  = BlendMode::Mix;         // toplama: ışık/ateş, çarpma: gölge
+    SamplerFilter filter = SamplerFilter::Default; // keskin (pixel-art) / yumuşak
+    TextureWrap   wrap   = TextureWrap::Clamp;     // tekrarla: döşeme, kayan arka plan
+    // Doku bölgesi sprite üzerinde kaç kez tekrarlanır (uvSize ile çarpılır).
+    // 1'den büyük değerler ancak wrap = Repeat/Mirror iken döşeme olarak görünür.
+    glm::vec2     tiling = { 1.f, 1.f };
+
+    SamplerCode samplerCode() const { return makeSamplerCode(filter, wrap); }
 };
 
 // ─── Text: Dünya içi yazı bileşeni ────────────────────────────────────────
@@ -328,6 +339,9 @@ struct TilemapComponent {
     int       layer = 0;               // çizim katmanı (sprite'larla aynı uzay)
     glm::vec4 tint  = { 1.f, 1.f, 1.f, 1.f };
     bool      generateColliders = true;
+    // Karo dokusunun filtresi. Pixel-art tileset'lerde "keskin" karo
+    // kenarlarında komşu karodan renk sızmasını da önler.
+    SamplerFilter filter = SamplerFilter::Default;
 
     void ensureSize() {
         if ((int)tiles.size() != width * height)
@@ -381,6 +395,7 @@ struct ParticleEmitterComponent {
     std::string  texturePath;          // boş = dokusuz (beyaz quad)
     unsigned int textureID = 0;
     int layer = 8;
+    BlendMode blend = BlendMode::Mix;  // ateş/kıvılcım için Add parlak görünür
 
     // Editör / FX
     bool preview     = true;           // EDIT modunda canlı önizleme

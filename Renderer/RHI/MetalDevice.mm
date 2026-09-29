@@ -87,7 +87,9 @@ fragment float4 fs_batch(VSOut in [[stage_in]],
                          array<sampler, 16>          samplers [[sampler(0)]]) {
     const uint slot = uint(clamp(in.texIndex, 0.0, 15.0));
     const float4 texColor = textures[slot].sample(samplers[slot], in.uv);
-    return texColor * in.color;
+    // Ön-çarpılmış çıktı: karışım modları (RHITypes.h, BlendMode) buna göre.
+    const float4 c = texColor * in.color;
+    return float4(c.rgb * c.a, c.a);
 }
 )MSL";
 
@@ -107,6 +109,50 @@ struct MetalUniforms {
     float     flipY;
     float     _pad[3];
 };
+
+// BlendMode → Metal karışım durumu (kaynak ön-çarpılmış). GL ve Vulkan
+// backend'lerindeki tablolarla birebir aynıdır.
+void applyBlend(MTLRenderPipelineColorAttachmentDescriptor* att, BlendMode mode) {
+    att.blendingEnabled     = YES;
+    att.rgbBlendOperation   = MTLBlendOperationAdd;
+    att.alphaBlendOperation = MTLBlendOperationAdd;
+    switch (mode) {
+    case BlendMode::Add:
+        att.sourceRGBBlendFactor        = MTLBlendFactorOne;
+        att.destinationRGBBlendFactor   = MTLBlendFactorOne;
+        att.sourceAlphaBlendFactor      = MTLBlendFactorOne;
+        att.destinationAlphaBlendFactor = MTLBlendFactorOne;
+        break;
+    case BlendMode::Subtract:
+        att.rgbBlendOperation           = MTLBlendOperationReverseSubtract;
+        att.sourceRGBBlendFactor        = MTLBlendFactorOne;
+        att.destinationRGBBlendFactor   = MTLBlendFactorOne;
+        att.sourceAlphaBlendFactor      = MTLBlendFactorZero;
+        att.destinationAlphaBlendFactor = MTLBlendFactorOne;
+        break;
+    case BlendMode::Multiply:
+        att.sourceRGBBlendFactor        = MTLBlendFactorDestinationColor;
+        att.destinationRGBBlendFactor   = MTLBlendFactorOneMinusSourceAlpha;
+        att.sourceAlphaBlendFactor      = MTLBlendFactorZero;
+        att.destinationAlphaBlendFactor = MTLBlendFactorOne;
+        break;
+    case BlendMode::Mix:
+    default:
+        att.sourceRGBBlendFactor        = MTLBlendFactorOne;
+        att.destinationRGBBlendFactor   = MTLBlendFactorOneMinusSourceAlpha;
+        att.sourceAlphaBlendFactor      = MTLBlendFactorOne;
+        att.destinationAlphaBlendFactor = MTLBlendFactorOneMinusSourceAlpha;
+        break;
+    }
+}
+
+MTLSamplerAddressMode addressFor(TextureWrap wrap) {
+    switch (wrap) {
+    case TextureWrap::Repeat: return MTLSamplerAddressModeRepeat;
+    case TextureWrap::Mirror: return MTLSamplerAddressModeMirrorRepeat;
+    default:                  return MTLSamplerAddressModeClampToEdge;
+    }
+}
 
 }  // namespace
 
@@ -155,6 +201,8 @@ private:
     struct TextureEntry {
         id<MTLTexture>      texture = nil;
         id<MTLSamplerState> sampler = nil;
+        TextureFilter       filter  = TextureFilter::LinearMipmap;   // oluşturulurkenki
+        bool                mips    = false;
         bool                inUse   = false;
     };
     struct TargetEntry {
@@ -173,13 +221,16 @@ private:
 
     id<MTLTexture>            targetTexture(RenderTargetHandle target) const;
     MTLPixelFormat            targetPixelFormat(RenderTargetHandle target) const;
-    id<MTLRenderPipelineState> pipelineFor(MTLPixelFormat format);
+    id<MTLRenderPipelineState> pipelineFor(MTLPixelFormat format, BlendMode blend);
+    // Örnekleme kodu (≠ 0) için sampler durumu (önbellekli).
+    id<MTLSamplerState>        samplerFor(const TextureEntry& entry, SamplerCode code);
     MTLRenderPassDescriptor*  passDescriptorFor(RenderTargetHandle target,
                                                 bool useClear) const;
     // Bu karenin arenasından `bytes` kadar yer ayırır; buffer ve ofseti döner.
     void*                     allocInstances(size_t bytes, __strong id<MTLBuffer>& outBuffer,
                                              NSUInteger& outOffset);
-    TextureHandle             storeTexture(id<MTLTexture> tex, id<MTLSamplerState> smp);
+    TextureHandle             storeTexture(id<MTLTexture> tex, id<MTLSamplerState> smp,
+                                           TextureFilter filter, bool mips);
 
     SDL_Window*            m_window     = nullptr;
     SDL_MetalView          m_view       = nullptr;
@@ -228,7 +279,15 @@ private:
 
     std::vector<TextureEntry> m_textures;
     std::vector<TargetEntry>  m_targets;
-    std::vector<std::pair<MTLPixelFormat, id<MTLRenderPipelineState>>> m_pipelines;
+    struct PipelineEntry {
+        MTLPixelFormat             format;
+        BlendMode                  blend;
+        id<MTLRenderPipelineState> pso;
+    };
+    std::vector<PipelineEntry> m_pipelines;
+    // Sampler durumları: (filtre 3 × kenar 3 × mipmap 2); nil = henüz yok.
+    static constexpr size_t kSamplerSlots = 18;
+    id<MTLSamplerState> m_samplers[kSamplerSlots] = {};
 
     int  m_drawableWidth  = 0;
     int  m_drawableHeight = 0;
@@ -322,6 +381,7 @@ void MetalDevice::shutdown() {
         m_textures.clear();
         m_targets.clear();
         m_pipelines.clear();
+        for (NSUInteger i = 0; i < kSamplerSlots; ++i) m_samplers[i] = nil;
         for (FrameArena& arena : m_arenas) arena = FrameArena{};
         resetBindingCache();
 
@@ -498,10 +558,13 @@ void MetalDevice::setViewport(int x, int y, int width, int height) {
 // ══════════════════════════════════════════════════════════════════════════════
 //  Doku
 // ══════════════════════════════════════════════════════════════════════════════
-TextureHandle MetalDevice::storeTexture(id<MTLTexture> tex, id<MTLSamplerState> smp) {
+TextureHandle MetalDevice::storeTexture(id<MTLTexture> tex, id<MTLSamplerState> smp,
+                                        TextureFilter filter, bool mips) {
     TextureEntry entry;
     entry.texture = tex;
     entry.sampler = smp;
+    entry.filter  = filter;
+    entry.mips    = mips;
     entry.inUse   = true;
     for (size_t i = 0; i < m_textures.size(); ++i) {
         if (!m_textures[i].inUse) {
@@ -605,7 +668,7 @@ TextureHandle MetalDevice::createTexture(const TextureDesc& desc) {
         }
         id<MTLSamplerState> smp = [m_device newSamplerStateWithDescriptor:sd];
 
-        return storeTexture(tex, smp);
+        return storeTexture(tex, smp, desc.filter, wantMips);
     }
 }
 
@@ -669,7 +732,7 @@ RenderTargetHandle MetalDevice::createRenderTarget(int width, int height) {
         id<MTLSamplerState> smp = [m_device newSamplerStateWithDescriptor:sd];
 
         TargetEntry entry;
-        entry.color  = storeTexture(tex, smp);
+        entry.color  = storeTexture(tex, smp, TextureFilter::Linear, false);
         entry.width  = width;
         entry.height = height;
         entry.inUse  = true;
@@ -779,9 +842,9 @@ bool MetalDevice::fetchCapture(std::vector<unsigned char>& outRGBA,
 // ══════════════════════════════════════════════════════════════════════════════
 //  Çizim
 // ══════════════════════════════════════════════════════════════════════════════
-id<MTLRenderPipelineState> MetalDevice::pipelineFor(MTLPixelFormat format) {
-    for (const auto& entry : m_pipelines)
-        if (entry.first == format) return entry.second;
+id<MTLRenderPipelineState> MetalDevice::pipelineFor(MTLPixelFormat format, BlendMode blend) {
+    for (const PipelineEntry& entry : m_pipelines)
+        if (entry.format == format && entry.blend == blend) return entry.pso;
 
     @autoreleasepool {
         MTLRenderPipelineDescriptor* pd = [MTLRenderPipelineDescriptor new];
@@ -810,14 +873,7 @@ id<MTLRenderPipelineState> MetalDevice::pipelineFor(MTLPixelFormat format) {
         vd.layouts[0].stepRate     = 1;
         pd.vertexDescriptor = vd;
         pd.colorAttachments[0].pixelFormat = format;
-        // GL yolundaki glBlendFuncSeparate ile birebir aynı premultiply-safe blend.
-        pd.colorAttachments[0].blendingEnabled = YES;
-        pd.colorAttachments[0].rgbBlendOperation   = MTLBlendOperationAdd;
-        pd.colorAttachments[0].alphaBlendOperation = MTLBlendOperationAdd;
-        pd.colorAttachments[0].sourceRGBBlendFactor        = MTLBlendFactorSourceAlpha;
-        pd.colorAttachments[0].destinationRGBBlendFactor   = MTLBlendFactorOneMinusSourceAlpha;
-        pd.colorAttachments[0].sourceAlphaBlendFactor      = MTLBlendFactorOne;
-        pd.colorAttachments[0].destinationAlphaBlendFactor = MTLBlendFactorOneMinusSourceAlpha;
+        applyBlend(pd.colorAttachments[0], blend);
 
         NSError* error = nil;
         id<MTLRenderPipelineState> pso =
@@ -827,8 +883,41 @@ id<MTLRenderPipelineState> MetalDevice::pipelineFor(MTLPixelFormat format) {
                       << (error ? error.localizedDescription.UTF8String : "?"));
             return nil;
         }
-        m_pipelines.emplace_back(format, pso);
+        m_pipelines.push_back({ format, blend, pso });
         return pso;
+    }
+}
+
+id<MTLSamplerState> MetalDevice::samplerFor(const TextureEntry& entry, SamplerCode code) {
+    const TextureFilter filter = resolveSamplerFilter(code, entry.filter);
+    const TextureWrap   wrap   = samplerWrapOf(code);
+    const size_t index = (static_cast<size_t>(filter) * 3 + static_cast<size_t>(wrap)) * 2 +
+                         (entry.mips ? 1 : 0);
+    if (index >= kSamplerSlots) return entry.sampler;
+    if (m_samplers[index]) return m_samplers[index];
+
+    @autoreleasepool {
+        MTLSamplerDescriptor* sd = [MTLSamplerDescriptor new];
+        sd.sAddressMode = addressFor(wrap);
+        sd.tAddressMode = addressFor(wrap);
+        sd.mipFilter = entry.mips ? MTLSamplerMipFilterLinear : MTLSamplerMipFilterNotMipmapped;
+        switch (filter) {
+        case TextureFilter::Nearest:
+            sd.minFilter = MTLSamplerMinMagFilterNearest;
+            sd.magFilter = MTLSamplerMinMagFilterNearest;
+            sd.mipFilter = MTLSamplerMipFilterNotMipmapped;
+            break;
+        case TextureFilter::Linear:
+            sd.minFilter = MTLSamplerMinMagFilterLinear;
+            sd.magFilter = MTLSamplerMinMagFilterLinear;
+            break;
+        case TextureFilter::LinearMipmap:
+            sd.minFilter = MTLSamplerMinMagFilterLinear;
+            sd.magFilter = MTLSamplerMinMagFilterNearest;
+            break;
+        }
+        m_samplers[index] = [m_device newSamplerStateWithDescriptor:sd];
+        return m_samplers[index];
     }
 }
 
@@ -865,7 +954,7 @@ void MetalDevice::submitBatch(const BatchDrawDesc& desc) {
     const size_t quadCount = desc.quadCount < RHI::kMaxQuadsPerBatch
                                  ? desc.quadCount : RHI::kMaxQuadsPerBatch;
 
-    id<MTLRenderPipelineState> pso = pipelineFor(targetPixelFormat(m_currentTarget));
+    id<MTLRenderPipelineState> pso = pipelineFor(targetPixelFormat(m_currentTarget), desc.blend);
     if (!pso) return;
 
     const size_t bytes = quadCount * sizeof(QuadInstance);
@@ -913,8 +1002,10 @@ void MetalDevice::submitBatch(const BatchDrawDesc& desc) {
         if (i < desc.textureCount && desc.textures[i] != kInvalidTexture) {
             const size_t index = desc.textures[i] - 1;
             if (index < m_textures.size() && m_textures[index].inUse) {
-                textures[i] = m_textures[index].texture;
-                samplers[i] = m_textures[index].sampler;
+                const TextureEntry& entry = m_textures[index];
+                const SamplerCode code = desc.samplers ? desc.samplers[i] : 0;
+                textures[i] = entry.texture;
+                samplers[i] = code ? samplerFor(entry, code) : entry.sampler;
             }
         }
     }

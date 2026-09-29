@@ -37,6 +37,16 @@ public:
     static void endScene();     // Batch'i flush eder (tek draw call)
     static void clear(float r = 0.1f, float g = 0.1f, float b = 0.15f, float a = 1.f);
 
+    // ── Çizim durumu (beginScene'de varsayılana döner) ──────────────────
+    // Karışım modu değişince bekleyen batch gönderilir (farklı pipeline).
+    // Aynı moddaki ardışık çizimler tek batch'te kalır.
+    static void      setBlendMode(BlendMode mode);
+    static BlendMode getBlendMode() { return s_blend; }
+    // Sonraki dokulu çizimlerin örnekleme kodu (filtre + kenar davranışı).
+    // Batch bölmez: doku yuvası (doku, kod) çiftine göre ayrılır.
+    static void        setSampler(SamplerCode code) { s_sampler = code; }
+    static SamplerCode getSampler() { return s_sampler; }
+
     // ── Çizim komutları (batch'e ekler) ─────────────────────────────────
     static void drawQuad(const glm::vec3& position,
         const glm::vec2& size,
@@ -126,6 +136,8 @@ public:
         // (endScene / ekran metni gibi açık flush'lar sayılmaz.)
         unsigned int flushQuadFull    = 0;
         unsigned int flushTextureFull = 0;
+        // Karışım modu değişimi yüzünden gönderilen batch'ler.
+        unsigned int flushStateChange = 0;
         // SceneRenderer::render'da geçen CPU süresi (culling + vertex üretimi
         // + GPU'ya gönderim). Bir karede birden çok sahne çizimi toplanır.
         float        sceneCpuMs = 0.f;
@@ -162,11 +174,16 @@ private:
     static size_t      s_quadCount;
 
     static std::array<TextureHandle, MAX_TEXTURES> s_textureSlots; // 0'ıncı = white
+    static std::array<SamplerCode, MAX_TEXTURES>   s_slotSamplers; // yuvanın örnekleme kodu
     static size_t      s_textureSlotCount;
     // Son istenen doku ve yuvası — art arda aynı doku (tilemap, parçacık,
     // yazı) en yaygın durumdur; doğrusal yuva taramasını atlar.
     static TextureHandle s_lastSlotTexture;
+    static SamplerCode   s_lastSlotSampler;
     static int           s_lastSlot;
+
+    static BlendMode   s_blend;
+    static SamplerCode s_sampler;
 
     static glm::mat4 s_viewProjection;
     static glm::vec4 s_viewBounds; // minX, minY, maxX, maxY

@@ -1,5 +1,6 @@
 #pragma once
 #include "Renderer/RHI/GraphicsDevice.h"
+#include <unordered_map>
 #include <vector>
 
 typedef void* SDL_GLContext;
@@ -74,6 +75,8 @@ private:
     // Önbelleklenen GL durumunu "bilinmiyor" yapar; sonraki batch her şeyi
     // yeniden bağlar. const: getTextureSize gibi const yollardan da çağrılır.
     void invalidateStateCache() const;
+    // Örnekleme kodu (≠ 0) için sampler nesnesi.
+    unsigned int samplerFor(TextureHandle texture, SamplerCode code);
 
     SDL_Window*   m_window    = nullptr;
     SDL_GLContext m_glContext = nullptr;
@@ -101,6 +104,19 @@ private:
     mutable bool         m_vaoBound     = false;
     mutable bool         m_vpValid      = false;
     glm::mat4            m_lastVP{1.f};
+    mutable unsigned int m_boundSampler[RHI::kMaxBatchTextures] = {};
+    mutable bool         m_blendValid   = false;
+    BlendMode            m_blend        = BlendMode::Mix;
+
+    // Dokunun oluşturulurkenki filtresi ve mipmap'i (örnekleme kodu çözümü için).
+    struct TextureInfo {
+        TextureFilter filter = TextureFilter::LinearMipmap;
+        bool          mips   = false;
+    };
+    std::unordered_map<unsigned int, TextureInfo> m_textureInfo;
+    // Sampler nesneleri: (filtre 3 × kenar 3 × mipmap 2); 0 = henüz yok.
+    static constexpr size_t kSamplerSlots = 18;
+    unsigned int m_samplers[kSamplerSlots] = {};
 
     // handle = index + 1  (0 = varsayılan framebuffer)
     std::vector<RenderTarget> m_targets;

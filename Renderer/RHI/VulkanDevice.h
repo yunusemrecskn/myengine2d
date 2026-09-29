@@ -65,6 +65,8 @@ private:
         VkSampler      sampler = VK_NULL_HANDLE;
         VkImageLayout  layout = VK_IMAGE_LAYOUT_UNDEFINED;
         VkFormat       format = VK_FORMAT_R8G8B8A8_UNORM;
+        TextureFilter  filter = TextureFilter::LinearMipmap;   // oluşturulurkenki
+        bool           mips   = false;
         int            width = 0, height = 0;
         bool           isRenderTarget = false;
         bool           inUse = false;
@@ -82,16 +84,21 @@ private:
         VkDeviceSize   size   = 0;
     };
 
-    // Bir batch'in 16 doku yuvası (fallback uygulanmış hâli) — descriptor set
-    // önbelleğinin anahtarı. Aynı doku kümesi kare içinde tek set paylaşır.
+    // Bir batch'in 16 doku yuvası (fallback uygulanmış hâli) ve örnekleme
+    // kodları — descriptor set önbelleğinin anahtarı. Aynı küme kare içinde
+    // tek set paylaşır.
     struct TextureSetKey {
         std::array<TextureHandle, RHI::kMaxBatchTextures> handles{};
-        bool operator==(const TextureSetKey& o) const { return handles == o.handles; }
+        std::array<SamplerCode, RHI::kMaxBatchTextures>   samplers{};
+        bool operator==(const TextureSetKey& o) const {
+            return handles == o.handles && samplers == o.samplers;
+        }
     };
     struct TextureSetKeyHash {
         size_t operator()(const TextureSetKey& key) const noexcept {
             std::uint64_t h = 1469598103934665603ull;          // FNV-1a
             for (TextureHandle t : key.handles) { h ^= t; h *= 1099511628211ull; }
+            for (SamplerCode c : key.samplers)  { h ^= c; h *= 1099511628211ull; }
             return static_cast<size_t>(h);
         }
     };
@@ -133,7 +140,9 @@ private:
     void     transitionImage(VkCommandBuffer cmd, VkImage image,
                              VkImageLayout from, VkImageLayout to,
                              uint32_t mipLevels = 1) const;
-    VkPipeline pipelineFor(VkFormat format);
+    VkPipeline pipelineFor(VkFormat format, BlendMode blend);
+    // Örnekleme kodu (≠ 0) için sampler (önbellekli).
+    VkSampler  samplerFor(const Texture& tex, SamplerCode code);
     VkDescriptorPool createBatchDescriptorPool() const;
     VkDescriptorSet  allocateBatchSet(FrameResources& frame);
     bool             allocateInstances(FrameResources& frame, VkDeviceSize bytes,
@@ -186,7 +195,15 @@ private:
     VkPipelineLayout      m_pipelineLayout = VK_NULL_HANDLE;
     VkShaderModule        m_vertModule     = VK_NULL_HANDLE;
     VkShaderModule        m_fragModule     = VK_NULL_HANDLE;
-    std::vector<std::pair<VkFormat, VkPipeline>> m_pipelines;
+    struct PipelineEntry {
+        VkFormat   format;
+        BlendMode  blend;
+        VkPipeline pipeline;
+    };
+    std::vector<PipelineEntry> m_pipelines;
+    // Sampler'lar: (filtre 3 × kenar 3 × mipmap 2); VK_NULL_HANDLE = henüz yok.
+    static constexpr size_t kSamplerSlots = 18;
+    VkSampler m_samplers[kSamplerSlots] = {};
     Buffer                m_indexBuffer{};
 
     // Kare durumu

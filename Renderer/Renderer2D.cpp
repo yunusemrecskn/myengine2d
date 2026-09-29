@@ -21,9 +21,13 @@ QuadInstance* Renderer2D::s_instancePtr = nullptr;
 size_t Renderer2D::s_quadCount = 0;
 
 std::array<TextureHandle, Renderer2D::MAX_TEXTURES> Renderer2D::s_textureSlots{};
+std::array<SamplerCode, Renderer2D::MAX_TEXTURES>   Renderer2D::s_slotSamplers{};
 size_t Renderer2D::s_textureSlotCount = 0;
 TextureHandle Renderer2D::s_lastSlotTexture = kInvalidTexture;
+SamplerCode   Renderer2D::s_lastSlotSampler = 0;
 int           Renderer2D::s_lastSlot = 0;
+BlendMode     Renderer2D::s_blend   = BlendMode::Mix;
+SamplerCode   Renderer2D::s_sampler = 0;
 
 glm::mat4         Renderer2D::s_viewProjection = glm::mat4(1.f);
 glm::vec4         Renderer2D::s_viewBounds{};
@@ -75,8 +79,11 @@ void Renderer2D::shutdown() {
     s_instanceBuffer = nullptr;
     s_instancePtr    = nullptr;
     s_textureSlots.fill(kInvalidTexture);
+    s_slotSamplers.fill(0);
     s_textureSlotCount = 0;
     s_quadCount        = 0;
+    s_blend            = BlendMode::Mix;
+    s_sampler          = 0;
     s_hasViewBounds    = false;
     s_viewProjection   = glm::mat4(1.f);
     s_stats            = {};
@@ -97,7 +104,9 @@ void Renderer2D::startBatch() {
     // Kullanılmayan sampler unit'leri de her zaman geçerli bir fallback'e
     // bakar. Bu, Apple OpenGL'deki "texture unloadable" uyarısını önler.
     s_textureSlots.fill(s_whiteTexture);
+    s_slotSamplers.fill(0);
     s_lastSlotTexture = kInvalidTexture;
+    s_lastSlotSampler = 0;
     s_lastSlot = 0;
 }
 
@@ -111,6 +120,8 @@ void Renderer2D::flushBatch() {
         draw.quadCount      = s_quadCount;
         draw.textures       = s_textureSlots.data();
         draw.textureCount   = s_textureSlotCount;
+        draw.samplers       = s_slotSamplers.data();
+        draw.blend          = s_blend;
         draw.viewProjection = s_viewProjection;
         dev->submitBatch(draw);
         s_stats.drawCalls++;
@@ -150,7 +161,18 @@ void Renderer2D::beginScene(const glm::mat4& vp) {
         s_viewBounds = {mn.x, mn.y, mx.x, mx.y};
         s_hasViewBounds = true;
     }
+    s_blend   = BlendMode::Mix;
+    s_sampler = 0;
     startBatch();
+}
+
+void Renderer2D::setBlendMode(BlendMode mode) {
+    if (mode == s_blend) return;
+    if (s_quadCount > 0) {
+        s_stats.flushStateChange++;
+        flushBatch();
+    }
+    s_blend = mode;
 }
 
 void Renderer2D::endScene() {
@@ -160,13 +182,16 @@ void Renderer2D::endScene() {
 // ─── Texture slot bulucu / ayırıcı ─────────────────────────────────────────
 // İstenen texture zaten batch'te var mı? Varsa slot'unu döndür.
 // Yoksa ve yer varsa yeni slot aç. Yer yoksa -1 döner (flush gerekir).
+// Yuva (doku, örnekleme kodu) çiftidir: aynı doku iki farklı filtreyle aynı
+// batch'te iki yuva kaplar. Beyaz doku düz renktir; kodu önemsizdir.
 int Renderer2D::getTextureSlot(unsigned int textureID) {
-    if (textureID == 0) return 0; // beyaz texture
-    if (textureID == s_lastSlotTexture) return s_lastSlot;
+    if (textureID == 0 || textureID == s_whiteTexture) return 0; // beyaz texture
+    if (textureID == s_lastSlotTexture && s_sampler == s_lastSlotSampler) return s_lastSlot;
 
-    for (size_t i = 0; i < s_textureSlotCount; i++) {
-        if (s_textureSlots[i] == textureID) {
+    for (size_t i = 1; i < s_textureSlotCount; i++) {
+        if (s_textureSlots[i] == textureID && s_slotSamplers[i] == s_sampler) {
             s_lastSlotTexture = textureID;
+            s_lastSlotSampler = s_sampler;
             s_lastSlot = (int)i;
             return s_lastSlot;
         }
@@ -176,8 +201,10 @@ int Renderer2D::getTextureSlot(unsigned int textureID) {
 
     int slot = (int)s_textureSlotCount;
     s_textureSlots[slot] = textureID;
+    s_slotSamplers[slot] = s_sampler;
     s_textureSlotCount++;
     s_lastSlotTexture = textureID;
+    s_lastSlotSampler = s_sampler;
     s_lastSlot = slot;
     return slot;
 }
@@ -351,7 +378,11 @@ void Renderer2D::drawTextScreen(const Font& font, const std::string& text,
     flushBatch();
 
     const glm::mat4 savedVP = s_viewProjection;
+    const BlendMode savedBlend = s_blend;
+    const SamplerCode savedSampler = s_sampler;
     s_viewProjection = glm::ortho(0.f, screenW, 0.f, screenH, -1.f, 1.f);
+    s_blend = BlendMode::Mix;
+    s_sampler = 0;
     startBatch();
 
     glm::vec2 flipped = { screenPos.x, screenH - screenPos.y };
@@ -359,6 +390,8 @@ void Renderer2D::drawTextScreen(const Font& font, const std::string& text,
 
     flushBatch();
     s_viewProjection = savedVP;
+    s_blend = savedBlend;
+    s_sampler = savedSampler;
     startBatch();  // ana batch'i yeniden başlat (çağıran endScene'e kadar yazmaya devam edebilir)
 }
 
