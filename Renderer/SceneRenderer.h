@@ -30,6 +30,9 @@ public:
         // Açıksa ve sahnede efekt varsa sahne arka plan rengiyle temizlenmiş
         // HDR bir ara hedefe çizilir; sonuç bağlı hedefin TAMAMINI örter.
         bool postProcess = true;
+        // Parallax kaydırması uygulansın mı (editörün düzenleme görünümünde
+        // kapalı: nesneler yazıldıkları yerde görünür).
+        bool applyParallax = true;
     };
 
     // Çizim yapıldıysa true (kamera bulunamadıysa false). Ekrana sabit

@@ -5,6 +5,8 @@
 #include "Renderer/PostProcess.h"
 #include "Renderer/Lighting2D.h"
 #include "Renderer/Geometry2D.h"
+#include "Renderer/Parallax.h"
+#include "Renderer/QuadMath.h"
 #include "Renderer/RHI/GraphicsDevice.h"
 #include "Renderer/TilemapRenderer.h"
 #include "Scene/Scene.h"
@@ -63,6 +65,48 @@ const ShapeMeshCache& lineMesh(const Line2DComponent& l) {
         l.meshCache.key = k.h;
     }
     return l.meshCache;
+}
+
+// 9 dilim: köşeler boyutunu korur, kenarlar tek yönde, orta iki yönde uzar.
+// axisX/axisY sprite'ın tam genişlik/yükseklik eksenleri (dönüş ve ölçek dahil);
+// kenar payları doku pikseli, sprite'ın ölçeğiyle büyür. Sığmazsa küçültülür.
+void drawNineSlice(const glm::vec3& center, const glm::vec2& axisX, const glm::vec2& axisY,
+                   const SpriteComponent& s, const glm::vec2& uvOff, const glm::vec2& uvSz) {
+    const float W = glm::length(axisX), H = glm::length(axisY);
+    if (W <= 0.f || H <= 0.f) return;
+    const glm::vec2 ux = axisX / W, uy = axisY / H;
+    const glm::vec2 tex = textureSizeOf(s.textureID);
+    const float regionW = std::max(tex.x * std::abs(s.uvSize.x), 1.f);
+    const float regionH = std::max(tex.y * std::abs(s.uvSize.y), 1.f);
+    const float sx = std::abs(s.size.x) > 0.f ? W / std::abs(s.size.x) : 1.f;
+    const float sy = std::abs(s.size.y) > 0.f ? H / std::abs(s.size.y) : 1.f;
+    const glm::vec4 m = glm::max(s.sliceMargins, glm::vec4(0.f));
+    float L = m.x * sx, R = m.y * sx, B = m.z * sy, T = m.w * sy;
+    if (L + R > W) { const float k = W / (L + R); L *= k; R *= k; }
+    if (B + T > H) { const float k = H / (B + T); B *= k; T *= k; }
+    const float xs[4] = { -W * 0.5f, -W * 0.5f + L, W * 0.5f - R, W * 0.5f };
+    const float ys[4] = { -H * 0.5f, -H * 0.5f + B, H * 0.5f - T, H * 0.5f };
+    auto frac = [](float a, float b, float region) {
+        const float lo = std::clamp(a / region, 0.f, 1.f);
+        const float hi = std::clamp(1.f - b / region, lo, 1.f);
+        return std::pair<float, float>(lo, hi);
+    };
+    const auto [u1, u2] = frac(m.x, m.y, regionW);
+    const auto [v1, v2] = frac(m.z, m.w, regionH);
+    const float fu[4] = { 0.f, u1, u2, 1.f };
+    const float fv[4] = { 0.f, v1, v2, 1.f };
+    for (int j = 0; j < 3; ++j) {
+        for (int i = 0; i < 3; ++i) {
+            const float cw = xs[i + 1] - xs[i], ch = ys[j + 1] - ys[j];
+            if (cw <= 1e-4f || ch <= 1e-4f) continue;
+            const glm::vec2 c = glm::vec2(center) + ux * ((xs[i] + xs[i + 1]) * 0.5f) +
+                                uy * ((ys[j] + ys[j + 1]) * 0.5f);
+            const glm::vec2 o{ uvOff.x + uvSz.x * fu[i], uvOff.y + uvSz.y * fv[j] };
+            const glm::vec2 z{ uvSz.x * (fu[i + 1] - fu[i]), uvSz.y * (fv[j + 1] - fv[j]) };
+            Renderer2D::drawSpriteAxes({ c.x, c.y, center.z }, ux * cw, uy * ch, s.textureID,
+                                       s.color, o, z);
+        }
+    }
 }
 
 // Şeklin yerel noktalarından kaba bir çevreleyen yarıçap (culling).
@@ -180,10 +224,43 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
         return false;
     };
 
+    // ── Parallax: kökler (ve alt ağaçları) kameraya göre kaydırılır, tekrar
+    //    aralığı varsa görüşü kaplayacak kadar kopyalanır. Parallax'lı kök
+    //    öğeler dünya-dönüşümü yolundan çizilir (kopya başına bir dünya).
+    const auto& parallaxPool = reg.storage<ParallaxComponent>();
+    const bool parallaxOn = options.applyParallax && !parallaxPool.empty();
+    const bool viewFinite = std::isfinite(camAABB.x) && std::abs(camAABB.x) < 1e30f &&
+                            std::abs(camAABB.z) < 1e30f;
+    const glm::vec2 camCenter = viewFinite ? glm::vec2((camAABB.x + camAABB.z) * 0.5f,
+                                                       (camAABB.y + camAABB.w) * 0.5f)
+                                           : glm::vec2(0.f);
+    static std::vector<glm::vec2> s_offsets;
+    auto parallaxOf = [&](entt::entity e) -> const ParallaxComponent* {
+        return parallaxOn && parallaxPool.contains(e) ? &parallaxPool.get(e) : nullptr;
+    };
+    auto pushWorld = [&](const Hierarchy::World& w) {
+        s_worlds.push_back(w);
+        return static_cast<int>(s_worlds.size()) - 1;
+    };
+
     // 1) Ebeveyni olmayan sprite'lar — en yaygın durum, ağaç maliyeti yok.
     reg.view<TransformComponent, SpriteComponent>().each(
         [&](entt::entity e, const TransformComponent& t, const SpriteComponent& s) {
             if (isChild(e)) return;   // 2. adımda, ağaç sırasıyla eklenir
+            if (const ParallaxComponent* px = parallaxOf(e)) {
+                const glm::vec2 ext{ std::abs(s.size.x * t.scale.x) * 0.5f,
+                                     std::abs(s.size.y * t.scale.y) * 0.5f };
+                Parallax::offsets(*px, { t.position.x, t.position.y }, camCenter, camAABB, ext,
+                                  s_offsets);
+                const int layer = std::clamp(s.layer, 0, MAX_LAYERS - 1);
+                for (const glm::vec2& off : s_offsets) {
+                    Hierarchy::World w = Hierarchy::local(t);
+                    w.position += off;
+                    if (culled(w.position, std::max(ext.x, ext.y) * 1.4143f)) continue;
+                    layerBuckets[layer].push_back({ &t, &s, pushWorld(w), rootKey(e) });
+                }
+                return;
+            }
             // ── Frustum culling: kamera dışındaki sprite batch'e hiç girmez ──
             // Konservatif yarıçap: en büyük yarı-kenar × √2 (her rotasyonu kapsar).
             const float hx = std::abs(s.size.x * t.scale.x) * 0.5f;
@@ -197,8 +274,20 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
                          const void* shape, const std::vector<glm::vec2>& points, float pad,
                          int layerValue) {
         const float scale = std::max(std::abs(t.scale.x), std::abs(t.scale.y));
-        if (culled({ t.position.x, t.position.y }, shapeRadius(points, pad) * scale)) return;
+        const float radius = shapeRadius(points, pad) * scale;
         const int layer = std::clamp(layerValue, 0, MAX_LAYERS - 1);
+        if (const ParallaxComponent* px = parallaxOf(e)) {
+            Parallax::offsets(*px, { t.position.x, t.position.y }, camCenter, camAABB,
+                              glm::vec2(radius), s_offsets);
+            for (const glm::vec2& off : s_offsets) {
+                Hierarchy::World w = Hierarchy::local(t);
+                w.position += off;
+                if (culled(w.position, radius)) continue;
+                layerBuckets[layer].push_back({ &t, nullptr, pushWorld(w), rootKey(e), kind, shape });
+            }
+            return;
+        }
+        if (culled({ t.position.x, t.position.y }, radius)) return;
         layerBuckets[layer].push_back({ &t, nullptr, -1, rootKey(e), kind, shape });
     };
     reg.view<TransformComponent, Polygon2DComponent>().each(
@@ -234,10 +323,20 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
     std::sort(s_treeRoots.begin(), s_treeRoots.end(), [](entt::entity a, entt::entity b) {
         return static_cast<std::uint32_t>(a) < static_cast<std::uint32_t>(b);
     });
+    static std::vector<glm::vec2> s_rootOffsets;
     for (const entt::entity root : s_treeRoots) {
         const auto* rt = reg.try_get<TransformComponent>(root);
-        const Hierarchy::World rootWorld = rt ? Hierarchy::local(*rt) : Hierarchy::World{};
+        const Hierarchy::World baseWorld = rt ? Hierarchy::local(*rt) : Hierarchy::World{};
         const std::uint64_t key = rootKey(root);
+        // Parallax'lı ağaç: alt ağaç her kopya için kaydırılmış kökten gezilir.
+        s_rootOffsets.assign(1, glm::vec2(0.f));
+        if (const ParallaxComponent* px = parallaxOf(root)) {
+            const glm::vec2 ext = px->repeatSize * 0.5f;
+            Parallax::offsets(*px, baseWorld.position, camCenter, camAABB, ext, s_rootOffsets);
+        }
+        for (const glm::vec2& rootOffset : s_rootOffsets) {
+        Hierarchy::World rootWorld = baseWorld;
+        rootWorld.position += rootOffset;
         std::uint32_t preorder = 0;
         s_stack.clear();
         const auto& kids = Hierarchy::children(reg, root);
@@ -288,6 +387,7 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
             for (auto it = sub.rbegin(); it != sub.rend(); ++it)
                 if (reg.valid(*it)) s_stack.push_back({ *it, w, item.depth + 1 });
         }
+        }   // parallax kopyaları
     }
     // Kök sprite'lar ve ağaç sprite'ları ayrı ayrı sıralı: birleştir (O(n)).
     for (int L = 0; L < MAX_LAYERS; ++L) {
@@ -303,22 +403,42 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
     // katmanlar çizilmez (eski davranış).
     // Çocuk tilemap'lerin dünya konumu ayrı tutulur (dönüşü yok sayılır).
     // Vektör önce doldurulur, sonra işaretçiler alınır: büyürken yer değiştirmesin.
-    reg.view<TransformComponent, TilemapComponent>().each(
-        [&](entt::entity e, const TransformComponent& t, const TilemapComponent&) {
-            if (!isChild(e)) return;
-            const Hierarchy::World w = Hierarchy::world(reg, e);
-            TransformComponent wt = t;
-            wt.position = { w.position.x, w.position.y, w.z };
-            s_worldTilemaps.push_back(wt);
-        });
-    std::size_t worldTilemap = 0;
+    // Parallax'lı kök tilemap'ler kaydırılmış kopyalar olarak yerleşir.
+    struct PlacedMap { int world; const TransformComponent* t; const TilemapComponent* tm; };
+    static std::vector<PlacedMap> s_placedMaps;
+    s_placedMaps.clear();
     reg.view<TransformComponent, TilemapComponent>().each(
         [&](entt::entity e, const TransformComponent& t, const TilemapComponent& tm) {
-            const TransformComponent* placed =
-                isChild(e) ? &s_worldTilemaps[worldTilemap++] : &t;
-            if (tm.layer >= 0 && tm.layer < MAX_LAYERS)
-                tilemapBuckets[tm.layer].push_back({ placed, &tm });
+            if (isChild(e)) {
+                const Hierarchy::World w = Hierarchy::world(reg, e);
+                TransformComponent wt = t;
+                wt.position = { w.position.x, w.position.y, w.z };
+                s_worldTilemaps.push_back(wt);
+                s_placedMaps.push_back({ static_cast<int>(s_worldTilemaps.size()) - 1, nullptr, &tm });
+                return;
+            }
+            if (const ParallaxComponent* px = parallaxOf(e)) {
+                const glm::vec2 size{ tm.width * tm.cellSize, tm.height * tm.cellSize };
+                // Konum sol üst köşe; kopya hesabı merkeze göre yapılır.
+                const glm::vec2 centerPos{ t.position.x + size.x * 0.5f, t.position.y - size.y * 0.5f };
+                Parallax::offsets(*px, centerPos, camCenter, camAABB, size * 0.5f, s_offsets);
+                for (const glm::vec2& off : s_offsets) {
+                    TransformComponent wt = t;
+                    wt.position.x += off.x;
+                    wt.position.y += off.y;
+                    s_worldTilemaps.push_back(wt);
+                    s_placedMaps.push_back({ static_cast<int>(s_worldTilemaps.size()) - 1, nullptr, &tm });
+                }
+                return;
+            }
+            s_placedMaps.push_back({ -1, &t, &tm });
         });
+    for (const PlacedMap& pm : s_placedMaps) {
+        const TransformComponent* placed =
+            pm.world >= 0 ? &s_worldTilemaps[static_cast<std::size_t>(pm.world)] : pm.t;
+        if (pm.tm->layer >= 0 && pm.tm->layer < MAX_LAYERS)
+            tilemapBuckets[pm.tm->layer].push_back({ placed, pm.tm });
+    }
 
     for (int L = 0; L < MAX_LAYERS; L++) {
         // Katman içi sıra: tilemap (zemin) → sprite'lar → parçacıklar (üstte)
@@ -379,6 +499,21 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
             if (s.flipX) { uvOff.x += uvSz.x; uvSz.x = -uvSz.x; }
             if (s.flipY) { uvOff.y += uvSz.y; uvSz.y = -uvSz.y; }
 
+            // 9 dilim: köşeler sabit, kenarlar/orta uzar (X/Y eğiminde normal çizilir).
+            if (s.nineSlice && s.textureID != 0) {
+                if (ref.world >= 0) {
+                    const Hierarchy::World& w = s_worlds[static_cast<std::size_t>(ref.world)];
+                    drawNineSlice({ w.position.x, w.position.y, w.z }, w.axisX * s.size.x,
+                                  w.axisY * s.size.y, s, uvOff, uvSz);
+                    continue;
+                }
+                if (t.rotation.x == 0.f && t.rotation.y == 0.f) {
+                    const QuadAxes a = quadAxes({ s.size.x * t.scale.x, s.size.y * t.scale.y },
+                                                glm::radians(t.rotation.z));
+                    drawNineSlice(t.position, a.x, a.y, s, uvOff, uvSz);
+                    continue;
+                }
+            }
             if (ref.world >= 0) {   // ağaçtaki çocuk: eksenler dünya dönüşümünden
                 const Hierarchy::World& w = s_worlds[static_cast<std::size_t>(ref.world)];
                 Renderer2D::drawSpriteAxes({ w.position.x, w.position.y, w.z },

@@ -10,6 +10,7 @@ C++17 ile geliştirilen, masaüstü odaklı bir 2D oyun motoru ve editörü. Mot
 - Karışım modları (toplama, çıkarma, çarpma), çizim başına doku filtresi ve döşeme
 - Ekran efektleri: HDR, parlama (bloom), renk ayarı, vinyet
 - 2D ışıklar, yumuşak gölgeler, normal map ve ortam ışığı (Godot PointLight2D / LightOccluder2D / CanvasModulate)
+- Çokgen ve kalın çizgi (Polygon2D, Line2D), 9 dilimli sprite, parallax katmanları
 - Tilemap'ler GPU'da kalıcı parçalar halinde (Godot quadrant'ları gibi)
 - Godot 4 ile aynı makinede, aynı görüntüyle kıyas paketi (`tools/compare_godot.sh`)
 - Tilemap, parçacık, ses, animasyon ve bağlı prefab'lar (iç içe sahneler)
@@ -178,6 +179,15 @@ Bir efekt açıkken sahne HDR (16 bit kayan nokta) bir ara hedefe çizilir. Bu y
 - **Işıktan etkilenmez** (Sprite, Parçacık): arayüz, ateş ve parlayan nesneler karanlıkta da kendi rengindedir; ateş şablonu böyle gelir.
 
 Aydınlatma ileri (forward) yöntemle batch shader'ında yapılır: her piksel karedeki görünür ışıkları dolaşır (en çok 16; görüş merkezine en yakın olanlar). Gölgeler her ışık için 1024 açılık kutupsal bir gölge haritasından okunur ve 5 örnekle yumuşatılır. Harita CPU'da, ışık başına paralel kurulur ve üç backend'de aynıdır.
+
+### Çokgen, çizgi, 9 dilim ve parallax
+
+- **Çokgen** (Ekle → Çokgen): noktalarla çizilen dolu şekil; içbükey olabilir. Doku verilirse doku kaydırma, ölçek ve açıyla döşenir (arazi, platform).
+- **Çizgi** (Ekle → Çizgi): kalınlık, renk geçişi, birleşim (sivri/kesik/yuvarlak), uçlar (yok/kare/yuvarlak), kapalı çizgi, doku germe/döşeme (yol, ip, lazer, kenarlık).
+- **9 dilim** (Sprite → 9 dilim): köşeler boyutunu korur, kenarlar ve orta uzar (panel, çerçeve, buton). Kenar payları doku pikseliyle verilir.
+- **Parallax** (Bileşen ekle → Parallax): kaydırma oranı (0 ekranda sabit, 1 dünyayla birlikte), tekrar aralığı (sonsuz döşeme, alt ağaç dahil) ve kendiliğinden kayma. Düzenleme görünümünde uygulanmaz; Oyun panelinde ve oynarken görünür.
+
+Çokgen ve çizgiler sprite'larla aynı çizim sırasında, genel üçgen (mesh) yoluyla çizilir. Işıklar, karışım modları ve örnekleme bu şekillerde de çalışır.
 
 ## Sahneler ve sahne geçişleri
 
@@ -425,13 +435,13 @@ CTest beş başlıksız test hedefini çalıştırır:
 
 | CTest hedefi | Güncel kontrol sayısı | Kapsam |
 |---|---:|---|
-| `engine_core` | 120 | Çekirdek veri yapıları, serileştirme, giriş/fizik mantığı, render instance matematiği, UTF-8 ve font glyph'leri, malzeme ve ortam ayarları, JobSystem, seri/paralel fizik determinizmi, 2D gölge haritası ve tilemap dış hattı |
+| `engine_core` | 144 | Çekirdek veri yapıları, serileştirme, giriş/fizik mantığı, render instance matematiği, UTF-8 ve font glyph'leri, malzeme ve ortam ayarları, JobSystem, seri/paralel fizik determinizmi, 2D gölge haritası ve tilemap dış hattı, çokgen üçgenleme, kalın çizgi, parallax |
 | `game_exporter` | 21 | Proje kökü, varlık toplama, runtime ve güvenli dışa aktarma |
 | `gameplay_layer` | 75 | Gameplay yardımcıları, zamanlama, sinyaller ve sorgular |
 | `scene_correctness` | 100 | Sahne yaşam döngüsü, serileştirme, sahne ayarları, sahne geçişleri, GameData, proje ayarları, sahne/nesne şablonları, sahne ağacı, prefab örnekleri ve script hot reload kayıtları |
 | `demo_game` | 20 | Örnek oyunun gerçek script'lerle uçtan uca akışı: menü, bölüm, para, duraklatma, kazanma/kaybetme |
 
-Toplam 336 kontrolün tamamı CMake/CTest akışıyla çalıştırılabilir:
+Toplam 360 kontrolün tamamı CMake/CTest akışıyla çalıştırılabilir:
 
 ```bash
 cmake -S . -B build/test -DCMAKE_BUILD_TYPE=Debug -DMYENGINE_ENABLE_VULKAN=OFF -DBUILD_TESTING=ON

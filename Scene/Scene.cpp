@@ -2,6 +2,7 @@
 #include "Scene/Hierarchy.h"
 #include "ECS/ScriptRegistry.h"
 #include "Physics/PhysicsWorld.h"
+#include <cmath>
 #include "Systems/ParticleSystem.h"
 #include "Core/MathUtils.h"
 #include "Core/Random.h"
@@ -141,6 +142,16 @@ void Scene::onUpdate(float dt) {
     if (m_physicsWorld) {
         m_physicsWorld->step(dt);
     }
+
+    // Parallax kendiliğinden kayması (bulutlar, akan arka plan). Tekrar aralığı
+    // olan eksende sarılır: uzun oyunda float hassasiyeti kaybolmasın.
+    m_registry.view<ParallaxComponent>().each([dt](ParallaxComponent& p) {
+        if (p.autoScroll == glm::vec2(0.f)) return;
+        p.autoOffset += p.autoScroll * dt;
+        for (int axis = 0; axis < 2; ++axis)
+            if (p.repeatSize[axis] > 0.f)
+                p.autoOffset[axis] = std::fmod(p.autoOffset[axis], p.repeatSize[axis]);
+    });
 
     // 2) Native scripts (registry'den veya elle bind'den gelenler)
     m_registry.view<NativeScriptComponent>().each([&](auto entity, auto& ns) {

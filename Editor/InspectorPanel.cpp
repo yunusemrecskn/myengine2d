@@ -377,6 +377,15 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
                 Property("Döşeme", "Doku sprite üzerinde kaç kez tekrarlansın (x, y).");
                 EditorUI::DragVec2("##tiling", &s.tiling.x, 0.05f, 0.01f, 1000.f, "%.2f");
             }
+            Property("9 dilim", "Köşeler boyutunu korur, kenarlar ve orta uzar\n"
+                                "(panel, çerçeve, buton). Kenar payları doku pikseli.");
+            ImGui::Checkbox("##nine", &s.nineSlice);
+            if (s.nineSlice) {
+                Property("Pay: sol, sağ");
+                EditorUI::DragVec2("##nlr", &s.sliceMargins.x, 0.5f, 0.f, 4096.f, "%.0f");
+                Property("Pay: alt, üst");
+                EditorUI::DragVec2("##nbt", &s.sliceMargins.z, 0.5f, 0.f, 4096.f, "%.0f");
+            }
             Property("Normal map", "Işıkların yüzeydeki girinti/çıkıntıları göstermesi için\n"
                                    "(mor-mavi tonlu normal haritası).");
             if (EditorUI::AssetField("##nmap", s.normalMapPath, EditorUI::AssetKind::Image,
@@ -488,6 +497,21 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
                 PointsField(o.points, 2);
             });
     }
+
+    // ── Parallax ────────────────────────────────────────────────────────
+    componentCard<ParallaxComponent>(reg, e, "parallax", Icon::Move, "Parallax", true,
+        [](ParallaxComponent& p) {
+            Property("Kaydırma oranı", "0 = ekranda sabit (gökyüzü), 1 = dünyayla birlikte,\n"
+                                       "0.5 = yarı hızda (uzak dağlar). Alt ağaç da kayar.\n"
+                                       "Düzenleme görünümünde uygulanmaz; Oyun panelinde\n"
+                                       "ve oynarken görünür.");
+            EditorUI::DragVec2("##pxs", &p.scrollScale.x, 0.01f, -4.f, 4.f, "%.2f");
+            Property("Tekrar aralığı", "0'dan büyük eksende nesne bu aralıkla sonsuz döşenir\n"
+                                       "(genellikle görselin genişliği).");
+            EditorUI::DragVec2("##pxr", &p.repeatSize.x, 1.f, 0.f, 100000.f, "%.0f");
+            Property("Kendiliğinden kayma", "px/sn (bulutlar, akan arka plan).");
+            EditorUI::DragVec2("##pxa", &p.autoScroll.x, 1.f, -10000.f, 10000.f, "%.0f");
+        });
 
     // ── Çokgen ──────────────────────────────────────────────────────────
     componentCard<Polygon2DComponent>(reg, e, "poly", Icon::Polygon, "Çokgen", true,
@@ -799,6 +823,12 @@ void InspectorPanel::drawAddComponent(Scene& scene, entt::entity e) {
         { "Efekt ve harita", "Parçacık Yayıcı", "particle efekt ateş", Icon::Spark,
           [](entt::registry& r, entt::entity x) { return r.all_of<ParticleEmitterComponent>(x); },
           [](entt::registry& r, entt::entity x) { r.emplace<ParticleEmitterComponent>(x); } },
+        { "Görünüm", "Parallax", "parallax arka plan katman derinlik kayma", Icon::Move,
+          [](entt::registry& r, entt::entity x) { return r.all_of<ParallaxComponent>(x); },
+          [](entt::registry& r, entt::entity x) {
+              auto& p = r.emplace<ParallaxComponent>(x);
+              if (const auto* s = r.try_get<SpriteComponent>(x)) p.repeatSize = { std::abs(s->size.x), 0.f };
+          } },
         { "Görünüm", "Çokgen", "polygon çokgen şekil arazi", Icon::Polygon,
           [](entt::registry& r, entt::entity x) { return r.all_of<Polygon2DComponent>(x); },
           [](entt::registry& r, entt::entity x) { r.emplace<Polygon2DComponent>(x); } },

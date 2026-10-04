@@ -169,6 +169,7 @@
     <ClCompile Include="Renderer\PostProcess.cpp" />
     <ClCompile Include="Renderer\Lighting2D.cpp" />
     <ClCompile Include="Renderer\Geometry2D.cpp" />
+    <ClCompile Include="Renderer\Parallax.cpp" />
     <ClCompile Include="ECS\ScriptModule.cpp" />
     <ClCompile Include="Editor\ScriptHotReload.cpp" />
     <ClCompile Include="Editor\InspectorPanel.cpp" />
@@ -239,6 +240,7 @@
     <ClInclude Include="Renderer\PostProcess.h" />
     <ClInclude Include="Renderer\Lighting2D.h" />
     <ClInclude Include="Renderer\Geometry2D.h" />
+    <ClInclude Include="Renderer\Parallax.h" />
     <ClInclude Include="Renderer\RHI\shaders\mesh_vert.spv.h" />
     <ClInclude Include="Renderer\RHI\shaders\post_vert.spv.h" />
     <ClInclude Include="Renderer\RHI\shaders\post_frag.spv.h" />

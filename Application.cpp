@@ -232,6 +232,9 @@ void Application::renderSceneTo(Scene* scene, int width, int height,
     if (!scene) return;
     SceneRenderer::Options options;
     options.overrideViewProj = overrideViewProj;
+    // Harici VP = editörün serbest kamerası: parallax uygulanmaz (yerleştirme
+    // sırasında nesneler kaymasın). Oyun ve Oyun paneli ana kamerayı kullanır.
+    options.applyParallax    = overrideViewProj == nullptr;
     options.drawColliders    = s_showColliders;
     options.culledOut        = &s_lastCulled;
     SceneRenderer::render(*scene, width, height, options);

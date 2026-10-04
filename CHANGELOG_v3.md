@@ -64,6 +64,19 @@
   bench `lights` senaryosu (Godot: PointLight2D + LightOccluder2D + CanvasModulate):
   başa baş, CPU süresi daha düşük.
 
+## 📐 Çokgen, çizgi, 9 dilim, parallax
+
+- **Genel üçgen (mesh) yolu:** `MeshVertex` + `submitMesh` (GL, Metal, Vulkan);
+  fragment aşaması batch ile ortak (ışık, karışım, örnekleme). Renderer2D'de
+  mesh batch'i quad'larla aynı doku yuvalarını paylaşır, çizim sırası korunur.
+- **Çokgen** (Polygon2D): kulak kırpma üçgenleme (içbükey, saat yönü fark etmez),
+  dokulu döşeme. **Çizgi** (Line2D): sivri/kesik/yuvarlak birleşim, kare/yuvarlak
+  uç, renk geçişi, kapalı çizgi, germe/döşeme. Yerel üçgenler içerik değişmedikçe
+  önbellekte.
+- **9 dilim** (Sprite) ve **Parallax** (kaydırma oranı, tekrar, kendiliğinden kayma;
+  alt ağaç ve tilemap dahil).
+- Editör: kartlar, şablonlar, ikonlar, sahnede seçim; rhi_parity "shapes" sahnesi.
+
 ## ⚙️ Fizik
 
 - **Core/JobSystem:** motorun ortak iş parçacığı havuzu (paralel-for). Apple
@@ -82,7 +95,8 @@
 kodları, JobSystem (tam bir kez işleme, işçi numaraları, eşzamanlı görevler),
 seri/paralel fizik determinizmi, hareket olaylarıyla eşitleme, kutupsal gölge
 haritası (uzaklık, açı aralığı, dikiş, önü aydınlık), tilemap dış hattı, ışık
-seçimi ve serileştirme. Toplam 336.
+seçimi ve serileştirme, çokgen üçgenleme ve çizgi geometrisi (alan, uçlar,
+birleşimler), parallax kopyaları ve 9 dilim kaydı. Toplam 360.
 
 ---
 

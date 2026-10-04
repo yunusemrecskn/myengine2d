@@ -374,6 +374,7 @@ static json entityToJson(entt::registry& reg, entt::entity e) {
         if (s.wrap != TextureWrap::Clamp)           js["wrap"]   = wrapName(s.wrap);
         if (s.tiling != glm::vec2(1.f, 1.f))        js["tiling"] = vec2ToJson(s.tiling);
         if (!s.normalMapPath.empty())               js["normalMap"] = s.normalMapPath;
+        if (s.nineSlice)                            js["nineSlice"] = vec4ToJson(s.sliceMargins);
         if (s.unshaded)                             js["unshaded"] = true;
     }
 
@@ -389,6 +390,16 @@ static json entityToJson(entt::registry& reg, entt::entity e) {
             {"shadows", l.shadows},
             {"shadowSoftness", l.shadowSoftness},
             {"enabled", l.enabled},
+        };
+    }
+
+    // Parallax
+    if (reg.all_of<ParallaxComponent>(e)) {
+        const auto& p = reg.get<ParallaxComponent>(e);
+        ej["Parallax"] = {
+            {"scrollScale", vec2ToJson(p.scrollScale)},
+            {"repeatSize",  vec2ToJson(p.repeatSize)},
+            {"autoScroll",  vec2ToJson(p.autoScroll)},
         };
     }
 
@@ -694,6 +705,10 @@ static Entity entityFromJson(Scene& scene, const json& ej) {
         s.tiling = readOptionalVector<2>(*js, "tiling", s.tiling, "entity.Sprite");
         s.normalMapPath = readString(*js, "normalMap", s.normalMapPath, "entity.Sprite");
         s.unshaded = readBool(*js, "unshaded", s.unshaded, "entity.Sprite");
+        if (js->contains("nineSlice")) {
+            s.nineSlice = true;
+            s.sliceMargins = readOptionalVector<4>(*js, "nineSlice", s.sliceMargins, "entity.Sprite");
+        }
         if (!s.texturePath.empty())
             s.textureID = AssetManager::loadTexture(s.texturePath);
         if (!s.normalMapPath.empty())
@@ -712,6 +727,16 @@ static Entity entityFromJson(Scene& scene, const json& ej) {
         l.shadows = readBool(*jl, "shadows", l.shadows, ctx);
         l.shadowSoftness = std::max(0.f, readFloat(*jl, "shadowSoftness", l.shadowSoftness, ctx));
         l.enabled = readBool(*jl, "enabled", l.enabled, ctx);
+    }
+
+    // Parallax
+    if (const auto* jx = optionalObject(ej, "Parallax", "entity")) {
+        auto& p = e.addComponent<ParallaxComponent>();
+        const std::string ctx = "entity.Parallax";
+        p.scrollScale = readOptionalVector<2>(*jx, "scrollScale", p.scrollScale, ctx);
+        p.repeatSize = glm::max(readOptionalVector<2>(*jx, "repeatSize", p.repeatSize, ctx),
+                                glm::vec2(0.f));
+        p.autoScroll = readOptionalVector<2>(*jx, "autoScroll", p.autoScroll, ctx);
     }
 
     // Polygon2D

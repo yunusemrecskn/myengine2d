@@ -117,6 +117,13 @@ struct SpriteComponent {
 
     SamplerCode samplerCode() const { return makeSamplerCode(filter, wrap); }
 
+    // ── 9 dilim (Godot NinePatchRect) ─────────────────────────────────────
+    // Açıkken doku 3×3 parçaya bölünür: köşeler boyutunu korur, kenarlar tek
+    // yönde, orta iki yönde uzar (panel, çerçeve, buton). Kenar payları doku
+    // pikseli: x = sol, y = sağ, z = alt, w = üst.
+    bool      nineSlice = false;
+    glm::vec4 sliceMargins = { 8.f, 8.f, 8.f, 8.f };
+
     // ── Aydınlatma (Godot: normal_map, unshaded malzeme) ──────────────────
     std::string  normalMapPath;        // boş = normal map yok (düz yüzey)
     unsigned int normalMapID = 0;      // runtime
@@ -192,6 +199,19 @@ struct Line2DComponent {
     bool      unshaded = false;
 
     mutable ShapeMeshCache meshCache;   // çalışma zamanı
+};
+
+// ─── Parallax (Godot Parallax2D) ───────────────────────────────────────────
+//  Nesne (ve alt ağacı) kameraya göre farklı hızda kayar: scrollScale 0 →
+//  ekranda sabit (gökyüzü), 1 → dünyayla birlikte, 0.5 → yarı hızda (uzak
+//  dağlar). repeatSize > 0 olan eksende nesne bu aralıkla sonsuz döşenir.
+//  autoScroll px/sn kendiliğinden kayma (bulutlar). Editörün düzenleme
+//  görünümünde uygulanmaz (nesneler yazıldıkları yerde görünür).
+struct ParallaxComponent {
+    glm::vec2 scrollScale = { 0.5f, 0.5f };
+    glm::vec2 repeatSize  = { 0.f, 0.f };
+    glm::vec2 autoScroll  = { 0.f, 0.f };
+    glm::vec2 autoOffset  = { 0.f, 0.f };   // çalışma zamanı (serileştirilmez)
 };
 
 // ─── Işık engelleyici (Godot LightOccluder2D) ─────────────────────────────

@@ -27,6 +27,7 @@
 #include "Renderer/PostProcess.h"
 #include "Renderer/Lighting2D.h"
 #include "Renderer/Geometry2D.h"
+#include "Renderer/SceneRenderer.h"
 #include <cmath>
 #include "Scene/Scene.h"
 #include <glm/gtc/matrix_transform.hpp>
@@ -131,6 +132,30 @@ void drawShapes() {
     Renderer2D::drawMesh(v.data(), v.size(), idx.data(), idx.size(), 0);
     Renderer2D::drawSpriteRotated({ 65.f, 55.f, 0.f }, { 30.f, 30.f }, 0.4f, texA);
     Renderer2D::endScene();
+
+    // SceneRenderer yolu: 9 dilimli panel ve tekrar eden parallax şeridi.
+    Scene scene("Dilim");
+    const unsigned int texB = makeCheckerTexture(8, 60, 200, 90);
+    Entity panel = scene.createEntity("Panel");
+    panel.getComponent<TransformComponent>().position = { 190.f, 285.f, 0.f };
+    panel.getComponent<TransformComponent>().rotation.z = 8.f;
+    auto& ps = panel.addComponent<SpriteComponent>();
+    ps.textureID = texB;
+    ps.size = { 100.f, 56.f };
+    ps.nineSlice = true;
+    ps.sliceMargins = { 8.f, 8.f, 8.f, 8.f };
+    Entity strip = scene.createEntity("Serit");
+    strip.getComponent<TransformComponent>().position = { 0.f, 12.f, 0.f };
+    auto& ss = strip.addComponent<SpriteComponent>();
+    ss.textureID = texA;
+    ss.size = { 24.f, 12.f };
+    auto& px = strip.addComponent<ParallaxComponent>();
+    px.scrollScale = { 0.5f, 1.f };
+    px.repeatSize = { 40.f, 0.f };
+    SceneRenderer::Options options;
+    options.overrideViewProj = &vp;
+    options.applyParallax = true;
+    SceneRenderer::render(scene, kSize, kHeight, options);
 }
 
 // Aydınlatma: gerçek Lighting2D yolu (ışık ve engelleyici bileşenleriyle).

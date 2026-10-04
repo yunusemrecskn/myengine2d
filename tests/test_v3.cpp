@@ -21,6 +21,7 @@
 #include "Core/JobSystem.h"
 #include "Renderer/Lighting2D.h"
 #include "Renderer/Geometry2D.h"
+#include "Renderer/Parallax.h"
 #include <box2d/box2d.h>
 #include <SDL2/SDL.h>
 #include <atomic>
@@ -763,6 +764,66 @@ int main() {
             lineOk = l.joint == Line2DComponent::Joint::Round && l.endCap == Line2DComponent::Cap::Box &&
                      l.textureMode == Line2DComponent::TextureMode::Tile && l.width == 7.f; });
         CHECK(polyOk && lineOk, "cokgen ve cizgi geri okunur");
+    }
+
+    // ── Parallax ve 9 dilim ────────────────────────────────────────────
+    printf("\n[Parallax] kayma, tekrar, 9 dilim\n");
+    {
+        std::vector<glm::vec2> offs;
+        const glm::vec4 view{ 900.f, -100.f, 1100.f, 100.f };   // merkez (1000, 0)
+        ParallaxComponent world;
+        world.scrollScale = { 1.f, 1.f };
+        Parallax::offsets(world, { 0.f, 0.f }, { 1000.f, 0.f }, view, { 10.f, 10.f }, offs);
+        CHECK(offs.size() == 1 && offs[0] == glm::vec2(0.f), "oran 1: dunyayla birlikte (kayma yok)");
+        ParallaxComponent sky;
+        sky.scrollScale = { 0.f, 0.f };
+        Parallax::offsets(sky, { 0.f, 0.f }, { 1000.f, 0.f }, view, { 10.f, 10.f }, offs);
+        CHECK(offs.size() == 1 && offs[0] == glm::vec2(1000.f, 0.f), "oran 0: kamerayla birlikte (ekranda sabit)");
+        ParallaxComponent hills;
+        hills.scrollScale = { 0.5f, 1.f };
+        hills.repeatSize = { 100.f, 0.f };
+        hills.autoOffset = { 7.f, 0.f };
+        Parallax::offsets(hills, { 0.f, 0.f }, { 1000.f, 0.f }, view, { 50.f, 0.f }, offs);
+        bool covers = !offs.empty();
+        float minX = 1e9f, maxX = -1e9f;
+        for (const glm::vec2& o : offs) {
+            covers = covers && std::fabs(std::fmod(o.x - 507.f, 100.f)) < 1e-3f;
+            minX = std::min(minX, o.x - 50.f);
+            maxX = std::max(maxX, o.x + 50.f);
+        }
+        CHECK(covers && minX <= 900.f && maxX >= 1100.f && offs.size() <= 6,
+              "tekrar: kopyalar gorusu kaplar, aralik 100, yari hiz + otomatik kayma");
+        ParallaxComponent many;
+        many.repeatSize = { 1.f, 1.f };
+        Parallax::offsets(many, { 0.f, 0.f }, { 0.f, 0.f }, { -500.f, -500.f, 500.f, 500.f },
+                          { 0.f, 0.f }, offs);
+        CHECK(static_cast<int>(offs.size()) == Parallax::kMaxCopies, "kopya sayisi sinirlanir");
+
+        Scene sc("Px");
+        Entity bg = sc.createEntity("Arka");
+        auto& sp = bg.addComponent<SpriteComponent>();
+        sp.nineSlice = true;
+        sp.sliceMargins = { 4.f, 6.f, 8.f, 10.f };
+        auto& px = bg.addComponent<ParallaxComponent>();
+        px.scrollScale = { 0.25f, 0.5f };
+        px.repeatSize = { 512.f, 0.f };
+        px.autoScroll = { -20.f, 0.f };
+        sc.onUpdate(1.f);
+        CHECK(std::fabs(px.autoOffset.x + 20.f) < 1e-4f, "otomatik kayma zamanla birikir");
+        for (int i = 0; i < 100; ++i) sc.onUpdate(1.f);
+        CHECK(std::fabs(px.autoOffset.x) < 512.f, "otomatik kayma tekrar araliginda sarilir");
+        std::string text;
+        SceneSerializer::serializeToString(sc, text);
+        Scene back("Okunan");
+        CHECK(SceneSerializer::deserializeFromString(back, text), "parallax sahnesi okunur");
+        bool ok = false;
+        back.getRegistry().view<SpriteComponent, ParallaxComponent>().each(
+            [&](const SpriteComponent& s2, const ParallaxComponent& p2) {
+                ok = s2.nineSlice && s2.sliceMargins == glm::vec4(4.f, 6.f, 8.f, 10.f) &&
+                     p2.scrollScale == glm::vec2(0.25f, 0.5f) && p2.repeatSize.x == 512.f &&
+                     p2.autoScroll.x == -20.f && p2.autoOffset == glm::vec2(0.f);
+            });
+        CHECK(ok, "9 dilim ve parallax geri okunur (calisma zamani kaymasi yazilmaz)");
     }
 
     // ── JobSystem: paralel-for ─────────────────────────────────────────
