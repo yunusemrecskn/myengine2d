@@ -1,5 +1,6 @@
 #include "Renderer/PostProcess.h"
 #include "Renderer/Framebuffer.h"
+#include "Renderer/Renderer2D.h"
 #include "Renderer/RHI/GraphicsDevice.h"
 #include "Scene/Scene.h"
 #include <algorithm>
@@ -19,6 +20,7 @@ struct Chain {
     Framebuffer scene;                 // RGBA16F, çıkış boyutunda
     Framebuffer levels[kMaxLevels];    // RGBA16F; 1/2, 1/4, 1/8 ...
     int levelCount = 0;
+    Framebuffer screenCopy;            // RGBA16F; ekran okuyan shader'lar için (ilk kullanımda)
     std::uint64_t lastUse = 0;
 };
 
@@ -28,6 +30,7 @@ RenderTargetHandle g_output = kDefaultRenderTarget;
 std::uint64_t      g_uses = 0;
 TextureHandle      g_black = kInvalidTexture;   // parlama kapalıyken ikinci giriş
 int                g_lastLevels = 0;
+bool               g_screenCaptured = false;   // bu begin/end arasında kopya alındı mı
 
 Chain* acquireChain(int width, int height) {
     ++g_uses;
@@ -92,6 +95,7 @@ bool PostProcess::begin(const glm::vec4& background) {
     if (!chain) return false;
     g_active = chain;
     g_output = output;
+    g_screenCaptured = false;
     // Birleştirme çıkışın TAMAMINI yazar: çağıranın bekleyen temizliği gereksiz
     // ve pencere hedefinde yüzeyi karenin başında aldırırdı (geç alma bozulur).
     dev->cancelPendingClear();
@@ -158,6 +162,28 @@ void PostProcess::end(const EnvironmentSettings& env) {
     dev->bindRenderTarget(g_output);
     dev->drawFullscreen(c);
     g_lastLevels = levels;
+}
+
+unsigned int PostProcess::captureScreen() {
+    Chain* chain = g_active;
+    GraphicsDevice* dev = RHI::device();
+    if (!chain || !dev) return kInvalidTexture;
+    if (!g_screenCaptured) {
+        if (chain->screenCopy.getHandle() == kDefaultRenderTarget &&
+            !chain->screenCopy.create(chain->width, chain->height, RenderTargetFormat::RGBA16F))
+            return kInvalidTexture;
+        // Sıra: önce bu ana kadar biriken çizimler, sonra kopya, sonra sahneye dönüş
+        // (hedef yeniden bağlanınca içerik korunur: yükleme eylemi "Load").
+        Renderer2D::flush();
+        FullscreenDesc copy;
+        copy.pass = PostPass::Copy;
+        copy.textures[0] = chain->scene.getColorTexture();
+        dev->bindRenderTarget(chain->screenCopy.getHandle());
+        dev->drawFullscreen(copy);
+        dev->bindRenderTarget(chain->scene.getHandle());
+        g_screenCaptured = true;
+    }
+    return chain->screenCopy.getColorTexture();
 }
 
 void PostProcess::shutdown() {

@@ -28,6 +28,12 @@ public:
     static bool begin(const glm::vec4& background);
     static void end(const EnvironmentSettings& env);
 
+    // begin/end arasında, o ana kadar ara hedefe çizilmiş sahnenin kopyası
+    // (kullanıcı shader'larının hint_screen_texture'ı, Godot screen_texture).
+    // Karede ilk çağrıda bekleyen batch gönderilir ve kopya alınır; sonraki
+    // çağrılar aynı kopyayı döndürür. begin yapılmadıysa 0.
+    static unsigned int captureScreen();
+
     // Bütün ara hedefleri bırakır (Renderer2D::shutdown çağırır).
     static void shutdown();
 

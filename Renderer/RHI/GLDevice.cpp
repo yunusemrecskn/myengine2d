@@ -36,6 +36,7 @@ static const char* kVertexSrc = R"(
     flat out int vTexCode;
     out vec2 vWorldPos;
     flat out vec4 vAxes;
+    out vec2 vScreenUV;   // kullanıcı shader'ları: SCREEN_UV (0,0 = sol alt)
 
     const vec2 kLocal[4] = vec2[4](vec2(-0.5, -0.5), vec2( 0.5, -0.5),
                                    vec2( 0.5,  0.5), vec2(-0.5,  0.5));
@@ -52,6 +53,7 @@ static const char* kVertexSrc = R"(
         vAxes = vec4(iAxes.xy / max(length(iAxes.xy), 1e-6) * (iUVRect.z < 0.0 ? -1.0 : 1.0),
                      iAxes.zw / max(length(iAxes.zw), 1e-6) * (iUVRect.w < 0.0 ? -1.0 : 1.0));
         gl_Position = u_VP * vec4(pos, iCenter.z, 1.0);
+        vScreenUV = gl_Position.xy / gl_Position.w * 0.5 + 0.5;
     }
 )";
 
@@ -71,6 +73,7 @@ static const char* kMeshVertexSrc = R"(
     flat out int vTexCode;
     out vec2 vWorldPos;
     flat out vec4 vAxes;
+    out vec2 vScreenUV;
 
     void main() {
         vColor    = aColor;
@@ -79,6 +82,7 @@ static const char* kMeshVertexSrc = R"(
         vWorldPos = aPosition.xy;
         vAxes     = vec4(1.0, 0.0, 0.0, 1.0);
         gl_Position = u_VP * vec4(aPosition, 1.0);
+        vScreenUV = gl_Position.xy / gl_Position.w * 0.5 + 0.5;
     }
 )";
 

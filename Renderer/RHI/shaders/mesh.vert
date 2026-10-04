@@ -18,6 +18,7 @@ layout(location = 1) out vec2 vUV;
 layout(location = 2) flat out int vTexCode;
 layout(location = 3) out vec2 vWorldPos;
 layout(location = 4) flat out vec4 vAxes;   // mesh'te normal map dünya eksenlerinde
+layout(location = 5) out vec2 vScreenUV;       // kullanıcı shader\'ları: SCREEN_UV (0,0 = sol alt)
 
 void main() {
     vColor    = aColor;
@@ -26,6 +27,8 @@ void main() {
     vWorldPos = aPosition.xy;
     vAxes     = vec4(1.0, 0.0, 0.0, 1.0);
     vec4 clip = pc.viewProjection * vec4(aPosition, 1.0);
+    // Ekran koordinatı GL kuralıyla (çevirmeden önce): her backend'de aynı.
+    vScreenUV = clip.xy / clip.w * 0.5 + 0.5;
     clip.y *= pc.flipY;
     clip.z  = (clip.z + clip.w) * 0.5;
     gl_Position = clip;

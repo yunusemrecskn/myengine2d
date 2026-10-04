@@ -38,6 +38,9 @@ public:
     // ── Frame / sahne yönetimi ──────────────────────────────────────────
     static void beginScene(const glm::mat4& viewProjection);
     static void endScene();     // Batch'i flush eder (tek draw call)
+    // Bekleyen batch'i hemen gönderir (sahne sürer). Hedef değiştirmeden önce
+    // (ör. ekran kopyası) çizim sırasını korumak için.
+    static void flush() { flushBatch(); }
     static void clear(float r = 0.1f, float g = 0.1f, float b = 0.15f, float a = 1.f);
 
     // ── Çizim durumu (beginScene'de varsayılana döner) ──────────────────
@@ -260,6 +263,7 @@ private:
     static ShaderState   s_shader;
     static int           s_shaderTexSlots[kMaxShaderTextures];
     static float         s_shaderTime;
+    static glm::vec4     s_screen;          // beginScene'deki hedef: boyut, 1/boyut
     static LightingUniforms s_shaderBlock;
     static LightingUniforms s_lastShaderBlock;
     static std::uint64_t s_shaderBlockRevision;

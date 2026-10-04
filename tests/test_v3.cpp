@@ -1004,6 +1004,18 @@ int main() {
         CHECK(failsAt("void fragment() { vec4 c = TEXTURE; }", "TEXTURE' yalnız").empty(),
               "TEXTURE yalniz ornekleme fonksiyonlarinda");
         CHECK(failsAt("uniform float x = vec2(1.0);", "varsayılan değer").empty(), "uyumsuz varsayilan");
+        {
+            ShaderInfo si;
+            std::string e;
+            const bool ok2 = ShaderCompiler::parse(
+                "uniform sampler2D ekran : hint_screen_texture, filter_linear;\n"
+                "void fragment() { COLOR = texture(ekran, SCREEN_UV + SCREEN_PIXEL_SIZE); }\n",
+                si, e);
+            const ShaderParam* scr = si.find("ekran");
+            CHECK(ok2 && si.readsScreen && scr && scr->screen &&
+                      si.glsl.find("SCREEN_UV = vScreenUV;") != std::string::npos,
+                  "hint_screen_texture + SCREEN_UV / SCREEN_PIXEL_SIZE");
+        }
 
         if (ShaderCompiler::available()) {
             for (RenderBackend b : { RenderBackend::OpenGL, RenderBackend::Metal, RenderBackend::Vulkan }) {

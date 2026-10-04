@@ -155,7 +155,7 @@ const WordSet& glslKeywords() {
         "shader_type", "render_mode", "canvas_item", "source_color", "hint_color",
         "hint_range", "filter_nearest", "filter_linear", "repeat_enable",
         "repeat_disable", "hint_default_white", "hint_default_black",
-        "hint_default_transparent", "hint_normal", "unshaded", "blend_mix",
+        "hint_default_transparent", "hint_normal", "hint_screen_texture", "unshaded", "blend_mix",
         "blend_add", "blend_sub", "blend_mul", "blend_premul_alpha",
     };
     return words;
@@ -165,7 +165,7 @@ const WordSet& glslKeywords() {
 const WordSet& shaderBuiltins() {
     static const WordSet words = {
         "UV", "COLOR", "VERTEX_COLOR", "TEXTURE", "TEXTURE_PIXEL_SIZE", "TIME",
-        "WORLD_POSITION", "PI", "TAU", "E",
+        "WORLD_POSITION", "SCREEN_UV", "SCREEN_PIXEL_SIZE", "PI", "TAU", "E",
     };
     return words;
 }

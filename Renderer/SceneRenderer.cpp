@@ -146,8 +146,16 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
     // Pencere yüzeyi beklemesi CPU süresinden düşülür (geç alma: bekleme
     // ilk ekran çiziminin içinde olur, sahne işi değildir).
     const EnvironmentSettings& env = scene.settings().environment;
-    const bool post = options.postProcess && env.postEnabled() &&
-                      PostProcess::begin(env.background);
+    // Ekranı okuyan materyal (hint_screen_texture) varsa sahne efekt olmasa da
+    // ara hedefe çizilir: kopya yalnız okunabilir bir hedeften alınabilir.
+    bool readsScreen = false;
+    reg.view<ShaderMaterialComponent>().each([&](const ShaderMaterialComponent& m) {
+        if (readsScreen) return;
+        const ShaderLibrary::Resolved* r = ShaderLibrary::resolve(m);
+        readsScreen = r && r->screenTexture >= 0;
+    });
+    const bool effects = options.postProcess && env.postEnabled();
+    const bool post = (effects || readsScreen) && PostProcess::begin(env.background);
     GraphicsDevice* dev = RHI::device();
     const double waitBefore = dev ? dev->drawableWaitMs() : 0.0;
 
@@ -469,9 +477,18 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
     // Materyal: kullanıcı shader'ı ve (render_mode verdiyse) karışım modu.
     // Shader ya da parametreler değişince Renderer2D batch'i böler; aynı
     // materyalli ardışık çizimler birleşir.
+    // Ekranı okuyan materyal: ilk kullanımda o ana kadar çizilenin kopyası
+    // alınır (PostProcess::captureScreen), shader o dokuyu okur.
     auto applyMaterial = [](const ShaderMaterialComponent* m, BlendMode blend) {
         const ShaderLibrary::Resolved* r = m ? ShaderLibrary::resolve(*m) : nullptr;
-        Renderer2D::setShader(r ? &r->state : nullptr);
+        if (r && r->screenTexture >= 0) {
+            Renderer2D::ShaderState state = r->state;
+            if (const unsigned int screen = PostProcess::captureScreen())
+                state.textures[r->screenTexture] = screen;
+            Renderer2D::setShader(&state);
+        } else {
+            Renderer2D::setShader(r ? &r->state : nullptr);
+        }
         Renderer2D::setBlendMode(r && r->hasBlend ? r->blend : blend);
     };
 
@@ -621,7 +638,8 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
     }
 
     Renderer2D::endScene();
-    if (post) PostProcess::end(env);   // çıkış hedefi yeniden bağlı
+    // Efekt yoksa (yalnız ekran okuma için ara hedef) düz kopya.
+    if (post) PostProcess::end(effects ? env : EnvironmentSettings{});   // çıkış hedefi yeniden bağlı
 
     // ── Ekrana sabit metinler (HUD) — piksel uzayında, sahnenin üstünde ──
     if (hasScreenText) {

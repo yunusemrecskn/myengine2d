@@ -43,6 +43,7 @@ std::uint64_t Renderer2D::s_revisionCounter = 0;
 Renderer2D::ShaderState Renderer2D::s_shader{};
 int           Renderer2D::s_shaderTexSlots[Renderer2D::kMaxShaderTextures] = {};
 float         Renderer2D::s_shaderTime = 0.f;
+glm::vec4     Renderer2D::s_screen{ 0.f };
 LightingUniforms Renderer2D::s_shaderBlock{};
 LightingUniforms Renderer2D::s_lastShaderBlock{};
 std::uint64_t Renderer2D::s_shaderBlockRevision = 0;
@@ -157,6 +158,7 @@ const LightingUniforms* Renderer2D::drawUniforms(const int* texSlots, std::uint6
     static const LightingUniforms kUnlit{ { 1.f, 1.f, 1.f, 0.f }, { 0.f, 0.f, 0.f, 0.f }, {}, {} };
     s_shaderBlock = s_lighting ? *s_lighting : kUnlit;
     s_shaderBlock.info.w = s_shaderTime;
+    s_shaderBlock.screen = s_screen;
     for (size_t i = 0; i < RHI::kMaxShaderParams; ++i) s_shaderBlock.user[i] = s_shader.params[i];
     for (int i = 0; i < s_shader.textureCount; ++i)
         s_shaderBlock.user[s_shader.textureParams[i] % RHI::kMaxShaderParams].x =
@@ -279,6 +281,14 @@ void Renderer2D::beginScene(const glm::mat4& vp) {
     s_lighting = nullptr;
     s_shadowTexture = kInvalidTexture;
     s_shader = ShaderState{};
+    // Kullanıcı shader'larının SCREEN_PIXEL_SIZE'ı: o an bağlı hedefin boyutu.
+    s_screen = glm::vec4(0.f);
+    if (GraphicsDevice* dev = RHI::device()) {
+        int w = 0, h = 0;
+        if (dev->targetSize(dev->currentRenderTarget(), w, h) && w > 0 && h > 0)
+            s_screen = { static_cast<float>(w), static_cast<float>(h), 1.f / static_cast<float>(w),
+                         1.f / static_cast<float>(h) };
+    }
     startBatch();
 }
 

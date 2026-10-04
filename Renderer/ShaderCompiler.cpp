@@ -114,8 +114,9 @@ bool isValidIdentifier(const std::string& s) {
 bool isReservedName(const std::string& name) {
     static const char* const kReserved[] = {
         "UV", "COLOR", "VERTEX_COLOR", "TEXTURE", "TEXTURE_PIXEL_SIZE", "TIME",
-        "WORLD_POSITION", "PI", "TAU", "E", "main", "fragment", "vertex", "light", "u_Textures",
-        "vColor", "vUV", "vTexCode", "vWorldPos", "vAxes", "Lighting",
+        "WORLD_POSITION", "SCREEN_UV", "SCREEN_PIXEL_SIZE", "PI", "TAU", "E", "main",
+        "fragment", "vertex", "light", "u_Textures", "vColor", "vUV", "vTexCode",
+        "vWorldPos", "vAxes", "vScreenUV", "Lighting",
     };
     for (const char* r : kReserved)
         if (name == r) return true;
@@ -278,6 +279,9 @@ bool parseUniform(const std::string& text, int line, ShaderParam& param, std::st
                 param.defaultTexel = glm::vec4(0.f);
             } else if (isSampler && hint == "hint_normal") {
                 param.defaultTexel = glm::vec4(0.5f, 0.5f, 1.f, 1.f);
+            } else if (isSampler && hint == "hint_screen_texture") {
+                param.screen = true;
+                param.defaultTexel = glm::vec4(0.f, 0.f, 0.f, 1.f);
             } else {
                 error = lineError(line, "bilinmeyen ya da bu tipe uymayan ipucu '" + hint + "'");
                 return false;
@@ -358,6 +362,7 @@ layout(location = 1) in vec2 vUV;
 layout(location = 2) flat in int vTexCode;
 layout(location = 3) in vec2 vWorldPos;
 layout(location = 4) flat in vec4 vAxes;
+layout(location = 5) in vec2 vScreenUV;
 
 layout(location = 0) out vec4 _me_FragColor;
 
@@ -368,6 +373,7 @@ layout(set = 1, binding = 0) uniform Lighting {
     vec4 info;
     vec4 lights[48];
     vec4 user[16];
+    vec4 screen;
 } _me_L;
 
 const float PI  = 3.14159265358979323846;
@@ -379,6 +385,8 @@ vec4  COLOR;
 vec4  VERTEX_COLOR;
 float TIME;
 vec2  WORLD_POSITION;
+vec2  SCREEN_UV;
+vec2  SCREEN_PIXEL_SIZE;
 vec2  TEXTURE_PIXEL_SIZE;
 int   _me_slot;
 )";
@@ -527,6 +535,7 @@ bool ShaderCompiler::parse(const std::string& source, ShaderInfo& out, std::stri
                 return false;
             }
             if (param.type == ShaderParamType::Sampler) out.textureParamCount++;
+            if (param.screen) out.readsScreen = true;
             param.slot = static_cast<int>(out.params.size());
             out.params.push_back(param);
             blank(code, begin, end);
@@ -579,6 +588,8 @@ bool ShaderCompiler::parse(const std::string& source, ShaderInfo& out, std::stri
     g += "    VERTEX_COLOR = vColor;\n";
     g += "    TIME = _me_L.info.w;\n";
     g += "    WORLD_POSITION = vWorldPos;\n";
+    g += "    SCREEN_UV = vScreenUV;\n";
+    g += "    SCREEN_PIXEL_SIZE = _me_L.screen.zw;\n";
     if (usesPixelSize) g += "    TEXTURE_PIXEL_SIZE = 1.0 / vec2(max(_me_textureSize(_me_slot, 0), ivec2(1)));\n";
     for (const ShaderParam& p : out.params) {
         const std::string u = "_me_L.user[" + std::to_string(p.slot) + "]";
@@ -619,11 +630,13 @@ const char* ShaderCompiler::newShaderTemplate() {
 // Godot benzeri shader: kaydettiğinde motor yeniden derler, sahnede hemen görünür.
 //
 // Yerleşikler   UV, COLOR (giriş: doku × renk), VERTEX_COLOR (yalnız renk),
-//               TEXTURE, TEXTURE_PIXEL_SIZE, TIME, WORLD_POSITION, PI, TAU, E
+//               TEXTURE, TEXTURE_PIXEL_SIZE, TIME, WORLD_POSITION, SCREEN_UV,
+//               SCREEN_PIXEL_SIZE, PI, TAU, E
 // Doku okuma    texture(TEXTURE, uv), textureLod(...), textureSize(...)
 // Uniform       float, int, bool, vec2/3/4, sampler2D
 // İpuçları      source_color, hint_range(en_az, en_çok[, adım]),
-//               filter_nearest/linear, repeat_enable, hint_default_black ...
+//               filter_nearest/linear, repeat_enable, hint_default_black,
+//               hint_screen_texture (o ana kadar çizilmiş ekranın kopyası) ...
 // render_mode   unshaded (ışıktan etkilenmez),
 //               blend_mix / blend_add / blend_sub / blend_mul / blend_premul_alpha
 

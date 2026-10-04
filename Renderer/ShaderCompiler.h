@@ -29,6 +29,11 @@
 //      TEXTURE_PIXEL_SIZE  vec2   1 / doku boyutu
 //      TIME                float  saniye (3600'de başa sarar)
 //      WORLD_POSITION      vec2   pikselin dünya konumu
+//      SCREEN_UV           vec2   pikselin ekrandaki yeri (0,0 = sol alt, 1,1 = sağ üst)
+//      SCREEN_PIXEL_SIZE   vec2   1 / hedef boyutu
+//  Ekran okuma (Godot hint_screen_texture): "uniform sampler2D ekran :
+//  hint_screen_texture;" ile o ana kadar çizilmiş sahnenin kopyası okunur
+//  (texture(ekran, SCREEN_UV)). Kopya karede ilk kullanımda bir kez alınır.
 //      PI, TAU, E          sabitler
 //  Işık: COLOR'dan sonra motorun 2D aydınlatması uygulanır (render_mode
 //  unshaded kapatır). Çıkış COLOR düz (ön-çarpılmamış) alfadır; blend_premul_alpha
@@ -54,6 +59,7 @@ struct ShaderParam {
     // doku; örnekleme kodu filter_* / repeat_* ipuçlarından.
     glm::vec4       defaultTexel{ 1.f };
     SamplerCode     sampler = 0;
+    bool            screen = false;        // hint_screen_texture: ekranın kopyası
 };
 
 struct ShaderInfo {
@@ -63,6 +69,7 @@ struct ShaderInfo {
     BlendMode   blend       = BlendMode::Mix;
     bool        premulAlpha = false;       // blend_premul_alpha
     bool        hasFragment = false;
+    bool        readsScreen = false;       // hint_screen_texture kullanılıyor
     int         textureParamCount = 0;
     std::string glsl;                      // üretilen GLSL 450 (Vulkan anlamları)
 

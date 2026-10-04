@@ -339,6 +339,37 @@ void fragment() {
 }
 )";
 
+// Ekran okuma: halka biçimli kırılma (şok dalgası) ve 9 örnekli bulanıklık.
+const char* const kShaderShock = R"(
+shader_type canvas_item;
+render_mode unshaded;
+uniform sampler2D ekran : hint_screen_texture, filter_linear;
+uniform float guc = 0.04;
+void fragment() {
+    vec2 d = UV - 0.5;
+    float r = length(d);
+    float halka = smoothstep(0.2, 0.32, r) * (1.0 - smoothstep(0.32, 0.46, r));
+    vec2 uv = SCREEN_UV - d / max(r, 1e-3) * halka * guc;
+    vec3 c = texture(ekran, uv).rgb;
+    COLOR = vec4(c * (1.0 + halka * 0.3), 1.0 - smoothstep(0.44, 0.5, r));
+}
+)";
+
+const char* const kShaderBlur = R"(
+shader_type canvas_item;
+render_mode unshaded;
+uniform sampler2D ekran : hint_screen_texture, filter_linear;
+uniform float yaricap = 2.0;
+void fragment() {
+    vec2 px = SCREEN_PIXEL_SIZE * yaricap;
+    vec3 c = vec3(0.0);
+    for (int y = -1; y <= 1; ++y)
+        for (int x = -1; x <= 1; ++x)
+            c += texture(ekran, SCREEN_UV + vec2(float(x), float(y)) * px).rgb;
+    COLOR = vec4(c / 9.0 * vec3(0.85, 0.95, 1.1), 1.0);
+}
+)";
+
 std::string writeTemp(const std::string& name, const std::string& text) {
     const std::filesystem::path dir =
         std::filesystem::temp_directory_path() / "myengine_rhi_parity";
@@ -373,7 +404,9 @@ void drawShaders() {
     static const std::string dissolvePath = writeTemp("cozulme.shader", kShaderDissolve);
     static const std::string stripesPath = writeTemp("serit.shader", kShaderStripes);
     static const std::string noisePath = writeNoisePng();
-    for (const std::string& path : { tintPath, dissolvePath, stripesPath }) {
+    static const std::string shockPath = writeTemp("sok.shader", kShaderShock);
+    static const std::string blurPath = writeTemp("bulanik.shader", kShaderBlur);
+    for (const std::string& path : { tintPath, dissolvePath, stripesPath, shockPath, blurPath }) {
         const ShaderLibrary::Shader* sh = ShaderLibrary::load(path);
         if (!sh || sh->handle == kDefaultShader)
             std::fprintf(stderr, "shader yuklenemedi: %s\n%s\n", path.c_str(),
@@ -440,6 +473,14 @@ void drawShaders() {
     wall.getComponent<TransformComponent>().position = { 175.f, 52.f, 0.f };
     wall.addComponent<LightOccluder2DComponent>().points = { { -4, -4 }, { 4, -4 }, { 4, 4 }, { -4, 4 } };
     scene.settings().environment.ambientLight = { 0.35f, 0.35f, 0.45f };
+    // Ekran okuyanlar en üst katmanda: altlarındaki her şeyin kopyasını kırar
+    // ve bulandırır (kopya ilk kullanımda bir kez alınır, ikisi aynı kopyayı okur).
+    Entity shock = sprite("Sok", { 120.f, 250.f, 0.f }, { 110.f, 110.f }, 0);
+    shock.getComponent<SpriteComponent>().layer = 9;
+    shock.addComponent<ShaderMaterialComponent>().setShader(shockPath);
+    Entity blur = sprite("Cam", { 90.f, 215.f, 0.f }, { 70.f, 60.f }, 0);
+    blur.getComponent<SpriteComponent>().layer = 9;
+    blur.addComponent<ShaderMaterialComponent>().setShader(blurPath);
 
     SceneRenderer::Options options;
     options.overrideViewProj = &vp;

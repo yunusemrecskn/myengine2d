@@ -121,9 +121,10 @@ void pack(const ShaderMaterialComponent& m, const ShaderLibrary::Shader& shader,
             if (st.textureCount >= Renderer2D::kMaxShaderTextures) continue;
             TextureHandle tex = kInvalidTexture;
             const auto it = m.textures.find(p.name);
-            if (it != m.textures.end() && !it->second.empty())
+            if (!p.screen && it != m.textures.end() && !it->second.empty())
                 tex = AssetManager::loadTexture(it->second);
             if (tex == kInvalidTexture) tex = fallbackTexture(p.defaultTexel);
+            if (p.screen && out.screenTexture < 0) out.screenTexture = st.textureCount;
             const int i = st.textureCount++;
             st.textures[i] = tex;
             st.samplers[i] = p.sampler;

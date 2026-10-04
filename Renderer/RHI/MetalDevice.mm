@@ -134,6 +134,7 @@ struct VSOutCustom {
     int    vTexCode  [[user(locn2)]];
     float2 vWorldPos [[user(locn3)]];
     float4 vAxes     [[user(locn4), flat]];
+    float2 vScreenUV [[user(locn5)]];   // SCREEN_UV (GL kuralı, çevirmeden önce)
 };
 
 vertex VSOutCustom vs_batch_custom(InstanceIn         in  [[stage_in]],
@@ -142,10 +143,11 @@ vertex VSOutCustom vs_batch_custom(InstanceIn         in  [[stage_in]],
     const float2 local = kLocal[vid & 3u];
     const float2 xy = in.center.xy + in.axes.xy * local.x + in.axes.zw * local.y;
     float4 clip = u.viewProjection * float4(xy, in.center.z, 1.0);
+    VSOutCustom out;
+    out.vScreenUV = clip.xy / clip.w * 0.5 + 0.5;
     clip.y *= u.flipY;
     clip.z  = (clip.z + clip.w) * 0.5;
     const float4 colors[4] = { in.color0, in.color1, in.color2, in.color3 };
-    VSOutCustom out;
     out.position  = clip;
     out.vColor    = colors[vid & 3u];
     out.vUV       = in.uvRect.xy + in.uvRect.zw * (local + 0.5);
@@ -158,9 +160,10 @@ vertex VSOutCustom vs_batch_custom(InstanceIn         in  [[stage_in]],
 
 vertex VSOutCustom vs_mesh_custom(MeshIn in [[stage_in]], constant Uniforms& u [[buffer(1)]]) {
     float4 clip = u.viewProjection * float4(in.position, 1.0);
+    VSOutCustom out;
+    out.vScreenUV = clip.xy / clip.w * 0.5 + 0.5;
     clip.y *= u.flipY;
     clip.z  = (clip.z + clip.w) * 0.5;
-    VSOutCustom out;
     out.position  = clip;
     out.vColor    = in.color;
     out.vUV       = in.uv;

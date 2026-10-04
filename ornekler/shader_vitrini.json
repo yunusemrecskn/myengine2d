@@ -631,6 +631,148 @@
         "scale": 1.0,
         "text": "Su (akan kırılma)"
       }
+    },
+    {
+      "Tag": {
+        "name": "Sok Dalgasi"
+      },
+      "Transform": {
+        "position": [
+          160,
+          140,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "Sprite": {
+        "layer": 8,
+        "size": [
+          300.0,
+          300.0
+        ]
+      },
+      "ShaderMaterial": {
+        "shader": "shaders/sok_dalgasi.shader",
+        "params": {
+          "ilerleme": 0.62,
+          "guc": 0.06
+        }
+      }
+    },
+    {
+      "Tag": {
+        "name": "Buzlu Cam"
+      },
+      "Transform": {
+        "position": [
+          400,
+          -150,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "Sprite": {
+        "layer": 8,
+        "size": [
+          170.0,
+          160.0
+        ]
+      },
+      "ShaderMaterial": {
+        "shader": "shaders/buzlu_cam.shader"
+      }
+    },
+    {
+      "Tag": {
+        "name": "Isi Titremesi"
+      },
+      "Transform": {
+        "position": [
+          -430,
+          -150,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "Sprite": {
+        "layer": 8,
+        "size": [
+          210.0,
+          230.0
+        ]
+      },
+      "ShaderMaterial": {
+        "shader": "shaders/isi_titremesi.shader",
+        "params": {
+          "siddet": 0.012
+        },
+        "textures": {
+          "gurultu": "shaders/gurultu.png"
+        }
+      }
+    },
+    {
+      "Tag": {
+        "name": "Ekran Okuma Yazi"
+      },
+      "Transform": {
+        "position": [
+          0,
+          -330,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "Text": {
+        "centered": true,
+        "color": [
+          0.75,
+          0.85,
+          1.0,
+          1.0
+        ],
+        "fontPath": "arial.ttf",
+        "fontSize": 20.0,
+        "layer": 6,
+        "scale": 1.0,
+        "text": "Ekranı okuyanlar: şok dalgası (konturun üstünde), buzlu cam (suyun sağında), ısı titremesi (sepyanın üstünde)"
+      }
     }
   ]
 }

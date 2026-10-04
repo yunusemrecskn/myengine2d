@@ -305,6 +305,11 @@ void ShaderParamsField(ShaderMaterialComponent& m, const ShaderLibrary::Shader& 
                           : ImGui::DragFloat4("##v", &v.x, 0.01f, 0.f, 0.f, "%.2f");
             break;
         case ShaderParamType::Sampler: {
+            if (p.screen) {   // hint_screen_texture: motor doldurur
+                ImGui::AlignTextToFramePadding();
+                ImGui::TextDisabled("Ekranın kopyası (otomatik)");
+                break;
+            }
             const auto tex = m.textures.find(p.name);
             std::string path = tex != m.textures.end() ? tex->second : std::string();
             const char* empty = p.defaultTexel == glm::vec4(1.f) ? "Beyaz (varsayılan)"

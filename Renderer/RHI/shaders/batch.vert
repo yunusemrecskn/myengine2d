@@ -23,6 +23,7 @@ layout(location = 1) out vec2 vUV;
 layout(location = 2) flat out int vTexCode;
 layout(location = 3) out vec2 vWorldPos;        // aydınlatma: piksel dünya konumu
 layout(location = 4) flat out vec4 vAxes;       // normal map: yerel X/Y'nin dünya yönleri
+layout(location = 5) out vec2 vScreenUV;       // kullanıcı shader\'ları: SCREEN_UV (0,0 = sol alt)
 
 const vec2 kLocal[4] = vec2[4](vec2(-0.5, -0.5), vec2( 0.5, -0.5),
                                vec2( 0.5,  0.5), vec2(-0.5,  0.5));
@@ -45,6 +46,8 @@ void main() {
     // Vulkan NDC'sinde +Y aşağıdır ve z ∈ [0, w]'dir; motor GL kuralına göre
     // matris ürettiği için dönüşümü burada kapatıyoruz. flipY, swapchain'de
     // -1, offscreen hedeflerde +1 olur (bkz. VulkanDevice::submitBatch).
+    // Ekran koordinatı GL kuralıyla (çevirmeden önce): her backend'de aynı.
+    vScreenUV = clip.xy / clip.w * 0.5 + 0.5;
     clip.y *= pc.flipY;
     clip.z  = (clip.z + clip.w) * 0.5;
     gl_Position = clip;

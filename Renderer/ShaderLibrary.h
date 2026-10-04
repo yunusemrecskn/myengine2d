@@ -30,6 +30,9 @@ struct Resolved {
     Renderer2D::ShaderState state;
     bool      hasBlend = false;
     BlendMode blend = BlendMode::Mix;
+    // hint_screen_texture parametresinin state.textures içindeki sırası (-1 =
+    // ekran okunmuyor). Çizen, oraya ekranın kopyasını koyar (PostProcess).
+    int       screenTexture = -1;
 };
 
 // Dosyayı yükler/derler (önbellekli). Boş yol → nullptr. Dosya yoksa ya da

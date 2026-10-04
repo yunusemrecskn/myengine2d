@@ -229,8 +229,9 @@ struct LightingUniforms {
                                                  // w = TIME (saniye; kullanıcı shader'ları)
     LightGPU  lights[RHI::kMaxLights]{};
     glm::vec4 user[RHI::kMaxShaderParams]{};    // kullanıcı shader parametreleri
+    glm::vec4 screen{ 0.f };                     // xy = hedef boyutu (piksel), zw = 1 / boyut
 };
-static_assert(sizeof(LightingUniforms) == 32 + 48 * RHI::kMaxLights + 16 * RHI::kMaxShaderParams,
+static_assert(sizeof(LightingUniforms) == 48 + 48 * RHI::kMaxLights + 16 * RHI::kMaxShaderParams,
               "LightingUniforms duzeni shader'larla uyusmuyor");
 
 // Instance'ın texIndex alanı bir koddur (tam sayı, float'ta kesin):
