@@ -26,6 +26,7 @@
 #include "Renderer/ScreenCapture.h"
 #include "Renderer/PostProcess.h"
 #include "Renderer/Lighting2D.h"
+#include "Renderer/Geometry2D.h"
 #include <cmath>
 #include "Scene/Scene.h"
 #include <glm/gtc/matrix_transform.hpp>
@@ -78,6 +79,58 @@ unsigned int makeDomeNormalMap() {
         }
     }
     return Renderer2D::createTexture(px.data(), kTex, kTex, 4, TextureFilter::Nearest);
+}
+
+// Mesh yolu: içbükey dokulu çokgen, renk geçişli yuvarlak çizgi, kapalı kare
+// çizgi ve aralarına giren quad'lar (quad ↔ mesh geçişinde çizim sırası).
+void drawShapes() {
+    const glm::mat4 vp = glm::ortho(0.f, static_cast<float>(kSize),
+                                    0.f, static_cast<float>(kHeight), -1.f, 1.f);
+    const unsigned int texA = makeCheckerTexture(4, 230, 60, 60);
+    std::vector<MeshVertex> v;
+    std::vector<std::uint32_t> idx;
+    auto place = [&v](glm::vec2 offset) {
+        for (MeshVertex& m : v) { m.position.x += offset.x; m.position.y += offset.y; }
+    };
+
+    Renderer2D::beginScene(vp);
+    Renderer2D::drawQuad({ 128.f, 168.f, 0.f }, { 240.f, 300.f }, { 0.18f, 0.2f, 0.28f, 1.f });
+
+    Polygon2DComponent poly;
+    poly.points = { { 0, 0 }, { 90, 0 }, { 90, 30 }, { 40, 30 }, { 40, 90 }, { 0, 90 } };
+    poly.color = { 1.f, 0.9f, 0.8f, 1.f };
+    poly.textureScale = { 0.5f, 0.5f };
+    Geometry2D::buildPolygon(poly, { 32.f, 32.f }, v, idx);
+    place({ 20.f, 220.f });
+    Renderer2D::setSampler(makeSamplerCode(SamplerFilter::Default, TextureWrap::Repeat));
+    Renderer2D::drawMesh(v.data(), v.size(), idx.data(), idx.size(), texA);
+    Renderer2D::setSampler(0);
+
+    Renderer2D::drawQuad({ 60.f, 250.f, 0.f }, { 30.f, 30.f }, { 0.2f, 0.6f, 1.f, 0.7f });
+
+    Line2DComponent line;
+    line.points = { { 0, 0 }, { 60, 50 }, { 110, 10 }, { 150, 70 } };
+    line.width = 14.f;
+    line.joint = Line2DComponent::Joint::Round;
+    line.beginCap = Line2DComponent::Cap::Round;
+    line.endCap = Line2DComponent::Cap::Box;
+    line.gradient = true;
+    line.color = { 1.f, 0.85f, 0.2f, 1.f };
+    line.endColor = { 0.2f, 0.9f, 0.5f, 0.6f };
+    Geometry2D::buildLine(line, { 1.f, 1.f }, v, idx);
+    place({ 70.f, 110.f });
+    Renderer2D::drawMesh(v.data(), v.size(), idx.data(), idx.size(), 0);
+
+    Line2DComponent box;
+    box.points = { { 0, 0 }, { 70, 0 }, { 70, 50 }, { 0, 50 } };
+    box.closed = true;
+    box.width = 6.f;
+    box.color = { 0.9f, 0.3f, 0.8f, 1.f };
+    Geometry2D::buildLine(box, { 1.f, 1.f }, v, idx);
+    place({ 30.f, 30.f });
+    Renderer2D::drawMesh(v.data(), v.size(), idx.data(), idx.size(), 0);
+    Renderer2D::drawSpriteRotated({ 65.f, 55.f, 0.f }, { 30.f, 30.f }, 0.4f, texA);
+    Renderer2D::endScene();
 }
 
 // Aydınlatma: gerçek Lighting2D yolu (ışık ve engelleyici bileşenleriyle).
@@ -218,6 +271,7 @@ int main(int argc, char** argv) {
     const std::string outPath     = argc > 2 ? argv[2] : "rhi_parity.png";
     const bool postMode  = argc > 3 && std::string(argv[3]) == "post";
     const bool lightMode = argc > 3 && std::string(argv[3]) == "light";
+    const bool shapeMode = argc > 3 && std::string(argv[3]) == "shapes";
 
     RenderBackend backend{};
     if (!RHI::parseBackend(backendName, backend)) {
@@ -273,6 +327,8 @@ int main(int argc, char** argv) {
             }
             drawScene();
             PostProcess::end(env);
+        } else if (shapeMode) {
+            drawShapes();
         } else if (lightMode) {
             Scene scene("Isik");
             Lighting2D::Frame frame;

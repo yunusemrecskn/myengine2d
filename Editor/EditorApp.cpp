@@ -853,6 +853,19 @@ bool visualBounds(const entt::registry& reg, entt::entity e, VisualBounds& out) 
         out = { pos, s->size * scale, pose.rotationDeg, s->layer };
         return out.size.x > 0.f && out.size.y > 0.f;
     }
+    // Çokgen ve çizgi: yerel noktaların kutusu (çizgide yarım kalınlık payı).
+    auto pointsBox = [&](const std::vector<glm::vec2>& pts, float pad, int layer) {
+        if (pts.empty()) return false;
+        glm::vec2 mn(std::numeric_limits<float>::max()), mx(std::numeric_limits<float>::lowest());
+        for (const glm::vec2& p : pts) { mn = glm::min(mn, p); mx = glm::max(mx, p); }
+        mn -= glm::vec2(pad);
+        mx += glm::vec2(pad);
+        out = { withOffset((mn + mx) * 0.5f), (mx - mn) * scale, pose.rotationDeg, layer };
+        return out.size.x > 0.f && out.size.y > 0.f;
+    };
+    if (const auto* pg = reg.try_get<Polygon2DComponent>(e)) return pointsBox(pg->points, 0.f, pg->layer);
+    if (const auto* ln = reg.try_get<Line2DComponent>(e))
+        return pointsBox(ln->points, ln->width * 0.5f, ln->layer);
     if (const auto* txt = reg.try_get<TextComponent>(e); txt && !txt->screenSpace)
         if (textBox(*txt, pos, out, Hierarchy::hasParent(reg, e) ? scale.x : 1.f)) return true;
     if (const auto* tm = reg.try_get<TilemapComponent>(e)) {

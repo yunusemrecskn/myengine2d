@@ -156,6 +156,20 @@ entt::entity create(Scene& scene, Kind kind, const glm::vec2& at) {
             l.shadows = true;
             return e.getHandle();
         }
+        case Kind::Polygon: {
+            Entity e = placed("Çokgen");
+            e.addComponent<Polygon2DComponent>().color = { 0.35f, 0.75f, 0.55f, 1.f };
+            return e.getHandle();
+        }
+        case Kind::Line: {
+            Entity e = placed("Çizgi");
+            auto& l = e.addComponent<Line2DComponent>();
+            l.width = 10.f;
+            l.joint = Line2DComponent::Joint::Round;
+            l.beginCap = l.endCap = Line2DComponent::Cap::Round;
+            l.color = { 0.95f, 0.75f, 0.3f, 1.f };
+            return e.getHandle();
+        }
         case Kind::Occluder: {
             Entity e = placed("Işık engelleyici");
             auto& o = e.addComponent<LightOccluder2DComponent>();
@@ -170,6 +184,8 @@ bool drawMenu(Kind& chosen) {
     static const Item kBasic[] = {
         { Kind::Empty,   "Boş nesne",    Icon::Box,    "Yalnız konumu olan nesne; bileşenleri sonra eklersin." },
         { Kind::Sprite,  "Sprite",       Icon::Scene,  "Görsel. Inspector'da bir resim seç." },
+        { Kind::Polygon, "Çokgen",       Icon::Polygon, "Noktalarla çizilen dolu şekil (arazi, platform)." },
+        { Kind::Line,    "Çizgi",        Icon::Line,   "Kalın çizgi: yol, ip, lazer, kenarlık." },
         { Kind::Text,    "Metin",        Icon::Text,   "Sahnede duran yazı." },
         { Kind::HudText, "Ekran metni",  Icon::Text,   "Kamerayla kaymayan arayüz yazısı (skor, can, süre)." },
         { Kind::Camera,  "Kamera",       Icon::Camera, "Oyunun ekranda neyi göstereceğini belirler." },
@@ -194,7 +210,7 @@ bool drawMenu(Kind& chosen) {
         for (int i = 0; i < count; ++i)
             if (iconItem(items[i])) { chosen = items[i].kind; picked = true; }
     };
-    group("Temel", kBasic, 5);
+    group("Temel", kBasic, 7);
     group("Fizik", kPhysics, 3);
     group("Efekt ve harita", kEffects, 2);
     group("Işık", kLights, 2);

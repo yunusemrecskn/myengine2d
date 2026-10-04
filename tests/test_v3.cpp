@@ -20,6 +20,7 @@
 #include "Core/Utf8.h"
 #include "Core/JobSystem.h"
 #include "Renderer/Lighting2D.h"
+#include "Renderer/Geometry2D.h"
 #include <box2d/box2d.h>
 #include <SDL2/SDL.h>
 #include <atomic>
@@ -654,6 +655,114 @@ int main() {
         CHECK(lights == 21 && occOk && sprOk, "isik, engelleyici ve normal map geri okunur");
         CHECK(back.settings().environment.ambientLight == glm::vec3(0.1f, 0.2f, 0.3f),
               "ortam isigi geri okunur");
+    }
+
+    // ── Geometri: çokgen üçgenleme ve kalın çizgi ──────────────────────
+    printf("\n[Geometri] cokgen ve cizgi\n");
+    {
+        auto triArea = [](const std::vector<glm::vec2>& pts, const std::vector<uint32_t>& idx) {
+            float a = 0.f;
+            for (size_t i = 0; i + 2 < idx.size(); i += 3) {
+                const glm::vec2 p = pts[idx[i]], q = pts[idx[i + 1]], r = pts[idx[i + 2]];
+                a += std::fabs((q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x)) * 0.5f;
+            }
+            return a;
+        };
+        auto meshArea = [](const std::vector<MeshVertex>& v, const std::vector<uint32_t>& idx) {
+            float a = 0.f;
+            for (size_t i = 0; i + 2 < idx.size(); i += 3) {
+                const glm::vec3 p = v[idx[i]].position, q = v[idx[i + 1]].position, r = v[idx[i + 2]].position;
+                a += std::fabs((q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x)) * 0.5f;
+            }
+            return a;
+        };
+        std::vector<uint32_t> idx;
+        const std::vector<glm::vec2> square = { { 0, 0 }, { 10, 0 }, { 10, 10 }, { 0, 10 } };
+        CHECK(Geometry2D::triangulate(square, idx) && idx.size() == 6 &&
+              std::fabs(triArea(square, idx) - 100.f) < 1e-3f, "kare 2 ucgen, alan 100");
+        // İçbükey L (saat yönünde verilmiş): alan 3 birim kare × 100.
+        const std::vector<glm::vec2> ell = { { 0, 0 }, { 0, 20 }, { 10, 20 }, { 10, 10 },
+                                             { 20, 10 }, { 20, 0 } };
+        CHECK(Geometry2D::triangulate(ell, idx) && idx.size() == 12 &&
+              std::fabs(triArea(ell, idx) - 300.f) < 1e-3f, "icbukey L (saat yonu) 4 ucgen, alan 300");
+        const std::vector<glm::vec2> line3 = { { 0, 0 }, { 5, 0 }, { 10, 0 } };
+        CHECK(!Geometry2D::triangulate(line3, idx), "dogrusal noktalar reddedilir");
+        const std::vector<glm::vec2> collinearSide = { { 0, 0 }, { 5, 0 }, { 10, 0 }, { 10, 10 }, { 0, 10 } };
+        CHECK(Geometry2D::triangulate(collinearSide, idx) &&
+              std::fabs(triArea(collinearSide, idx) - 100.f) < 1e-3f, "kenar ortasindaki nokta sorun degil");
+
+        Polygon2DComponent poly;
+        poly.points = square;
+        poly.textureScale = { 2.f, 2.f };
+        std::vector<MeshVertex> verts;
+        CHECK(Geometry2D::buildPolygon(poly, { 20.f, 20.f }, verts, idx) && verts.size() == 4,
+              "cokgen koseleri uretilir");
+        CHECK(std::fabs(verts[2].uv.x - 0.25f) < 1e-5f && std::fabs(verts[2].uv.y - 0.25f) < 1e-5f,
+              "cokgen UV: nokta / olcek / doku boyutu");
+
+        Line2DComponent line;
+        line.points = { { 0, 0 }, { 100, 0 } };
+        line.width = 10.f;
+        Geometry2D::buildLine(line, { 1.f, 1.f }, verts, idx);
+        CHECK(verts.size() == 4 && idx.size() == 6 && std::fabs(meshArea(verts, idx) - 1000.f) < 1e-2f,
+              "duz cizgi: tek dortgen, alan uzunluk x kalinlik");
+        line.beginCap = line.endCap = Line2DComponent::Cap::Box;
+        Geometry2D::buildLine(line, { 1.f, 1.f }, verts, idx);
+        CHECK(std::fabs(meshArea(verts, idx) - 1100.f) < 1e-2f, "kare uclar yarim kalinlik uzatir");
+        line.beginCap = line.endCap = Line2DComponent::Cap::Round;
+        Geometry2D::buildLine(line, { 1.f, 1.f }, verts, idx);
+        const float roundArea = 1000.f + 3.14159265f * 25.f;   // iki yarım daire = bir daire
+        CHECK(std::fabs(meshArea(verts, idx) - roundArea) < roundArea * 0.02f, "yuvarlak uclar ~daire alani");
+
+        // Dik köşe: sivri birleşimde iki parça tek şerit (paylaşılan köşeler).
+        line.beginCap = line.endCap = Line2DComponent::Cap::None;
+        line.points = { { 0, 0 }, { 100, 0 }, { 100, 100 } };
+        line.joint = Line2DComponent::Joint::Sharp;
+        Geometry2D::buildLine(line, { 1.f, 1.f }, verts, idx);
+        CHECK(idx.size() == 12 && std::fabs(meshArea(verts, idx) - 2000.f) < 1.f,
+              "sivri dik kose: 2 parca, ust uste binme yok (alan 2000)");
+        line.joint = Line2DComponent::Joint::Bevel;
+        Geometry2D::buildLine(line, { 1.f, 1.f }, verts, idx);
+        CHECK(idx.size() == 21, "kesik birlesim: dis dolgu + iki ic dolgu ucgeni");
+        line.joint = Line2DComponent::Joint::Round;
+        Geometry2D::buildLine(line, { 1.f, 1.f }, verts, idx);
+        CHECK(idx.size() > 21, "yuvarlak birlesim yelpaze ekler");
+        line.joint = Line2DComponent::Joint::Sharp;
+        line.closed = true;
+        line.points = square;
+        Geometry2D::buildLine(line, { 1.f, 1.f }, verts, idx);
+        CHECK(idx.size() == 24, "kapali kare: 4 parca");
+        line.gradient = true;
+        line.closed = false;
+        line.points = { { 0, 0 }, { 100, 0 } };
+        line.color = { 1, 0, 0, 1 };
+        line.endColor = { 0, 0, 1, 1 };
+        Geometry2D::buildLine(line, { 1.f, 1.f }, verts, idx);
+        CHECK(verts[0].color == packRGBA8({ 1, 0, 0, 1 }) && verts[3].color == packRGBA8({ 0, 0, 1, 1 }),
+              "renk gecisi uzunluk boyunca");
+
+        Scene sc("Sekil");
+        Entity pe = sc.createEntity("Arazi");
+        auto& pc = pe.addComponent<Polygon2DComponent>();
+        pc.points = ell;
+        pc.wrap = TextureWrap::Mirror;
+        Entity le = sc.createEntity("Yol");
+        auto& lc = le.addComponent<Line2DComponent>();
+        lc.joint = Line2DComponent::Joint::Round;
+        lc.endCap = Line2DComponent::Cap::Box;
+        lc.textureMode = Line2DComponent::TextureMode::Tile;
+        lc.width = 7.f;
+        std::string text;
+        SceneSerializer::serializeToString(sc, text);
+        Scene back("Okunan");
+        CHECK(SceneSerializer::deserializeFromString(back, text), "sekilli sahne okunur");
+        bool polyOk = false, lineOk = false;
+        back.getRegistry().view<Polygon2DComponent>().each([&](const Polygon2DComponent& p) {
+            polyOk = p.points == ell && p.wrap == TextureWrap::Mirror; });
+        back.getRegistry().view<Line2DComponent>().each([&](const Line2DComponent& l) {
+            lineOk = l.joint == Line2DComponent::Joint::Round && l.endCap == Line2DComponent::Cap::Box &&
+                     l.textureMode == Line2DComponent::TextureMode::Tile && l.width == 7.f; });
+        CHECK(polyOk && lineOk, "cokgen ve cizgi geri okunur");
     }
 
     // ── JobSystem: paralel-for ─────────────────────────────────────────

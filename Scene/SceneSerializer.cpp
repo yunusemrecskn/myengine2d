@@ -174,6 +174,55 @@ TextureWrap readWrap(const json& object, const char* key, TextureWrap fallback,
     schemaError(context + "." + key, "unknown texture wrap '" + v + "'");
 }
 
+json pointsToJson(const std::vector<glm::vec2>& points) {
+    json out = json::array();
+    for (const glm::vec2& p : points) out.push_back(json::array({ p.x, p.y }));
+    return out;
+}
+
+void readPoints(const json& object, const char* key, std::vector<glm::vec2>& out,
+                const std::string& context) {
+    const auto it = object.find(key);
+    if (it == object.end()) return;
+    if (!it->is_array()) schemaError(context + "." + key, "expected an array");
+    out.clear();
+    for (std::size_t i = 0; i < it->size(); ++i)
+        out.push_back(readVector<2>((*it)[i], context + "." + key + "[" + std::to_string(i) + "]"));
+}
+
+const char* jointName(Line2DComponent::Joint j) {
+    switch (j) {
+    case Line2DComponent::Joint::Bevel: return "bevel";
+    case Line2DComponent::Joint::Round: return "round";
+    default:                            return "sharp";
+    }
+}
+const char* capName(Line2DComponent::Cap c) {
+    switch (c) {
+    case Line2DComponent::Cap::Box:   return "box";
+    case Line2DComponent::Cap::Round: return "round";
+    default:                          return "none";
+    }
+}
+Line2DComponent::Joint readJoint(const json& o, const char* key, Line2DComponent::Joint fallback,
+                                 const std::string& ctx) {
+    const std::string v = readString(o, key, "", ctx);
+    if (v.empty()) return fallback;
+    if (v == "sharp") return Line2DComponent::Joint::Sharp;
+    if (v == "bevel") return Line2DComponent::Joint::Bevel;
+    if (v == "round") return Line2DComponent::Joint::Round;
+    schemaError(ctx + "." + key, "unknown joint '" + v + "'");
+}
+Line2DComponent::Cap readCap(const json& o, const char* key, Line2DComponent::Cap fallback,
+                             const std::string& ctx) {
+    const std::string v = readString(o, key, "", ctx);
+    if (v.empty()) return fallback;
+    if (v == "none")  return Line2DComponent::Cap::None;
+    if (v == "box")   return Line2DComponent::Cap::Box;
+    if (v == "round") return Line2DComponent::Cap::Round;
+    schemaError(ctx + "." + key, "unknown cap '" + v + "'");
+}
+
 std::vector<int> readIntArray(const json& object, const char* key,
                               const std::string& context) {
     const auto it = object.find(key);
@@ -343,12 +392,50 @@ static json entityToJson(entt::registry& reg, entt::entity e) {
         };
     }
 
+    // Polygon2D
+    if (reg.all_of<Polygon2DComponent>(e)) {
+        const auto& p = reg.get<Polygon2DComponent>(e);
+        ej["Polygon2D"] = {
+            {"points",          pointsToJson(p.points)},
+            {"color",           vec4ToJson(p.color)},
+            {"texturePath",     p.texturePath},
+            {"textureOffset",   vec2ToJson(p.textureOffset)},
+            {"textureScale",    vec2ToJson(p.textureScale)},
+            {"textureRotation", p.textureRotation},
+            {"layer",           p.layer},
+            {"blend",           blendName(p.blend)},
+            {"filter",          filterName(p.filter)},
+            {"wrap",            wrapName(p.wrap)},
+            {"unshaded",        p.unshaded},
+        };
+    }
+
+    // Line2D
+    if (reg.all_of<Line2DComponent>(e)) {
+        const auto& l = reg.get<Line2DComponent>(e);
+        ej["Line2D"] = {
+            {"points",      pointsToJson(l.points)},
+            {"width",       l.width},
+            {"color",       vec4ToJson(l.color)},
+            {"gradient",    l.gradient},
+            {"endColor",    vec4ToJson(l.endColor)},
+            {"joint",       jointName(l.joint)},
+            {"beginCap",    capName(l.beginCap)},
+            {"endCap",      capName(l.endCap)},
+            {"closed",      l.closed},
+            {"sharpLimit",  l.sharpLimit},
+            {"texturePath", l.texturePath},
+            {"textureMode", l.textureMode == Line2DComponent::TextureMode::Tile ? "tile" : "stretch"},
+            {"layer",       l.layer},
+            {"blend",       blendName(l.blend)},
+            {"unshaded",    l.unshaded},
+        };
+    }
+
     // LightOccluder2D
     if (reg.all_of<LightOccluder2DComponent>(e)) {
         const auto& o = reg.get<LightOccluder2DComponent>(e);
-        json pts = json::array();
-        for (const glm::vec2& p : o.points) pts.push_back(vec2ToJson(p));
-        ej["LightOccluder2D"] = { {"points", std::move(pts)}, {"closed", o.closed},
+        ej["LightOccluder2D"] = { {"points", pointsToJson(o.points)}, {"closed", o.closed},
                                   {"frontLit", o.frontLit} };
     }
 
@@ -627,16 +714,54 @@ static Entity entityFromJson(Scene& scene, const json& ej) {
         l.enabled = readBool(*jl, "enabled", l.enabled, ctx);
     }
 
+    // Polygon2D
+    if (const auto* jp = optionalObject(ej, "Polygon2D", "entity")) {
+        auto& p = e.addComponent<Polygon2DComponent>();
+        const std::string ctx = "entity.Polygon2D";
+        readPoints(*jp, "points", p.points, ctx);
+        p.color = readOptionalVector<4>(*jp, "color", p.color, ctx);
+        p.texturePath = readString(*jp, "texturePath", p.texturePath, ctx);
+        p.textureOffset = readOptionalVector<2>(*jp, "textureOffset", p.textureOffset, ctx);
+        p.textureScale = readOptionalVector<2>(*jp, "textureScale", p.textureScale, ctx);
+        p.textureRotation = readFloat(*jp, "textureRotation", p.textureRotation, ctx);
+        p.layer = readInt(*jp, "layer", p.layer, ctx);
+        p.blend = readBlend(*jp, "blend", p.blend, ctx);
+        p.filter = readFilter(*jp, "filter", p.filter, ctx);
+        p.wrap = readWrap(*jp, "wrap", p.wrap, ctx);
+        p.unshaded = readBool(*jp, "unshaded", p.unshaded, ctx);
+        if (!p.texturePath.empty()) p.textureID = AssetManager::loadTexture(p.texturePath);
+    }
+
+    // Line2D
+    if (const auto* jl = optionalObject(ej, "Line2D", "entity")) {
+        auto& l = e.addComponent<Line2DComponent>();
+        const std::string ctx = "entity.Line2D";
+        readPoints(*jl, "points", l.points, ctx);
+        l.width = std::max(0.f, readFloat(*jl, "width", l.width, ctx));
+        l.color = readOptionalVector<4>(*jl, "color", l.color, ctx);
+        l.gradient = readBool(*jl, "gradient", l.gradient, ctx);
+        l.endColor = readOptionalVector<4>(*jl, "endColor", l.endColor, ctx);
+        l.joint = readJoint(*jl, "joint", l.joint, ctx);
+        l.beginCap = readCap(*jl, "beginCap", l.beginCap, ctx);
+        l.endCap = readCap(*jl, "endCap", l.endCap, ctx);
+        l.closed = readBool(*jl, "closed", l.closed, ctx);
+        l.sharpLimit = std::max(1.f, readFloat(*jl, "sharpLimit", l.sharpLimit, ctx));
+        l.texturePath = readString(*jl, "texturePath", l.texturePath, ctx);
+        const std::string mode = readString(*jl, "textureMode", "stretch", ctx);
+        if (mode == "tile") l.textureMode = Line2DComponent::TextureMode::Tile;
+        else if (mode == "stretch") l.textureMode = Line2DComponent::TextureMode::Stretch;
+        else schemaError(ctx + ".textureMode", "unknown texture mode '" + mode + "'");
+        l.layer = readInt(*jl, "layer", l.layer, ctx);
+        l.blend = readBlend(*jl, "blend", l.blend, ctx);
+        l.unshaded = readBool(*jl, "unshaded", l.unshaded, ctx);
+        if (!l.texturePath.empty()) l.textureID = AssetManager::loadTexture(l.texturePath);
+    }
+
     // LightOccluder2D
     if (const auto* jo = optionalObject(ej, "LightOccluder2D", "entity")) {
         auto& o = e.addComponent<LightOccluder2DComponent>();
         const std::string ctx = "entity.LightOccluder2D";
-        if (const auto it = jo->find("points"); it != jo->end()) {
-            if (!it->is_array()) schemaError(ctx + ".points", "expected an array");
-            o.points.clear();
-            for (std::size_t i = 0; i < it->size(); ++i)
-                o.points.push_back(readVector<2>((*it)[i], ctx + ".points[" + std::to_string(i) + "]"));
-        }
+        readPoints(*jo, "points", o.points, ctx);
         o.closed = readBool(*jo, "closed", o.closed, ctx);
         o.frontLit = readBool(*jo, "frontLit", o.frontLit, ctx);
     }

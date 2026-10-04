@@ -20,6 +20,7 @@ enum class Kind {
     PhysicsBox, Platform, Trigger,
     Particles, Tilemap,
     Light, Occluder,
+    Polygon, Line,
 };
 
 // Nesne oluşturur ve seçilmesi için döndürür.

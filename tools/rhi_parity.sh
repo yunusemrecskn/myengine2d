@@ -27,7 +27,7 @@ trap 'rm -rf "$OUT"' EXIT
 status=0
 # Üç sahne: düz batch yolu, ekran efektleri (HDR + parlama + renk ayarı +
 # vinyet) ve 2D aydınlatma (ışıklar, gölge, normal map, ışıksız quad).
-for mode in batch post light; do
+for mode in batch post light shapes; do
     echo "[$mode]"
     produced=()
     for backend in opengl metal vulkan; do
@@ -60,6 +60,6 @@ for mode in batch post light; do
     done
 done
 
-[ $status -eq 0 ] && echo "Gorsel esitlik dogrulandi (${#produced[@]} backend, 3 sahne)." \
+[ $status -eq 0 ] && echo "Gorsel esitlik dogrulandi (${#produced[@]} backend, 4 sahne)." \
                   || echo "Gorsel esitlik BOZUK."
 exit $status

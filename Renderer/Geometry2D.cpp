@@ -225,6 +225,15 @@ void buildLine(const Line2DComponent& line, const glm::vec2& textureSize,
         }
         segEnd[sp] = sides(outerPrev);
         segStart[sn] = sides(outerNext);
+        // İç dolgu: keskin dönüşte iç köşe merkezin GERİSİNDE kalır; parçaların
+        // uç kenarları (dış köşe → iç köşe) ile merkez arasındaki iki üçgen.
+        {
+            const float vOuter = outer > 0.f ? 1.f : 0.f;
+            const std::uint32_t c  = add(P, dist, 0.5f);
+            const std::uint32_t in = add(inner, dist, 1.f - vOuter);
+            tri(c, add(outerPrev, dist, vOuter), in);
+            tri(c, in, add(outerNext, dist, vOuter));
+        }
         if (line.joint == Joint::Round) {
             const float a0 = std::atan2(outerPrev.y - P.y, outerPrev.x - P.x);
             float a1 = std::atan2(outerNext.y - P.y, outerNext.x - P.x);

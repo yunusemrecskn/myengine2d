@@ -165,6 +165,33 @@ void ColorField3(const char* id, glm::vec3& rgb) {
     if (EditorUI::ColorField(id, c)) rgb = { c[0], c[1], c[2] };
 }
 
+// Yerel nokta listesi (çokgen, çizgi, engelleyici): satır başına X/Y + sil;
+// altta "Nokta ekle". minPoints'in altına inilemez.
+void PointsField(std::vector<glm::vec2>& points, size_t minPoints) {
+    int removeAt = -1;
+    const float h = ImGui::GetFrameHeight();
+    for (std::size_t i = 0; i < points.size(); ++i) {
+        char label[24];
+        std::snprintf(label, sizeof(label), "Nokta %zu", i + 1);
+        Property(label);
+        ImGui::PushID(static_cast<int>(i));
+        ImGui::PushItemWidth(ImGui::GetContentRegionAvail().x - h - 4.f);
+        EditorUI::DragVec2("##pt", &points[i].x, 1.f);
+        ImGui::PopItemWidth();
+        ImGui::SameLine(0.f, 4.f);
+        if (EditorUI::ToolButton("##del", Icon::Trash, false, points.size() > minPoints,
+                                 "Noktayı sil", ImVec2(h, h)))
+            removeAt = static_cast<int>(i);
+        ImGui::PopID();
+    }
+    if (removeAt >= 0) points.erase(points.begin() + removeAt);
+    Property("");
+    if (ImGui::Button("+  Nokta ekle", ImVec2(-FLT_MIN, 0.f))) {
+        const glm::vec2 last = points.empty() ? glm::vec2(0.f) : points.back();
+        points.push_back(last + glm::vec2(16.f, 0.f));
+    }
+}
+
 void WrapField(const char* id, TextureWrap& wrap) {
     static const char* const kNames[] = { "Kapalı", "Tekrarla", "Aynala" };
     const int picked = EditorUI::Segmented(id, kNames, 3, static_cast<int>(wrap));
@@ -458,30 +485,71 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
                         o.points = { { -h.x, -h.y }, { h.x, -h.y }, { h.x, h.y }, { -h.x, h.y } };
                     }
                 }
-                int removeAt = -1;
-                const float h = ImGui::GetFrameHeight();
-                for (std::size_t i = 0; i < o.points.size(); ++i) {
-                    char label[24];
-                    std::snprintf(label, sizeof(label), "Nokta %zu", i + 1);
-                    Property(label);
-                    ImGui::PushID(static_cast<int>(i));
-                    ImGui::PushItemWidth(ImGui::GetContentRegionAvail().x - h - 4.f);
-                    EditorUI::DragVec2("##pt", &o.points[i].x, 1.f);
-                    ImGui::PopItemWidth();
-                    ImGui::SameLine(0.f, 4.f);
-                    if (EditorUI::ToolButton("##del", Icon::Trash, false, o.points.size() > 2,
-                                             "Noktayı sil", ImVec2(h, h)))
-                        removeAt = static_cast<int>(i);
-                    ImGui::PopID();
-                }
-                if (removeAt >= 0) o.points.erase(o.points.begin() + removeAt);
-                Property("");
-                if (ImGui::Button("+  Nokta ekle", ImVec2(-FLT_MIN, 0.f))) {
-                    const glm::vec2 last = o.points.empty() ? glm::vec2(0.f) : o.points.back();
-                    o.points.push_back(last + glm::vec2(16.f, 0.f));
-                }
+                PointsField(o.points, 2);
             });
     }
+
+    // ── Çokgen ──────────────────────────────────────────────────────────
+    componentCard<Polygon2DComponent>(reg, e, "poly", Icon::Polygon, "Çokgen", true,
+        [](Polygon2DComponent& p) {
+            Property("Renk");    EditorUI::ColorField("##pcol", &p.color.x);
+            Property("Görsel", "Verilirse çokgenin içi bu dokuyla döşenir.");
+            if (EditorUI::AssetField("##ptex2", p.texturePath, EditorUI::AssetKind::Image,
+                                     "Dokusuz (düz renk)"))
+                reloadTexture(p.texturePath, p.textureID, /*whiteWhenEmpty=*/false);
+            if (!p.texturePath.empty()) {
+                Property("Doku kaydırma", "Doku pikseli.");
+                EditorUI::DragVec2("##poff", &p.textureOffset.x, 1.f);
+                Property("Doku ölçeği");
+                EditorUI::DragVec2("##pscale", &p.textureScale.x, 0.01f, 0.01f, 100.f, "%.2f");
+                Property("Doku açısı");
+                ImGui::DragFloat("##prot", &p.textureRotation, 0.5f, -360.f, 360.f, "%.1f°");
+                Property("Filtre"); FilterField("##pfilter", p.filter);
+                Property("Tekrar"); WrapField("##pwrap", p.wrap);
+            }
+            Property("Katman", "Büyük katman üstte çizilir.");
+            EditorUI::SliderInt("##player2", &p.layer, 0, 15);
+            Property("Karışım"); BlendField("##pblend2", p.blend);
+            Property("Işıktan etkilenmez"); ImGui::Checkbox("##punsh", &p.unshaded);
+            PointsField(p.points, 3);
+        });
+
+    // ── Çizgi ───────────────────────────────────────────────────────────
+    componentCard<Line2DComponent>(reg, e, "line", Icon::Line, "Çizgi", true,
+        [](Line2DComponent& l) {
+            static const char* const kJoints[] = { "Sivri", "Kesik", "Yuvarlak" };
+            static const char* const kCaps[]   = { "Yok", "Kare", "Yuvarlak" };
+            Property("Kalınlık");
+            ImGui::DragFloat("##lw", &l.width, 0.25f, 0.f, 1024.f, "%.1f px");
+            Property("Renk");   EditorUI::ColorField("##lc", &l.color.x);
+            Property("Renk geçişi", "Başlangıçtan bitişe renk geçişi.");
+            ImGui::Checkbox("##lgrad", &l.gradient);
+            if (l.gradient) { Property("Bitiş rengi"); EditorUI::ColorField("##lc2", &l.endColor.x); }
+            Property("Birleşim", "Köşelerin biçimi.");
+            if (const int k = EditorUI::Segmented("##ljoint", kJoints, 3, static_cast<int>(l.joint)); k >= 0)
+                l.joint = static_cast<Line2DComponent::Joint>(k);
+            Property("Başlangıç ucu");
+            if (const int k = EditorUI::Segmented("##lcap0", kCaps, 3, static_cast<int>(l.beginCap)); k >= 0)
+                l.beginCap = static_cast<Line2DComponent::Cap>(k);
+            Property("Bitiş ucu");
+            if (const int k = EditorUI::Segmented("##lcap1", kCaps, 3, static_cast<int>(l.endCap)); k >= 0)
+                l.endCap = static_cast<Line2DComponent::Cap>(k);
+            Property("Kapalı", "Son nokta ilkine bağlanır.");
+            ImGui::Checkbox("##lclosed", &l.closed);
+            Property("Görsel");
+            if (EditorUI::AssetField("##ltex", l.texturePath, EditorUI::AssetKind::Image, "Dokusuz"))
+                reloadTexture(l.texturePath, l.textureID, /*whiteWhenEmpty=*/false);
+            if (!l.texturePath.empty()) {
+                static const char* const kModes[] = { "Ger", "Döşe" };
+                Property("Doku", "Ger: çizgi boyunca bir kez. Döşe: kalınlığa göre tekrar.");
+                if (const int k = EditorUI::Segmented("##lmode", kModes, 2, static_cast<int>(l.textureMode)); k >= 0)
+                    l.textureMode = static_cast<Line2DComponent::TextureMode>(k);
+            }
+            Property("Katman"); EditorUI::SliderInt("##llayer", &l.layer, 0, 15);
+            Property("Karışım"); BlendField("##lblend", l.blend);
+            Property("Işıktan etkilenmez"); ImGui::Checkbox("##lunsh", &l.unshaded);
+            PointsField(l.points, 2);
+        });
 
     // ── Fizik gövdesi ───────────────────────────────────────────────────
     componentCard<RigidBodyComponent>(reg, e, "rb", Icon::Box, "Fizik Gövdesi", true,
@@ -731,6 +799,12 @@ void InspectorPanel::drawAddComponent(Scene& scene, entt::entity e) {
         { "Efekt ve harita", "Parçacık Yayıcı", "particle efekt ateş", Icon::Spark,
           [](entt::registry& r, entt::entity x) { return r.all_of<ParticleEmitterComponent>(x); },
           [](entt::registry& r, entt::entity x) { r.emplace<ParticleEmitterComponent>(x); } },
+        { "Görünüm", "Çokgen", "polygon çokgen şekil arazi", Icon::Polygon,
+          [](entt::registry& r, entt::entity x) { return r.all_of<Polygon2DComponent>(x); },
+          [](entt::registry& r, entt::entity x) { r.emplace<Polygon2DComponent>(x); } },
+        { "Görünüm", "Çizgi", "line çizgi yol ip lazer", Icon::Line,
+          [](entt::registry& r, entt::entity x) { return r.all_of<Line2DComponent>(x); },
+          [](entt::registry& r, entt::entity x) { r.emplace<Line2DComponent>(x); } },
         { "Efekt ve harita", "Tilemap", "tilemap karo harita", Icon::Grid,
           [](entt::registry& r, entt::entity x) { return r.all_of<TilemapComponent>(x); },
           [](entt::registry& r, entt::entity x) {

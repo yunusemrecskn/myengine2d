@@ -330,6 +330,12 @@ void DrawIcon(ImDrawList* dl, Icon icon, ImVec2 c, float s, ImU32 col, float th)
         p.dot(6.f, -6.f, 1.4f);
         p.dot(-6.f, 6.f, 1.1f);
         break;
+    case Icon::Polygon:       // beşgen
+        p.path({ 0.f, -8.f, 7.6f, -2.5f, 4.7f, 6.5f, -4.7f, 6.5f, -7.6f, -2.5f }, true);
+        break;
+    case Icon::Line:          // kalın zikzak çizgi
+        p.path({ -8.5f, 5.5f, -3.f, -4.5f, 2.5f, 3.5f, 8.5f, -5.5f });
+        break;
     case Icon::Light:         // güneş: daire + sekiz ışın
         p.circle(0.f, 0.f, 3.6f);
         for (int i = 0; i < 8; ++i) {

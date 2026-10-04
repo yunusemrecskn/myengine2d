@@ -89,6 +89,8 @@ EditorUI::Icon iconOf(const entt::registry& reg, entt::entity e) {
     if (reg.all_of<ParticleEmitterComponent>(e)) return EditorUI::Icon::Spark;
     if (reg.all_of<TextComponent>(e))            return EditorUI::Icon::Text;
     if (reg.all_of<SpriteComponent>(e))          return EditorUI::Icon::Scene;
+    if (reg.all_of<Polygon2DComponent>(e))       return EditorUI::Icon::Polygon;
+    if (reg.all_of<Line2DComponent>(e))          return EditorUI::Icon::Line;
     if (reg.all_of<AudioSourceComponent>(e))     return EditorUI::Icon::Sound;
     return EditorUI::Icon::Box;
 }
