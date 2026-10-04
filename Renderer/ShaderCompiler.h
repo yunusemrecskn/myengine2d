@@ -23,6 +23,8 @@
 //  Yerleşikler (fragment):
 //      UV                  vec2   çizimin doku koordinatı
 //      COLOR               vec4   giriş: texture(TEXTURE, UV) · köşe rengi; çıkış: sonuç
+//      VERTEX_COLOR        vec4   köşe rengi (sprite rengi) — UV'yi bozup dokuyu
+//                                 yeniden örnekleyen shader'lar için
 //      TEXTURE             doku   texture(), textureLod(), textureSize() içinde
 //      TEXTURE_PIXEL_SIZE  vec2   1 / doku boyutu
 //      TIME                float  saniye (3600'de başa sarar)
@@ -98,5 +100,8 @@ bool compile(const std::string& source, RenderBackend backend, CompiledShader& o
 
 // Parametrenin vec4 yuvasına yazılacak değer (int/bool: x'te sayı).
 glm::vec4 packParam(const ShaderParam& param, const glm::vec4& value);
+
+// Yeni .shader dosyasının başlangıç metni (editörün "Yeni shader" komutları).
+const char* newShaderTemplate();
 
 }  // namespace ShaderCompiler

@@ -1,5 +1,6 @@
 #define _CRT_SECURE_NO_WARNINGS
 #include "Editor/AssetPanel.h"
+#include "Renderer/ShaderCompiler.h"
 #include "Editor/EditorTheme.h"
 #include "Editor/EditorWidgets.h"
 #include "Editor/NativeFileDialog.h"
@@ -35,6 +36,7 @@ bool isEditableText(const std::string& extension) {
            extension == ".hpp" ||
            extension == ".glsl" || extension == ".metal" ||
            extension == ".vert" || extension == ".frag" ||
+           extension == ".shader" ||
            extension == ".json" || extension == ".tmj" ||
            extension == ".tsj";
 }
@@ -68,8 +70,9 @@ const char* kindLabel(const AssetPanel::Entry& entry) {
     if (entry.extension == ".ttf" || entry.extension == ".otf") return "font";
     if (isGameScript(entry.extension)) return "script";
     if (isCppHeader(entry.extension)) return "başlık";
-    if (entry.extension == ".glsl" || entry.extension == ".metal" ||
-        entry.extension == ".vert" || entry.extension == ".frag") return "shader";
+    if (entry.extension == ".shader" || entry.extension == ".glsl" ||
+        entry.extension == ".metal" || entry.extension == ".vert" ||
+        entry.extension == ".frag") return "shader";
     return "dosya";
 }
 
@@ -83,6 +86,7 @@ EditorUI::Icon entryIcon(const AssetPanel::Entry& entry) {
     if (isAudio(entry.extension)) return EditorUI::Icon::Play;
     if (isGameScript(entry.extension) || isCppHeader(entry.extension))
         return EditorUI::Icon::Code;
+    if (entry.extension == ".shader") return EditorUI::Icon::Shader;
     return EditorUI::Icon::File;
 }
 
@@ -617,7 +621,7 @@ void AssetPanel::beginCreateFile(int kind) {
     m_newFileKind = kind;
     const char* suggested = "YeniDosya.txt";
     if (kind == 1) suggested = "DusmanScript.cpp";
-    else if (kind == 2) suggested = "YeniShader.glsl";
+    else if (kind == 2) suggested = "YeniShader.shader";
     else if (kind == 3) suggested = "YeniSahne.json";
     std::strncpy(m_newFileName, suggested, sizeof(m_newFileName) - 1);
     m_newFileName[sizeof(m_newFileName) - 1] = '\0';
@@ -653,6 +657,11 @@ bool AssetPanel::createPendingFile() {
         const fs::path given(fileName);
         if (lower(given.extension().string()) != ".cpp")
             fileName = given.stem().string() + ".cpp";
+    } else if (m_newFileKind == 2) {
+        // Materyallerin seçicisi yalnız .shader dosyalarını listeler.
+        const fs::path given(fileName);
+        if (lower(given.extension().string()) != ".shader")
+            fileName = given.stem().string() + ".shader";
     }
 
     const fs::path destination = targetDirectory / fileName;
@@ -673,7 +682,7 @@ bool AssetPanel::createPendingFile() {
         registryName = registryNameFor(className);
         contents = scriptTemplate(className, registryName);
     } else if (m_newFileKind == 2) {
-        contents = "// MyEngine shader\n\nvoid main()\n{\n}\n";
+        contents = ShaderCompiler::newShaderTemplate();
     } else if (m_newFileKind == 3) {
         contents = "{\n  \"name\": \"YeniSahne\",\n  \"entities\": []\n}\n";
     }

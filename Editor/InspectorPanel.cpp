@@ -9,12 +9,15 @@
 #include "Assets/AssetManager.h"
 #include "Renderer/Renderer2D.h"
 #include "Renderer/Font.h"
+#include "Renderer/ShaderLibrary.h"
 #include "Systems/ParticleSystem.h"
 #include <imgui.h>
 #include <algorithm>
 #include <cstdint>
+#include <cmath>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <string>
 
 using EditorUI::Icon;
@@ -189,6 +192,140 @@ void PointsField(std::vector<glm::vec2>& points, size_t minPoints) {
     if (ImGui::Button("+  Nokta ekle", ImVec2(-FLT_MIN, 0.f))) {
         const glm::vec2 last = points.empty() ? glm::vec2(0.f) : points.back();
         points.push_back(last + glm::vec2(16.f, 0.f));
+    }
+}
+
+// ── Shader materyali ───────────────────────────────────────────────────────
+// "hiz_carpani" → "Hiz carpani": uniform adları etiket olarak okunur kalsın.
+std::string paramLabel(const std::string& name) {
+    std::string label = name;
+    std::replace(label.begin(), label.end(), '_', ' ');
+    if (!label.empty() && label[0] >= 'a' && label[0] <= 'z')
+        label[0] = static_cast<char>(label[0] - 'a' + 'A');
+    return label;
+}
+
+const char* paramTypeName(ShaderParamType type) {
+    switch (type) {
+    case ShaderParamType::Vec2:    return "vec2";
+    case ShaderParamType::Vec3:    return "vec3";
+    case ShaderParamType::Vec4:    return "vec4";
+    case ShaderParamType::Int:     return "int";
+    case ShaderParamType::Bool:    return "bool";
+    case ShaderParamType::Sampler: return "sampler2D";
+    default:                       return "float";
+    }
+}
+
+// Proje kökünde shaders/ altına şablondan yeni bir .shader yazar (ad çakışmaz).
+std::string createShaderFile() {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    fs::create_directories("shaders", ec);
+    for (int i = 1; i < 1000; ++i) {
+        const std::string name = i == 1 ? "shaders/yeni_shader.shader"
+                                        : "shaders/yeni_shader_" + std::to_string(i) + ".shader";
+        if (fs::exists(name, ec)) continue;
+        std::ofstream file(name, std::ios::binary);
+        file << ShaderCompiler::newShaderTemplate();
+        return file ? name : std::string();
+    }
+    return {};
+}
+
+// Shader'ın uniform'larından otomatik alanlar: ipucuna göre kaydırıcı, renk
+// seçici, onay kutusu ya da doku seçici. Sağdaki düğme varsayılana döndürür.
+void ShaderParamsField(ShaderMaterialComponent& m, const ShaderLibrary::Shader& sh) {
+    const float h = ImGui::GetFrameHeight();
+    for (const ShaderParam& p : sh.info.params) {
+        ImGui::PushID(p.name.c_str());
+        const bool isTexture = p.type == ShaderParamType::Sampler;
+        const auto it = m.params.find(p.name);
+        const bool overridden = isTexture ? m.textures.count(p.name) > 0 : it != m.params.end();
+        std::string tip = std::string(paramTypeName(p.type)) + " " + p.name;
+        if (p.hint == ShaderParamHint::Range) {
+            char range[64];
+            std::snprintf(range, sizeof(range), "\naralık %g … %g", p.rangeMin, p.rangeMax);
+            tip += range;
+        }
+        const std::string label = paramLabel(p.name);
+        EditorUI::Property(label.c_str(), tip.c_str());
+
+        const float rowX = ImGui::GetCursorPosX();
+        const float avail = ImGui::GetContentRegionAvail().x;
+        const float fieldW = avail - h - 4.f;
+        // Property() alanı satırın tamamına yayar; düğmeye yer bırak.
+        ImGui::SetNextItemWidth(fieldW);
+        glm::vec4 v = it != m.params.end() ? it->second : p.defaultValue;
+        bool changed = false;
+        switch (p.type) {
+        case ShaderParamType::Float:
+            if (p.hint == ShaderParamHint::Range) {
+                changed = EditorUI::SliderFloat("##v", &v.x, p.rangeMin, p.rangeMax, "%.3f");
+                if (changed && p.rangeStep > 0.f)
+                    v.x = p.rangeMin + std::round((v.x - p.rangeMin) / p.rangeStep) * p.rangeStep;
+            } else {
+                changed = ImGui::DragFloat("##v", &v.x, 0.01f, 0.f, 0.f, "%.3f");
+            }
+            break;
+        case ShaderParamType::Int: {
+            int i = static_cast<int>(std::lround(v.x));
+            changed = p.hint == ShaderParamHint::Range
+                          ? EditorUI::SliderInt("##v", &i, static_cast<int>(p.rangeMin),
+                                                static_cast<int>(p.rangeMax))
+                          : ImGui::DragInt("##v", &i, 0.2f);
+            v.x = static_cast<float>(i);
+            break;
+        }
+        case ShaderParamType::Bool: {
+            bool b = v.x > 0.5f;
+            if (ImGui::Checkbox("##v", &b)) {
+                v.x = b ? 1.f : 0.f;
+                changed = true;
+            }
+            break;
+        }
+        case ShaderParamType::Vec2:
+            changed = EditorUI::DragVec2("##v", &v.x, 0.01f, 0.f, 0.f, "%.2f");
+            break;
+        case ShaderParamType::Vec3:
+            if (p.hint == ShaderParamHint::Color) {
+                float c[4] = { v.x, v.y, v.z, 1.f };
+                if (EditorUI::ColorField("##v", c, fieldW)) {
+                    v = { c[0], c[1], c[2], 0.f };
+                    changed = true;
+                }
+            } else {
+                changed = ImGui::DragFloat3("##v", &v.x, 0.01f, 0.f, 0.f, "%.2f");
+            }
+            break;
+        case ShaderParamType::Vec4:
+            changed = p.hint == ShaderParamHint::Color
+                          ? EditorUI::ColorField("##v", &v.x, fieldW)
+                          : ImGui::DragFloat4("##v", &v.x, 0.01f, 0.f, 0.f, "%.2f");
+            break;
+        case ShaderParamType::Sampler: {
+            const auto tex = m.textures.find(p.name);
+            std::string path = tex != m.textures.end() ? tex->second : std::string();
+            const char* empty = p.defaultTexel == glm::vec4(1.f) ? "Beyaz (varsayılan)"
+                              : p.defaultTexel.a == 0.f          ? "Saydam (varsayılan)"
+                              : p.defaultTexel.b > 0.9f          ? "Düz normal (varsayılan)"
+                                                                 : "Siyah (varsayılan)";
+            if (EditorUI::AssetField("##v", path, EditorUI::AssetKind::Image, empty))
+                m.setTexture(p.name, path);
+            break;
+        }
+        }
+        const float itemH = ImGui::GetItemRectSize().y;
+        ImGui::SameLine(0.f, 0.f);
+        ImGui::SetCursorPosX(rowX + avail - h);
+        if (itemH > h) ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (itemH - h) * 0.5f);
+        if (EditorUI::ToolButton("##reset", Icon::Undo, false, overridden, "Varsayılana döndür",
+                                 ImVec2(h, h)))
+            m.resetParam(p.name);
+        else if (changed)
+            m.setParam(p.name, v);
+        ImGui::PopID();
     }
 }
 
@@ -497,6 +634,70 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
                 PointsField(o.points, 2);
             });
     }
+
+    // ── Shader materyali ────────────────────────────────────────────────
+    componentCard<ShaderMaterialComponent>(reg, e, "shadermat", Icon::Shader, "Shader Materyali", true,
+        [this](ShaderMaterialComponent& m) {
+            Property("Shader", "Godot benzeri .shader dosyası (Proje panelinden\n"
+                               "sürükleyip bırakabilirsin). Kaydettiğinde motor\n"
+                               "yeniden derler; sahnede hemen görünür.");
+            std::string path = m.shaderPath;
+            if (EditorUI::AssetField("##shpath", path, EditorUI::AssetKind::Shader, "Shader seç"))
+                m.setShader(path);
+            Property("");
+            const float half = (ImGui::GetContentRegionAvail().x - 4.f) * 0.5f;
+            if (ImGui::Button("Yeni shader", ImVec2(half, 0.f))) {
+                const std::string created = createShaderFile();
+                if (!created.empty()) {
+                    m.setShader(created);
+                    if (onOpenText) onOpenText(created);
+                }
+            }
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+                ImGui::SetTooltip("shaders/ klasörüne şablondan yeni bir shader yazar,\n"
+                                  "bu materyale bağlar ve kod panelinde açar.");
+            ImGui::SameLine(0.f, 4.f);
+            ImGui::BeginDisabled(m.shaderPath.empty() || !onOpenText);
+            if (ImGui::Button("Düzenle", ImVec2(-FLT_MIN, 0.f)) && onOpenText)
+                onOpenText(m.shaderPath);
+            ImGui::EndDisabled();
+            if (const ShaderLibrary::Shader* sh = ShaderLibrary::load(m.shaderPath))
+                if (sh->compiled) ShaderParamsField(m, *sh);
+        },
+        [](ShaderMaterialComponent& m) {
+            const ShaderLibrary::Shader* sh = ShaderLibrary::load(m.shaderPath);
+            if (!sh) return;
+            const auto& pal = EditorTheme::pal();
+            if (!sh->error.empty()) {
+                ImGui::Spacing();
+                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.93f, 0.38f, 0.35f, 1.f));
+                ImGui::PushTextWrapPos(0.f);
+                ImGui::TextUnformatted(sh->compiled ? "Derleme hatası — son çalışan sürüm çiziliyor:"
+                                                    : "Derleme hatası:");
+                ImGui::TextUnformatted(sh->error.c_str());
+                ImGui::PopTextWrapPos();
+                ImGui::PopStyleColor();
+                return;
+            }
+            std::string notes;
+            if (sh->info.unshaded) notes += "Işıktan etkilenmez";
+            if (sh->info.hasBlend) {
+                static const char* const kBlend[] = { "Normal karışım", "Toplamalı", "Çıkarmalı",
+                                                      "Çarpmalı" };
+                if (!notes.empty()) notes += "  ·  ";
+                notes += sh->info.premulAlpha ? "Ön-çarpılmış alfa"
+                                              : kBlend[static_cast<int>(sh->info.blend) & 3];
+            }
+            if (sh->info.params.empty()) {
+                if (!notes.empty()) notes += "  ·  ";
+                notes += "Ayarlanabilir uniform yok";
+            }
+            if (notes.empty()) return;
+            ImGui::Spacing();
+            ImGui::PushStyleColor(ImGuiCol_Text, pal.textDim);
+            ImGui::TextUnformatted(notes.c_str());
+            ImGui::PopStyleColor();
+        });
 
     // ── Parallax ────────────────────────────────────────────────────────
     componentCard<ParallaxComponent>(reg, e, "parallax", Icon::Move, "Parallax", true,
@@ -829,6 +1030,10 @@ void InspectorPanel::drawAddComponent(Scene& scene, entt::entity e) {
               auto& p = r.emplace<ParallaxComponent>(x);
               if (const auto* s = r.try_get<SpriteComponent>(x)) p.repeatSize = { std::abs(s->size.x), 0.f };
           } },
+        { "Görünüm", "Shader Materyali", "shader materyal material efekt dalga parlama",
+          Icon::Shader,
+          [](entt::registry& r, entt::entity x) { return r.all_of<ShaderMaterialComponent>(x); },
+          [](entt::registry& r, entt::entity x) { r.emplace<ShaderMaterialComponent>(x); } },
         { "Görünüm", "Çokgen", "polygon çokgen şekil arazi", Icon::Polygon,
           [](entt::registry& r, entt::entity x) { return r.all_of<Polygon2DComponent>(x); },
           [](entt::registry& r, entt::entity x) { r.emplace<Polygon2DComponent>(x); } },

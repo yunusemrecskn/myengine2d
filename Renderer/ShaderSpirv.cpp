@@ -24,8 +24,11 @@ std::string formatLog(const std::string& log) {
     for (std::string line; std::getline(lines, line);) {
         std::smatch m;
         if (std::regex_match(line, m, re)) {
+            if (m[2].str().find("compilation terminated") != std::string::npos) continue;
+            std::string message = trim(m[2].str());
+            if (message.rfind("'' :", 0) == 0) message = trim(message.substr(4));
             if (!out.empty()) out += "\n";
-            out += "satır " + m[1].str() + ": " + trim(m[2].str());
+            out += "satır " + m[1].str() + ": " + message;
         }
     }
     if (out.empty()) out = trim(log);

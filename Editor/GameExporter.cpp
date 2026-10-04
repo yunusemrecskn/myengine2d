@@ -32,7 +32,7 @@ static bool isAssetExt(std::string ext) {
         ".json", ".tmj", ".tsj",
         ".png", ".jpg", ".jpeg", ".bmp",
         ".wav", ".mp3", ".ogg",
-        ".ttf", ".otf", ".glsl", ".metal", ".metallib", ".spv",
+        ".ttf", ".otf", ".glsl", ".metal", ".metallib", ".spv", ".shader",
     };
     return ok.count(ext) > 0;
 }

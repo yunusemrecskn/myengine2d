@@ -35,6 +35,8 @@ public:
     // Prefab örneği kartının eylemleri (editör bağlar).
     std::function<void(const std::string&)> onOpenPrefab;   // kaynak (projeye göreli)
     std::function<void(entt::entity)>       onUnpackPrefab;
+    // Metin dosyasını (ör. .shader) editörün kod panelinde aç.
+    std::function<void(const std::string&)> onOpenText;
 
 private:
     void drawScene(Scene& scene, const SceneInspectorInfo* info);

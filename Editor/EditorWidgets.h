@@ -34,7 +34,7 @@ enum class Icon {
     // Etkinlik çubuğu (sol dikey gezinme)
     Scene, Terminal, Chart, Gear,
     // Bileşen türleri
-    Text, Sound, Spark, Light, Polygon, Line,
+    Text, Sound, Spark, Light, Polygon, Line, Shader,
 };
 
 // Araç çubuğu düğmesi. Dönen değer: bu frame tıklandı mı.
@@ -167,7 +167,7 @@ bool ComponentHeader(const char* id, Icon icon, const char* title,
 // Renk alanı: alanın tamamını kaplayan renk çubuğu (saydamlık damalı zeminde
 // görünür) ve üstünde onaltılık değer; tıklayınca renk seçici açılır.
 // Dönen değer: renk değişti mi. col = RGBA (0..1).
-bool ColorField(const char* id, float* col);
+bool ColorField(const char* id, float* col, float width = 0.f);   // width 0 → kalan genişlik
 
 // Aç/kapa düğmesi: açıkken aksan tonunda dolar (Aynala: Yatay / Dikey gibi).
 // width <= 0 → kalan genişlik. Dönen değer: değişti mi.
@@ -199,7 +199,7 @@ bool BeginPanel(const char* name, bool* open, ImGuiWindowFlags flags = 0);
 //  tıklayınca projedeki uygun dosyalar aranabilir bir listede açılır.
 //  Proje panelinden sürükle-bırak da kabul eder. Yollar proje köküne
 //  (çalışma dizini) görelidir. Dönen değer: yol değişti mi.
-enum class AssetKind { Image, Audio, Font };
+enum class AssetKind { Image, Audio, Font, Shader };
 bool AssetField(const char* id, std::string& path, AssetKind kind,
                 const char* emptyLabel = "Yok");
 

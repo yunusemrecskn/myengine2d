@@ -1,0 +1,636 @@
+{
+  "name": "Shader Vitrini",
+  "settings": {
+    "gravity": [
+      0.0,
+      -800.0
+    ]
+  },
+  "entities": [
+    {
+      "Tag": {
+        "name": "Kamera"
+      },
+      "Transform": {
+        "position": [
+          0,
+          0,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "Camera": {
+        "far": 1.0,
+        "near": -1.0,
+        "primary": true,
+        "zoom": 1.0
+      }
+    },
+    {
+      "Tag": {
+        "name": "Zemin"
+      },
+      "Transform": {
+        "position": [
+          0,
+          0,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "Sprite": {
+        "color": [
+          0.42,
+          0.45,
+          0.55,
+          1.0
+        ],
+        "layer": 0,
+        "size": [
+          1320.0,
+          760.0
+        ],
+        "texturePath": "menu_bg.png"
+      }
+    },
+    {
+      "Tag": {
+        "name": "Baslik"
+      },
+      "Transform": {
+        "position": [
+          0,
+          315,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "Text": {
+        "centered": true,
+        "color": [
+          1,
+          1,
+          1,
+          1
+        ],
+        "fontPath": "arial.ttf",
+        "fontSize": 30.0,
+        "layer": 6,
+        "scale": 1.0,
+        "text": "Shader vitrini — shaders/ klasöründeki örnekler"
+      }
+    },
+    {
+      "Tag": {
+        "name": "Dalga"
+      },
+      "Transform": {
+        "position": [
+          -430,
+          140,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "Sprite": {
+        "layer": 3,
+        "size": [
+          380.0,
+          151.0
+        ],
+        "texturePath": "title.png"
+      },
+      "ShaderMaterial": {
+        "shader": "shaders/dalga.shader",
+        "params": {
+          "genlik": 0.012,
+          "frekans": 10.0
+        }
+      }
+    },
+    {
+      "Tag": {
+        "name": "Dalga Yazi"
+      },
+      "Transform": {
+        "position": [
+          -430,
+          15,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "Text": {
+        "centered": true,
+        "color": [
+          0.92,
+          0.94,
+          1.0,
+          1.0
+        ],
+        "fontPath": "arial.ttf",
+        "fontSize": 22.0,
+        "layer": 6,
+        "scale": 1.0,
+        "text": "Dalga (bayrak, su yüzeyi)"
+      }
+    },
+    {
+      "Tag": {
+        "name": "Cozulme"
+      },
+      "Transform": {
+        "position": [
+          -90,
+          140,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "Sprite": {
+        "layer": 3,
+        "size": [
+          190.0,
+          190.0
+        ],
+        "texturePath": "container.jpg"
+      },
+      "ShaderMaterial": {
+        "shader": "shaders/cozulme.shader",
+        "params": {
+          "miktar": 0.42
+        },
+        "textures": {
+          "gurultu": "shaders/gurultu.png"
+        }
+      }
+    },
+    {
+      "Tag": {
+        "name": "Cozulme Yazi"
+      },
+      "Transform": {
+        "position": [
+          -90,
+          15,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "Text": {
+        "centered": true,
+        "color": [
+          0.92,
+          0.94,
+          1.0,
+          1.0
+        ],
+        "fontPath": "arial.ttf",
+        "fontSize": 22.0,
+        "layer": 6,
+        "scale": 1.0,
+        "text": "Çözülme (gürültü dokusu)"
+      }
+    },
+    {
+      "Tag": {
+        "name": "Kontur"
+      },
+      "Transform": {
+        "position": [
+          160,
+          140,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "Sprite": {
+        "layer": 3,
+        "size": [
+          180.0,
+          180.0
+        ],
+        "texturePath": "hero_walk.png",
+        "uvSize": [
+          0.16666667,
+          1.0
+        ],
+        "filter": "nearest"
+      },
+      "ShaderMaterial": {
+        "shader": "shaders/kontur.shader",
+        "params": {
+          "kalinlik": 1.2
+        }
+      }
+    },
+    {
+      "Tag": {
+        "name": "Kontur Yazi"
+      },
+      "Transform": {
+        "position": [
+          160,
+          15,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "Text": {
+        "centered": true,
+        "color": [
+          0.92,
+          0.94,
+          1.0,
+          1.0
+        ],
+        "fontPath": "arial.ttf",
+        "fontSize": 22.0,
+        "layer": 6,
+        "scale": 1.0,
+        "text": "Kontur (vurgulama)"
+      }
+    },
+    {
+      "Tag": {
+        "name": "Vurus"
+      },
+      "Transform": {
+        "position": [
+          420,
+          140,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "Sprite": {
+        "layer": 3,
+        "size": [
+          150.0,
+          150.0
+        ],
+        "texturePath": "coin_spin.png",
+        "uvSize": [
+          0.125,
+          1.0
+        ]
+      },
+      "ShaderMaterial": {
+        "shader": "shaders/vurus_parlamasi.shader",
+        "params": {
+          "miktar": 0.55,
+          "renk": [
+            1.0,
+            0.25,
+            0.2,
+            1.0
+          ]
+        }
+      }
+    },
+    {
+      "Tag": {
+        "name": "Vurus Yazi"
+      },
+      "Transform": {
+        "position": [
+          420,
+          15,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "Text": {
+        "centered": true,
+        "color": [
+          0.92,
+          0.94,
+          1.0,
+          1.0
+        ],
+        "fontPath": "arial.ttf",
+        "fontSize": 22.0,
+        "layer": 6,
+        "scale": 1.0,
+        "text": "Vuruş parlaması"
+      }
+    },
+    {
+      "Tag": {
+        "name": "Sepya"
+      },
+      "Transform": {
+        "position": [
+          -430,
+          -150,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "Sprite": {
+        "layer": 3,
+        "size": [
+          190.0,
+          190.0
+        ],
+        "texturePath": "container.jpg"
+      },
+      "ShaderMaterial": {
+        "shader": "shaders/gri_ton.shader",
+        "params": {
+          "sepya": 1.0
+        }
+      }
+    },
+    {
+      "Tag": {
+        "name": "Sepya Yazi"
+      },
+      "Transform": {
+        "position": [
+          -430,
+          -275,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "Text": {
+        "centered": true,
+        "color": [
+          0.92,
+          0.94,
+          1.0,
+          1.0
+        ],
+        "fontPath": "arial.ttf",
+        "fontSize": 22.0,
+        "layer": 6,
+        "scale": 1.0,
+        "text": "Gri ton / sepya"
+      }
+    },
+    {
+      "Tag": {
+        "name": "Hologram"
+      },
+      "Transform": {
+        "position": [
+          -90,
+          -150,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "Sprite": {
+        "layer": 3,
+        "size": [
+          180.0,
+          180.0
+        ],
+        "texturePath": "hero_walk.png",
+        "uvSize": [
+          0.16666667,
+          1.0
+        ],
+        "filter": "nearest"
+      },
+      "ShaderMaterial": {
+        "shader": "shaders/hologram.shader"
+      }
+    },
+    {
+      "Tag": {
+        "name": "Hologram Yazi"
+      },
+      "Transform": {
+        "position": [
+          -90,
+          -275,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "Text": {
+        "centered": true,
+        "color": [
+          0.92,
+          0.94,
+          1.0,
+          1.0
+        ],
+        "fontPath": "arial.ttf",
+        "fontSize": 22.0,
+        "layer": 6,
+        "scale": 1.0,
+        "text": "Hologram (toplamalı, ışıksız)"
+      }
+    },
+    {
+      "Tag": {
+        "name": "Su"
+      },
+      "Transform": {
+        "position": [
+          280,
+          -150,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "Sprite": {
+        "layer": 3,
+        "size": [
+          400.0,
+          225.0
+        ],
+        "texturePath": "level_bg.png"
+      },
+      "ShaderMaterial": {
+        "shader": "shaders/su.shader",
+        "textures": {
+          "gurultu": "shaders/gurultu.png"
+        }
+      }
+    },
+    {
+      "Tag": {
+        "name": "Su Yazi"
+      },
+      "Transform": {
+        "position": [
+          280,
+          -290,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "Text": {
+        "centered": true,
+        "color": [
+          0.92,
+          0.94,
+          1.0,
+          1.0
+        ],
+        "fontPath": "arial.ttf",
+        "fontSize": 22.0,
+        "layer": 6,
+        "scale": 1.0,
+        "text": "Su (akan kırılma)"
+      }
+    }
+  ]
+}

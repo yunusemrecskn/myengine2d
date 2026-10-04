@@ -336,6 +336,12 @@ void DrawIcon(ImDrawList* dl, Icon icon, ImVec2 c, float s, ImU32 col, float th)
     case Icon::Line:          // kalın zikzak çizgi
         p.path({ -8.5f, 5.5f, -3.f, -4.5f, 2.5f, 3.5f, 8.5f, -5.5f });
         break;
+    case Icon::Shader:        // damla (renk / boya): kullanıcı shader'ı
+        p.path({ 0.f, -8.5f, 0.2f, -7.7f, 1.5f, -5.3f, 4.f, -1.9f, 6.3f, 1.9f, 6.7f, 5.3f,
+                 4.3f, 7.7f, 0.f, 8.5f, -4.3f, 7.7f, -6.7f, 5.3f, -6.3f, 1.9f, -4.f, -1.9f,
+                 -1.5f, -5.3f, -0.2f, -7.7f }, true);
+        p.dot(-2.4f, 3.2f, 1.2f);
+        break;
     case Icon::Light:         // güneş: daire + sekiz ışın
         p.circle(0.f, 0.f, 3.6f);
         for (int i = 0; i < 8; ++i) {
@@ -994,10 +1000,10 @@ namespace EditorUI {
 // ════════════════════════════════════════════════════════════════════════════
 //  Özellik ızgarası — etiket solda, alan sağda
 // ════════════════════════════════════════════════════════════════════════════
-bool ColorField(const char* id, float* col) {
+bool ColorField(const char* id, float* col, float width) {
     const auto& pal = EditorTheme::pal();
     ImGui::PushID(id);
-    const float w = std::max(ImGui::GetContentRegionAvail().x, 40.f);
+    const float w = std::max(width > 0.f ? width : ImGui::GetContentRegionAvail().x, 40.f);
     const float h = ImGui::GetFrameHeight();
     if (ImGui::InvisibleButton("##swatch", ImVec2(w, h))) ImGui::OpenPopup("##picker");
     const bool hovered = ImGui::IsItemHovered();
@@ -1308,6 +1314,7 @@ bool kindMatches(AssetKind kind, std::string ext) {
         case AssetKind::Audio: return ext == ".wav" || ext == ".mp3" || ext == ".ogg" ||
                                       ext == ".flac";
         case AssetKind::Font:  return ext == ".ttf" || ext == ".otf";
+        case AssetKind::Shader: return ext == ".shader";
     }
     return false;
 }
@@ -1338,6 +1345,7 @@ Icon kindIcon(AssetKind kind) {
     switch (kind) {
         case AssetKind::Audio: return Icon::Sound;
         case AssetKind::Font:  return Icon::Text;
+        case AssetKind::Shader: return Icon::Shader;
         default:               return Icon::Scene;
     }
 }
@@ -1363,7 +1371,7 @@ const std::vector<std::string>& ProjectFiles(AssetKind kind) {
     // std::chrono'dan okunur: şablonlar (EntityTemplates) arayüzsüz de çalışır.
     namespace fs = std::filesystem;
     struct Cache { std::vector<std::string> files; double stamp = -100.0; fs::path root; };
-    static Cache caches[3];
+    static Cache caches[4];
     Cache& cache = caches[static_cast<int>(kind)];
     const double now = std::chrono::duration<double>(
         std::chrono::steady_clock::now().time_since_epoch()).count();

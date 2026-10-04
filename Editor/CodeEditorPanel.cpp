@@ -151,6 +151,21 @@ const WordSet& glslKeywords() {
         "readonly", "restrict", "return", "sample", "shared", "smooth",
         "struct", "subroutine", "switch", "true", "uniform", "varying",
         "volatile", "while", "writeonly",
+        // Motorun .shader dili (Godot canvas_item): bildirimler ve ipuçları
+        "shader_type", "render_mode", "canvas_item", "source_color", "hint_color",
+        "hint_range", "filter_nearest", "filter_linear", "repeat_enable",
+        "repeat_disable", "hint_default_white", "hint_default_black",
+        "hint_default_transparent", "hint_normal", "unshaded", "blend_mix",
+        "blend_add", "blend_sub", "blend_mul", "blend_premul_alpha",
+    };
+    return words;
+}
+
+// .shader yerleşikleri (UV, COLOR, TIME...) — alan/özellik rengiyle.
+const WordSet& shaderBuiltins() {
+    static const WordSet words = {
+        "UV", "COLOR", "VERTEX_COLOR", "TEXTURE", "TEXTURE_PIXEL_SIZE", "TIME",
+        "WORLD_POSITION", "PI", "TAU", "E",
     };
     return words;
 }
@@ -245,7 +260,7 @@ CodeEditorPanel::Language CodeEditorPanel::languageForPath(const std::string& pa
         ext == ".inl" || ext == ".ipp" || ext == ".m" || ext == ".mm")
         return Language::Cpp;
     if (ext == ".glsl" || ext == ".vert" || ext == ".frag" || ext == ".geom" ||
-        ext == ".comp" || ext == ".tesc" || ext == ".tese")
+        ext == ".comp" || ext == ".tesc" || ext == ".tese" || ext == ".shader")
         return Language::Glsl;
     if (ext == ".metal") return Language::Metal;
     if (ext == ".json" || ext == ".jsonc" || ext == ".tmj" || ext == ".tsj")
@@ -546,6 +561,7 @@ void CodeEditorPanel::rebuildSyntax(Doc& d) {
         case Language::Glsl:
             if (glslTypes().count(word)) { kind = TokenKind::Type; return true; }
             if (glslKeywords().count(word)) { kind = TokenKind::Keyword; return true; }
+            if (shaderBuiltins().count(word)) { kind = TokenKind::Property; return true; }
             break;
         case Language::Metal:
             if (cppTypes().count(word) || metalTypes().count(word)) {

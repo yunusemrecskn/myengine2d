@@ -113,8 +113,8 @@ bool isValidIdentifier(const std::string& s) {
 // Kullanıcının tanımlayamayacağı adlar (yerleşikler ve motorun iç adları).
 bool isReservedName(const std::string& name) {
     static const char* const kReserved[] = {
-        "UV", "COLOR", "TEXTURE", "TEXTURE_PIXEL_SIZE", "TIME", "WORLD_POSITION",
-        "PI", "TAU", "E", "main", "fragment", "vertex", "light", "u_Textures",
+        "UV", "COLOR", "VERTEX_COLOR", "TEXTURE", "TEXTURE_PIXEL_SIZE", "TIME",
+        "WORLD_POSITION", "PI", "TAU", "E", "main", "fragment", "vertex", "light", "u_Textures",
         "vColor", "vUV", "vTexCode", "vWorldPos", "vAxes", "Lighting",
     };
     for (const char* r : kReserved)
@@ -376,6 +376,7 @@ const float E   = 2.71828182845904523536;
 
 vec2  UV;
 vec4  COLOR;
+vec4  VERTEX_COLOR;
 float TIME;
 vec2  WORLD_POSITION;
 vec2  TEXTURE_PIXEL_SIZE;
@@ -575,6 +576,7 @@ bool ShaderCompiler::parse(const std::string& source, ShaderInfo& out, std::stri
     g += "\n\nvoid main() {\n";
     g += "    _me_slot = vTexCode & 15;\n";
     g += "    UV = vUV;\n";
+    g += "    VERTEX_COLOR = vColor;\n";
     g += "    TIME = _me_L.info.w;\n";
     g += "    WORLD_POSITION = vWorldPos;\n";
     if (usesPixelSize) g += "    TEXTURE_PIXEL_SIZE = 1.0 / vec2(max(_me_textureSize(_me_slot, 0), ivec2(1)));\n";
@@ -609,6 +611,31 @@ glm::vec4 ShaderCompiler::packParam(const ShaderParam& param, const glm::vec4& v
     case ShaderParamType::Bool:  return { value.x > 0.5f ? 1.f : 0.f, 0.f, 0.f, 0.f };
     default:                     return value;
     }
+}
+
+const char* ShaderCompiler::newShaderTemplate() {
+    return R"(shader_type canvas_item;
+
+// Godot benzeri shader: kaydettiğinde motor yeniden derler, sahnede hemen görünür.
+//
+// Yerleşikler   UV, COLOR (giriş: doku × renk), VERTEX_COLOR (yalnız renk),
+//               TEXTURE, TEXTURE_PIXEL_SIZE, TIME, WORLD_POSITION, PI, TAU, E
+// Doku okuma    texture(TEXTURE, uv), textureLod(...), textureSize(...)
+// Uniform       float, int, bool, vec2/3/4, sampler2D
+// İpuçları      source_color, hint_range(en_az, en_çok[, adım]),
+//               filter_nearest/linear, repeat_enable, hint_default_black ...
+// render_mode   unshaded (ışıktan etkilenmez),
+//               blend_mix / blend_add / blend_sub / blend_mul / blend_premul_alpha
+
+uniform vec4 renk : source_color = vec4(1.0);
+uniform float hiz : hint_range(0.0, 10.0) = 2.0;
+
+void fragment() {
+    vec4 c = texture(TEXTURE, UV);
+    float nabiz = 0.8 + 0.2 * sin(TIME * hiz);
+    COLOR = c * COLOR * renk * vec4(vec3(nabiz), 1.0);
+}
+)";
 }
 
 // ═══════════════════════════════════════════════════════════════════════════

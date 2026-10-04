@@ -424,7 +424,7 @@ endif()
 set(MYENGINE_CONTENT_FILES)
 foreach(pattern IN ITEMS
         "*.json" "*.tmj" "*.tsj" "*.png" "*.jpg" "*.jpeg"
-        "*.bmp" "*.wav" "*.mp3" "*.ogg" "*.ttf" "*.otf" "*.glsl")
+        "*.bmp" "*.wav" "*.mp3" "*.ogg" "*.ttf" "*.otf" "*.glsl" "*.shader")
     file(GLOB_RECURSE pattern_assets CONFIGURE_DEPENDS
         "${CMAKE_SOURCE_DIR}/${pattern}")
     list(APPEND MYENGINE_CONTENT_FILES ${pattern_assets})

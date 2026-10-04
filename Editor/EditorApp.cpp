@@ -1,5 +1,7 @@
 #define _CRT_SECURE_NO_WARNINGS
 #include "Editor/EditorApp.h"
+#include "Renderer/ShaderLibrary.h"
+#include <chrono>
 #include "Editor/NativeFileDialog.h"
 #include "Editor/EntityTemplates.h"
 #include "Editor/EditorAnim.h"
@@ -582,6 +584,17 @@ void EditorApp::onInit() {
                 m_editScene = sc; m_selected = entt::null;
                 m_status = "Sahne JSON'dan tazelendi: " + m_scenePath;
             }
+        } else if (fs::path(p).extension() == ".shader") {
+            // Kayıt anında derle: sahne beklemeden yeni shader'la çizilir.
+            ShaderLibrary::pollChanges();
+            const std::string rel = fs::path(p).lexically_relative(fs::current_path(ec)).generic_string();
+            const ShaderLibrary::Shader* sh = ShaderLibrary::load(rel.empty() ? p : rel);
+            if (sh && !sh->error.empty()) {
+                const std::string first = sh->error.substr(0, sh->error.find('\n'));
+                m_status = "Shader derlenemedi (" + fs::path(p).filename().string() + "): " + first;
+            } else {
+                m_status = "Shader derlendi: " + fs::path(p).filename().string();
+            }
         } else {
             const std::string ext = fs::path(p).extension().string();
             const bool script = ext == ".cpp" || ext == ".h" || ext == ".hpp";
@@ -693,6 +706,15 @@ bool EditorApp::onEvent(const SDL_Event& e) {
 void EditorApp::onUpdate(float) {
     // Script değişti mi? Derleme arka planda; bitince reloadScripts.
     m_hotReload.update();
+    // .shader dosyaları (dış editörde de değişebilir): yarım saniyede bir.
+    {
+        static auto lastShaderPoll = std::chrono::steady_clock::now();
+        const auto now = std::chrono::steady_clock::now();
+        if (now - lastShaderPoll > std::chrono::milliseconds(500)) {
+            lastShaderPoll = now;
+            ShaderLibrary::pollChanges();
+        }
+    }
     // Görsel/otomatik doğrulama: belirli bir karede derlemeyi zorla.
     static const int reloadAtFrame = [] {
         const char* v = std::getenv("MYENGINE_EDITOR_RELOAD_AT_FRAME");
@@ -1174,6 +1196,11 @@ void EditorApp::onRender() {
     m_hierarchy.spawnPosition = m_camPos;        // yeni nesne görünen alanın ortasında
     m_hierarchy.onOpenPrefab = [this](const std::string& source) { openPrefab(source); };
     m_inspector.onOpenPrefab = [this](const std::string& source) { openPrefab(source); };
+    m_inspector.onOpenText = [this](const std::string& p) {
+        m_code.openFile(p);
+        m_showCode = true;
+        m_focusCodePanel = true;
+    };
     m_inspector.onUnpackPrefab = [this](entt::entity e) {
         if (!m_playing && m_editScene && SceneSerializer::unpackPrefab(*m_editScene, e)) {
             pushHistory(/*force=*/true);
