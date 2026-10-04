@@ -138,6 +138,34 @@ void componentCard(entt::registry& reg, entt::entity e, const char* id, Icon ico
 } // namespace
 
 // ════════════════════════════════════════════════════════════════════════════
+
+namespace {
+// ── Malzeme alanları (Sprite, Parçacık, Tilemap ortak) ─────────────────────
+void BlendField(const char* id, BlendMode& mode) {
+    static const char* const kNames[] = { "Normal", "Toplama (ışık, ateş)", "Çıkarma (karartma)",
+                                          "Çarpma (gölge, renk)" };
+    const int current = std::clamp(static_cast<int>(mode), 0, 3);
+    if (EditorUI::BeginCombo(id, kNames[current])) {
+        for (int i = 0; i < 4; ++i)
+            if (ImGui::Selectable(kNames[i], i == current))
+                mode = static_cast<BlendMode>(i);
+        ImGui::EndCombo();
+    }
+}
+
+void FilterField(const char* id, SamplerFilter& filter) {
+    static const char* const kNames[] = { "Doku", "Keskin", "Yumuşak" };
+    const int picked = EditorUI::Segmented(id, kNames, 3, static_cast<int>(filter));
+    if (picked >= 0) filter = static_cast<SamplerFilter>(picked);
+}
+
+void WrapField(const char* id, TextureWrap& wrap) {
+    static const char* const kNames[] = { "Kapalı", "Tekrarla", "Aynala" };
+    const int picked = EditorUI::Segmented(id, kNames, 3, static_cast<int>(wrap));
+    if (picked >= 0) wrap = static_cast<TextureWrap>(picked);
+}
+} // namespace
+
 void InspectorPanel::draw(Scene* scene, entt::entity& selected,
                           const SceneInspectorInfo* sceneInfo) {
     ImGui::Begin("Inspector");
@@ -303,6 +331,19 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
             EditorUI::DragVec2("##uvoff", &s.uvOffset.x, 0.01f, 0.f, 1.f, "%.3f");
             Property("Parça boyutu");
             EditorUI::DragVec2("##uvsize", &s.uvSize.x, 0.01f, -1.f, 1.f, "%.3f");
+            Property("Karışım", "Normal: saydamlık.\nToplama: ışık, ateş, parıltı (üst üste bindikçe parlar).\n"
+                                "Çıkarma: altındakini karartır.\nÇarpma: gölge ve renklendirme.");
+            BlendField("##blend", s.blend);
+            Property("Filtre", "Doku: dokunun kendi ayarı.\nKeskin: pixel-art (büyütünce pikseller kare kalır).\n"
+                               "Yumuşak: büyütünce de pürüzsüz (HD çizimler).");
+            FilterField("##filter", s.filter);
+            Property("Tekrar", "Tekrarla/Aynala açıkken doku, Döşeme kadar tekrarlanır\n"
+                               "(zemin, duvar, kayan arka plan).");
+            WrapField("##wrap", s.wrap);
+            if (s.wrap != TextureWrap::Clamp) {
+                Property("Döşeme", "Doku sprite üzerinde kaç kez tekrarlansın (x, y).");
+                EditorUI::DragVec2("##tiling", &s.tiling.x, 0.05f, 0.01f, 1000.f, "%.2f");
+            }
         });
 
     // ── Metin ───────────────────────────────────────────────────────────
@@ -385,6 +426,9 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
             ImGui::DragFloat("##damp", &rb.linearDamping, 0.05f, 0.f, 50.f);
             Property("Hızlı nesne", "Çok hızlı nesnelerin ince duvarlardan geçmesini önler.");
             ImGui::Checkbox("##bullet", &rb.bullet);
+            Property("Uyuyabilir", "Duran gövde hesaplanmaz (büyük sahnelerde çok hızlandırır). "
+                                   "Bir şey çarpınca kendiliğinden uyanır.");
+            ImGui::Checkbox("##sleep", &rb.canSleep);
         });
 
     // ── Kutu çarpıştırıcı ───────────────────────────────────────────────
@@ -463,6 +507,9 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
             Property("Hücre boyutu"); ImGui::DragFloat("##cell", &tm.cellSize, 1.f, 4.f, 512.f, "%.0f px");
             Property("Katman");       EditorUI::SliderInt("##tlayer", &tm.layer, 0, 15);
             Property("Renk tonu");    EditorUI::ColorField("##tint", &tm.tint.x);
+            Property("Filtre", "Keskin: pixel-art karo setleri (karo kenarından komşu\n"
+                               "karonun rengi de sızmaz). Yumuşak: HD karolar.");
+            FilterField("##tfilter", tm.filter);
             Property("Çarpışma üret", "Oynarken dolu hücreler az sayıda sabit kutuya dönüşür.");
             ImGui::Checkbox("##gencol", &tm.generateColliders);
         });
@@ -489,6 +536,8 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
                 Property("Yerçekimi");  ImGui::DragFloat("##pgrav", &p.gravity, 5.f);
                 Property("Çıkış yarıçapı"); ImGui::DragFloat("##spawn", &p.spawnRadius, 0.5f, 0.f, 256.f);
                 Property("Katman");     EditorUI::SliderInt("##player", &p.layer, 0, 15);
+                Property("Karışım", "Toplama: ateş, kıvılcım, büyü (üst üste bindikçe parlar).");
+                BlendField("##pblend", p.blend);
                 Property("Görsel");
                 if (EditorUI::AssetField("##ptex", p.texturePath, EditorUI::AssetKind::Image,
                                          "Düz kare"))

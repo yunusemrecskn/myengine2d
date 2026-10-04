@@ -11,6 +11,7 @@
 #include <cfloat>
 #include <chrono>
 #include <cmath>
+#include <cstdint>
 #include <vector>
 
 bool SceneRenderer::render(Scene& scene, int width, int height, const Options& options) {
@@ -49,22 +50,38 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
     // bileşeni sparse-set'ten yeniden aramaz. Çizim sırasında hiçbir storage
     // yapısal olarak değişmediği için (tilemap, parçacık ve DebugDraw yalnız
     // okur) işaretçiler kare boyunca geçerlidir.
+    //
+    // ── Çizim sırası (Godot ile aynı kural) ──────────────────────────────
+    // Aynı katmanda kökler hiyerarşi sırasıyla (Hierarchy::roots: entity
+    // numarası artan = oluşturulma sırası) çizilir: SONRA gelen ÜSTTE kalır.
+    // Her kökün hemen ardından alt ağacı gelir (önce ebeveyn, sonra çocuklar,
+    // çocuk sırasıyla). Sıra anahtarı = kök numarası << 32 | ağaç içi sıra.
     struct SpriteRef {
         const TransformComponent* t;
         const SpriteComponent*    s;
         int                       world = -1;   // ağaçtaki çocuk: s_worlds indeksi
+        std::uint64_t             order = 0;
     };
     struct TilemapRef {
         const TransformComponent* t;
         const TilemapComponent*   tm;
     };
+    struct TreeItem {
+        entt::entity     e;
+        Hierarchy::World parentWorld;
+        int              depth;
+    };
     static constexpr int MAX_LAYERS = 16;
+    static constexpr int MAX_TREE_DEPTH = 256;
     static std::vector<SpriteRef>  layerBuckets[MAX_LAYERS];
+    static std::size_t             rootCounts[MAX_LAYERS];
     static std::vector<TilemapRef> tilemapBuckets[MAX_LAYERS];
     // Ebeveyni olan nesnelerin dünya dönüşümleri (kare boyunca). Kök
     // nesneler buraya hiç girmez; yolları ağaçtan önceki haliyle aynıdır.
     static std::vector<Hierarchy::World> s_worlds;
     static std::vector<TransformComponent> s_worldTilemaps;
+    static std::vector<entt::entity> s_treeRoots;
+    static std::vector<TreeItem>     s_stack;
     for (auto& b : layerBuckets) b.clear();
     for (auto& b : tilemapBuckets) b.clear();
     s_worlds.clear();
@@ -73,36 +90,94 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
     auto isChild = [&](entt::entity e) {
         return relations.contains(e) && Hierarchy::hasParent(reg, e);
     };
+    auto rootKey = [](entt::entity e) {
+        return static_cast<std::uint64_t>(static_cast<std::uint32_t>(e)) << 32;
+    };
+    auto culled = [&](const glm::vec2& center, float rad) {
+        if (center.x + rad < camAABB.x || center.x - rad > camAABB.z ||
+            center.y + rad < camAABB.y || center.y - rad > camAABB.w) {
+            if (options.culledOut) (*options.culledOut)++;
+            return true;
+        }
+        return false;
+    };
 
+    // 1) Ebeveyni olmayan sprite'lar — en yaygın durum, ağaç maliyeti yok.
     reg.view<TransformComponent, SpriteComponent>().each(
         [&](entt::entity e, const TransformComponent& t, const SpriteComponent& s) {
-            if (isChild(e)) {
-                const Hierarchy::World w = Hierarchy::world(reg, e);
-                const float rad = 0.5f * (glm::length(w.axisX) * std::abs(s.size.x) +
-                                          glm::length(w.axisY) * std::abs(s.size.y));
-                if (w.position.x + rad < camAABB.x || w.position.x - rad > camAABB.z ||
-                    w.position.y + rad < camAABB.y || w.position.y - rad > camAABB.w) {
-                    if (options.culledOut) (*options.culledOut)++;
-                    return;
-                }
-                const int layer = std::clamp(s.layer, 0, MAX_LAYERS - 1);
-                s_worlds.push_back(w);
-                layerBuckets[layer].push_back({ &t, &s, static_cast<int>(s_worlds.size()) - 1 });
-                return;
-            }
+            if (isChild(e)) return;   // 2. adımda, ağaç sırasıyla eklenir
             // ── Frustum culling: kamera dışındaki sprite batch'e hiç girmez ──
             // Konservatif yarıçap: en büyük yarı-kenar × √2 (her rotasyonu kapsar).
             const float hx = std::abs(s.size.x * t.scale.x) * 0.5f;
             const float hy = std::abs(s.size.y * t.scale.y) * 0.5f;
-            const float rad = std::max(hx, hy) * 1.4143f;
-            if (t.position.x + rad < camAABB.x || t.position.x - rad > camAABB.z ||
-                t.position.y + rad < camAABB.y || t.position.y - rad > camAABB.w) {
-                if (options.culledOut) (*options.culledOut)++;
-                return;
-            }
+            if (culled({ t.position.x, t.position.y }, std::max(hx, hy) * 1.4143f)) return;
             const int layer = std::clamp(s.layer, 0, MAX_LAYERS - 1);
-            layerBuckets[layer].push_back({ &t, &s });
+            layerBuckets[layer].push_back({ &t, &s, -1, rootKey(e) });
         });
+    // EnTT havuzları sondan başa dolaşır: kovalar çoğunlukla azalan sıradadır.
+    // Ters çevirmek O(n); silinen/yeniden kullanılan numaralar sırayı
+    // bozduysa (nadir) sıralanır.
+    for (int L = 0; L < MAX_LAYERS; ++L) {
+        auto& b = layerBuckets[L];
+        std::reverse(b.begin(), b.end());
+        auto byOrder = [](const SpriteRef& a, const SpriteRef& c) { return a.order < c.order; };
+        if (!std::is_sorted(b.begin(), b.end(), byOrder)) std::sort(b.begin(), b.end(), byOrder);
+        rootCounts[L] = b.size();
+    }
+
+    // 2) Ağaçlar: çocuğu olan kökler sıralı gezilir; alt ağaç yukarıdan aşağı
+    //    tek geçişte işlenir — her düğümün dünya dönüşümü ebeveyninkinden bir
+    //    kez türetilir (ebeveyn zinciri her çocuk için yeniden yürünmez).
+    s_treeRoots.clear();
+    reg.view<RelationshipComponent>().each([&](entt::entity e, const RelationshipComponent& rel) {
+        if (!rel.children.empty() && !Hierarchy::hasParent(reg, e)) s_treeRoots.push_back(e);
+    });
+    std::sort(s_treeRoots.begin(), s_treeRoots.end(), [](entt::entity a, entt::entity b) {
+        return static_cast<std::uint32_t>(a) < static_cast<std::uint32_t>(b);
+    });
+    for (const entt::entity root : s_treeRoots) {
+        const auto* rt = reg.try_get<TransformComponent>(root);
+        const Hierarchy::World rootWorld = rt ? Hierarchy::local(*rt) : Hierarchy::World{};
+        const std::uint64_t key = rootKey(root);
+        std::uint32_t preorder = 0;
+        s_stack.clear();
+        const auto& kids = Hierarchy::children(reg, root);
+        for (auto it = kids.rbegin(); it != kids.rend(); ++it)
+            if (reg.valid(*it)) s_stack.push_back({ *it, rootWorld, 1 });
+        while (!s_stack.empty()) {
+            const TreeItem item = s_stack.back();
+            s_stack.pop_back();
+            const auto* nt = reg.try_get<TransformComponent>(item.e);
+            const Hierarchy::World w = nt ? item.parentWorld * Hierarchy::local(*nt)
+                                          : item.parentWorld;
+            ++preorder;
+            if (nt) {
+                if (const auto* sp = reg.try_get<SpriteComponent>(item.e)) {
+                    const float rad = 0.5f * (glm::length(w.axisX) * std::abs(sp->size.x) +
+                                              glm::length(w.axisY) * std::abs(sp->size.y));
+                    if (!culled(w.position, rad)) {
+                        const int layer = std::clamp(sp->layer, 0, MAX_LAYERS - 1);
+                        s_worlds.push_back(w);
+                        layerBuckets[layer].push_back({ nt, sp,
+                            static_cast<int>(s_worlds.size()) - 1, key | preorder });
+                    }
+                }
+            }
+            if (item.depth >= MAX_TREE_DEPTH) continue;   // bozuk veride döngüye karşı
+            const auto& sub = Hierarchy::children(reg, item.e);
+            for (auto it = sub.rbegin(); it != sub.rend(); ++it)
+                if (reg.valid(*it)) s_stack.push_back({ *it, w, item.depth + 1 });
+        }
+    }
+    // Kök sprite'lar ve ağaç sprite'ları ayrı ayrı sıralı: birleştir (O(n)).
+    for (int L = 0; L < MAX_LAYERS; ++L) {
+        auto& b = layerBuckets[L];
+        if (rootCounts[L] == 0 || rootCounts[L] == b.size()) continue;
+        std::inplace_merge(b.begin(), b.begin() + static_cast<std::ptrdiff_t>(rootCounts[L]),
+                           b.end(), [](const SpriteRef& a, const SpriteRef& c) {
+                               return a.order < c.order;
+                           });
+    }
 
     // Tilemap'ler sprite'lardan farklı olarak kırpılmaz: 0..15 dışındaki
     // katmanlar çizilmez (eski davranış).
@@ -139,7 +214,9 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
             Renderer2D::setSampler(s.samplerCode());
 
             glm::vec2 uvOff = s.uvOffset;
-            glm::vec2 uvSz = s.uvSize * s.tiling;
+            // Döşeme yalnız tekrar açıkken uygulanır (kenara sabitlemede
+            // kenar pikselleri uzardı).
+            glm::vec2 uvSz = s.wrap != TextureWrap::Clamp ? s.uvSize * s.tiling : s.uvSize;
             if (s.flipX) { uvOff.x += uvSz.x; uvSz.x = -uvSz.x; }
             if (s.flipY) { uvOff.y += uvSz.y; uvSz.y = -uvSz.y; }
 

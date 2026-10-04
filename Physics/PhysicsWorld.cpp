@@ -3,7 +3,9 @@
 #include "Scene/Hierarchy.h"
 #include "ECS/Components.h"
 #include "Core/Types.h"
+#include "Core/JobSystem.h"
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <utility>
@@ -28,10 +30,18 @@ static inline entt::entity userDataToEntity(void* ud) {
 PhysicsWorld::PhysicsWorld() {
     b2WorldDef def = b2DefaultWorldDef();
     def.gravity = { 0.f, -9.81f };
-    // NOT: workerCount > 1 için enqueueTask/finishTask callbacks gerekir
-    // (thread pool implementasyonu). Tek-thread de yeterince hızlı bu demo için.
+    // Çok iş parçacıklı çözücü: Box2D işini motorun ortak havuzuna dağıtır.
+    // İşçi sayısı = havuz + ana iş parçacığı (Box2D yalnız ana iş parçacığından
+    // adımlanır; ana iş parçacığı 0 numaralı işçidir).
+    const std::uint32_t workers = JobSystem::get().workerCount();
+    if (workers > 1) {
+        def.workerCount     = static_cast<int>(workers);
+        def.enqueueTask     = &PhysicsWorld::enqueueTask;
+        def.finishTask      = &PhysicsWorld::finishTask;
+        def.userTaskContext = this;
+    }
     m_worldId = b2CreateWorld(&def);
-    LOG_INFO("PhysicsWorld (Box2D v3) created.");
+    LOG_INFO("PhysicsWorld (Box2D v3) created — " << workers << " işçi.");
 }
 
 PhysicsWorld::~PhysicsWorld() {
@@ -63,6 +73,25 @@ PhysicsWorld::~PhysicsWorld() {
         m_worldId = b2_nullWorldId;
     }
     LOG_INFO("PhysicsWorld destroyed.");
+}
+
+// ── Box2D görev köprüsü ─────────────────────────────────────────────────────
+// Küçük dünyada (m_serialStep) iş anında, çağıranda seri çalıştırılır ve
+// nullptr döner — Box2D bunu "seri çalıştı, finish gerekmez" diye yorumlar.
+// Çözücünün işçi görevleri sırayla seri çalışınca da doğru sonuç verir: ilk
+// görev (sürücü) bütün aşamaları kendisi bitirir, diğerleri hemen çıkar.
+void* PhysicsWorld::enqueueTask(void (*task)(int, int, std::uint32_t, void*), int itemCount,
+                                int minRange, void* taskContext, void* userContext) {
+    auto* world = static_cast<PhysicsWorld*>(userContext);
+    if (world->m_serialStep) {
+        task(0, itemCount, 0, taskContext);
+        return nullptr;
+    }
+    return JobSystem::get().enqueue(task, taskContext, itemCount, minRange);
+}
+
+void PhysicsWorld::finishTask(void* userTask, void*) {
+    JobSystem::get().finish(static_cast<JobSystem::Task*>(userTask));
 }
 
 void PhysicsWorld::setGravity(const glm::vec2& g) {
@@ -131,6 +160,7 @@ void PhysicsWorld::createBodyForEntity(entt::entity e) {
     bd.linearDamping = rb.linearDamping;
     bd.angularDamping = rb.angularDamping;
     bd.isBullet = rb.bullet;
+    bd.enableSleep = rb.canSleep;
     bd.userData = entityToUserData(e);
 
     b2BodyId body = b2CreateBody(m_worldId, &bd);
@@ -213,11 +243,12 @@ void PhysicsWorld::step(float dt) {
     // (oyuncuya bağlı bir kılıç alanı, hareketli platformun üstündeki tetik).
     // Dinamik gövdeleri fizik sürer; onlar ebeveyni izlemez (Godot RigidBody2D).
     {
+        // Yalnız ağaçtaki nesneler taranır (EnTT en küçük havuzu dolaşır):
+        // ağaçta olmayan binlerce gövdeye her kare dokunulmaz.
         auto& reg = m_scene->getRegistry();
-        const auto& relations = reg.storage<RelationshipComponent>();
-        auto bodies = reg.view<TransformComponent, RigidBodyComponent>();
+        auto bodies = reg.view<RelationshipComponent, TransformComponent, RigidBodyComponent>();
         for (auto e : bodies) {
-            if (!relations.contains(e) || !Hierarchy::hasParent(reg, e)) continue;
+            if (!Hierarchy::hasParent(reg, e)) continue;
             auto& rb = bodies.get<RigidBodyComponent>(e);
             if (rb.type == RigidBodyComponent::BodyType::Dynamic || !rb.runtimeBody) continue;
             const b2BodyId body = *static_cast<b2BodyId*>(rb.runtimeBody);
@@ -235,55 +266,56 @@ void PhysicsWorld::step(float dt) {
 
     m_accumulator += dt;
     int stepCount = 0;
+    const auto stepStart = std::chrono::steady_clock::now();
     while (m_accumulator >= FIXED_TIMESTEP && stepCount < MAX_STEPS_PER_FRAME) {
+        m_serialStep = JobSystem::get().workerCount() <= 1 ||
+                       b2World_GetAwakeBodyCount(m_worldId) < s_parallelBodyThreshold;
         b2World_Step(m_worldId, FIXED_TIMESTEP, SUB_STEP_COUNT);
-        // Box2D event dizileri yalnız son step'e aittir. Her sabit adımın
-        // hemen ardından okumazsak düşük FPS'te begin/end olayları kaybolur.
+        // Box2D olay dizileri yalnız son adıma aittir: hareket ve çarpışma
+        // olayları her sabit adımın hemen ardından okunur (düşük FPS'te bir
+        // karede birden çok adım atılırsa da hiçbiri kaybolmaz).
+        syncMovedBodies();
         processCollisionEvents();
         m_accumulator -= FIXED_TIMESTEP;
         stepCount++;
     }
+    if (stepCount > 0)
+        m_lastStepMs = std::chrono::duration<float, std::milli>(
+            std::chrono::steady_clock::now() - stepStart).count();
     if (m_accumulator >= FIXED_TIMESTEP) {
         m_accumulator = 0.f;
     }
+}
 
-    // Box2D → ECS transform sync
-    // Optimizasyonlar:
-    //   1. Static body'leri atla (zaten hareket etmiyor, her zaman atlandı)
-    //   2. Sleeping body'leri atla — Box2D kendi otomatik uyku sistemi var
-    //      Uyuyan cisimler için hem simülasyon hem sync gereksiz iş yaratır
-    //   3. Transform'u sadece gerçekten değişmişse yaz (çok küçük optimizasyon
-    //      ama 1000+ entity'de cache-friendly)
+// Box2D → ECS dönüşüm eşitlemesi. Eskiden her kare BÜTÜN gövdeler tek tek
+// sorgulanıyordu (gövde başına birkaç kimlik doğrulaması); hareket olayları
+// yalnız bu adımda hareket edenleri tek bir dizide verir — uyuyan ve statik
+// gövdeler hiç görülmez.
+void PhysicsWorld::syncMovedBodies() {
     auto& reg = m_scene->getRegistry();
-    auto view = reg.view<TransformComponent, RigidBodyComponent>();
-    for (auto e : view) {
-        auto& rb = view.get<RigidBodyComponent>(e);
-        if (rb.type == RigidBodyComponent::BodyType::Static) continue;
-        if (!rb.runtimeBody) continue;
+    const b2BodyEvents events = b2World_GetBodyEvents(m_worldId);
+    for (int i = 0; i < events.moveCount; ++i) {
+        const b2BodyMoveEvent& ev = events.moveEvents[i];
+        const entt::entity e = userDataToEntity(ev.userData);
+        if (!reg.valid(e)) continue;
+        auto* rb = reg.try_get<RigidBodyComponent>(e);
+        auto* t  = reg.try_get<TransformComponent>(e);
+        if (!rb || !t || rb->type == RigidBodyComponent::BodyType::Static) continue;
 
-        b2BodyId body = *static_cast<b2BodyId*>(rb.runtimeBody);
-        if (!b2Body_IsValid(body)) continue;
-
-        // Sleeping body — simüle edilmiyor, pozisyon değişmiyor, sync'e gerek yok
-        if (!b2Body_IsAwake(body)) continue;
-
-        auto& t = view.get<TransformComponent>(e);
-        b2Vec2 pos = b2Body_GetPosition(body);
+        const b2Vec2 pos = ev.transform.p;
         if (Hierarchy::hasParent(reg, e)) {
             // Ağaçtaki nesne: gövdenin dünya konumu ebeveyne göre yerele çevrilir.
-            if (rb.type != RigidBodyComponent::BodyType::Dynamic) continue;  // ebeveyni izliyor
-            const float angle = rb.fixedRotation
+            if (rb->type != RigidBodyComponent::BodyType::Dynamic) continue;  // ebeveyni izliyor
+            const float angle = rb->fixedRotation
                 ? Hierarchy::world(reg, e).rotationDegrees()
-                : glm::degrees(b2Rot_GetAngle(b2Body_GetRotation(body)));
+                : glm::degrees(b2Rot_GetAngle(ev.transform.q));
             Hierarchy::setWorldPose(reg, e, { toPixels(pos.x), toPixels(pos.y) }, angle);
             continue;
         }
-        t.position.x = toPixels(pos.x);
-        t.position.y = toPixels(pos.y);
-        if (!rb.fixedRotation) {
-            b2Rot rot = b2Body_GetRotation(body);
-            t.rotation.z = glm::degrees(b2Rot_GetAngle(rot));
-        }
+        t->position.x = toPixels(pos.x);
+        t->position.y = toPixels(pos.y);
+        if (!rb->fixedRotation)
+            t->rotation.z = glm::degrees(b2Rot_GetAngle(ev.transform.q));
     }
 }
 

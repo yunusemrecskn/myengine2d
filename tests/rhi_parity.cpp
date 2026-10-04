@@ -9,7 +9,9 @@
 //      ./MyEngineRhiParity vulkan out_vk.png
 //
 //  Sahne bilerek zor seçilmiştir: düz renk, gradient, çoklu doku slot'u, UV
-//  alt-dikdörtgeni, alfa harmanlama ve döndürülmüş sprite bir arada.
+//  alt-dikdörtgeni, alfa harmanlama ve döndürülmüş sprite bir arada; üst
+//  sırada karışım modları (toplama/çıkarma/çarpma) ve çizim başına örnekleme
+//  (tekrarla, aynala, doğrusal filtre).
 // ══════════════════════════════════════════════════════════════════════════════
 #include "Core/Window.h"
 #include "Renderer/Renderer2D.h"
@@ -26,6 +28,7 @@
 namespace {
 
 constexpr int kSize = 256;
+constexpr int kHeight = 336;   // üstte karışım/örnekleme sırası için +80
 
 // Deterministik dama tahtası — dosya bağımlılığı olmadan doku testi.
 unsigned int makeCheckerTexture(int cells, unsigned char r, unsigned char g,
@@ -49,7 +52,7 @@ unsigned int makeCheckerTexture(int cells, unsigned char r, unsigned char g,
 
 void drawScene() {
     const glm::mat4 vp = glm::ortho(0.f, static_cast<float>(kSize),
-                                    0.f, static_cast<float>(kSize), -1.f, 1.f);
+                                    0.f, static_cast<float>(kHeight), -1.f, 1.f);
 
     const unsigned int texA = makeCheckerTexture(4, 230, 60, 60);
     const unsigned int texB = makeCheckerTexture(8, 60, 200, 90);
@@ -90,6 +93,31 @@ void drawScene() {
     Renderer2D::drawSpriteFast({200.f, 56.f, 0.f}, {48.f, 48.f}, texA,
                                {1.f, 1.f, 1.f, 1.f}, {0.f, 1.f}, {1.f, -1.f});
 
+    // 8) Karışım modları — her biri renkli bir zeminin üstünde
+    const glm::vec4 base{0.30f, 0.45f, 0.70f, 1.f};
+    Renderer2D::drawQuad({40.f, 296.f, 0.f}, {56.f, 56.f}, base);
+    Renderer2D::drawQuad({104.f, 296.f, 0.f}, {56.f, 56.f}, base);
+    Renderer2D::drawQuad({168.f, 296.f, 0.f}, {56.f, 56.f}, base);
+    Renderer2D::setBlendMode(BlendMode::Add);
+    Renderer2D::drawQuad({48.f, 288.f, 0.f}, {40.f, 40.f}, {0.6f, 0.3f, 0.1f, 0.8f});
+    Renderer2D::setBlendMode(BlendMode::Subtract);
+    Renderer2D::drawQuad({112.f, 288.f, 0.f}, {40.f, 40.f}, {0.2f, 0.3f, 0.5f, 0.7f});
+    Renderer2D::setBlendMode(BlendMode::Multiply);
+    Renderer2D::drawSpriteFast({176.f, 288.f, 0.f}, {40.f, 40.f}, texA, {1.f, 1.f, 1.f, 0.75f});
+    Renderer2D::setBlendMode(BlendMode::Mix);
+
+    // 9) Çizim başına örnekleme: tekrarla, aynala, doğrusal büyütme
+    Renderer2D::setSampler(makeSamplerCode(SamplerFilter::Default, TextureWrap::Repeat));
+    Renderer2D::drawSpriteFast({228.f, 304.f, 0.f}, {48.f, 32.f}, texB,
+                               {1.f, 1.f, 1.f, 1.f}, {0.f, 0.f}, {3.f, 2.f});
+    Renderer2D::setSampler(makeSamplerCode(SamplerFilter::Default, TextureWrap::Mirror));
+    Renderer2D::drawSpriteFast({228.f, 264.f, 0.f}, {48.f, 32.f}, texA,
+                               {1.f, 1.f, 1.f, 1.f}, {-1.f, 0.f}, {2.5f, 1.5f});
+    Renderer2D::setSampler(makeSamplerCode(SamplerFilter::Linear, TextureWrap::Clamp));
+    Renderer2D::drawSpriteFast({40.f, 248.f, 0.f}, {48.f, 24.f}, texB,
+                               {1.f, 1.f, 1.f, 1.f}, {0.25f, 0.25f}, {0.25f, 0.125f});
+    Renderer2D::setSampler(0);
+
     Renderer2D::endScene();
 }
 
@@ -125,7 +153,7 @@ int main(int argc, char** argv) {
     Renderer2D::init();
 
     Framebuffer fbo;
-    if (!fbo.create(kSize, kSize)) {
+    if (!fbo.create(kSize, kHeight)) {
         std::fprintf(stderr, "Render hedefi olusturulamadi\n");
         return 6;
     }

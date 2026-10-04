@@ -12,6 +12,7 @@
 
 #include <glm/glm.hpp>
 #include <algorithm>
+#include <atomic>
 #include <cstddef>
 #include <cstring>
 #include <string>
@@ -25,6 +26,12 @@
 //  tanımlanır (bkz. pipelineFor) ve RHITypes.h'deki static_assert'lerle
 //  kilitlidir. Renkler UChar4Normalized ile DONANIMDA normalize edilir;
 //  GL (GL_UNSIGNED_BYTE normalized) ve Vulkan (R8G8B8A8_UNORM) ile aynı sonuç.
+//
+//  Fragment aşaması yarım hassasiyetle (half) çalışır: Apple GPU'ları half
+//  işlemleri iki kat hızlı yürütür ve daha az yazmaç kullanır; dolgu ağırlıklı
+//  (overdraw) sahnelerde kare süresi ~%10 kısalır. 8 bitlik hedefte sonuç
+//  GL/Vulkan'dan en fazla 1/255 ayrılabilir (tools/rhi_parity.sh toleransı).
+//  UV'ler tam hassasiyette kalır (büyük atlaslarda örnekleme kaymasın).
 //
 //  İki backend farkı burada kapatılır:
 //   • Derinlik: GL clip-space z ∈ [-w, w], Metal'de [0, w] → z = (z + w) * 0.5
@@ -59,9 +66,9 @@ struct Uniforms {
 
 struct VSOut {
     float4 position [[position]];
-    float4 color;
+    half4  color;
     float2 uv;
-    float  texIndex;
+    ushort texIndex [[flat]];
 };
 
 vertex VSOut vs_batch(InstanceIn         in  [[stage_in]],
@@ -76,20 +83,20 @@ vertex VSOut vs_batch(InstanceIn         in  [[stage_in]],
     const float4 colors[4] = { in.color0, in.color1, in.color2, in.color3 };
     VSOut out;
     out.position = clip;
-    out.color    = colors[vid & 3u];
+    out.color    = half4(colors[vid & 3u]);
     out.uv       = in.uvRect.xy + in.uvRect.zw * (local + 0.5);
-    out.texIndex = in.texIndex;
+    out.texIndex = ushort(clamp(in.texIndex, 0.0, 15.0));
     return out;
 }
 
-fragment float4 fs_batch(VSOut in [[stage_in]],
-                         array<texture2d<float>, 16> textures [[texture(0)]],
-                         array<sampler, 16>          samplers [[sampler(0)]]) {
-    const uint slot = uint(clamp(in.texIndex, 0.0, 15.0));
-    const float4 texColor = textures[slot].sample(samplers[slot], in.uv);
+fragment half4 fs_batch(VSOut in [[stage_in]],
+                        array<texture2d<half>, 16> textures [[texture(0)]],
+                        array<sampler, 16>         samplers [[sampler(0)]]) {
+    const ushort slot = in.texIndex;
+    const half4 texColor = textures[slot].sample(samplers[slot], in.uv);
     // Ön-çarpılmış çıktı: karışım modları (RHITypes.h, BlendMode) buna göre.
-    const float4 c = texColor * in.color;
-    return float4(c.rgb * c.a, c.a);
+    const half4 c = texColor * in.color;
+    return half4(c.rgb * c.a, c.a);
 }
 )MSL";
 
@@ -185,11 +192,17 @@ public:
     bool               readRenderTarget(RenderTargetHandle target,
                                         std::vector<unsigned char>& outRGBA,
                                         int& outWidth, int& outHeight) override;
-    void               requestBackbufferCapture() override { m_captureRequested = true; }
+    // Yakalama için sonraki yüzeyler okunabilir (framebufferOnly = NO) istenir;
+    // yakalama bitince katman yeniden yalnız-çizim moduna döner.
+    void               requestBackbufferCapture() override {
+        m_captureRequested = true;
+        if (m_layer) m_layer.framebufferOnly = NO;
+    }
     bool               fetchCapture(std::vector<unsigned char>& outRGBA,
                                     int& outWidth, int& outHeight) override;
 
     void submitBatch(const BatchDrawDesc& desc) override;
+    float lastGpuFrameMs() const override { return m_gpuFrameMs.load(std::memory_order_relaxed); }
 
     bool           imguiInit() override;
     void           imguiShutdown() override;
@@ -212,6 +225,12 @@ private:
         bool inUse  = false;
     };
 
+    // Pencerenin çizim yüzeyini (drawable) ilk gerçekten gerektiği anda alır.
+    // nextDrawable, pencere sunucusu bir yüzey bırakana kadar CPU'yu bekletir;
+    // karenin başında değil de ilk ekran çiziminde almak, o ana kadarki CPU
+    // işinin (sahne hazırlığı, offscreen hedefler) bu bekleyişle örtüşmesini
+    // sağlar (Apple: "acquire the drawable as late as possible").
+    bool acquireDrawable();
     // Tembel render pass: gerçek encoder ilk clear/draw çağrısında açılır.
     void ensureEncoder();
     void endEncoder();
@@ -248,6 +267,9 @@ private:
     id<MTLRenderCommandEncoder> m_encoder       = nil;
     bool  m_frameActive     = false;
     bool  m_drawableTouched = false;   // bu kare backbuffer'a hiç yazıldı mı?
+    bool  m_drawableFailed  = false;   // bu karede yüzey alınamadı (pencere gizli)
+    bool  m_lastFrameNoDrawable = false;
+    id<MTLTexture> m_formatProbe = nil;   // ImGui'ye piksel formatını bildiren 1×1 doku
     bool  m_pendingClear    = false;
     MTLClearColor m_clearColor = MTLClearColorMake(0, 0, 0, 1);
 
@@ -295,6 +317,8 @@ private:
 
     // Ekran görüntüsü. Sunulan drawable'ın dokusuna güçlü referans tutuyoruz:
     // endFrame'den sonra m_drawable bırakılır ama doku okunabilir kalmalıdır.
+    std::atomic<float> m_gpuFrameMs{ -1.f };   // tamamlanma işleyicisi yazar
+
     bool m_captureRequested = false;
     id<MTLTexture> m_lastPresented = nil;
     std::vector<unsigned char> m_captureData;
@@ -327,7 +351,11 @@ bool MetalDevice::init(SDL_Window* window, bool vsync) {
 
         m_layer.device = m_device;
         m_layer.pixelFormat = MTLPixelFormatBGRA8Unorm;
-        m_layer.framebufferOnly = NO;   // ekran goruntusu/readback icin
+        // Yalnız-çizim yüzeyi: Apple GPU'ları onu kayıpsız sıkıştırır; harmanlama
+        // ağırlıklı (overdraw) sahnelerde bant genişliğini belirgin düşürür.
+        // Ekran görüntüsü istenince geçici olarak kapatılır (bkz.
+        // requestBackbufferCapture).
+        m_layer.framebufferOnly = YES;
         // displaySyncEnabled = NO → vsync kapalı (present hemen döner).
         m_layer.displaySyncEnabled = vsync ? YES : NO;
 
@@ -354,6 +382,13 @@ bool MetalDevice::init(SDL_Window* window, bool vsync) {
                                              options:MTLResourceStorageModeShared];
 
         m_frameSemaphore = dispatch_semaphore_create(kMaxFramesInFlight);
+
+        MTLTextureDescriptor* probe = [MTLTextureDescriptor
+            texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm width:1 height:1
+                                     mipmapped:NO];
+        probe.usage = MTLTextureUsageRenderTarget;
+        probe.storageMode = MTLStorageModePrivate;
+        m_formatProbe = [m_device newTextureWithDescriptor:probe];
 
         SDL_Metal_GetDrawableSize(window, &m_drawableWidth, &m_drawableHeight);
         m_layer.drawableSize = CGSizeMake(m_drawableWidth, m_drawableHeight);
@@ -388,6 +423,7 @@ void MetalDevice::shutdown() {
         m_commandBuffer = nil;
         m_drawable      = nil;
         m_lastPresented = nil;
+        m_formatProbe   = nil;
         m_indexBuffer   = nil;
         m_library       = nil;
         m_queue         = nil;
@@ -414,16 +450,22 @@ bool MetalDevice::beginFrame() {
 
     dispatch_semaphore_wait(m_frameSemaphore, DISPATCH_TIME_FOREVER);
 
-    m_drawable = [m_layer nextDrawable];
-    if (!m_drawable) {
-        // Drawable yoksa (pencere gizli/boyut değişiyor) kareyi atla.
-        dispatch_semaphore_signal(m_frameSemaphore);
-        return false;
+    // Yüzey normalde ilk ekran çiziminde alınır (acquireDrawable). Önceki
+    // karede alınamadıysa (pencere gizli/simge) burada denenir; yine yoksa
+    // kare atlanır ve çağıran kısa bir süre bekler — boşa dönen döngü olmaz.
+    m_drawable = nil;
+    if (m_lastFrameNoDrawable) {
+        m_drawable = [m_layer nextDrawable];
+        if (!m_drawable) {
+            dispatch_semaphore_signal(m_frameSemaphore);
+            return false;
+        }
     }
 
     m_commandBuffer   = [m_queue commandBuffer];
     m_frameActive     = true;
     m_drawableTouched = false;
+    m_drawableFailed  = false;
     m_pendingClear    = false;
     m_currentTarget   = kDefaultRenderTarget;
     m_encoder         = nil;
@@ -444,7 +486,7 @@ void MetalDevice::endFrame() {
 
         // Kare boyunca backbuffer'a hiç dokunulmadıysa drawable'ın içeriği
         // tanımsızdır; boş bir pass ile temizleyip öyle sunuyoruz.
-        if (!m_drawableTouched) {
+        if (!m_drawableTouched && acquireDrawable()) {
             MTLRenderPassDescriptor* desc =
                 passDescriptorFor(kDefaultRenderTarget, true);
             id<MTLRenderCommandEncoder> enc =
@@ -453,21 +495,30 @@ void MetalDevice::endFrame() {
         }
 
         __block dispatch_semaphore_t sem = m_frameSemaphore;
-        [m_commandBuffer addCompletedHandler:^(id<MTLCommandBuffer>) {
+        std::atomic<float>* gpuMs = &m_gpuFrameMs;
+        [m_commandBuffer addCompletedHandler:^(id<MTLCommandBuffer> cb) {
+            const CFTimeInterval start = cb.GPUStartTime, end = cb.GPUEndTime;
+            if (end > start && start > 0.0)
+                gpuMs->store(static_cast<float>((end - start) * 1000.0),
+                             std::memory_order_relaxed);
             dispatch_semaphore_signal(sem);
         }];
-        [m_commandBuffer presentDrawable:m_drawable];
+        if (m_drawable) [m_commandBuffer presentDrawable:m_drawable];
         [m_commandBuffer commit];
+        m_lastFrameNoDrawable = (m_drawable == nil);
 
-        m_lastPresented = m_drawable.texture;
+        if (m_drawable) m_lastPresented = m_drawable.texture;
 
-        if (m_captureRequested) {
+        // Yüzey istekten önce (yalnız-çizim modunda) alındıysa okunamaz:
+        // istek sonraki kareye kalır.
+        if (m_captureRequested && m_drawable && !m_drawable.texture.framebufferOnly) {
             m_captureRequested = false;
             // Yakalama için karenin GPU'da bitmesi gerekir.
             [m_commandBuffer waitUntilCompleted];
             if (!readRenderTarget(kDefaultRenderTarget, m_captureData,
                                   m_captureWidth, m_captureHeight))
                 m_captureData.clear();
+            m_layer.framebufferOnly = YES;
         }
 
         m_commandBuffer = nil;
@@ -490,8 +541,17 @@ MTLRenderPassDescriptor* MetalDevice::passDescriptorFor(RenderTargetHandle targe
     return desc;
 }
 
+bool MetalDevice::acquireDrawable() {
+    if (m_drawable) return true;
+    if (!m_frameActive || m_drawableFailed) return false;
+    m_drawable = [m_layer nextDrawable];
+    if (!m_drawable) m_drawableFailed = true;   // bu kare ekrana çizim atlanır
+    return m_drawable != nil;
+}
+
 void MetalDevice::ensureEncoder() {
     if (m_encoder || !m_frameActive) return;
+    if (m_currentTarget == kDefaultRenderTarget && !acquireDrawable()) return;
     id<MTLTexture> tex = targetTexture(m_currentTarget);
     if (!tex) return;
 
@@ -772,7 +832,7 @@ bool MetalDevice::readRenderTarget(RenderTargetHandle target,
                                    int& outWidth, int& outHeight) {
     @autoreleasepool {
         id<MTLTexture> tex = targetTexture(target);
-        if (!tex) return false;
+        if (!tex || tex.framebufferOnly) return false;   // yalnız-çizim yüzeyi okunamaz
 
         const NSUInteger w = tex.width, h = tex.height;
         if (w == 0 || h == 0) return false;
@@ -1056,8 +1116,10 @@ void MetalDevice::imguiNewFrame() {
     if (!m_imguiReady) return;
     // ImGui_ImplMetal_NewFrame descriptor'dan yalnız piksel formatını okur;
     // gerçek pass'i biz tembel açtığımız için eşdeğer bir tanım yeterlidir.
+    // Yüzey henüz alınmamış olabilir (geç alma); format aynı olan küçük bir
+    // doku yeterlidir.
     MTLRenderPassDescriptor* desc = [MTLRenderPassDescriptor renderPassDescriptor];
-    desc.colorAttachments[0].texture = m_drawable ? m_drawable.texture : nil;
+    desc.colorAttachments[0].texture = m_drawable ? m_drawable.texture : m_formatProbe;
     ImGui_ImplMetal_NewFrame(desc);
 }
 

@@ -18,7 +18,11 @@
 #include "Renderer/Font.h"
 #include "Scene/Hierarchy.h"
 #include "Core/Utf8.h"
+#include "Core/JobSystem.h"
+#include <box2d/box2d.h>
 #include <SDL2/SDL.h>
+#include <atomic>
+#include <vector>
 #include <cstdio>
 #include <fstream>
 #include <cmath>
@@ -442,6 +446,177 @@ int main() {
         CHECK(std::fabs(font.measureWidth("abc\nabcdef") - font.measureWidth("abcdef")) < 0.01f,
               "cok satirli metinde en genis satir olculur");
         CHECK(font.kerning('A', 'V') < 0.f, "kerning uygulanir (AV)");
+    }
+
+    // ── Malzeme ayarları: örnekleme kodu + serileştirme ────────────────
+    printf("\n[Malzeme] karisim / filtre / tekrar\n");
+    {
+        const SamplerCode code = makeSamplerCode(SamplerFilter::Nearest, TextureWrap::Mirror);
+        CHECK(samplerFilterOf(code) == SamplerFilter::Nearest &&
+              samplerWrapOf(code) == TextureWrap::Mirror, "ornekleme kodu filtre+kenar tasir");
+        CHECK(makeSamplerCode(SamplerFilter::Default, TextureWrap::Clamp) == 0,
+              "varsayilan kod 0 (eski davranis)");
+        CHECK(resolveSamplerFilter(0, TextureFilter::LinearMipmap) == TextureFilter::LinearMipmap &&
+              resolveSamplerFilter(makeSamplerCode(SamplerFilter::Linear, TextureWrap::Clamp),
+                                   TextureFilter::Nearest) == TextureFilter::Linear,
+              "filtre cozumu: varsayilan dokunun kendisi, digerleri ezer");
+
+        Scene a("M");
+        Entity e = a.createEntity("Isik");
+        auto& sp = e.addComponent<SpriteComponent>();
+        sp.blend = BlendMode::Add;
+        sp.filter = SamplerFilter::Nearest;
+        sp.wrap = TextureWrap::Repeat;
+        sp.tiling = { 4.f, 2.5f };
+        auto& pe = e.addComponent<ParticleEmitterComponent>();
+        pe.blend = BlendMode::Multiply;
+        Entity plain = a.createEntity("Duz");
+        plain.addComponent<SpriteComponent>();
+        Entity map = a.createEntity("Harita");
+        map.addComponent<TilemapComponent>().filter = SamplerFilter::Linear;
+
+        std::string text;
+        CHECK(SceneSerializer::serializeToString(a, text), "malzemeli sahne yazilir");
+        CHECK(text.find("\"blend\":\"add\"") != std::string::npos &&
+              text.find("\"wrap\":\"repeat\"") != std::string::npos,
+              "ayarlar okunur adlarla yazilir");
+        CHECK(text.find("\"blend\":\"mix\"") == std::string::npos &&
+              text.find("\"wrap\":\"clamp\"") == std::string::npos,
+              "varsayilan degerler dosyaya yazilmaz");
+
+        Scene b("M2");
+        CHECK(SceneSerializer::deserializeFromString(b, text), "malzemeli sahne okunur");
+        bool spriteOk = false, particleOk = false, plainOk = false, mapOk = false;
+        b.getRegistry().view<TagComponent>().each([&](entt::entity id, TagComponent& tag) {
+            auto& reg = b.getRegistry();
+            if (tag.name == "Isik") {
+                const auto& s2 = reg.get<SpriteComponent>(id);
+                spriteOk = s2.blend == BlendMode::Add && s2.filter == SamplerFilter::Nearest &&
+                           s2.wrap == TextureWrap::Repeat && s2.tiling == glm::vec2(4.f, 2.5f);
+                particleOk = reg.get<ParticleEmitterComponent>(id).blend == BlendMode::Multiply;
+            } else if (tag.name == "Duz") {
+                const auto& s2 = reg.get<SpriteComponent>(id);
+                plainOk = s2.blend == BlendMode::Mix && s2.filter == SamplerFilter::Default &&
+                          s2.wrap == TextureWrap::Clamp && s2.tiling == glm::vec2(1.f, 1.f);
+            } else if (tag.name == "Harita") {
+                mapOk = reg.get<TilemapComponent>(id).filter == SamplerFilter::Linear;
+            }
+        });
+        CHECK(spriteOk, "sprite karisim/filtre/tekrar/doseme geri okunur");
+        CHECK(particleOk, "parcacik karisimi geri okunur");
+        CHECK(plainOk, "ayarsiz sprite varsayilanlarla okunur");
+        CHECK(mapOk, "tilemap filtresi geri okunur");
+
+        std::string bad = text;
+        bad.replace(bad.find("\"add\""), 5, "\"neon\"");
+        Scene c("M3");
+        CHECK(!SceneSerializer::deserializeFromString(c, bad), "bilinmeyen karisim adi reddedilir");
+    }
+
+    // ── JobSystem: paralel-for ─────────────────────────────────────────
+    printf("\n[JobSystem] paralel-for\n");
+    {
+        JobSystem& jobs = JobSystem::get();
+        CHECK(jobs.workerCount() >= 1, "en az bir isci");
+
+        struct Ctx {
+            std::vector<std::atomic<int>> hits;
+            std::atomic<int> badWorker{ 0 };
+            std::atomic<int> shortChunk{ 0 };
+            int minRange = 1;
+            std::uint32_t workers = 1;
+            explicit Ctx(int n) : hits(static_cast<size_t>(n)) {}
+        };
+        auto body = [](int start, int end, std::uint32_t worker, void* p) {
+            auto* c = static_cast<Ctx*>(p);
+            if (worker >= c->workers) c->badWorker++;
+            if (end - start < c->minRange) c->shortChunk++;
+            for (int i = start; i < end; ++i) c->hits[static_cast<size_t>(i)]++;
+        };
+
+        Ctx ctx(100000);
+        ctx.minRange = 64;
+        ctx.workers = jobs.workerCount();
+        jobs.parallelFor(body, &ctx, 100000, 64);
+        bool once = true;
+        for (auto& h : ctx.hits) once = once && h.load() == 1;
+        CHECK(once, "her oge tam bir kez islenir");
+        CHECK(ctx.badWorker == 0, "isci numarasi [0, workerCount) araliginda");
+        CHECK(ctx.shortChunk == 0, "parcalar minRange'den kisa degil");
+
+        // Ayni anda birden cok gorev + sirasiz bitirme
+        Ctx a2(5000), b2(7000);
+        a2.workers = b2.workers = jobs.workerCount();
+        JobSystem::Task* ta = jobs.enqueue(body, &a2, 5000, 16);
+        JobSystem::Task* tb = jobs.enqueue(body, &b2, 7000, 16);
+        jobs.finish(tb);
+        jobs.finish(ta);
+        bool both = true;
+        for (auto& h : a2.hits) both = both && h.load() == 1;
+        for (auto& h : b2.hits) both = both && h.load() == 1;
+        CHECK(both, "ic ice kuyruga giren iki gorev dogru biter");
+
+        Ctx tiny(3);
+        tiny.workers = jobs.workerCount();
+        jobs.parallelFor(body, &tiny, 3, 100);   // itemCount < minRange → tek parca
+        CHECK(tiny.hits[0] == 1 && tiny.hits[2] == 1, "kucuk is tek parcada calisir");
+    }
+
+    // ── Fizik: çok iş parçacıklı adım, hareket olayları, uyku ──────────
+    printf("\n[Fizik] paralel adim / hareket olaylari / uyku\n");
+    {
+        // Ayni yigin seri ve paralel adimlanir; Box2D v3 isci sayisindan
+        // bagimsiz deterministiktir → konumlar BIT BIT ayni olmali.
+        auto simulate = [](int threshold, bool canSleep, std::vector<glm::vec3>& out) {
+            PhysicsWorld::setParallelBodyThreshold(threshold);
+            Scene s("Yigin");
+            Entity ground = s.createEntity("Zemin");
+            ground.getComponent<TransformComponent>().position = { 0.f, -200.f, 0.f };
+            ground.addComponent<RigidBodyComponent>().type = RigidBodyComponent::BodyType::Static;
+            ground.addComponent<BoxColliderComponent>().size = { 2000.f, 40.f };
+            for (int i = 0; i < 400; ++i) {
+                Entity b = s.createEntity("Kutu");
+                b.getComponent<TransformComponent>().position = {
+                    (i % 40 - 20) * 22.f + ((i / 40) % 2) * 5.f, -170.f + (i / 40) * 22.f, 0.f };
+                b.addComponent<RigidBodyComponent>().canSleep = canSleep;
+                b.addComponent<BoxColliderComponent>().size = { 18.f, 18.f };
+            }
+            s.enablePhysics({ 0.f, -980.f });
+            for (int f = 0; f < 240; ++f) s.onUpdate(1.f / 60.f);
+            out.clear();
+            s.getRegistry().view<TagComponent, TransformComponent>().each(
+                [&](const TagComponent& tag, const TransformComponent& t) {
+                    if (tag.name == "Kutu") out.push_back(t.position + glm::vec3(0, 0, t.rotation.z));
+                });
+            return s.getPhysicsWorld() ? s.getPhysicsWorld()->lastStepParallel() : false;
+        };
+        std::vector<glm::vec3> serial, parallel;
+        const bool serialFlag = simulate(1 << 30, false, serial);
+        const bool parallelFlag = simulate(0, false, parallel);
+        CHECK(!serialFlag, "esik ustunde adim seri atilir");
+        CHECK(parallelFlag == (JobSystem::get().workerCount() > 1), "esik altinda adim paralel atilir");
+        CHECK(serial.size() == 400 && serial == parallel,
+              "seri ve paralel adim ayni sonucu verir (deterministik)");
+        bool fell = !serial.empty();
+        for (const glm::vec3& p : serial) fell = fell && p.y < -170.f + 9 * 22.f + 1.f && p.y > -200.f;
+        CHECK(fell, "hareket olaylari donusumleri ECS'e yazar (kutular zemine indi)");
+
+        std::vector<glm::vec3> sleepy;
+        simulate(1 << 30, true, sleepy);
+        CHECK(sleepy.size() == 400, "uyuyabilen gövdelerle de calisir");
+        PhysicsWorld::setParallelBodyThreshold(128);
+
+        Scene a("U");
+        Entity body = a.createEntity("Uyumayan");
+        body.addComponent<RigidBodyComponent>().canSleep = false;
+        std::string text;
+        SceneSerializer::serializeToString(a, text);
+        Scene b("U2");
+        SceneSerializer::deserializeFromString(b, text);
+        bool kept = false;
+        b.getRegistry().view<RigidBodyComponent>().each(
+            [&](const RigidBodyComponent& rb) { kept = !rb.canSleep; });
+        CHECK(kept, "canSleep serilestirilir");
     }
 
     printf("\n=== SONUC: %d PASS / %d FAIL ===\n", g_pass, g_fail);

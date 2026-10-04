@@ -160,8 +160,8 @@ bool setParent(entt::registry& reg, entt::entity child, entt::entity newParent,
     } else {
         // emplace aynı storage'daki başvuruları geçersiz kılabilir: önce iki
         // bileşeni de oluştur, sonra yeniden al.
-        reg.get_or_emplace<RelationshipComponent>(newParent);
-        reg.get_or_emplace<RelationshipComponent>(child);
+        (void)reg.get_or_emplace<RelationshipComponent>(newParent);
+        (void)reg.get_or_emplace<RelationshipComponent>(child);
         reg.get<RelationshipComponent>(child).parent = newParent;
         auto& siblings = reg.get<RelationshipComponent>(newParent).children;
         if (index < 0 || index >= static_cast<int>(siblings.size()))

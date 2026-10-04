@@ -995,16 +995,25 @@ bool VulkanDevice::beginFrame() {
 
     vkWaitForFences(m_device, 1, &m_inFlight[m_frame], VK_TRUE, UINT64_MAX);
 
-    VkResult acquired = vkAcquireNextImageKHR(m_device, m_swapchain, UINT64_MAX,
-                                              m_imageAvailable[m_frame],
-                                              VK_NULL_HANDLE, &m_imageIndex);
-    if (acquired == VK_ERROR_OUT_OF_DATE_KHR) {
-        recreateSwapchain();
-        return false;
-    }
-    if (acquired != VK_SUCCESS && acquired != VK_SUBOPTIMAL_KHR) {
-        LOG_ERROR("vkAcquireNextImageKHR -> " << vkResultName(acquired));
-        return false;
+    // Swapchain görüntüsü normalde ilk ekran çiziminde alınır (acquireImage):
+    // MoltenVK'da alma, pencere sunucusu bir yüzey bırakana kadar bekletir;
+    // geç almak o ana kadarki CPU işini bu bekleyişle örtüştürür. Önceki
+    // karede alınamadıysa burada denenir; yine olmazsa kare atlanır.
+    m_imageAcquired = false;
+    m_acquireFailed = false;
+    if (m_lastFrameNoImage) {
+        const VkResult acquired = vkAcquireNextImageKHR(m_device, m_swapchain, UINT64_MAX,
+                                                        m_imageAvailable[m_frame],
+                                                        VK_NULL_HANDLE, &m_imageIndex);
+        if (acquired == VK_ERROR_OUT_OF_DATE_KHR) {
+            recreateSwapchain();
+            return false;
+        }
+        if (acquired != VK_SUCCESS && acquired != VK_SUBOPTIMAL_KHR) {
+            LOG_ERROR("vkAcquireNextImageKHR -> " << vkResultName(acquired));
+            return false;
+        }
+        m_imageAcquired = true;
     }
 
     // Fence'i ancak kareyi gerçekten göndereceğimizden emin olunca sıfırla;
@@ -1048,46 +1057,52 @@ void VulkanDevice::endFrame() {
 
     // Backbuffer'a hiç yazılmadıysa görüntünün içeriği tanımsızdır; boş bir
     // temizleme pass'i ile geçerli hale getir.
-    if (!m_swapchainTouched) {
+    if (!m_swapchainTouched && acquireImage()) {
         bindRenderTarget(kDefaultRenderTarget);
         m_pendingClear = true;
         ensureRendering();
         endRendering();
     }
 
-    transitionImage(m_cmd, m_swapchainImages[m_imageIndex],
-                    VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-                    VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+    if (m_imageAcquired)
+        transitionImage(m_cmd, m_swapchainImages[m_imageIndex],
+                        VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                        VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
     vkEndCommandBuffer(m_cmd);
 
+    // Görüntü alınamadıysa (pencere gizli) iş yine gönderilir — offscreen
+    // hedefler güncellenir ve fence sinyallenir — ama sunum yapılmaz.
     const VkPipelineStageFlags waitStage =
         VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
     VkSubmitInfo si{};
     si.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
-    si.waitSemaphoreCount = 1;
+    si.waitSemaphoreCount = m_imageAcquired ? 1u : 0u;
     si.pWaitSemaphores = &m_imageAvailable[m_frame];
     si.pWaitDstStageMask = &waitStage;
     si.commandBufferCount = 1;
     si.pCommandBuffers = &m_cmd;
-    si.signalSemaphoreCount = 1;
+    si.signalSemaphoreCount = m_imageAcquired ? 1u : 0u;
     si.pSignalSemaphores = &m_renderFinished[m_imageIndex];
     vkQueueSubmit(m_queue, 1, &si, m_inFlight[m_frame]);
 
-    VkPresentInfoKHR pi{};
-    pi.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
-    pi.waitSemaphoreCount = 1;
-    pi.pWaitSemaphores = &m_renderFinished[m_imageIndex];
-    pi.swapchainCount = 1;
-    pi.pSwapchains = &m_swapchain;
-    pi.pImageIndices = &m_imageIndex;
+    if (m_imageAcquired) {
+        VkPresentInfoKHR pi{};
+        pi.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
+        pi.waitSemaphoreCount = 1;
+        pi.pWaitSemaphores = &m_renderFinished[m_imageIndex];
+        pi.swapchainCount = 1;
+        pi.pSwapchains = &m_swapchain;
+        pi.pImageIndices = &m_imageIndex;
 
-    const VkResult presented = vkQueuePresentKHR(m_queue, &pi);
-    if (presented == VK_ERROR_OUT_OF_DATE_KHR || presented == VK_SUBOPTIMAL_KHR)
-        m_swapchainDirty = true;
+        const VkResult presented = vkQueuePresentKHR(m_queue, &pi);
+        if (presented == VK_ERROR_OUT_OF_DATE_KHR || presented == VK_SUBOPTIMAL_KHR)
+            m_swapchainDirty = true;
+    }
+    m_lastFrameNoImage = !m_imageAcquired;
 
     // Yakalama sunumdan sonra yapılır: readRenderTarget zaten kuyruğun
     // boşalmasını bekler ve görüntü PRESENT_SRC düzenindedir.
-    if (m_captureRequested) {
+    if (m_captureRequested && m_imageAcquired) {
         m_captureRequested = false;
         if (!readRenderTarget(kDefaultRenderTarget, m_captureData,
                               m_captureWidth, m_captureHeight))
@@ -1142,8 +1157,28 @@ void VulkanDevice::targetExtent(RenderTargetHandle target,
     }
 }
 
+bool VulkanDevice::acquireImage() {
+    if (m_imageAcquired) return true;
+    if (!m_frameActive || m_acquireFailed) return false;
+    const VkResult acquired = vkAcquireNextImageKHR(m_device, m_swapchain, UINT64_MAX,
+                                                    m_imageAvailable[m_frame],
+                                                    VK_NULL_HANDLE, &m_imageIndex);
+    if (acquired == VK_SUCCESS || acquired == VK_SUBOPTIMAL_KHR) {
+        if (acquired == VK_SUBOPTIMAL_KHR) m_swapchainDirty = true;   // sonraki karede kur
+        m_imageAcquired = true;
+        return true;
+    }
+    // Kare ortasında swapchain yeniden kurulamaz (komut buffer'ı kayıtta):
+    // bu karede ekrana çizim atlanır, sonraki beginFrame yeniden kurar.
+    if (acquired == VK_ERROR_OUT_OF_DATE_KHR) m_swapchainDirty = true;
+    else LOG_ERROR("vkAcquireNextImageKHR -> " << vkResultName(acquired));
+    m_acquireFailed = true;
+    return false;
+}
+
 void VulkanDevice::ensureRendering() {
     if (m_renderingActive || !m_frameActive) return;
+    if (m_currentTarget == kDefaultRenderTarget && !acquireImage()) return;
 
     VkImageView view = targetImageView(m_currentTarget);
     if (!view) return;

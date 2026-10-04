@@ -82,6 +82,10 @@ public:
     // ── Çizim ────────────────────────────────────────────────────────────
     virtual void submitBatch(const BatchDrawDesc& desc) = 0;
 
+    // Son tamamlanan karenin GPU süresi (ms). Backend ölçemiyorsa -1.
+    // Değer birkaç kare geriden gelir (GPU işi CPU'dan sonra biter).
+    virtual float lastGpuFrameMs() const { return -1.f; }
+
     // ── Dear ImGui köprüsü ───────────────────────────────────────────────
     // Backend'e uygun imgui_impl_* arka ucunu kurar/kapatır. SDL2 platform
     // arka ucu çağıran tarafından yönetilir; burada yalnız renderer kısmı var.

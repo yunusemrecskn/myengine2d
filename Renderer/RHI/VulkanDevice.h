@@ -154,6 +154,8 @@ private:
     const Texture* lookupTexture(TextureHandle handle) const;
 
     // ── Tembel dynamic-rendering pass yönetimi ───────────────────────────
+    // Swapchain görüntüsünü ilk gerçekten gerektiği anda alır (geç alma).
+    bool acquireImage();
     void ensureRendering();
     void endRendering();
     void flushPendingClear();
@@ -181,6 +183,9 @@ private:
     std::vector<VkSemaphore> m_renderFinished;   // sunum başına (görüntü başına)
     uint32_t                 m_imageIndex = 0;
     bool                     m_swapchainDirty = false;
+    bool                     m_imageAcquired = false;   // bu karede görüntü alındı mı
+    bool                     m_acquireFailed = false;   // bu karede alınamadı
+    bool                     m_lastFrameNoImage = false;
 
     // Kare kaynakları
     VkCommandPool                m_commandPool = VK_NULL_HANDLE;

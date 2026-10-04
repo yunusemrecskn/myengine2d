@@ -2,6 +2,7 @@
 #include <glm/glm.hpp>
 #include <box2d/box2d.h>
 #include <entt/entt.hpp>
+#include <cstdint>
 #include <functional>
 #include <vector>
 
@@ -52,8 +53,29 @@ public:
     // Scene::destroyEntity bunu çağırır → silinen entity'den 'hayalet collider' kalmaz.
     void destroyBody(entt::entity e);
 
+    // Son fizik adımının süresi (ms) ve o adımda çok iş parçacığı kullanıldı mı.
+    float lastStepMs() const { return m_lastStepMs; }
+    bool  lastStepParallel() const { return !m_serialStep; }
+
+    // Bu sayının altında uyanık gövde varken adım tek iş parçacığında atılır:
+    // küçük dünyalarda iş parçacığı eşitlemesinin maliyeti kazançtan büyüktür.
+    // (Testler ve ayar için değiştirilebilir; 0 = her zaman paralel.)
+    static void setParallelBodyThreshold(int bodies) { s_parallelBodyThreshold = bodies; }
+    static int  parallelBodyThreshold() { return s_parallelBodyThreshold; }
+
 private:
     void processCollisionEvents();
+    // Adımda hareket eden gövdelerin dönüşümlerini ECS'e yazar (Box2D'nin
+    // hareket olayları: yalnız gerçekten hareket edenler, tek dizide).
+    void syncMovedBodies();
+
+    // Box2D görev sistemi köprüsü (Core/JobSystem).
+    static void* enqueueTask(void (*task)(int, int, std::uint32_t, void*), int itemCount,
+                             int minRange, void* taskContext, void* userContext);
+    static void  finishTask(void* userTask, void* userContext);
+    static inline int s_parallelBodyThreshold = 128;
+    bool  m_serialStep = true;   // bu adım tek iş parçacığında mı
+    float m_lastStepMs = 0.f;
 
     b2WorldId m_worldId = b2_nullWorldId;
     Scene* m_scene = nullptr;

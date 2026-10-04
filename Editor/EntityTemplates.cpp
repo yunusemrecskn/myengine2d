@@ -136,6 +136,7 @@ entt::entity create(Scene& scene, Kind kind, const glm::vec2& at) {
             em.sizeStart = 14.f; em.sizeEnd = 0.f;
             em.colorStart = { 1.f, 0.75f, 0.20f, 0.95f };
             em.colorEnd   = { 0.9f, 0.10f, 0.05f, 0.f };
+            em.blend = BlendMode::Add;   // ateş üst üste bindikçe parlar
             return e.getHandle();
         }
         case Kind::Tilemap: {

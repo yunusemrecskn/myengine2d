@@ -121,6 +121,59 @@ glm::vec<N, float, glm::defaultp> readOptionalVector(
                               : readVector<N>(*it, context + "." + key);
 }
 
+// ── Malzeme ayarları (adlar sahne dosyasında okunur kalsın) ──────────────
+const char* blendName(BlendMode m) {
+    switch (m) {
+    case BlendMode::Add:      return "add";
+    case BlendMode::Subtract: return "subtract";
+    case BlendMode::Multiply: return "multiply";
+    default:                  return "mix";
+    }
+}
+const char* filterName(SamplerFilter f) {
+    switch (f) {
+    case SamplerFilter::Nearest: return "nearest";
+    case SamplerFilter::Linear:  return "linear";
+    default:                     return "default";
+    }
+}
+const char* wrapName(TextureWrap w) {
+    switch (w) {
+    case TextureWrap::Repeat: return "repeat";
+    case TextureWrap::Mirror: return "mirror";
+    default:                  return "clamp";
+    }
+}
+
+BlendMode readBlend(const json& object, const char* key, BlendMode fallback,
+                    const std::string& context) {
+    const std::string v = readString(object, key, "", context);
+    if (v.empty()) return fallback;
+    if (v == "mix")      return BlendMode::Mix;
+    if (v == "add")      return BlendMode::Add;
+    if (v == "subtract") return BlendMode::Subtract;
+    if (v == "multiply") return BlendMode::Multiply;
+    schemaError(context + "." + key, "unknown blend mode '" + v + "'");
+}
+SamplerFilter readFilter(const json& object, const char* key, SamplerFilter fallback,
+                         const std::string& context) {
+    const std::string v = readString(object, key, "", context);
+    if (v.empty()) return fallback;
+    if (v == "default") return SamplerFilter::Default;
+    if (v == "nearest") return SamplerFilter::Nearest;
+    if (v == "linear")  return SamplerFilter::Linear;
+    schemaError(context + "." + key, "unknown texture filter '" + v + "'");
+}
+TextureWrap readWrap(const json& object, const char* key, TextureWrap fallback,
+                     const std::string& context) {
+    const std::string v = readString(object, key, "", context);
+    if (v.empty()) return fallback;
+    if (v == "clamp")  return TextureWrap::Clamp;
+    if (v == "repeat") return TextureWrap::Repeat;
+    if (v == "mirror") return TextureWrap::Mirror;
+    schemaError(context + "." + key, "unknown texture wrap '" + v + "'");
+}
+
 std::vector<int> readIntArray(const json& object, const char* key,
                               const std::string& context) {
     const auto it = object.find(key);
@@ -264,6 +317,13 @@ static json entityToJson(entt::registry& reg, entt::entity e) {
             {"flipX",    s.flipX},
             {"flipY",    s.flipY},
         };
+        // Malzeme ayarları yalnız varsayılandan farklıysa yazılır: eski sahne
+        // dosyaları kaydedilince değişmez.
+        json& js = ej["Sprite"];
+        if (s.blend != BlendMode::Mix)              js["blend"]  = blendName(s.blend);
+        if (s.filter != SamplerFilter::Default)     js["filter"] = filterName(s.filter);
+        if (s.wrap != TextureWrap::Clamp)           js["wrap"]   = wrapName(s.wrap);
+        if (s.tiling != glm::vec2(1.f, 1.f))        js["tiling"] = vec2ToJson(s.tiling);
     }
 
     // Camera
@@ -325,6 +385,7 @@ static json entityToJson(entt::registry& reg, entt::entity e) {
             {"linearDamping", rb.linearDamping},
             {"angularDamping",rb.angularDamping},
             {"bullet",        rb.bullet},
+            {"canSleep",      rb.canSleep},
         };
     }
 
@@ -394,6 +455,8 @@ static json entityToJson(entt::registry& reg, entt::entity e) {
             {"generateColliders", tm.generateColliders},
             {"tiles",             tm.tiles},          // vector<int> → JSON dizisi
         };
+        if (tm.filter != SamplerFilter::Default)
+            ej["Tilemap"]["filter"] = filterName(tm.filter);
     }
 
     // ParticleEmitter (v3) — runtime havuzu YAZILMAZ
@@ -418,6 +481,8 @@ static json entityToJson(entt::registry& reg, entt::entity e) {
             {"preview",      p.preview},
             {"autoDestroy",  p.autoDestroy},
         };
+        if (p.blend != BlendMode::Mix)
+            ej["ParticleEmitter"]["blend"] = blendName(p.blend);
     }
 
     // Sahne ağacı: çocuklar ebeveynin içinde, sıralarıyla (dönüşümleri yerel).
@@ -506,6 +571,10 @@ static Entity entityFromJson(Scene& scene, const json& ej) {
         s.layer = readInt(*js, "layer", s.layer, "entity.Sprite");
         s.flipX = readBool(*js, "flipX", s.flipX, "entity.Sprite");
         s.flipY = readBool(*js, "flipY", s.flipY, "entity.Sprite");
+        s.blend  = readBlend(*js, "blend", s.blend, "entity.Sprite");
+        s.filter = readFilter(*js, "filter", s.filter, "entity.Sprite");
+        s.wrap   = readWrap(*js, "wrap", s.wrap, "entity.Sprite");
+        s.tiling = readOptionalVector<2>(*js, "tiling", s.tiling, "entity.Sprite");
         if (!s.texturePath.empty())
             s.textureID = AssetManager::loadTexture(s.texturePath);
     }
@@ -585,6 +654,7 @@ static Entity entityFromJson(Scene& scene, const json& ej) {
         rb.angularDamping = readFloat(*jr, "angularDamping", rb.angularDamping,
                                       "entity.RigidBody");
         rb.bullet = readBool(*jr, "bullet", rb.bullet, "entity.RigidBody");
+        rb.canSleep = readBool(*jr, "canSleep", rb.canSleep, "entity.RigidBody");
     }
 
     // BoxCollider
@@ -674,6 +744,7 @@ static Entity entityFromJson(Scene& scene, const json& ej) {
         tm.tint = readOptionalVector<4>(*jt, "tint", tm.tint, "entity.Tilemap");
         tm.generateColliders = readBool(*jt, "generateColliders",
                                         tm.generateColliders, "entity.Tilemap");
+        tm.filter = readFilter(*jt, "filter", tm.filter, "entity.Tilemap");
 
         constexpr std::size_t maxTileCount = 16u * 1024u * 1024u;
         if (tm.width < 1 || tm.height < 1 || tm.tilesetColumns < 1
@@ -733,6 +804,7 @@ static Entity entityFromJson(Scene& scene, const json& ej) {
                              "entity.ParticleEmitter");
         p.autoDestroy = readBool(*jp, "autoDestroy", p.autoDestroy,
                                  "entity.ParticleEmitter");
+        p.blend = readBlend(*jp, "blend", p.blend, "entity.ParticleEmitter");
         if (p.maxParticles < 0 || p.maxParticles > 1000000)
             schemaError("entity.ParticleEmitter.maxParticles",
                         "must be between 0 and 1000000");

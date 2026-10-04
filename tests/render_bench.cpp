@@ -14,7 +14,18 @@
 //      ./MyEngineRenderBench metal
 //      ./MyEngineRenderBench opengl --frames 1200 --only rotated
 //      ./MyEngineRenderBench vulkan --shots out/vk      (son kareleri PNG yazar)
+//      ./MyEngineRenderBench metal --window             (doğrudan pencereye)
 //      ./MyEngineRenderBench compare once.png sonra.png [tolerans=0]
+//
+//  --window: sahne offscreen hedef yerine 1280×720 PİKSELLİK pencerenin kendisine
+//  çizilir ve her kare sunulur — gerçek oyun döngüsü. Diğer motorlarla kıyas
+//  (bench/godot, tools/compare_godot.sh) bu modda yapılır; her senaryo için
+//  makinece okunur bir satır da basılır:
+//      RESULT <senaryo> <kare_ort_ms> <kare_p50_ms> <fps> <cpu_p50_ms> <guncelleme_p50_ms>
+//
+//  physics_boxes / physics_circles: --count kadar dinamik gövde bir kaba
+//  dökülür; her kare TAM BİR 1/60 sn fizik adımı atılır (Godot: --fixed-fps 60).
+//  "güncelleme" sütunu Scene::onUpdate süresidir (fizik adımı + ECS eşitleme).
 //
 //  Ölçümü Release derlemesinde alın; Debug sayıları anlamsızdır. Aynı makinede,
 //  aynı pencere boyutunda ve pil/şarj durumunda karşılaştırın.
@@ -28,6 +39,7 @@
 #include "Renderer/SceneRenderer.h"
 #include "Renderer/ScreenCapture.h"
 #include "Scene/Scene.h"
+#include "Physics/PhysicsWorld.h"
 #include "stb_image.h"
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -48,11 +60,14 @@ namespace {
 constexpr int kTargetW = 1280;
 constexpr int kTargetH = 720;
 constexpr int kWarmupFrames = 30;
-constexpr int kSpriteCount = 10000;
+// Sprite senaryolarının nesne sayısı (--count ile değişir; varsayılan 10k).
+int kSpriteCount = 10000;
 
 using Clock = std::chrono::steady_clock;
 
 // ── Deterministik dokular ───────────────────────────────────────────────────
+// Satır y, belleğe (kTex-1-y)'ye yazılır: motor dokunun ilk satırını ALTTA
+// gösterir (GL düzeni), Godot ise üstte. Böylece iki motor aynı görüntüyü verir.
 unsigned int makeCheckerTexture(int cells, unsigned char r, unsigned char g,
                                 unsigned char b) {
     constexpr int kTex = 32;
@@ -60,7 +75,7 @@ unsigned int makeCheckerTexture(int cells, unsigned char r, unsigned char g,
     for (int y = 0; y < kTex; ++y) {
         for (int x = 0; x < kTex; ++x) {
             const bool on = ((x / cells) + (y / cells)) % 2 == 0;
-            unsigned char* p = &px[(y * kTex + x) * 4];
+            unsigned char* p = &px[((kTex - 1 - y) * kTex + x) * 4];
             p[0] = on ? r : 24;
             p[1] = on ? g : 24;
             p[2] = on ? b : 24;
@@ -78,7 +93,7 @@ unsigned int makeTilesetTexture() {
         for (int x = 0; x < kTex; ++x) {
             const int idx = (y / kCell) * kCols + (x / kCell);
             const bool edge = (x % kCell) == 0 || (y % kCell) == 0;
-            unsigned char* p = &px[(y * kTex + x) * 4];
+            unsigned char* p = &px[((kTex - 1 - y) * kTex + x) * 4];
             p[0] = edge ? 20 : static_cast<unsigned char>(60 + idx * 12);
             p[1] = edge ? 20 : static_cast<unsigned char>(200 - idx * 9);
             p[2] = edge ? 20 : static_cast<unsigned char>(90 + (idx * 37) % 150);
@@ -112,9 +127,11 @@ glm::vec4 gridBounds(int count) {
     return { -half, -half, half, half };
 }
 
-SpriteComponent& addSprite(Scene& scene, int i, int side) {
+SpriteComponent& addSprite(Scene& scene, int i, int side,
+                           TransformComponent** transformOut = nullptr) {
     Entity e = scene.createEntity("bench");
     e.getComponent<TransformComponent>().position = gridPos(i, side);
+    if (transformOut) *transformOut = &e.getComponent<TransformComponent>();
     auto& sp = e.addComponent<SpriteComponent>();
     sp.size  = { 40.f, 40.f };
     sp.color = kPalette[i % 6];
@@ -129,10 +146,18 @@ struct Scenario {
     std::function<glm::vec4(Scene&, const Textures&)> build;
     bool drawColliders = false;   // F1 debug pass'i (DebugDraw çizgileri)
     bool needsFont = false;
+    // Her karede çizimden önce çağrılır (hareketli senaryolar).
+    std::function<void(Scene&)> update;
 };
+
+// hierarchy senaryosunun dönen ebeveynleri (bench tek iş parçacıklıdır).
+std::vector<entt::entity> g_parents;
 
 std::vector<Scenario> makeScenarios() {
     std::vector<Scenario> list;
+
+    list.push_back({ "empty", "boş sahne (motorun kare başına sabit maliyeti)",
+        [](Scene&, const Textures&) { return glm::vec4{ -640.f, -360.f, 640.f, 360.f }; } });
 
     list.push_back({ "static", "10k dönüşsüz renkli sprite (editör stres testi)",
         [](Scene& scene, const Textures&) {
@@ -157,17 +182,12 @@ std::vector<Scenario> makeScenarios() {
         [](Scene& scene, const Textures& tex) {
             const int side = gridSide(kSpriteCount);
             for (int i = 0; i < kSpriteCount; ++i) {
-                auto& sp = addSprite(scene, i, side);
+                TransformComponent* t = nullptr;
+                auto& sp = addSprite(scene, i, side, &t);
                 sp.textureID = tex.checkers[1];
                 sp.flipX = (i % 2) == 0;
-            }
-            int i = 0;
-            auto view = scene.getRegistry().view<TransformComponent>();
-            for (auto e : view) {
-                auto& t = view.get<TransformComponent>(e);
-                t.rotation.z = static_cast<float>((i * 37) % 350 + 5);   // hiç 0 değil
-                t.scale = { 1.1f, 0.9f, 1.f };
-                ++i;
+                t->rotation.z = static_cast<float>((i * 37) % 350 + 5);   // hiç 0 değil
+                t->scale = { 1.1f, 0.9f, 1.f };
             }
             return gridBounds(kSpriteCount);
         } });
@@ -267,7 +287,139 @@ std::vector<Scenario> makeScenarios() {
             return gridBounds(kCount);
         }, true });
 
+    list.push_back({ "hierarchy",
+        "100 dönen ebeveyn × 100 çocuk sprite (her kare 10k dünya dönüşümü)",
+        [](Scene& scene, const Textures& tex) {
+            // Ebeveyn başına 100 çocuk; ebeveynler kare bir ızgarada (aralık 560).
+            g_parents.clear();
+            const int parentCount = std::max(1, kSpriteCount / 100);
+            const int pside = gridSide(parentCount);
+            for (int p = 0; p < parentCount; ++p) {
+                Entity parent = scene.createEntity("bench_parent");
+                parent.getComponent<TransformComponent>().position = {
+                    ((p % pside) - (pside - 1) * 0.5f) * 560.f,
+                    ((p / pside) - (pside - 1) * 0.5f) * 560.f, 0.f };
+                g_parents.push_back(parent.getHandle());
+                for (int c = 0; c < 100; ++c) {
+                    Entity child = scene.createChild(parent.getHandle(), "bench_child");
+                    child.getComponent<TransformComponent>().position = {
+                        ((c % 10) - 4.5f) * kSpacing, ((c / 10) - 4.5f) * kSpacing, 0.f };
+                    auto& sp = child.addComponent<SpriteComponent>();
+                    sp.size = { 40.f, 40.f };
+                    sp.color = kPalette[(p * 100 + c) % 6];
+                    sp.layer = 1;
+                    sp.textureID = tex.checkers[2];
+                }
+            }
+            return gridBounds(parentCount * 100);
+        }, false, false,
+        [](Scene& scene) {
+            auto& reg = scene.getRegistry();
+            for (entt::entity p : g_parents)
+                reg.get<TransformComponent>(p).rotation.z += glm::degrees(0.01f);
+        } });
+
+    // ── Fizik: kutu/daire yığını ────────────────────────────────────────
+    // 100 sütun, 24 px aralık, tek sıralar 6 px kaydırılmış; zemin + iki duvar.
+    auto buildPhysics = [](Scene& scene, bool circles) {
+        const int n = kSpriteCount;
+        const int cols = std::min(n, 100);
+        const int rows = (n + cols - 1) / cols;
+        const float groundY = -400.f;
+        const float width = cols * 24.f;
+        auto addStatic = [&](glm::vec2 center, glm::vec2 size) {
+            Entity e = scene.createEntity("bench_static");
+            e.getComponent<TransformComponent>().position = { center.x, center.y, 0.f };
+            e.addComponent<RigidBodyComponent>().type = RigidBodyComponent::BodyType::Static;
+            auto& bc = e.addComponent<BoxColliderComponent>();
+            bc.size = size;
+            bc.friction = 0.6f;
+            auto& sp = e.addComponent<SpriteComponent>();
+            sp.size = size;
+            sp.color = { 0.35f, 0.37f, 0.42f, 1.f };
+        };
+        addStatic({ 0.f, groundY - 20.f }, { width + 200.f, 40.f });
+        addStatic({ -(width * 0.5f + 60.f), groundY + 1000.f }, { 40.f, 2000.f });
+        addStatic({ width * 0.5f + 60.f, groundY + 1000.f }, { 40.f, 2000.f });
+        for (int i = 0; i < n; ++i) {
+            const int col = i % cols, row = i / cols;
+            Entity e = scene.createEntity("bench_body");
+            e.getComponent<TransformComponent>().position = {
+                (col - (cols - 1) * 0.5f) * 24.f + ((row % 2) ? 6.f : 0.f),
+                groundY + 12.f + row * 24.f + 4.f, 0.f };
+            // Uyku kapalı: gövdeler yerleşince uyuyup ölçümden düşmesin (Godot
+            // tarafında can_sleep = false) — ham çözücü hızı karşılaştırılır.
+            e.addComponent<RigidBodyComponent>().canSleep = false;
+            if (circles) {
+                auto& cc = e.addComponent<CircleColliderComponent>();
+                cc.radius = 10.f;
+                cc.friction = 0.6f;
+            } else {
+                auto& bc = e.addComponent<BoxColliderComponent>();
+                bc.size = { 20.f, 20.f };
+                bc.friction = 0.6f;
+            }
+            auto& sp = e.addComponent<SpriteComponent>();
+            sp.size = { 20.f, 20.f };
+            sp.color = kPalette[i % 6];
+        }
+        scene.enablePhysics({ 0.f, -980.f });
+        return glm::vec4{ -(width * 0.5f + 100.f), groundY - 60.f,
+                          width * 0.5f + 100.f, groundY + rows * 24.f + 100.f };
+    };
+    auto stepPhysics = [](Scene& scene) { scene.onUpdate(1.f / 60.f); };
+    list.push_back({ "physics_boxes", "dinamik kutu yığını (kare başına bir 1/60 sn adım)",
+        [buildPhysics](Scene& scene, const Textures&) { return buildPhysics(scene, false); },
+        false, false, stepPhysics });
+    list.push_back({ "physics_circles", "dinamik daire yığını (kare başına bir 1/60 sn adım)",
+        [buildPhysics](Scene& scene, const Textures&) { return buildPhysics(scene, true); },
+        false, false, stepPhysics });
+
+    list.push_back({ "overdraw", "1:1 ölçekte 300 adet 512×512 yarı saydam sprite (dolgu sınırlı)",
+        [](Scene& scene, const Textures& tex) {
+            for (int i = 0; i < 300; ++i) {
+                Entity e = scene.createEntity("bench_fill");
+                e.getComponent<TransformComponent>().position = {
+                    static_cast<float>((i * 97) % 1280 - 640),
+                    static_cast<float>((i * 53) % 720 - 360), 0.f };
+                auto& sp = e.addComponent<SpriteComponent>();
+                sp.size = { 512.f, 512.f };
+                sp.color = kPalette[i % 6];
+                sp.color.a = 0.35f;
+                sp.layer = 1;
+                sp.textureID = tex.checkers[static_cast<size_t>(i) % tex.checkers.size()];
+            }
+            return glm::vec4{ -640.f, -360.f, 640.f, 360.f };
+        } });
+
+    list.push_back({ "overdraw1", "overdraw, tek doku (doku seçiminin GPU maliyetini ayırır)",
+        [](Scene& scene, const Textures& tex) {
+            for (int i = 0; i < 300; ++i) {
+                Entity e = scene.createEntity("bench_fill");
+                e.getComponent<TransformComponent>().position = {
+                    static_cast<float>((i * 97) % 1280 - 640),
+                    static_cast<float>((i * 53) % 720 - 360), 0.f };
+                auto& sp = e.addComponent<SpriteComponent>();
+                sp.size = { 512.f, 512.f };
+                sp.color = kPalette[i % 6];
+                sp.color.a = 0.35f;
+                sp.layer = 1;
+                sp.textureID = tex.checkers[0];
+            }
+            return glm::vec4{ -640.f, -360.f, 640.f, 360.f };
+        } });
+
     return list;
+}
+
+// Dünya dikdörtgenini hedefe EN-BOY ORANINI KORUYARAK sığdırır (Godot'taki
+// Camera2D zoom'u ile aynı): dar eksen tam sığar, diğeri ortalanıp genişler.
+glm::mat4 fitContain(const glm::vec4& b, float targetW, float targetH) {
+    const float bw = b.z - b.x, bh = b.w - b.y;
+    const float scale = std::min(targetW / bw, targetH / bh);
+    const float hw = targetW / scale * 0.5f, hh = targetH / scale * 0.5f;
+    const float cx = (b.x + b.z) * 0.5f, cy = (b.y + b.w) * 0.5f;
+    return glm::ortho(cx - hw, cx + hw, cy - hh, cy + hh, -1.f, 1.f);
 }
 
 // ── Ölçüm ───────────────────────────────────────────────────────────────────
@@ -279,6 +431,8 @@ struct Result {
     double cpuP50Ms = 0.0, cpuMinMs = 0.0;
     double beginP50Ms = 0.0, endP50Ms = 0.0;
     double frameP50Ms = 0.0, frameAvgMs = 0.0;
+    double updateP50Ms = 0.0;   // senaryonun update'i (fizikte Scene::onUpdate)
+    double gpuP50Ms = -1.0;     // backend ölçebiliyorsa karenin GPU süresi
     int frames = 0;
 };
 
@@ -295,18 +449,28 @@ double msSince(Clock::time_point t) {
 
 // beginMs: beginFrame (drawable edinme / uçuştaki kare fence'i bekleme)
 // endMs:   endFrame   (komut gönderimi + sunum)
+// --window: offscreen hedef yerine pencerenin kendisine çiz.
+bool g_windowMode = false;
+
 bool renderFrame(Window& window, Framebuffer& fbo, Scene& scene,
                  const SceneRenderer::Options& options,
-                 double* beginMs = nullptr, double* endMs = nullptr) {
+                 const Scenario& sc,
+                 double* beginMs = nullptr, double* endMs = nullptr,
+                 double* updateMs = nullptr) {
     SDL_PumpEvents();   // macOS pencere sunucusu yanıt bekler
     Renderer2D::resetStats();
     auto t = Clock::now();
+    if (sc.update) {
+        sc.update(scene);
+        if (updateMs) *updateMs += msSince(t);
+        t = Clock::now();
+    }
     if (!window.beginFrame()) return false;
     if (beginMs) *beginMs += msSince(t);
-    fbo.bind();
+    if (!g_windowMode) fbo.bind();
     Renderer2D::clear(0.10f, 0.11f, 0.14f, 1.f);
     SceneRenderer::render(scene, kTargetW, kTargetH, options);
-    fbo.unbind();
+    if (!g_windowMode) fbo.unbind();
     t = Clock::now();
     window.endFrame();
     if (endMs) *endMs += msSince(t);
@@ -317,17 +481,18 @@ Result runScenario(Window& window, Framebuffer& fbo, const Scenario& sc,
                    const Textures& tex, int frames, const std::string& shotsDir) {
     Scene scene(sc.name);
     const glm::vec4 b = sc.build(scene, tex);
-    const glm::mat4 vp = glm::ortho(b.x, b.z, b.y, b.w, -1.f, 1.f);
+    const glm::mat4 vp = fitContain(b, static_cast<float>(kTargetW),
+                                    static_cast<float>(kTargetH));
     SceneRenderer::Options options;
     options.overrideViewProj = &vp;
     options.drawColliders = sc.drawColliders;
 
-    for (int i = 0; i < kWarmupFrames; ++i) renderFrame(window, fbo, scene, options);
+    for (int i = 0; i < kWarmupFrames; ++i) renderFrame(window, fbo, scene, options, sc);
 
     Result r;
     r.name = sc.name;
     r.cpuMinMs = std::numeric_limits<double>::max();
-    std::vector<double> cpu, begin, end, frame;
+    std::vector<double> cpu, begin, end, frame, update, gpu;
     cpu.reserve(static_cast<size_t>(frames));
     begin.reserve(static_cast<size_t>(frames));
     end.reserve(static_cast<size_t>(frames));
@@ -337,10 +502,14 @@ Result runScenario(Window& window, Framebuffer& fbo, const Scenario& sc,
     int w = 0, h = 0;
     const auto t0 = Clock::now();
     for (int i = 0; i < frames; ++i) {
-        double beginMs = 0.0, endMs = 0.0;
+        double beginMs = 0.0, endMs = 0.0, updateMs = 0.0;
         const auto frameStart = Clock::now();
-        if (!renderFrame(window, fbo, scene, options, &beginMs, &endMs)) continue;
+        if (!renderFrame(window, fbo, scene, options, sc, &beginMs, &endMs, &updateMs))
+            continue;
         frame.push_back(msSince(frameStart));
+        update.push_back(updateMs);
+        const float gpuMs = window.getDevice()->lastGpuFrameMs();
+        if (gpuMs >= 0.f) gpu.push_back(gpuMs);
         begin.push_back(beginMs);
         end.push_back(endMs);
         const Renderer2D::Stats st = Renderer2D::getStats();
@@ -354,6 +523,8 @@ Result runScenario(Window& window, Framebuffer& fbo, const Scenario& sc,
     }
     // Geri okuma GPU'nun bütün kareleri bitirmesini bekler → kare süresine
     // GPU işi de girer.
+    // Geri okuma kuyruktaki bütün işi bekler. Pencere modunda yüzey yalnız-çizim
+    // olabilir (okunamaz); boş offscreen hedefi okumak aynı eşitlemeyi sağlar.
     window.getDevice()->readRenderTarget(fbo.getHandle(), pixels, w, h);
     const auto t1 = Clock::now();
 
@@ -362,6 +533,8 @@ Result runScenario(Window& window, Framebuffer& fbo, const Scenario& sc,
         r.beginP50Ms = median(begin);
         r.endP50Ms = median(end);
         r.frameP50Ms = median(frame);
+        r.updateP50Ms = median(update);
+        if (!gpu.empty()) r.gpuP50Ms = median(gpu);
         r.frameAvgMs =
             std::chrono::duration<double, std::milli>(t1 - t0).count() / r.frames;
     } else {
@@ -418,7 +591,7 @@ void usage() {
     std::fprintf(stderr,
         "Kullanim:\n"
         "  MyEngineRenderBench <opengl|metal|vulkan> [--frames N] [--only ad]"
-        " [--shots dizin]\n"
+        " [--shots dizin] [--window] [--count N]\n"
         "  MyEngineRenderBench compare a.png b.png [tolerans=0]\n");
 }
 
@@ -450,6 +623,8 @@ int main(int argc, char** argv) {
         if (arg == "--frames" && i + 1 < argc)      frames = std::max(1, std::atoi(argv[++i]));
         else if (arg == "--only" && i + 1 < argc)   only = argv[++i];
         else if (arg == "--shots" && i + 1 < argc)  shotsDir = argv[++i];
+        else if (arg == "--window")                 g_windowMode = true;
+        else if (arg == "--count" && i + 1 < argc)  kSpriteCount = std::max(1, std::atoi(argv[++i]));
         else { usage(); return 2; }
     }
     if (!shotsDir.empty()) {
@@ -458,11 +633,27 @@ int main(int argc, char** argv) {
     }
 
     Window window;
-    if (!window.init("Render bench", 640, 360, /*vsync*/ false, /*fullscreen*/ false,
+    if (!window.init("Render bench", g_windowMode ? kTargetW : 640,
+                     g_windowMode ? kTargetH : 360, /*vsync*/ false, /*fullscreen*/ false,
                      backend, /*allowFallback*/ false) ||
         window.getBackend() != backend) {
         std::fprintf(stderr, "%s baslatilamadi\n", argv[1]);
         return 4;
+    }
+    if (g_windowMode) {
+        // Retina'da pencere noktası ≠ piksel: çizim yüzeyi tam 1280×720 piksel olsun.
+        const float ratio = window.getPixelRatio();
+        if (ratio > 1.01f) {
+            SDL_SetWindowSize(window.getSDLWindow(),
+                              static_cast<int>(kTargetW / ratio + 0.5f),
+                              static_cast<int>(kTargetH / ratio + 0.5f));
+            window.refreshSize();
+        }
+        SDL_RaiseWindow(window.getSDLWindow());
+        if (window.getDrawableWidth() != kTargetW || window.getDrawableHeight() != kTargetH)
+            std::fprintf(stderr, "Uyari: cizim yuzeyi %dx%d (beklenen %dx%d)\n",
+                         window.getDrawableWidth(), window.getDrawableHeight(),
+                         kTargetW, kTargetH);
     }
     Renderer2D::init();
 
@@ -488,9 +679,11 @@ int main(int argc, char** argv) {
 #else
     const char* buildType = "Debug (olcum anlamsiz!)";
 #endif
-    std::printf("backend: %s | cihaz: %s | hedef %dx%d | %d kare (+%d isinma) | %s\n\n",
+    std::printf("backend: %s | cihaz: %s | hedef %dx%d %s | %d kare (+%d isinma) | "
+                "sprite %d | %s\n\n",
                 RHI::backendName(backend), window.getDevice()->deviceName(),
-                kTargetW, kTargetH, frames, kWarmupFrames, buildType);
+                kTargetW, kTargetH, g_windowMode ? "pencere" : "offscreen",
+                frames, kWarmupFrames, kSpriteCount, buildType);
     std::printf("%-10s %6s %5s %11s %8s %8s %9s %8s %9s %8s %6s\n", "senaryo", "quad",
                 "draw", "bolunme q/t", "CPU p50", "CPU min", "begin p50", "end p50",
                 "kare p50", "kare ort", "FPS");
@@ -505,6 +698,11 @@ int main(int argc, char** argv) {
                     r.name.c_str(), r.quads, r.drawCalls, r.flushQuad, r.flushTex,
                     r.cpuP50Ms, r.cpuMinMs, r.beginP50Ms, r.endP50Ms, r.frameP50Ms,
                     r.frameAvgMs, r.frameAvgMs > 0.0 ? 1000.0 / r.frameAvgMs : 0.0);
+        if (g_windowMode)
+            std::printf("RESULT %s %.4f %.4f %.1f %.4f %.4f %.4f\n", r.name.c_str(),
+                        r.frameAvgMs, r.frameP50Ms,
+                        r.frameAvgMs > 0.0 ? 1000.0 / r.frameAvgMs : 0.0,
+                        r.cpuP50Ms, r.updateP50Ms, r.gpuP50Ms);
         std::fflush(stdout);
     }
     if (!any) std::fprintf(stderr, "Senaryo bulunamadi: %s\n", only.c_str());

@@ -111,7 +111,7 @@ struct SpriteComponent {
     SamplerFilter filter = SamplerFilter::Default; // keskin (pixel-art) / yumuşak
     TextureWrap   wrap   = TextureWrap::Clamp;     // tekrarla: döşeme, kayan arka plan
     // Doku bölgesi sprite üzerinde kaç kez tekrarlanır (uvSize ile çarpılır).
-    // 1'den büyük değerler ancak wrap = Repeat/Mirror iken döşeme olarak görünür.
+    // Yalnız wrap = Repeat/Mirror iken uygulanır.
     glm::vec2     tiling = { 1.f, 1.f };
 
     SamplerCode samplerCode() const { return makeSamplerCode(filter, wrap); }
@@ -192,6 +192,11 @@ struct RigidBodyComponent {
 
     // Hızlı nesneler için sürekli çarpışma algılaması (tunneling önler)
     bool     bullet = false;
+
+    // Durunca uykuya geçebilir mi (Godot can_sleep). Uyuyan gövde hiç
+    // hesaplanmaz; bir şey çarpınca kendiliğinden uyanır. Kapatmak yalnız her
+    // an tepki vermesi gereken özel gövdeler (ör. elle itilen) için gerekir.
+    bool     canSleep = true;
 
     // Box2D b2BodyId handle'ı (heap'te tutulur, fizik sistemi set eder)
     void* runtimeBody = nullptr;
