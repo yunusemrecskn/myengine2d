@@ -2,6 +2,67 @@
 
 ---
 
+# v3.12 — RENDER GÜCÜ, ÇOK ÇEKİRDEKLİ FİZİK VE GODOT KIYASI
+
+## 📊 Godot 4 ile kıyas paketi
+
+- `bench/godot`: ölçüm senaryolarının Godot 4 karşılığı. Aynı sayılar, dokular
+  (aynı formülle üretilir), konumlar, kamera ve çizim sırası; `--shot` ile son kare.
+- `tools/compare_godot.sh`: iki motoru dönüşümlü çalıştırır, en iyi koşuları
+  yan yana basar (FPS, medyan kare, CPU, fizik adımı).
+- `MyEngineRenderBench --window --count N`: doğrudan 1280×720 pencereye;
+  yeni senaryolar `empty`, `glow`, `hierarchy`, `overdraw`, `physics_*`.
+- Görüntü eşitliği: sprite, tilemap ve overdraw sahnelerinde iki motorun son
+  kareleri aynı ya da kanal başına en fazla 1 farklı. Tilemap birebir aynı.
+- Apple M4, pilde ölçüm: render senaryolarında başa baş ya da önde
+  (hiyerarşi 1,5×, çok dokulu 1,4×, ekran efektli 1,1×); fizikte 3000 gövdede
+  kare hızı ~5×, fizik adımı ~19× hızlı (0,8 ms'ye karşı 16 ms). Overdraw'da
+  GPU fragment süresi Metal izinde Godot'tan %7 uzun.
+
+## 🎨 Render
+
+- **Godot ile aynı çizim sırası:** aynı katmanda hiyerarşi sırası (sonra gelen
+  üstte), her kök kendi alt ağacıyla. Eskiden ters oluşturma sırasıydı.
+  Ağaç tek geçişte çizilir; dünya dönüşümü ebeveynden bir kez türetilir.
+- **Karışım modları:** Normal, Toplama, Çıkarma, Çarpma (Sprite ve Parçacık).
+  Batch shader'ları ön-çarpılmış renk üretir; mod değişince batch bölünür.
+- **Çizim başına örnekleme:** filtre (Doku/Keskin/Yumuşak) ve kenar
+  (Kapalı/Tekrarla/Aynala); Sprite'ta Döşeme, Tilemap'te filtre.
+- **Ekran efektleri** (Sahne ayarları → Görüntü): arka plan rengi; HDR ara
+  hedef; parlama (eşik + 6 kademe dual-Kawase); parlaklık, kontrast, doygunluk
+  ve renk tonu; vinyet. HUD efektlerden sonra çizilir.
+- **Tilemap parçaları GPU'da kalıcı:** 32×32 hücrelik parçalar bir kez yüklenir,
+  yalnız değişen parça yeniden yüklenir. 200×200 haritada sahne CPU süresi
+  ~0,5 ms'den ~0,1 ms'ye indi.
+- **Metal:** yalnız-çizim yüzeyi (framebufferOnly), yarım hassasiyetli fragment
+  shader (dolgu ağırlıklı sahnede ~%10), GPU kare süresi ölçümü.
+- **Metal ve Vulkan:** pencere yüzeyi ilk ekran çiziminde alınır (geç alma).
+  Efektler açıkken gereksiz ekran temizliği iptal edilir.
+- **RHI:** RGBA16F hedefler, tam ekran geçişler (GLSL 330 / MSL / SPIR-V),
+  kalıcı instance tamponları, karışım modlu pipeline'lar, sampler önbellekleri.
+- `rhi_parity`: karışım, örnekleme, kalıcı tampon ve ekran efektleri üç
+  backend'de karşılaştırılır (Metal'in yarım hassasiyeti nedeniyle ±1 tolerans).
+
+## ⚙️ Fizik
+
+- **Core/JobSystem:** motorun ortak iş parçacığı havuzu (paralel-for). Apple
+  Silicon'da performans çekirdeği sayısı kadar işçi; `MYENGINE_WORKERS=1`
+  çok iş parçacığını kapatır.
+- **Box2D v3 çok çekirdekte:** uyanık gövde sayısı 128'in altındayken adım
+  seri kalır (küçük oyunlarda ek yük yok). Seri ve paralel sonuç bit bit aynı
+  (test edildi). 10.000 gövdede adım süresi 5,7 ms'den 2,5 ms'ye indi.
+- **Hareket olaylarıyla eşitleme:** yalnız bu adımda hareket eden gövdelerin
+  dönüşümü ECS'e yazılır (eskiden her kare bütün gövdeler sorgulanıyordu).
+- **Uyuyabilir** (`canSleep`, Godot `can_sleep`): Inspector'da ve sahne dosyasında.
+
+## 🧪 Testler
+
+`engine_core` 71 → 101 kontrol: malzeme ve ortam serileştirme, örnekleme
+kodları, JobSystem (tam bir kez işleme, işçi numaraları, eşzamanlı görevler),
+seri/paralel fizik determinizmi, hareket olaylarıyla eşitleme. Toplam 317.
+
+---
+
 # v3.11 — SAHNE AĞACI, PREFAB'LAR, C++ HOT RELOAD VE UNICODE METİN (Faz 1)
 
 ## 🌳 Sahne ağacı

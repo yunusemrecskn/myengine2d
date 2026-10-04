@@ -162,6 +162,12 @@
     <ClCompile Include="Editor\EntityTemplates.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="Core\JobSystem.cpp">
+      <Filter>Core</Filter>
+    </ClCompile>
+    <ClCompile Include="Renderer\PostProcess.cpp">
+      <Filter>Renderer</Filter>
+    </ClCompile>
     <ClCompile Include="Scene\Hierarchy.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -340,6 +346,18 @@
     </ClInclude>
     <ClInclude Include="Editor\ScriptHotReload.h">
       <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="Core\JobSystem.h">
+      <Filter>Core</Filter>
+    </ClInclude>
+    <ClInclude Include="Renderer\PostProcess.h">
+      <Filter>Renderer</Filter>
+    </ClInclude>
+    <ClInclude Include="Renderer\RHI\shaders\post_vert.spv.h">
+      <Filter>Renderer\RHI</Filter>
+    </ClInclude>
+    <ClInclude Include="Renderer\RHI\shaders\post_frag.spv.h">
+      <Filter>Renderer\RHI</Filter>
     </ClInclude>
     <ClInclude Include="Core\Utf8.h">
       <Filter>Header Files</Filter>

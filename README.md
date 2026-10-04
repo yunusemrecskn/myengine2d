@@ -1,12 +1,16 @@
-# MyEngine 2D v3.11
+# MyEngine 2D v3.12
 
 C++17 ile geliştirilen, masaüstü odaklı bir 2D oyun motoru ve editörü. Motor; OpenGL, Metal ve Vulkan arka uçlarını ortak bir RHI katmanı üzerinden kullanır. Kullanılabilir arka uçlar derleme seçeneklerine ve işletim sistemine bağlıdır.
 
 ## Öne çıkanlar
 
 - Entity/Component tabanlı sahne yapısı ve Godot tarzı sahne ağacı (ebeveyn-çocuk dönüşümleri)
-- 2D fizik, çarpışma ve sensör desteği
-- Sprite batching, görünürlük ayıklama ve kamera katmanları
+- 2D fizik, çarpışma ve sensör desteği; Box2D v3 çözücüsü çok çekirdekte çalışır
+- Sprite batching (quad başına 64 baytlık instance), görünürlük ayıklama ve kamera katmanları
+- Karışım modları (toplama, çıkarma, çarpma), çizim başına doku filtresi ve döşeme
+- Ekran efektleri: HDR, parlama (bloom), renk ayarı, vinyet
+- Tilemap'ler GPU'da kalıcı parçalar halinde (Godot quadrant'ları gibi)
+- Godot 4 ile aynı makinede, aynı görüntüyle kıyas paketi (`tools/compare_godot.sh`)
 - Tilemap, parçacık, ses, animasyon ve bağlı prefab'lar (iç içe sahneler)
 - OpenGL, Apple Metal ve Vulkan RHI arka uçları
 - Modern editör: tek satırlık başlık (menüler, sahne listesi, Oynat, Kaydet), sol etkinlik çubuğu, sahnede araç kutusu ve sağ tıkla nesne ekleme, şablonlu Yeni Sahne penceresi, yedi canlı tema
@@ -138,6 +142,31 @@ Sahne dosyasında örnek yalnız bir referanstır:
 { "Tag": { "name": "Düşman" }, "Prefab": { "source": "dusman.prefab.json" },
   "Transform": { "position": [120, -120, 0], "rotation": [0, 0, 0], "scale": [1, 1, 1] } }
 ```
+
+## Görüntü: malzeme ve ekran efektleri
+
+### Sprite malzemesi
+
+Inspector'da Sprite kartının altında:
+
+- **Karışım:** *Normal* (saydamlık), *Toplama* (ışık, ateş, parıltı — üst üste bindikçe parlar), *Çıkarma* (karartma), *Çarpma* (gölge, renklendirme). Parçacık yayıcıda da vardır; ateş şablonu toplamalı gelir.
+- **Filtre:** *Doku* (dokunun kendi ayarı), *Keskin* (pixel-art), *Yumuşak* (büyütünce de pürüzsüz). Tilemap'te *Keskin*, karo kenarına komşu karonun renginin sızmasını da önler.
+- **Tekrar ve Döşeme:** *Tekrarla* ya da *Aynala* seçilince doku sprite üzerinde Döşeme kadar tekrarlanır (zemin, duvar, kayan arka plan).
+
+Script'ten: `get<SpriteComponent>().blend = BlendMode::Add;`
+
+### Ekran efektleri (Sahne ayarları → Görüntü)
+
+Hiçbir nesne seçili değilken Inspector sahne ayarlarını gösterir. **Görüntü** bölümü Godot'taki WorldEnvironment'ın 2D karşılığıdır:
+
+| Ayar | Etki |
+|---|---|
+| Arka plan | Oyunun ve Oyun panelinin temizlendiği renk |
+| Parlama | Eşiği aşan parlak yerler çevresine taşar (bloom); şiddet, eşik, yayılma |
+| Renk ayarı | Parlaklık, kontrast, doygunluk, renk tonu |
+| Vinyet | Ekran kenarlarını karartır ya da renklendirir |
+
+Bir efekt açıkken sahne HDR (16 bit kayan nokta) bir ara hedefe çizilir. Bu yüzden üst üste binen toplamalı çizimler 1'in üstüne çıkar ve en çok onlar parlar. Parlama, yarım çözünürlükten başlayan 6 kademeli bir dual-Kawase zinciridir; HUD metinleri efektlerden sonra çizilir. Efektler GL, Metal ve Vulkan'da aynı shader'la çalışır; `tools/rhi_parity.sh` üç backend'in çıktısını karşılaştırır. Ayarlar scriptten de değiştirilebilir: `scene->settings().environment.glowIntensity = 2.f;`
 
 ## Sahneler ve sahne geçişleri
 
@@ -360,7 +389,24 @@ cmake --preset mac-release && cmake --build --preset mac-release --parallel
 ./build/mac-release/MyEngineRenderBench compare once.png sonra.png 2  # piksel farkı (tolerans 2)
 ```
 
-Senaryo başına CPU süresinin medyanı ve en iyi değeri, `beginFrame`/`endFrame` beklemeleri, kare süresi, draw call ve batch bölünme sayıları raporlanır. Metal ve Vulkan'da kare süresi büyük ölçüde sunum (drawable/present) beklemesine bağlıdır; çizim maliyetini karşılaştırırken CPU sütunlarına bakın.
+Senaryo başına CPU süresinin medyanı ve en iyi değeri, `beginFrame`/`endFrame` beklemeleri, kare süresi, draw call ve batch bölünme sayıları raporlanır. Metal ve Vulkan'da kare süresi büyük ölçüde sunum (drawable/present) beklemesine bağlıdır; çizim maliyetini karşılaştırırken CPU sütunlarına bakın (pencere yüzeyini bekleme süresi CPU'dan düşülür).
+
+`--window` sahneyi offscreen hedef yerine 1280×720 piksellik pencereye doğrudan çizer (gerçek oyun döngüsü), `--count N` sprite/gövde sayısını değiştirir. Ek senaryolar: `empty`, `glow` (ekran efektleri), `hierarchy` (100 dönen ebeveyn × 100 çocuk), `overdraw` (300 adet 512×512 yarı saydam katman), `physics_boxes`/`physics_circles` (kaba dökülen gövdeler; her kare bir 1/60 sn fizik adımı).
+
+### Godot ile karşılaştırma
+
+`bench/godot`, bench senaryolarının Godot 4 karşılığıdır: aynı sayılar, boyutlar, konumlar, dokular, kamera ve çizim sırası. Sprite, tilemap ve overdraw sahnelerinde iki motorun son kareleri piksel düzeyinde karşılaştırılmıştır: aynı ya da kanal başına en fazla 1 farklı. Karşılaştırma betiği iki motoru dönüşümlü çalıştırır ve en iyi koşuları yan yana basar:
+
+```bash
+cmake --build --preset mac-release --parallel
+./tools/compare_godot.sh                                   # Metal, 10k sprite, 3000 gövde
+./tools/compare_godot.sh --backends "metal vulkan opengl" --count 100000
+GODOT=/yol/Godot ./tools/compare_godot.sh --scenarios "static glow" --physics ""
+```
+
+Godot `~/Desktop/Godot.app`, `/Applications/Godot.app` ya da `PATH` içinde aranır. Fizik senaryolarında iki motorda da uyku kapalıdır; ham çözücü hızı ölçülür. Godot `--fixed-fps 60` ile her kare tam bir fizik adımı atar.
+
+Ölçümü bilgisayar **şarja takılıyken** alın. Pilde macOS GPU'yu düşük performans durumunda tutar ve sonuçlar oynar. Pencere kipinde kare süresi büyük ölçüde pencere sunucusunun kare akışına bağlıdır. Kesin GPU karşılaştırması için Metal System Trace kullanılabilir: `xcrun xctrace record --template 'Metal System Trace' ...`
 
 ## Testler
 
@@ -368,13 +414,13 @@ CTest beş başlıksız test hedefini çalıştırır:
 
 | CTest hedefi | Güncel kontrol sayısı | Kapsam |
 |---|---:|---|
-| `engine_core` | 71 | Çekirdek veri yapıları, serileştirme, giriş/fizik mantığı, render instance matematiği, UTF-8 ve font glyph'leri |
+| `engine_core` | 101 | Çekirdek veri yapıları, serileştirme, giriş/fizik mantığı, render instance matematiği, UTF-8 ve font glyph'leri, malzeme ve ortam ayarları, JobSystem, seri/paralel fizik determinizmi |
 | `game_exporter` | 21 | Proje kökü, varlık toplama, runtime ve güvenli dışa aktarma |
 | `gameplay_layer` | 75 | Gameplay yardımcıları, zamanlama, sinyaller ve sorgular |
 | `scene_correctness` | 100 | Sahne yaşam döngüsü, serileştirme, sahne ayarları, sahne geçişleri, GameData, proje ayarları, sahne/nesne şablonları, sahne ağacı, prefab örnekleri ve script hot reload kayıtları |
 | `demo_game` | 20 | Örnek oyunun gerçek script'lerle uçtan uca akışı: menü, bölüm, para, duraklatma, kazanma/kaybetme |
 
-Toplam 287 kontrolün tamamı CMake/CTest akışıyla çalıştırılabilir:
+Toplam 317 kontrolün tamamı CMake/CTest akışıyla çalıştırılabilir:
 
 ```bash
 cmake -S . -B build/test -DCMAKE_BUILD_TYPE=Debug -DMYENGINE_ENABLE_VULKAN=OFF -DBUILD_TESTING=ON
@@ -401,10 +447,10 @@ Oluşturulan paketi dağıtmadan önce hedef işletim sisteminde çalıştırın
 
 ```text
 2D Game Engine/
-├── Core/             Pencere, giriş, günlük, platform yolları, matematik yardımcıları
+├── Core/             Pencere, giriş, günlük, platform yolları, iş parçacığı havuzu (JobSystem)
 ├── ECS/              Bileşenler, script tabanı ve script kaydı
 ├── Scene/            Sahne, serileştirme, sahne geçişleri, GameData, proje ayarları
-├── Renderer/         Renderer2D, SceneRenderer, fontlar ve RHI (OpenGL, Metal, Vulkan)
+├── Renderer/         Renderer2D, SceneRenderer, ekran efektleri, fontlar ve RHI (OpenGL, Metal, Vulkan)
 ├── Physics/          Box2D v3 sarmalayıcısı
 ├── Systems/          Parçacık sistemi
 ├── Audio/            miniaudio tabanlı ses
@@ -412,6 +458,7 @@ Oluşturulan paketi dağıtmadan önce hedef işletim sisteminde çalıştırın
 ├── Editor/           Editör uygulaması ve paneller
 ├── Scripts/          Oyun scriptleri (kullanıcı kodu, otomatik derlenir)
 ├── tests/            Başlıksız testler, RHI paritesi, render ölçüm aracı
+├── bench/godot/      Ölçüm senaryolarının Godot 4 karşılığı (tools/compare_godot.sh)
 ├── tools/            Geliştirme araçları; tools/windows/ Windows başlatıcı betiği
 ├── docs/             Mimari belgeleri
 ├── vendor/           Dear ImGui, EnTT, nlohmann/json

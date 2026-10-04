@@ -165,6 +165,8 @@
     <ClCompile Include="Editor\SceneHierarchyPanel.cpp" />
     <ClCompile Include="Editor\EntityTemplates.cpp" />
     <ClCompile Include="Scene\Hierarchy.cpp" />
+    <ClCompile Include="Core\JobSystem.cpp" />
+    <ClCompile Include="Renderer\PostProcess.cpp" />
     <ClCompile Include="ECS\ScriptModule.cpp" />
     <ClCompile Include="Editor\ScriptHotReload.cpp" />
     <ClCompile Include="Editor\InspectorPanel.cpp" />
@@ -231,6 +233,10 @@
     <ClInclude Include="ECS\ScriptModule.h" />
     <ClInclude Include="Editor\ScriptHotReload.h" />
     <ClInclude Include="Core\Utf8.h" />
+    <ClInclude Include="Core\JobSystem.h" />
+    <ClInclude Include="Renderer\PostProcess.h" />
+    <ClInclude Include="Renderer\RHI\shaders\post_vert.spv.h" />
+    <ClInclude Include="Renderer\RHI\shaders\post_frag.spv.h" />
     <ClInclude Include="Editor\InspectorPanel.h" />
     <ClInclude Include="Renderer\Framebuffer.h" />
     <ClInclude Include="Editor\AssetPanel.h" />
