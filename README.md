@@ -1,4 +1,4 @@
-# MyEngine 2D v3.12
+# MyEngine 2D v3.13
 
 C++17 ile geliştirilen, masaüstü odaklı bir 2D oyun motoru ve editörü. Motor; OpenGL, Metal ve Vulkan arka uçlarını ortak bir RHI katmanı üzerinden kullanır. Kullanılabilir arka uçlar derleme seçeneklerine ve işletim sistemine bağlıdır.
 
@@ -11,6 +11,7 @@ C++17 ile geliştirilen, masaüstü odaklı bir 2D oyun motoru ve editörü. Mot
 - Ekran efektleri: HDR, parlama (bloom), renk ayarı, vinyet
 - 2D ışıklar, yumuşak gölgeler, normal map ve ortam ışığı (Godot PointLight2D / LightOccluder2D / CanvasModulate)
 - Çokgen ve kalın çizgi (Polygon2D, Line2D), 9 dilimli sprite, parallax katmanları
+- Godot benzeri özel shader'lar (`.shader`): Inspector'da düzenlenen uniform'lar, ekran okuma, sıcak yükleme; üç backend'de aynı derlenmiş kod
 - Tilemap'ler GPU'da kalıcı parçalar halinde (Godot quadrant'ları gibi)
 - Godot 4 ile aynı makinede, aynı görüntüyle kıyas paketi (`tools/compare_godot.sh`)
 - Tilemap, parçacık, ses, animasyon ve bağlı prefab'lar (iç içe sahneler)
@@ -188,6 +189,42 @@ Aydınlatma ileri (forward) yöntemle batch shader'ında yapılır: her piksel k
 - **Parallax** (Bileşen ekle → Parallax): kaydırma oranı (0 ekranda sabit, 1 dünyayla birlikte), tekrar aralığı (sonsuz döşeme, alt ağaç dahil) ve kendiliğinden kayma. Düzenleme görünümünde uygulanmaz; Oyun panelinde ve oynarken görünür.
 
 Çokgen ve çizgiler sprite'larla aynı çizim sırasında, genel üçgen (mesh) yoluyla çizilir. Işıklar, karışım modları ve örnekleme bu şekillerde de çalışır.
+
+### Özel shader'lar (.shader)
+
+Godot'nun `canvas_item` shader'larına benzeyen `.shader` dosyaları sprite, çokgen, çizgi ve tilemap'lerin piksel rengini değiştirir. Proje panelindeki **+** düğmesi → **Shader dosyası** şablonla yeni bir dosya açar; Shader Materyali kartındaki **Yeni shader** düğmesi de aynısını yapar. Nesneye **Bileşen ekle → Shader Materyali** eklenip dosya seçildiğinde, shader'daki `uniform`'lar Inspector'da düzenlenebilir alanlar olarak görünür: kaydırıcı, renk seçici, onay kutusu ve doku alanı.
+
+```glsl
+shader_type canvas_item;
+render_mode unshaded, blend_add;          // isteğe bağlı
+
+uniform float hiz : hint_range(0.0, 10.0) = 2.0;
+uniform vec4  renk : source_color = vec4(1.0, 0.5, 0.2, 1.0);
+uniform sampler2D gurultu : filter_linear, repeat_enable;
+
+void fragment() {
+    vec2 uv = UV + vec2(sin(UV.y * 20.0 + TIME * hiz) * 0.01, 0.0);
+    COLOR = texture(TEXTURE, uv) * VERTEX_COLOR * renk;
+}
+```
+
+| Yerleşik | Anlamı |
+|---|---|
+| `UV`, `COLOR`, `VERTEX_COLOR` | Doku koordinatı; giriş rengi (doku × sprite rengi) ve çıkış; sprite rengi |
+| `TEXTURE`, `TEXTURE_PIXEL_SIZE` | Çizimin dokusu (`texture`, `textureLod`, `textureSize`) ve 1 / doku boyutu |
+| `TIME`, `WORLD_POSITION` | Saniye (3600'de başa sarar); pikselin dünya konumu |
+| `SCREEN_UV`, `SCREEN_PIXEL_SIZE` | Pikselin ekrandaki yeri ve 1 / hedef boyutu |
+| `PI`, `TAU`, `E` | Sabitler |
+
+- **İpuçları:** `source_color`, `hint_range(min, max[, adım])`, `filter_nearest` / `filter_linear`, `repeat_enable` / `repeat_disable`, `hint_default_white` / `black` / `transparent`, `hint_normal`. Bir nesnede en çok 16 değer ve 4 doku kullanılabilir.
+- **Ekran okuma:** `uniform sampler2D ekran : hint_screen_texture;` o ana kadar çizilmiş sahnenin kopyasını verir; `texture(ekran, SCREEN_UV)` ile okunur. Buzlu cam, ısı titremesi ve şok dalgası gibi efektler bununla yazılır. Kopya karede ilk kullanımda bir kez alınır.
+- **render_mode:** `unshaded` (2D ışıklar uygulanmaz), `blend_mix` / `blend_add` / `blend_sub` / `blend_mul` / `blend_premul_alpha`.
+- **Sıcak yükleme:** dosya kaydedilince shader yeniden derlenir ve sahnede hemen görünür. Hatada eski sürüm çizilmeye devam eder; hata kullanıcının dosyasındaki satır numarasıyla ("satır 12: …") Inspector'da ve durum çubuğunda gösterilir.
+- **Script'ten:** `entity.getComponent<ShaderMaterialComponent>().setParam("miktar", t);` (`setTexture`, `resetParam`, `setShader` de vardır).
+
+`shaders/` klasöründe 10 örnek var: dalga, su, çözülme, kontur, vuruş parlaması, gri ton/sepya, hologram, buzlu cam, ısı titremesi ve şok dalgası. Hepsi `ornekler/shader_vitrini.json` sahnesinde yan yana görülebilir.
+
+Shader, motorun batch fragment shader'ına eklenen GLSL 450 koduna çevrilir. glslang onu SPIR-V'ye (Vulkan), SPIRV-Cross da GLSL 330'a (OpenGL) ve MSL'ye (Metal) dönüştürür. Böylece üç backend aynı derlenmiş kodu çalıştırır; `tools/rhi_parity.sh` bunu "shader" sahnesiyle karşılaştırır. Aynı shader'ı ve aynı değerleri kullanan nesneler tek draw call'da birleşir. Komut satırında derlemeyi denemek ve üretilen kodu görmek için: `./build/mac-release/MyEngineShaderc shaders/su.shader --msl` (`--glsl450`, `--glsl330`).
 
 ## Sahneler ve sahne geçişleri
 
@@ -435,13 +472,13 @@ CTest beş başlıksız test hedefini çalıştırır:
 
 | CTest hedefi | Güncel kontrol sayısı | Kapsam |
 |---|---:|---|
-| `engine_core` | 144 | Çekirdek veri yapıları, serileştirme, giriş/fizik mantığı, render instance matematiği, UTF-8 ve font glyph'leri, malzeme ve ortam ayarları, JobSystem, seri/paralel fizik determinizmi, 2D gölge haritası ve tilemap dış hattı, çokgen üçgenleme, kalın çizgi, parallax |
+| `engine_core` | 173 | Çekirdek veri yapıları, serileştirme, giriş/fizik mantığı, render instance matematiği, UTF-8 ve font glyph'leri, malzeme ve ortam ayarları, JobSystem, seri/paralel fizik determinizmi, 2D gölge haritası ve tilemap dış hattı, çokgen üçgenleme, kalın çizgi, parallax, shader derleyicisi (çözümleme, ipuçları, hata satırları, üç backend'e derleme, ekran okuma, materyal serileştirme) |
 | `game_exporter` | 21 | Proje kökü, varlık toplama, runtime ve güvenli dışa aktarma |
 | `gameplay_layer` | 75 | Gameplay yardımcıları, zamanlama, sinyaller ve sorgular |
 | `scene_correctness` | 100 | Sahne yaşam döngüsü, serileştirme, sahne ayarları, sahne geçişleri, GameData, proje ayarları, sahne/nesne şablonları, sahne ağacı, prefab örnekleri ve script hot reload kayıtları |
 | `demo_game` | 20 | Örnek oyunun gerçek script'lerle uçtan uca akışı: menü, bölüm, para, duraklatma, kazanma/kaybetme |
 
-Toplam 360 kontrolün tamamı CMake/CTest akışıyla çalıştırılabilir:
+Toplam 389 kontrolün tamamı CMake/CTest akışıyla çalıştırılabilir:
 
 ```bash
 cmake -S . -B build/test -DCMAKE_BUILD_TYPE=Debug -DMYENGINE_ENABLE_VULKAN=OFF -DBUILD_TESTING=ON

@@ -6,13 +6,13 @@ Motorun otomatik testleri CMake ve CTest üzerinden derlenip çalıştırılır.
 
 | CTest adı | Çalıştırılabilir hedef | Güncel kontrol sayısı | Ana kapsam |
 |---|---|---:|---|
-| `engine_core` | `MyEngineCoreTests` | 71 | Entity/scene verisi, serileştirme, history, tilemap (çarpıştırıcılar haritanın çocuğu), parçacık, input edge, fizik sensörleri, quad köşe matematiği, instance/RGBA8 düzeni, UTF-8 çözme ve Unicode font glyph'leri |
+| `engine_core` | `MyEngineCoreTests` | 173 | Entity/scene verisi, serileştirme, history, tilemap (çarpıştırıcılar haritanın çocuğu), parçacık, input edge, fizik sensörleri, quad köşe matematiği, instance/RGBA8 düzeni, UTF-8 çözme ve Unicode font glyph'leri, malzeme/ortam/ışık serileştirmesi, JobSystem, seri/paralel fizik determinizmi, gölge haritası, çokgen ve çizgi geometrisi, parallax, shader derleyicisi (çözümleme, ipuçları, satır numaralı hatalar, GLSL 330 / MSL / SPIR-V, ekran okuma, materyal serileştirme) |
 | `game_exporter` | `MyEngineExporterTests` | 21 | Proje kökü, varlık toplama, atlama kuralları, runtime, boot bilgisi, izinler ve yol taşması reddi |
 | `gameplay_layer` | `MyEngineGameplayTests` | 75 | Matematik/rastgele yardımcıları, InputMap, sinyal, timer, tween, gruplar, fizik sorguları ve kamera |
 | `scene_correctness` | `MyEngineSceneCorrectnessTests` | 100 | Script yaşam döngüsü, geç bağlama, ses/parçacık serileştirmesi, geçersiz JSON, atomik kayıt, sahne ayarları ve HUD metni, sahne geçişleri (üste açma, kararma, iptal), GameData, proje ayarları, editörün sahne/nesne şablonları (kaydet-yükle, kamera, yerleşim) ve sahne ağacı (dünya dönüşümü, ebeveyn değiştirme, döngü engeli, iç içe kaydet/yükle, alt ağaçla çoğaltma ve silme) ve prefab örnekleri (referansla kayıt, kaynak değişince güncellenme, örneğe eklenen çocuk, kayıp kaynak, döngü, bağlantıyı koparma, iç içe prefab) ve script hot reload kayıtları (modül etiketleme, bağları bırakma, adıyla yeniden bağlanma) |
 | `demo_game` | `MyEngineDemoGameTests` | 20 | Örnek oyun `Scripts/` ile derlenir ve proje kökünde pencere açmadan oynanır: menü → bölüm → para → kazanma/kaybetme → sonuç, duraklatma |
 
-Bu sürümde toplam 287 kontrol vardır. Sayılar yeni regresyon testleri eklendikçe artabilir; doğrulamada CTest’in çıkış kodu esas alınır.
+Bu sürümde toplam 389 kontrol vardır. Sayılar yeni regresyon testleri eklendikçe artabilir; doğrulamada CTest’in çıkış kodu esas alınır.
 
 ## macOS preset akışı
 

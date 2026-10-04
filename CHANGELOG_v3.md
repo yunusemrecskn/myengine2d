@@ -2,6 +2,64 @@
 
 ---
 
+# v3.13 — ÖZEL SHADER'LAR (Godot canvas_item)
+
+## 🎨 .shader dosyaları
+
+- **Dil:** Godot `canvas_item` söz dizimi: `shader_type`, `render_mode`,
+  `uniform ... : ipucu = varsayılan`, `void fragment()`. Yerleşikler: `UV`,
+  `COLOR`, `VERTEX_COLOR`, `TEXTURE`, `TEXTURE_PIXEL_SIZE`, `TIME`,
+  `WORLD_POSITION`, `SCREEN_UV`, `SCREEN_PIXEL_SIZE`, `PI`/`TAU`/`E`.
+- **İpuçları:** `source_color`, `hint_range`, `filter_*`, `repeat_*`,
+  `hint_default_white/black/transparent`, `hint_normal`, `hint_screen_texture`.
+  **render_mode:** `unshaded`, `blend_mix/add/sub/mul/premul_alpha`.
+- **Derleme hattı (`Renderer/ShaderCompiler`, `ShaderSpirv`):** .shader → GLSL 450
+  (batch fragment shader'ı + kullanıcı kodu) → glslang → SPIR-V (Vulkan) →
+  SPIRV-Cross → GLSL 330 (OpenGL) / MSL 2.1 (Metal). Üç backend aynı derlenmiş
+  kodu çalıştırır. Hatalar kullanıcının dosyasındaki satırla verilir.
+- **RHI:** `createShader`/`destroyShader`, draw tanımlarında `shader` alanı; GL
+  program önbelleği, Metal'de karışım modu × hedef biçimi başına pipeline,
+  Vulkan'da shader modülü + ertelenmiş pipeline'lar. Aydınlatma bloğunda 16 kullanıcı
+  değeri ve ekran boyutu.
+- **Materyal (`ShaderMaterialComponent`):** sprite, çokgen, çizgi ve tilemap'te.
+  Değerler ve dokular sahne dosyasına yazılır. Aynı shader'ı ve aynı değerleri
+  kullanan çizimler tek batch'te birleşir. Doku parametreleri en çok 4.
+- **Ekran okuma:** `hint_screen_texture` kullanan bir shader varsa sahne RGBA16F
+  ara hedefe çizilir; ekran kopyası karede ilk kullanımda bir kez alınır.
+- **Sıcak yükleme (`ShaderLibrary`):** dosya değişince yeniden derlenir; hatada
+  eski sürüm çizilmeye devam eder.
+
+## 🛠️ Editör
+
+- Inspector'da **Shader Materyali** kartı: uniform'lar kaydırıcı, renk seçici,
+  onay kutusu ve doku alanı olarak görünür; her değerin sıfırlama düğmesi var.
+  **Yeni shader** ve **Düzenle** düğmeleri.
+- Kod editörü `.shader` dosyalarını GLSL olarak renklendirir (anahtar sözcükler,
+  yerleşikler). Kaydedince derleme sonucu durum çubuğunda görünür.
+- Proje panelinde shader ikonu ve **+ → Shader dosyası** şablonu; dışa
+  aktarma `.shader` dosyalarını pakete katar.
+- `shaders/`: 10 örnek (dalga, su, çözülme, kontur, vuruş parlaması, gri ton,
+  hologram, buzlu cam, ısı titremesi, şok dalgası) ve `ornekler/shader_vitrini.json`.
+- `MyEngineShaderc`: komut satırı derleyicisi (`--glsl450`, `--glsl330`, `--msl`).
+
+## 📊 Ölçüm düzeltmeleri
+
+- Editörün 900×600 en küçük pencere sınırı artık yalnız editörde geçerli. Oyun ve
+  ölçüm pencereleri istenen boyutta açılır; Godot kıyasında önceden 2,3 kat fazla
+  piksel çiziliyordu.
+- Ölçüm penceresi öne alınır. macOS arkadaki pencereyi 60 Hz'e kısıyordu;
+  overdraw senaryosu 84 FPS'ten 306 FPS'e çıktı.
+
+## 🧪 Testler
+
+`engine_core` 144 → 173 kontrol: çözümleme, ipuçları ve varsayılanlar, satır
+numaralı hatalar, üç backend'e derleme, ekran dokusu, materyal serileştirmesi,
+değer sıfırlama, materyal kopyalama. `rhi_parity` "shader" sahnesi: quad, mesh,
+kalıcı tampon, ışıklı, dokulu ve ekran okuyan shader'lar GL ve Vulkan'da birebir,
+Metal'de ±1. Toplam 389.
+
+---
+
 # v3.12 — RENDER GÜCÜ, ÇOK ÇEKİRDEKLİ FİZİK VE GODOT KIYASI
 
 ## 📊 Godot 4 ile kıyas paketi
