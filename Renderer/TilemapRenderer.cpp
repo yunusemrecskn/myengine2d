@@ -1,11 +1,15 @@
 #include "Renderer/TilemapRenderer.h"
 #include "Renderer/Renderer2D.h"
+#include "Renderer/RHI/GraphicsDevice.h"
 #include "Scene/Scene.h"
 #include "ECS/Components.h"
 #include "Core/Log.h"
+#include <glm/gtc/matrix_transform.hpp>
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <limits>
+#include <memory>
 #include <vector>
 
 namespace {
@@ -17,19 +21,131 @@ namespace {
 }
 
 // ════════════════════════════════════════════════════════════════════════════
-//  ÇİZİM
+//  ÇİZİM — GPU'da kalıcı parçalar (Godot'taki "quadrant" gibi)
+//
+//  Harita kChunk × kChunk hücrelik parçalara bölünür. Her parçanın quad'ları
+//  haritanın YEREL uzayında bir kez üretilip kalıcı bir instance tamponuna
+//  yüklenir; sonraki karelerde yalnız tek bir çizim çağrısıdır. Haritanın
+//  konumu VP'ye eklenen bir matrisle uygulanır: harita taşınınca yeniden
+//  yükleme gerekmez.
+//
+//  Değişiklik algılama: görünür parçaların karo dizisinin 64 bitlik özeti her
+//  kare hesaplanır (parça başına 1024 tamsayı — mikrosaniyeler). Özet
+//  değişen parça yeniden üretilir; böylece editörde boyama, script'ten
+//  set() ya da tiles[] üzerine doğrudan yazma hiçbir ek çağrı gerektirmez.
+//  Yerleşimi etkileyen ayarlar (boyut, hücre, karo seti ızgarası, renk tonu)
+//  değişince önbellek baştan kurulur.
 // ════════════════════════════════════════════════════════════════════════════
+struct TilemapRenderCache {
+    static constexpr int kChunk = 32;
+
+    struct Chunk {
+        InstanceBufferHandle buffer = kInvalidInstanceBuffer;
+        std::size_t          count  = 0;
+        std::uint64_t        hash   = 0;
+        bool                 built  = false;
+    };
+
+    GraphicsDevice* device = nullptr;
+    int   width = 0, height = 0, columns = 0, rows = 0;
+    float cell = 0.f;
+    glm::vec4 tint{ 0.f };
+    int   chunksX = 0, chunksY = 0;
+    std::vector<Chunk> chunks;
+
+    ~TilemapRenderCache() { release(); }
+
+    void release() {
+        // Cihaz kapandıysa (ya da değiştiyse) tamponlar onunla birlikte gitti.
+        if (device && device == RHI::device())
+            for (Chunk& c : chunks)
+                if (c.buffer != kInvalidInstanceBuffer) device->destroyInstanceBuffer(c.buffer);
+        chunks.clear();
+    }
+
+    bool matches(const TilemapComponent& tm, float cellSize) const {
+        return device == RHI::device() && width == tm.width && height == tm.height &&
+               columns == std::max(1, tm.tilesetColumns) &&
+               rows == std::max(1, tm.tilesetRows) && cell == cellSize && tint == tm.tint;
+    }
+
+    void reset(const TilemapComponent& tm, float cellSize) {
+        release();
+        device  = RHI::device();
+        width   = tm.width;
+        height  = tm.height;
+        columns = std::max(1, tm.tilesetColumns);
+        rows    = std::max(1, tm.tilesetRows);
+        cell    = cellSize;
+        tint    = tm.tint;
+        chunksX = (width + kChunk - 1) / kChunk;
+        chunksY = (height + kChunk - 1) / kChunk;
+        chunks.assign(static_cast<std::size_t>(chunksX) * static_cast<std::size_t>(chunksY),
+                      Chunk{});
+    }
+};
+
+namespace {
+
+// Parçanın karo dizisinin özeti (FNV-1a, 64 bit).
+std::uint64_t hashChunk(const TilemapComponent& tm, int c0, int r0, int c1, int r1) {
+    std::uint64_t h = 1469598103934665603ull;
+    for (int r = r0; r < r1; ++r) {
+        const int* row = tm.tiles.data() + static_cast<std::size_t>(r) * tm.width;
+        for (int c = c0; c < c1; ++c) {
+            h ^= static_cast<std::uint32_t>(row[c]);
+            h *= 1099511628211ull;
+        }
+    }
+    return h;
+}
+
+// Parçanın quad'larını haritanın yerel uzayında üretir (sol-üst köşe = 0,0;
+// satırlar aşağı doğru).
+void buildChunk(const TilemapComponent& tm, const TilemapRenderCache& cache,
+                int c0, int r0, int c1, int r1, std::vector<QuadInstance>& out) {
+    out.clear();
+    const int cols = cache.columns, rows = cache.rows;
+    const glm::vec2 uvCell{ 1.f / static_cast<float>(cols), 1.f / static_cast<float>(rows) };
+    const int maxIdx = cols * rows;
+    const float cell = cache.cell;
+    const std::uint32_t color = packRGBA8(tm.tint);
+    for (int r = r0; r < r1; ++r) {
+        const int* row = tm.tiles.data() + static_cast<std::size_t>(r) * tm.width;
+        for (int c = c0; c < c1; ++c) {
+            const int gid = row[c];
+            if (gid <= 0) continue;
+            const int idx = (gid - 1) % maxIdx;              // taşan gid'i sarmala
+            // stbi flip-on-load açık → v=0 görselin ALTI. Görsel satır r
+            // (0 = tileset'in en üstü) v ∈ [(rows-1-r)/rows, (rows-r)/rows].
+            const int visRow = idx / cols;
+            QuadInstance q;
+            q.center   = { (c + 0.5f) * cell, -(r + 0.5f) * cell, 0.f };
+            q.texIndex = 0.f;
+            q.axes     = { cell, 0.f, 0.f, cell };
+            q.uvRect   = { (idx % cols) * uvCell.x, (rows - 1 - visRow) * uvCell.y,
+                           uvCell.x, uvCell.y };
+            q.colors[0] = q.colors[1] = q.colors[2] = q.colors[3] = color;
+            out.push_back(q);
+        }
+    }
+}
+
+}  // namespace
+
 void TilemapRenderer::renderMap(const TransformComponent& t, const TilemapComponent& tm,
                                 const glm::vec4& camAABB, int* culledOut) {
     if (tm.width <= 0 || tm.height <= 0) return;
     const size_t totalCells = static_cast<size_t>(tm.width) *
                               static_cast<size_t>(tm.height);
     if (tm.tiles.size() < totalCells) return;   // bozuk veri
+    GraphicsDevice* dev = RHI::device();
+    if (!dev) return;
 
     const float cell = std::max(1.f, tm.cellSize);
     const glm::vec2 origin{ t.position.x, t.position.y };   // sol-üst köşe
     Renderer2D::setBlendMode(BlendMode::Mix);
-    Renderer2D::setSampler(makeSamplerCode(tm.filter, TextureWrap::Clamp));
+    const SamplerCode sampler = makeSamplerCode(tm.filter, TextureWrap::Clamp);
 
     // Clamp tek başına yeterli değildir: kamera haritanın tamamen dışında
     // olsa bile en yakın kenar hücresini görünürmüş gibi seçer. Önce dünya
@@ -55,45 +171,50 @@ void TilemapRenderer::renderMap(const TransformComponent& t, const TilemapCompon
         if (v >= static_cast<float>(maxIndex)) return maxIndex;
         return static_cast<int>(v);
     };
-    int c0 = cellIndex(std::floor((camAABB.x - origin.x) / cell), tm.width - 1);
-    int c1 = cellIndex(std::ceil((camAABB.z - origin.x) / cell) - 1.f, tm.width - 1);
-    int r0 = cellIndex(std::floor((origin.y - camAABB.w) / cell), tm.height - 1);
-    int r1 = cellIndex(std::ceil((origin.y - camAABB.y) / cell) - 1.f, tm.height - 1);
+    const int c0 = cellIndex(std::floor((camAABB.x - origin.x) / cell), tm.width - 1);
+    const int c1 = cellIndex(std::ceil((camAABB.z - origin.x) / cell) - 1.f, tm.width - 1);
+    const int r0 = cellIndex(std::floor((origin.y - camAABB.w) / cell), tm.height - 1);
+    const int r1 = cellIndex(std::ceil((origin.y - camAABB.y) / cell) - 1.f, tm.height - 1);
 
-    unsigned int tex = tm.tilesetTexture ? tm.tilesetTexture
-                                         : Renderer2D::getWhiteTextureID();
-    const int cols = std::max(1, tm.tilesetColumns);
-    const int rows = std::max(1, tm.tilesetRows);
-    const glm::vec2 uvCell{ 1.f / (float)cols, 1.f / (float)rows };
-    const int maxIdx = cols * rows;
+    // ── Parça önbelleği ──────────────────────────────────────────────────
+    auto& slot = tm.renderCache.cache;
+    if (!slot) slot = std::make_shared<TilemapRenderCache>();
+    TilemapRenderCache& cache = *slot;
+    if (!cache.matches(tm, cell)) cache.reset(tm, cell);
 
-    for (int r = r0; r <= r1; r++) {
-        const int rowBase = r * tm.width;
-        for (int c = c0; c <= c1; c++) {
-            int gid = tm.tiles[(size_t)rowBase + c];
-            if (gid <= 0) continue;
-            int idx = (gid - 1) % maxIdx;               // taşan gid'i sarmala
-            // stbi flip-on-load açık → GL'de v=0 görselin ALTI'dır.
-            // Görsel satır r (0 = tileset'in EN ÜSTÜ) şu banda düşer:
-            //   v ∈ [(rows-1-r)/rows , (rows-r)/rows]
-            // Quad'ın alt kenarı uvOffset.y'yi örneklediği için:
-            int visRow = idx / cols;
-            glm::vec2 uvOff{ (idx % cols) * uvCell.x,
-                             (rows - 1 - visRow) * uvCell.y };
-            glm::vec3 center{ origin.x + (c + 0.5f) * cell,
-                              origin.y - (r + 0.5f) * cell,
-                              t.position.z };
-            Renderer2D::drawSpriteFast(center, { cell, cell },
-                                       tex, tm.tint, uvOff, uvCell);
+    constexpr int K = TilemapRenderCache::kChunk;
+    const int cx0 = c0 / K, cx1 = c1 / K, cy0 = r0 / K, cy1 = r1 / K;
+    const unsigned int tex = tm.tilesetTexture ? tm.tilesetTexture
+                                               : Renderer2D::getWhiteTextureID();
+    const glm::mat4 model = glm::translate(glm::mat4(1.f),
+                                           { origin.x, origin.y, t.position.z });
+    static std::vector<QuadInstance> scratch;
+    size_t drawnCells = 0;
+    for (int cy = cy0; cy <= cy1; ++cy) {
+        for (int cx = cx0; cx <= cx1; ++cx) {
+            const int pc0 = cx * K, pr0 = cy * K;
+            const int pc1 = std::min(pc0 + K, tm.width), pr1 = std::min(pr0 + K, tm.height);
+            drawnCells += static_cast<size_t>(pc1 - pc0) * static_cast<size_t>(pr1 - pr0);
+            TilemapRenderCache::Chunk& chunk =
+                cache.chunks[static_cast<size_t>(cy) * cache.chunksX + cx];
+            const std::uint64_t hash = hashChunk(tm, pc0, pr0, pc1, pr1);
+            if (!chunk.built || hash != chunk.hash) {
+                buildChunk(tm, cache, pc0, pr0, pc1, pr1, scratch);
+                if (chunk.buffer == kInvalidInstanceBuffer)
+                    chunk.buffer = dev->createInstanceBuffer(scratch.data(), scratch.size());
+                else
+                    dev->updateInstanceBuffer(chunk.buffer, scratch.data(), scratch.size());
+                chunk.count = scratch.size();
+                chunk.hash  = hash;
+                chunk.built = true;
+            }
+            if (chunk.count > 0)
+                Renderer2D::drawRetained(chunk.buffer, 0, chunk.count, tex, sampler, model);
         }
     }
 
-    // Tam haritayı yalnız istatistik üretmek için taramak culling kazancını
-    // yok ediyordu. Bunun yerine gerçekten hiç incelenmeyen hücre sayısını
-    // O(1) hesapla.
-    const size_t visibleCells = static_cast<size_t>(c1 - c0 + 1) *
-                                static_cast<size_t>(r1 - r0 + 1);
-    addCulledCells(culledOut, totalCells - visibleCells);
+    // Hiç incelenmeyen (görünür parçaların dışında kalan) hücre sayısı — O(1).
+    addCulledCells(culledOut, totalCells - std::min(totalCells, drawnCells));
 }
 
 // ════════════════════════════════════════════════════════════════════════════

@@ -49,6 +49,12 @@ public:
 
     void submitBatch(const BatchDrawDesc& desc) override;
 
+    InstanceBufferHandle createInstanceBuffer(const QuadInstance* data, size_t count) override;
+    void updateInstanceBuffer(InstanceBufferHandle buffer, const QuadInstance* data,
+                              size_t count) override;
+    void destroyInstanceBuffer(InstanceBufferHandle buffer) override;
+    void submitRetained(const RetainedDrawDesc& desc) override;
+
     bool           imguiInit() override;
     void           imguiShutdown() override;
     void           imguiNewFrame() override;
@@ -117,6 +123,9 @@ private:
         std::vector<Buffer> instanceChunks;
         size_t       chunkIndex  = 0;
         VkDeviceSize chunkOffset = 0;
+        // Bu kare yuvası yeniden başlarken (fence beklendikten sonra) silinecek
+        // kalıcı tamponlar: GPU onları okuyor olabilirdi.
+        std::vector<Buffer> deferredFree;
     };
 
     // ── Kurulum adımları ─────────────────────────────────────────────────
@@ -149,6 +158,13 @@ private:
                                        VkBuffer& outBuffer, VkDeviceSize& outOffset,
                                        void*& outPtr);
     void             resetBindingState();
+    // Doku set'i + pipeline + instance tamponu + push constant bağlayıp çizer
+    // (batch ve kalıcı çizimin ortak yolu).
+    void             drawInstances(VkBuffer buffer, VkDeviceSize offset, size_t quadCount,
+                                   const TextureHandle* textures, size_t textureCount,
+                                   const SamplerCode* samplers, BlendMode blend,
+                                   const glm::mat4& viewProjection);
+    void             deferDestroy(Buffer& buffer);
     TextureHandle storeTexture(const Texture& tex);
     Texture*       lookupTexture(TextureHandle handle);
     const Texture* lookupTexture(TextureHandle handle) const;
@@ -236,6 +252,12 @@ private:
 
     std::vector<Texture>      m_textures;
     std::vector<RenderTarget> m_targets;
+    // Kalıcı instance tamponları: handle = index + 1; buffer boşsa yuva boş.
+    struct RetainedBuffer {
+        Buffer buffer{};
+        size_t count = 0;
+    };
+    std::vector<RetainedBuffer> m_retained;
 
     // ImGui — descriptor havuzunu imgui_impl_vulkan kendi yonetir.
     bool m_imguiReady = false;

@@ -318,6 +318,28 @@ void Renderer2D::drawSpriteFast(const glm::vec3& centerPos,
                  rgba, rgba, rgba, rgba, texSlot);
 }
 
+void Renderer2D::drawRetained(InstanceBufferHandle buffer, size_t first, size_t count,
+                              unsigned int textureID, SamplerCode sampler,
+                              const glm::mat4& model) {
+    if (buffer == kInvalidInstanceBuffer || count == 0) return;
+    GraphicsDevice* dev = RHI::device();
+    if (!dev) return;
+    flushBatch();   // sıra: önce bu ana kadar biriken quad'lar
+    const TextureHandle tex = textureID ? textureID : s_whiteTexture;
+    RetainedDrawDesc draw;
+    draw.buffer         = buffer;
+    draw.first          = first;
+    draw.count          = count;
+    draw.textures       = &tex;
+    draw.textureCount   = 1;
+    draw.samplers       = &sampler;
+    draw.blend          = s_blend;
+    draw.viewProjection = s_viewProjection * model;
+    dev->submitRetained(draw);
+    s_stats.drawCalls++;
+    s_stats.quadCount += static_cast<unsigned int>(count);
+}
+
 // ═══════════════════════════════════════════════════════════════════════════
 //  TEXT RENDERING
 // ═══════════════════════════════════════════════════════════════════════════

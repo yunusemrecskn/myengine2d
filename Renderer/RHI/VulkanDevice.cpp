@@ -940,8 +940,12 @@ void VulkanDevice::shutdown() {
     m_textures.clear();
     m_targets.clear();
 
-    for (FrameResources& frame : m_frames)
+    for (FrameResources& frame : m_frames) {
         for (Buffer& b : frame.instanceChunks) destroyBuffer(b);
+        for (Buffer& b : frame.deferredFree) destroyBuffer(b);
+    }
+    for (RetainedBuffer& rb : m_retained) destroyBuffer(rb.buffer);
+    m_retained.clear();
     destroyBuffer(m_indexBuffer);
 
     for (const PipelineEntry& entry : m_pipelines)
@@ -1030,6 +1034,8 @@ bool VulkanDevice::beginFrame() {
     frame.setCache.clear();
     frame.chunkIndex  = 0;
     frame.chunkOffset = 0;
+    for (Buffer& b : frame.deferredFree) destroyBuffer(b);
+    frame.deferredFree.clear();
 
     m_cmd = m_commandBuffers[m_frame];
     vkResetCommandBuffer(m_cmd, 0);
@@ -1741,8 +1747,26 @@ void VulkanDevice::submitBatch(const BatchDrawDesc& desc) {
     if (!m_renderingActive) return;
 
     const size_t quadCount = std::min(desc.quadCount, RHI::kMaxQuadsPerBatch);
+    FrameResources& frame = m_frames[m_frame];
 
-    VkPipeline pipeline = pipelineFor(targetFormat(m_currentTarget), desc.blend);
+    // ── Instance verisi: karenin arenasından ─────────────────────────────
+    const VkDeviceSize bytes =
+        static_cast<VkDeviceSize>(quadCount * sizeof(QuadInstance));
+    VkBuffer     instanceBuffer = VK_NULL_HANDLE;
+    VkDeviceSize instanceOffset = 0;
+    void*        dst = nullptr;
+    if (!allocateInstances(frame, bytes, instanceBuffer, instanceOffset, dst)) return;
+    std::memcpy(dst, desc.instances, static_cast<size_t>(bytes));
+
+    drawInstances(instanceBuffer, instanceOffset, quadCount, desc.textures, desc.textureCount,
+                  desc.samplers, desc.blend, desc.viewProjection);
+}
+
+void VulkanDevice::drawInstances(VkBuffer instanceBuffer, VkDeviceSize instanceOffset,
+                                 size_t quadCount, const TextureHandle* textures,
+                                 size_t textureCount, const SamplerCode* samplers,
+                                 BlendMode blend, const glm::mat4& viewProjection) {
+    VkPipeline pipeline = pipelineFor(targetFormat(m_currentTarget), blend);
     if (!pipeline) return;
 
     FrameResources& frame = m_frames[m_frame];
@@ -1751,16 +1775,16 @@ void VulkanDevice::submitBatch(const BatchDrawDesc& desc) {
     // Kullanılmayan slot'lar da geçerli bir dokuya bakmalı; slot 0 (beyaz)
     // fallback olarak kullanılır — GL/Metal yollarıyla aynı davranış.
     const TextureHandle fallback =
-        (desc.textureCount > 0 && lookupTexture(desc.textures[0]))
-            ? desc.textures[0] : kInvalidTexture;
+        (textureCount > 0 && lookupTexture(textures[0]))
+            ? textures[0] : kInvalidTexture;
     if (fallback == kInvalidTexture) return;   // beyaz doku bile yoksa çizecek bir şey yok
 
     TextureSetKey key;
     for (size_t i = 0; i < RHI::kMaxBatchTextures; ++i) {
-        const TextureHandle h = (i < desc.textureCount) ? desc.textures[i] : kInvalidTexture;
+        const TextureHandle h = (i < textureCount) ? textures[i] : kInvalidTexture;
         const bool valid = lookupTexture(h) != nullptr;
         key.handles[i]  = valid ? h : fallback;
-        key.samplers[i] = (valid && desc.samplers) ? desc.samplers[i] : 0;
+        key.samplers[i] = (valid && samplers) ? samplers[i] : 0;
     }
 
     VkDescriptorSet set = VK_NULL_HANDLE;
@@ -1792,17 +1816,8 @@ void VulkanDevice::submitBatch(const BatchDrawDesc& desc) {
         frame.setCache.emplace(key, set);
     }
 
-    // ── Instance verisi: karenin arenasından ─────────────────────────────
-    const VkDeviceSize bytes =
-        static_cast<VkDeviceSize>(quadCount * sizeof(QuadInstance));
-    VkBuffer     instanceBuffer = VK_NULL_HANDLE;
-    VkDeviceSize instanceOffset = 0;
-    void*        dst = nullptr;
-    if (!allocateInstances(frame, bytes, instanceBuffer, instanceOffset, dst)) return;
-    std::memcpy(dst, desc.instances, static_cast<size_t>(bytes));
-
     PushConstants pc{};
-    pc.viewProjection = desc.viewProjection;
+    pc.viewProjection = viewProjection;
     // Vulkan NDC'sinde +Y aşağıdır → swapchain'de çevir. Offscreen hedefte
     // çevirmemek, doku satır düzenini GL ile aynı yapar (editör viewport'u
     // her backend'de aynı UV'lerle doğru görünür).
@@ -1838,6 +1853,84 @@ void VulkanDevice::submitBatch(const BatchDrawDesc& desc) {
 
     // 6 indeks × quadCount instance: köşeleri vertex shader üretir.
     vkCmdDrawIndexed(m_cmd, 6, static_cast<uint32_t>(quadCount), 0, 0, 0);
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  Kalıcı instance tamponları
+// ═══════════════════════════════════════════════════════════════════════════
+// Silme ve güncelleme ertelenir: tamponu okuyan kareler henüz bitmemiş
+// olabilir. Bu kare yuvası bir sonraki sefer başladığında (fence beklendikten
+// sonra) daha önce gönderilen BÜTÜN kareler bitmiştir → güvenle silinir.
+void VulkanDevice::deferDestroy(Buffer& buffer) {
+    if (!buffer.buffer) return;
+    if (m_frames.empty()) { destroyBuffer(buffer); return; }
+    m_frames[m_frame].deferredFree.push_back(buffer);
+    buffer = Buffer{};
+}
+
+InstanceBufferHandle VulkanDevice::createInstanceBuffer(const QuadInstance* data, size_t count) {
+    if (!m_device) return kInvalidInstanceBuffer;
+    RetainedBuffer rb;
+    const VkDeviceSize bytes = static_cast<VkDeviceSize>(std::max<size_t>(count, 1) *
+                                                         sizeof(QuadInstance));
+    if (!createBuffer(bytes, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
+                      VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                          VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, rb.buffer)) {
+        destroyBuffer(rb.buffer);
+        return kInvalidInstanceBuffer;
+    }
+    if (data) std::memcpy(rb.buffer.mapped, data, count * sizeof(QuadInstance));
+    rb.count = data ? count : 0;
+    for (size_t i = 0; i < m_retained.size(); ++i) {
+        if (!m_retained[i].buffer.buffer) {
+            m_retained[i] = rb;
+            return static_cast<InstanceBufferHandle>(i + 1);
+        }
+    }
+    m_retained.push_back(rb);
+    return static_cast<InstanceBufferHandle>(m_retained.size());
+}
+
+void VulkanDevice::updateInstanceBuffer(InstanceBufferHandle buffer, const QuadInstance* data,
+                                        size_t count) {
+    if (buffer == kInvalidInstanceBuffer || buffer > m_retained.size()) return;
+    RetainedBuffer& rb = m_retained[buffer - 1];
+    if (!rb.buffer.buffer) return;
+    Buffer fresh{};
+    const VkDeviceSize bytes = static_cast<VkDeviceSize>(std::max<size_t>(count, 1) *
+                                                         sizeof(QuadInstance));
+    if (!createBuffer(bytes, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
+                      VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                          VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, fresh)) {
+        destroyBuffer(fresh);
+        return;
+    }
+    if (data) std::memcpy(fresh.mapped, data, count * sizeof(QuadInstance));
+    deferDestroy(rb.buffer);
+    rb.buffer = fresh;
+    rb.count = data ? count : 0;
+}
+
+void VulkanDevice::destroyInstanceBuffer(InstanceBufferHandle buffer) {
+    if (buffer == kInvalidInstanceBuffer || buffer > m_retained.size()) return;
+    RetainedBuffer& rb = m_retained[buffer - 1];
+    deferDestroy(rb.buffer);
+    rb = RetainedBuffer{};
+}
+
+void VulkanDevice::submitRetained(const RetainedDrawDesc& desc) {
+    if (!m_frameActive || desc.buffer == kInvalidInstanceBuffer ||
+        desc.buffer > m_retained.size())
+        return;
+    const RetainedBuffer& rb = m_retained[desc.buffer - 1];
+    if (!rb.buffer.buffer || desc.count == 0 || desc.first >= rb.count) return;
+    ensureRendering();
+    if (!m_renderingActive) return;
+    const size_t count = std::min(desc.count, rb.count - desc.first);
+    drawInstances(rb.buffer.buffer,
+                  static_cast<VkDeviceSize>(desc.first * sizeof(QuadInstance)), count,
+                  desc.textures, desc.textureCount, desc.samplers, desc.blend,
+                  desc.viewProjection);
 }
 
 // ═══════════════════════════════════════════════════════════════════════════

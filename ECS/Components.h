@@ -3,6 +3,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <string>
 #include <functional>
+#include <memory>
 #include <vector>
 #include <algorithm>
 #include <cstdint>
@@ -330,6 +331,19 @@ struct NativeScriptComponent {
 //    (frustum culling) — 10.000 hücrelik harita bile yalnız görüneni çizer.
 //  • generateColliders=true ise Play başlarken dolu hücrelerden greedy
 //    birleştirme ile az sayıda STATİK Box2D collider üretilir.
+// Tilemap'in GPU'daki parça önbelleği (Renderer/TilemapRenderer.cpp). Çalışma
+// zamanı verisidir: serileştirilmez ve kopyalanmaz — kopyalanan (çoğaltılan,
+// prefab'dan örneklenen) harita kendi önbelleğini sıfırdan kurar.
+struct TilemapRenderCache;
+struct TilemapCacheSlot {
+    std::shared_ptr<TilemapRenderCache> cache;
+    TilemapCacheSlot() = default;
+    TilemapCacheSlot(const TilemapCacheSlot&) {}
+    TilemapCacheSlot& operator=(const TilemapCacheSlot&) { cache.reset(); return *this; }
+    TilemapCacheSlot(TilemapCacheSlot&&) noexcept = default;
+    TilemapCacheSlot& operator=(TilemapCacheSlot&&) noexcept = default;
+};
+
 struct TilemapComponent {
     std::string  tilesetPath;          // tileset dokusu (serialization)
     unsigned int tilesetTexture = 0;   // GL handle (runtime)
@@ -347,6 +361,10 @@ struct TilemapComponent {
     // Karo dokusunun filtresi. Pixel-art tileset'lerde "keskin" karo
     // kenarlarında komşu karodan renk sızmasını da önler.
     SamplerFilter filter = SamplerFilter::Default;
+
+    // Çizim önbelleği (çalışma zamanı): karolar 32×32'lik parçalar halinde
+    // GPU'da tutulur, yalnız değişen parça yeniden yüklenir.
+    mutable TilemapCacheSlot renderCache;
 
     void ensureSize() {
         if ((int)tiles.size() != width * height)

@@ -118,7 +118,28 @@ void drawScene() {
                                {1.f, 1.f, 1.f, 1.f}, {0.25f, 0.25f}, {0.25f, 0.125f});
     Renderer2D::setSampler(0);
 
+    // 10) Kalıcı instance tamponu (tilemap parçalarının yolu): oluştur, içeriği
+    //     güncelle (boyut değişir), model matrisiyle taşınmış olarak iki kez çiz.
+    GraphicsDevice* dev = RHI::device();
+    std::vector<QuadInstance> quads;
+    for (int i = 0; i < 3; ++i) {
+        QuadInstance q{};
+        q.center = { 10.f + i * 14.f, 0.f, 0.f };
+        q.axes = { 12.f, 0.f, 0.f, 12.f };
+        q.uvRect = { 0.f, 0.f, 1.f, 1.f };
+        q.colors[0] = q.colors[1] = q.colors[2] = q.colors[3] =
+            packRGBA8({ 0.9f - i * 0.2f, 0.4f + i * 0.2f, 0.8f, 1.f });
+        quads.push_back(q);
+    }
+    const InstanceBufferHandle retained = dev->createInstanceBuffer(quads.data(), 2);
+    dev->updateInstanceBuffer(retained, quads.data(), quads.size());
+    Renderer2D::drawRetained(retained, 0, quads.size(), texB, 0,
+                             glm::translate(glm::mat4(1.f), { 8.f, 236.f, 0.f }));
+    Renderer2D::drawRetained(retained, 1, 2, 0, 0,
+                             glm::translate(glm::mat4(1.f), { 8.f, 220.f, 0.f }));
+
     Renderer2D::endScene();
+    dev->destroyInstanceBuffer(retained);
 }
 
 }  // namespace

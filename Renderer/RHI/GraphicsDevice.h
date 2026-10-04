@@ -82,6 +82,16 @@ public:
     // ── Çizim ────────────────────────────────────────────────────────────
     virtual void submitBatch(const BatchDrawDesc& desc) = 0;
 
+    // ── Kalıcı instance tamponları ───────────────────────────────────────
+    // İçerik GPU'da kalır; her kare yeniden yüklenmez. update içeriği (ve
+    // gerekirse boyutu) değiştirir — uçuştaki karelerin okuduğu eski veri
+    // bozulmaz (backend yeni depolama ayırır, eskisini GPU bitince bırakır).
+    virtual InstanceBufferHandle createInstanceBuffer(const QuadInstance* data, size_t count) = 0;
+    virtual void updateInstanceBuffer(InstanceBufferHandle buffer, const QuadInstance* data,
+                                      size_t count) = 0;
+    virtual void destroyInstanceBuffer(InstanceBufferHandle buffer) = 0;
+    virtual void submitRetained(const RetainedDrawDesc& desc) = 0;
+
     // Son tamamlanan karenin GPU süresi (ms). Backend ölçemiyorsa -1.
     // Değer birkaç kare geriden gelir (GPU işi CPU'dan sonra biter).
     virtual float lastGpuFrameMs() const { return -1.f; }

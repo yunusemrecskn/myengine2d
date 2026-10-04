@@ -29,6 +29,11 @@ inline constexpr TextureHandle kInvalidTexture = 0;
 // içermemesi için burada eşdeğer tipi kullanıyoruz.
 using ImGuiTextureID = unsigned long long;
 
+// Kalıcı (retained) instance tamponu: içeriği GPU'da kalır, kareler arasında
+// yeniden yüklenmez (tilemap parçaları gibi seyrek değişen geometri). 0 = yok.
+using InstanceBufferHandle = unsigned int;
+inline constexpr InstanceBufferHandle kInvalidInstanceBuffer = 0;
+
 // Render hedefi (offscreen). 0 = pencerenin backbuffer'ı.
 using RenderTargetHandle = unsigned int;
 inline constexpr RenderTargetHandle kDefaultRenderTarget = 0;
@@ -145,6 +150,20 @@ struct BatchDrawDesc {
     const TextureHandle* textures    = nullptr;
     size_t               textureCount = 0;    // <= RHI::kMaxBatchTextures
     // Yuva başına örnekleme kodu (textureCount adet). nullptr → hepsi 0.
+    const SamplerCode*   samplers    = nullptr;
+    BlendMode            blend       = BlendMode::Mix;
+    glm::mat4            viewProjection{1.f};
+};
+
+// Kalıcı tampondaki [first, first + count) instance'larını çizer. Doku, örnekleme,
+// karışım ve VP alanları BatchDrawDesc ile aynı anlamdadır (instance'ların
+// texIndex'i bu dizideki yuvayı gösterir).
+struct RetainedDrawDesc {
+    InstanceBufferHandle buffer      = kInvalidInstanceBuffer;
+    size_t               first       = 0;
+    size_t               count       = 0;
+    const TextureHandle* textures    = nullptr;
+    size_t               textureCount = 0;
     const SamplerCode*   samplers    = nullptr;
     BlendMode            blend       = BlendMode::Mix;
     glm::mat4            viewProjection{1.f};

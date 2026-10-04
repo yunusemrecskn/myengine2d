@@ -202,6 +202,12 @@ public:
                                     int& outWidth, int& outHeight) override;
 
     void submitBatch(const BatchDrawDesc& desc) override;
+
+    InstanceBufferHandle createInstanceBuffer(const QuadInstance* data, size_t count) override;
+    void updateInstanceBuffer(InstanceBufferHandle buffer, const QuadInstance* data,
+                              size_t count) override;
+    void destroyInstanceBuffer(InstanceBufferHandle buffer) override;
+    void submitRetained(const RetainedDrawDesc& desc) override;
     float lastGpuFrameMs() const override { return m_gpuFrameMs.load(std::memory_order_relaxed); }
 
     bool           imguiInit() override;
@@ -243,6 +249,12 @@ private:
     id<MTLRenderPipelineState> pipelineFor(MTLPixelFormat format, BlendMode blend);
     // Örnekleme kodu (≠ 0) için sampler durumu (önbellekli).
     id<MTLSamplerState>        samplerFor(const TextureEntry& entry, SamplerCode code);
+    // Encoder'a pipeline, instance tamponu, uniform ve doku/sampler kümesini
+    // bağlayıp quadCount instance çizer (batch ve kalıcı çizim ortak yolu).
+    void drawInstances(id<MTLBuffer> buffer, NSUInteger offset, size_t quadCount,
+                       const TextureHandle* textures, size_t textureCount,
+                       const SamplerCode* samplers, BlendMode blend,
+                       const glm::mat4& viewProjection);
     MTLRenderPassDescriptor*  passDescriptorFor(RenderTargetHandle target,
                                                 bool useClear) const;
     // Bu karenin arenasından `bytes` kadar yer ayırır; buffer ve ofseti döner.
@@ -301,6 +313,13 @@ private:
 
     std::vector<TextureEntry> m_textures;
     std::vector<TargetEntry>  m_targets;
+    // Kalıcı instance tamponları: handle = index + 1; nil = boş yuva. Güncelleme
+    // yeni MTLBuffer ayırır — eskisini uçuştaki komut buffer'ları tutar (ARC).
+    struct RetainedBuffer {
+        id<MTLBuffer> buffer = nil;
+        size_t        count  = 0;
+    };
+    std::vector<RetainedBuffer> m_retained;
     struct PipelineEntry {
         MTLPixelFormat             format;
         BlendMode                  blend;
@@ -415,6 +434,7 @@ void MetalDevice::shutdown() {
 
         m_textures.clear();
         m_targets.clear();
+        m_retained.clear();
         m_pipelines.clear();
         for (NSUInteger i = 0; i < kSamplerSlots; ++i) m_samplers[i] = nil;
         for (FrameArena& arena : m_arenas) arena = FrameArena{};
@@ -1014,18 +1034,25 @@ void MetalDevice::submitBatch(const BatchDrawDesc& desc) {
     const size_t quadCount = desc.quadCount < RHI::kMaxQuadsPerBatch
                                  ? desc.quadCount : RHI::kMaxQuadsPerBatch;
 
-    id<MTLRenderPipelineState> pso = pipelineFor(targetPixelFormat(m_currentTarget), desc.blend);
-    if (!pso) return;
-
     const size_t bytes = quadCount * sizeof(QuadInstance);
     id<MTLBuffer> ibuf = nil;
     NSUInteger    ioffset = 0;
     void* dst = allocInstances(bytes, ibuf, ioffset);
     if (!dst) return;
     std::memcpy(dst, desc.instances, bytes);
+    drawInstances(ibuf, ioffset, quadCount, desc.textures, desc.textureCount, desc.samplers,
+                  desc.blend, desc.viewProjection);
+}
+
+void MetalDevice::drawInstances(id<MTLBuffer> ibuf, NSUInteger ioffset, size_t quadCount,
+                                const TextureHandle* textureHandles, size_t textureCount,
+                                const SamplerCode* samplerCodes, BlendMode blend,
+                                const glm::mat4& viewProjection) {
+    id<MTLRenderPipelineState> pso = pipelineFor(targetPixelFormat(m_currentTarget), blend);
+    if (!pso) return;
 
     MetalUniforms uniforms{};
-    uniforms.viewProjection = desc.viewProjection;
+    uniforms.viewProjection = viewProjection;
     // Offscreen hedefte GL'in satır düzenini taklit et (bkz. shader yorumu).
     uniforms.flipY = (m_currentTarget == kDefaultRenderTarget) ? 1.f : -1.f;
 
@@ -1046,8 +1073,8 @@ void MetalDevice::submitBatch(const BatchDrawDesc& desc) {
     // ile doldurulur; shader statik olarak 16 slot'un tamamını görebilir.
     __unsafe_unretained id<MTLTexture>      fallbackTex = nil;
     __unsafe_unretained id<MTLSamplerState> fallbackSmp = nil;
-    if (desc.textureCount > 0 && desc.textures[0] != kInvalidTexture) {
-        const size_t i0 = desc.textures[0] - 1;
+    if (textureCount > 0 && textureHandles[0] != kInvalidTexture) {
+        const size_t i0 = textureHandles[0] - 1;
         if (i0 < m_textures.size() && m_textures[i0].inUse) {
             fallbackTex = m_textures[i0].texture;
             fallbackSmp = m_textures[i0].sampler;
@@ -1059,11 +1086,11 @@ void MetalDevice::submitBatch(const BatchDrawDesc& desc) {
     for (size_t i = 0; i < RHI::kMaxBatchTextures; ++i) {
         textures[i] = fallbackTex;
         samplers[i] = fallbackSmp;
-        if (i < desc.textureCount && desc.textures[i] != kInvalidTexture) {
-            const size_t index = desc.textures[i] - 1;
+        if (i < textureCount && textureHandles[i] != kInvalidTexture) {
+            const size_t index = textureHandles[i] - 1;
             if (index < m_textures.size() && m_textures[index].inUse) {
                 const TextureEntry& entry = m_textures[index];
-                const SamplerCode code = desc.samplers ? desc.samplers[i] : 0;
+                const SamplerCode code = samplerCodes ? samplerCodes[i] : 0;
                 textures[i] = entry.texture;
                 samplers[i] = code ? samplerFor(entry, code) : entry.sampler;
             }
@@ -1093,6 +1120,61 @@ void MetalDevice::submitBatch(const BatchDrawDesc& desc) {
                          indexBuffer:m_indexBuffer
                    indexBufferOffset:0
                        instanceCount:quadCount];
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  Kalıcı instance tamponları
+// ══════════════════════════════════════════════════════════════════════════════
+InstanceBufferHandle MetalDevice::createInstanceBuffer(const QuadInstance* data, size_t count) {
+    if (!m_device) return kInvalidInstanceBuffer;
+    RetainedBuffer rb;
+    const NSUInteger bytes = static_cast<NSUInteger>(std::max<size_t>(count, 1) * sizeof(QuadInstance));
+    rb.buffer = data ? [m_device newBufferWithBytes:data length:bytes
+                                            options:MTLResourceStorageModeShared]
+                     : [m_device newBufferWithLength:bytes options:MTLResourceStorageModeShared];
+    if (!rb.buffer) return kInvalidInstanceBuffer;
+    rb.count = data ? count : 0;
+    for (size_t i = 0; i < m_retained.size(); ++i) {
+        if (!m_retained[i].buffer) {
+            m_retained[i] = rb;
+            return static_cast<InstanceBufferHandle>(i + 1);
+        }
+    }
+    m_retained.push_back(rb);
+    return static_cast<InstanceBufferHandle>(m_retained.size());
+}
+
+void MetalDevice::updateInstanceBuffer(InstanceBufferHandle buffer, const QuadInstance* data,
+                                       size_t count) {
+    if (buffer == kInvalidInstanceBuffer || buffer > m_retained.size()) return;
+    RetainedBuffer& rb = m_retained[buffer - 1];
+    if (!rb.buffer) return;
+    const NSUInteger bytes = static_cast<NSUInteger>(std::max<size_t>(count, 1) * sizeof(QuadInstance));
+    rb.buffer = data ? [m_device newBufferWithBytes:data length:bytes
+                                            options:MTLResourceStorageModeShared]
+                     : [m_device newBufferWithLength:bytes options:MTLResourceStorageModeShared];
+    rb.count = (data && rb.buffer) ? count : 0;
+    m_boundInstanceBuffer = nil;
+}
+
+void MetalDevice::destroyInstanceBuffer(InstanceBufferHandle buffer) {
+    if (buffer == kInvalidInstanceBuffer || buffer > m_retained.size()) return;
+    m_retained[buffer - 1] = RetainedBuffer{};
+    m_boundInstanceBuffer = nil;
+}
+
+void MetalDevice::submitRetained(const RetainedDrawDesc& desc) {
+    if (!m_frameActive || desc.buffer == kInvalidInstanceBuffer ||
+        desc.buffer > m_retained.size())
+        return;
+    const RetainedBuffer& rb = m_retained[desc.buffer - 1];
+    if (!rb.buffer || desc.count == 0 || desc.first >= rb.count) return;
+    ensureEncoder();
+    if (!m_encoder) return;
+    const size_t count = std::min(desc.count, rb.count - desc.first);
+    drawInstances(rb.buffer, static_cast<NSUInteger>(desc.first * sizeof(QuadInstance)), count,
+                  desc.textures, desc.textureCount, desc.samplers, desc.blend,
+                  desc.viewProjection);
 }
 
 // ══════════════════════════════════════════════════════════════════════════════

@@ -52,6 +52,12 @@ public:
 
     void submitBatch(const BatchDrawDesc& desc) override;
 
+    InstanceBufferHandle createInstanceBuffer(const QuadInstance* data, size_t count) override;
+    void updateInstanceBuffer(InstanceBufferHandle buffer, const QuadInstance* data,
+                              size_t count) override;
+    void destroyInstanceBuffer(InstanceBufferHandle buffer) override;
+    void submitRetained(const RetainedDrawDesc& desc) override;
+
     bool        imguiInit() override;
     void        imguiShutdown() override;
     void        imguiNewFrame() override;
@@ -77,6 +83,10 @@ private:
     void invalidateStateCache() const;
     // Örnekleme kodu (≠ 0) için sampler nesnesi.
     unsigned int samplerFor(TextureHandle texture, SamplerCode code);
+    // Doku/sampler/karışım/program/VP durumunu kurar (batch ve kalıcı çizim ortak).
+    void bindDrawState(const TextureHandle* textures, size_t textureCount,
+                       const SamplerCode* samplers, BlendMode blend,
+                       const glm::mat4& viewProjection);
 
     SDL_Window*   m_window    = nullptr;
     SDL_GLContext m_glContext = nullptr;
@@ -117,6 +127,13 @@ private:
     // Sampler nesneleri: (filtre 3 × kenar 3 × mipmap 2); 0 = henüz yok.
     static constexpr size_t kSamplerSlots = 18;
     unsigned int m_samplers[kSamplerSlots] = {};
+
+    // Kalıcı instance tamponları: handle = index + 1; 0 = boş yuva.
+    struct RetainedBuffer {
+        unsigned int vbo   = 0;
+        size_t       count = 0;
+    };
+    std::vector<RetainedBuffer> m_retained;
 
     // handle = index + 1  (0 = varsayılan framebuffer)
     std::vector<RenderTarget> m_targets;

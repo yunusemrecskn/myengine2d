@@ -6,6 +6,7 @@
 #include <backends/imgui_impl_opengl3.h>
 #include <backends/imgui_impl_sdl2.h>
 #include <imgui.h>
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -306,6 +307,9 @@ void GLDevice::shutdown() {
             if (t.depthRbo) glDeleteRenderbuffers(1, &t.depthRbo);
             if (t.fbo)      glDeleteFramebuffers(1, &t.fbo);
         }
+        for (RetainedBuffer& rb : m_retained)
+            if (rb.vbo) glDeleteBuffers(1, &rb.vbo);
+        m_retained.clear();
         destroyBatchResources();
         SDL_GL_DeleteContext(m_glContext);
         m_glContext = nullptr;
@@ -635,16 +639,25 @@ void GLDevice::submitBatch(const BatchDrawDesc& desc) {
     pointInstanceAttributes(m_ringOffset);
     m_ringOffset += bytes;
 
+    bindDrawState(desc.textures, desc.textureCount, desc.samplers, desc.blend,
+                  desc.viewProjection);
+    glDrawElementsInstanced(GL_TRIANGLES, 6, GL_UNSIGNED_INT, nullptr,
+                            static_cast<GLsizei>(quadCount));
+}
+
+void GLDevice::bindDrawState(const TextureHandle* textures, size_t textureCount,
+                             const SamplerCode* samplers, BlendMode blend,
+                             const glm::mat4& viewProjection) {
     // ── Dokular ─────────────────────────────────────────────────────────
     // Shader sampler array'ini statik olarak görebilir; kullanılmayan unit'ler
     // de geçerli bir dokuya bakmalı (macOS GL sürücüsü bunu şart koşar).
     // Yalnız değişen unit'ler yeniden bağlanır.
     bool unitChanged = false;
     for (size_t i = 0; i < RHI::kMaxBatchTextures; ++i) {
-        const bool used = i < desc.textureCount && desc.textures[i] != kInvalidTexture;
-        const TextureHandle tex = used ? desc.textures[i] : m_fallbackTexture;
+        const bool used = i < textureCount && textures[i] != kInvalidTexture;
+        const TextureHandle tex = used ? textures[i] : m_fallbackTexture;
         // Örnekleme kodu 0 → dokunun kendi parametreleri (sampler nesnesi yok).
-        const SamplerCode code = (used && desc.samplers) ? desc.samplers[i] : 0;
+        const SamplerCode code = (used && samplers) ? samplers[i] : 0;
         const unsigned int smp = code ? samplerFor(tex, code) : 0u;
         if (m_boundSampler[i] != smp) {
             glBindSampler(static_cast<GLuint>(i), smp);
@@ -658,9 +671,9 @@ void GLDevice::submitBatch(const BatchDrawDesc& desc) {
     }
     if (unitChanged) glActiveTexture(GL_TEXTURE0);
 
-    if (!m_blendValid || m_blend != desc.blend) {
-        applyGLBlend(desc.blend);
-        m_blend      = desc.blend;
+    if (!m_blendValid || m_blend != blend) {
+        applyGLBlend(blend);
+        m_blend      = blend;
         m_blendValid = true;
     }
 
@@ -669,14 +682,74 @@ void GLDevice::submitBatch(const BatchDrawDesc& desc) {
         m_programBound = true;
     }
     if (m_vpLocation >= 0 &&
-        (!m_vpValid || std::memcmp(&m_lastVP, &desc.viewProjection, sizeof(glm::mat4)) != 0)) {
-        glUniformMatrix4fv(m_vpLocation, 1, GL_FALSE, glm::value_ptr(desc.viewProjection));
-        m_lastVP  = desc.viewProjection;
+        (!m_vpValid || std::memcmp(&m_lastVP, &viewProjection, sizeof(glm::mat4)) != 0)) {
+        glUniformMatrix4fv(m_vpLocation, 1, GL_FALSE, glm::value_ptr(viewProjection));
+        m_lastVP  = viewProjection;
         m_vpValid = true;
     }
 
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  Kalıcı instance tamponları
+// ═══════════════════════════════════════════════════════════════════════════
+InstanceBufferHandle GLDevice::createInstanceBuffer(const QuadInstance* data, size_t count) {
+    RetainedBuffer rb;
+    glGenBuffers(1, &rb.vbo);
+    if (!rb.vbo) return kInvalidInstanceBuffer;
+    glBindBuffer(GL_ARRAY_BUFFER, rb.vbo);
+    glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(std::max<size_t>(count, 1) *
+                                                          sizeof(QuadInstance)),
+                 data, GL_STATIC_DRAW);
+    rb.count = data ? count : 0;
+    for (size_t i = 0; i < m_retained.size(); ++i) {
+        if (m_retained[i].vbo == 0) {
+            m_retained[i] = rb;
+            return static_cast<InstanceBufferHandle>(i + 1);
+        }
+    }
+    m_retained.push_back(rb);
+    return static_cast<InstanceBufferHandle>(m_retained.size());
+}
+
+void GLDevice::updateInstanceBuffer(InstanceBufferHandle buffer, const QuadInstance* data,
+                                    size_t count) {
+    if (buffer == kInvalidInstanceBuffer || buffer > m_retained.size()) return;
+    RetainedBuffer& rb = m_retained[buffer - 1];
+    if (!rb.vbo) return;
+    // Yeni depolama (orphan): uçuştaki çizimler eski veriyi okumayı sürdürür.
+    glBindBuffer(GL_ARRAY_BUFFER, rb.vbo);
+    glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(std::max<size_t>(count, 1) *
+                                                          sizeof(QuadInstance)),
+                 data, GL_STATIC_DRAW);
+    rb.count = data ? count : 0;
+}
+
+void GLDevice::destroyInstanceBuffer(InstanceBufferHandle buffer) {
+    if (buffer == kInvalidInstanceBuffer || buffer > m_retained.size()) return;
+    RetainedBuffer& rb = m_retained[buffer - 1];
+    if (rb.vbo) glDeleteBuffers(1, &rb.vbo);
+    rb = RetainedBuffer{};
+}
+
+void GLDevice::submitRetained(const RetainedDrawDesc& desc) {
+    if (desc.buffer == kInvalidInstanceBuffer || desc.buffer > m_retained.size()) return;
+    const RetainedBuffer& rb = m_retained[desc.buffer - 1];
+    if (!rb.vbo || desc.count == 0 || desc.first >= rb.count) return;
+    const size_t count = std::min(desc.count, rb.count - desc.first);
+
+    if (!m_vaoBound) {
+        glBindVertexArray(m_vao);
+        m_vaoBound = true;
+    }
+    // Öznitelik işaretçileri bağlı tampona göre kaydedilir: kalıcı tamponu
+    // bağlayıp işaretçileri ona yönlendir (sonraki batch halkaya geri döner).
+    glBindBuffer(GL_ARRAY_BUFFER, rb.vbo);
+    pointInstanceAttributes(desc.first * sizeof(QuadInstance));
+    bindDrawState(desc.textures, desc.textureCount, desc.samplers, desc.blend,
+                  desc.viewProjection);
     glDrawElementsInstanced(GL_TRIANGLES, 6, GL_UNSIGNED_INT, nullptr,
-                            static_cast<GLsizei>(quadCount));
+                            static_cast<GLsizei>(count));
 }
 
 // Örnekleme kodu için GL sampler nesnesi (tembel oluşturulur, önbellekli).

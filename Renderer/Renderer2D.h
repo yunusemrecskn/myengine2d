@@ -95,6 +95,14 @@ public:
         const glm::vec2& uvOffset = { 0,0 },
         const glm::vec2& uvSize = { 1,1 });
 
+    // Kalıcı (GPU'da duran) instance tamponundaki [first, first+count) quad'ları
+    // çizer — tilemap parçaları gibi her kare yeniden üretilmeyen geometri.
+    // Bekleyen batch önce gönderilir (çizim sırası korunur). Instance'ların
+    // texIndex'i 0 olmalıdır (tek doku yuvası); model, VP'ye eklenen dönüşümdür.
+    static void drawRetained(InstanceBufferHandle buffer, size_t first, size_t count,
+                             unsigned int textureID, SamplerCode sampler,
+                             const glm::mat4& model);
+
     // ── Text ────────────────────────────────────────────────────────────
     static void drawText(const Font& font,
         const std::string& text,
