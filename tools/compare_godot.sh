@@ -28,7 +28,7 @@ cd "$(dirname "$0")/.."
 
 BUILD="build/mac-release"
 BACKENDS="metal"
-SCENARIOS="empty static scaled rotated multitex tilemap text hierarchy overdraw"
+SCENARIOS="empty static glow scaled rotated multitex tilemap text hierarchy overdraw"
 COUNT=10000
 PHYSICS="physics_boxes physics_circles"
 PHYSICS_COUNT=3000

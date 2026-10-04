@@ -2,6 +2,8 @@
 #include "Renderer/Renderer2D.h"
 #include "Renderer/DebugDraw.h"
 #include "Renderer/Font.h"
+#include "Renderer/PostProcess.h"
+#include "Renderer/RHI/GraphicsDevice.h"
 #include "Renderer/TilemapRenderer.h"
 #include "Scene/Scene.h"
 #include "Scene/Hierarchy.h"
@@ -36,6 +38,15 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
         glm::mat4 view = glm::inverse(camTrans.getMatrix());
         viewProj = proj * view;
     }
+
+    // Ortam efektleri: dünya HDR ara hedefe çizilir, sonra birleştirilir.
+    // Pencere yüzeyi beklemesi CPU süresinden düşülür (geç alma: bekleme
+    // ilk ekran çiziminin içinde olur, sahne işi değildir).
+    const EnvironmentSettings& env = scene.settings().environment;
+    const bool post = options.postProcess && env.postEnabled() &&
+                      PostProcess::begin(env.background);
+    GraphicsDevice* dev = RHI::device();
+    const double waitBefore = dev ? dev->drawableWaitMs() : 0.0;
 
     Renderer2D::beginScene(viewProj);
 
@@ -283,6 +294,7 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
         DebugDraw::drawPhysics(reg, /*drawVelocities=*/true);
 
     Renderer2D::endScene();
+    if (post) PostProcess::end(env);   // çıkış hedefi yeniden bağlı
 
     // ── Ekrana sabit metinler (HUD) — piksel uzayında, sahnenin üstünde ──
     if (hasScreenText) {
@@ -297,8 +309,10 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
     }
 
     const auto cpuEnd = std::chrono::steady_clock::now();
-    Renderer2D::addSceneCpuTime(
-        std::chrono::duration<float, std::milli>(cpuEnd - cpuStart).count());
+    const double waited = dev ? dev->drawableWaitMs() - waitBefore : 0.0;
+    Renderer2D::addSceneCpuTime(std::max(0.f,
+        std::chrono::duration<float, std::milli>(cpuEnd - cpuStart).count() -
+        static_cast<float>(waited)));
     return true;
 }
 

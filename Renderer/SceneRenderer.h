@@ -26,6 +26,10 @@ public:
         // != nullptr ise bu karede cull edilen sprite + tilemap hücresi sayısı
         // üstüne EKLENİR (sıfırlamak çağıranın işidir).
         int* culledOut = nullptr;
+        // Sahnenin ortam efektleri (parlama, renk ayarı, vinyet) uygulansın mı.
+        // Açıksa ve sahnede efekt varsa sahne arka plan rengiyle temizlenmiş
+        // HDR bir ara hedefe çizilir; sonuç bağlı hedefin TAMAMINI örter.
+        bool postProcess = true;
     };
 
     // Çizim yapıldıysa true (kamera bulunamadıysa false). Ekrana sabit

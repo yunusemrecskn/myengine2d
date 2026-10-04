@@ -513,6 +513,37 @@ int main() {
         CHECK(!SceneSerializer::deserializeFromString(c, bad), "bilinmeyen karisim adi reddedilir");
     }
 
+    // ── Görüntü ortamı (arka plan + ekran efektleri) ──────────────────
+    printf("\n[Ortam] arka plan ve ekran efektleri\n");
+    {
+        CHECK(!EnvironmentSettings{}.postEnabled(), "varsayilan ortamda efekt yok");
+        Scene plain("Duz");
+        std::string plainText;
+        SceneSerializer::serializeToString(plain, plainText);
+        CHECK(plainText.find("environment") == std::string::npos,
+              "varsayilan ortam dosyaya yazilmaz");
+
+        Scene a("Efekt");
+        EnvironmentSettings& env = a.settings().environment;
+        env.background = { 0.2f, 0.1f, 0.05f, 1.f };
+        env.glow = true;
+        env.glowIntensity = 2.f;
+        env.glowThreshold = 0.4f;
+        env.glowSpread = 1.5f;
+        env.adjust = true;
+        env.saturation = 0.3f;
+        env.tint = { 1.f, 0.9f, 0.8f };
+        env.vignette = true;
+        env.vignetteColor = { 0.1f, 0.f, 0.2f };
+        CHECK(env.postEnabled(), "efekt acikken postEnabled");
+        std::string text;
+        CHECK(SceneSerializer::serializeToString(a, text) &&
+              text.find("\"environment\"") != std::string::npos, "ortam yazilir");
+        Scene b("Okunan");
+        CHECK(SceneSerializer::deserializeFromString(b, text), "ortamli sahne okunur");
+        CHECK(b.settings().environment == env, "ortam ayarlari birebir geri okunur");
+    }
+
     // ── JobSystem: paralel-for ─────────────────────────────────────────
     printf("\n[JobSystem] paralel-for\n");
     {

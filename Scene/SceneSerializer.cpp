@@ -830,12 +830,61 @@ static Entity entityFromJson(Scene& scene, const json& ej) {
 // ══════════════════════════════════════════════════════════════════════════════
 //  SAHNE ↔ JSON (ortak çekirdek)
 // ══════════════════════════════════════════════════════════════════════════════
-static json settingsToJson(const SceneSettings& s) {
+static json environmentToJson(const EnvironmentSettings& e) {
     return {
+        {"background", vec4ToJson(e.background)},
+        {"glow", {
+            {"enabled", e.glow}, {"intensity", e.glowIntensity},
+            {"threshold", e.glowThreshold}, {"spread", e.glowSpread},
+        }},
+        {"adjust", {
+            {"enabled", e.adjust}, {"brightness", e.brightness}, {"contrast", e.contrast},
+            {"saturation", e.saturation}, {"tint", vec3ToJson(e.tint)},
+        }},
+        {"vignette", {
+            {"enabled", e.vignette}, {"intensity", e.vignetteIntensity},
+            {"smoothness", e.vignetteSmoothness}, {"color", vec3ToJson(e.vignetteColor)},
+        }},
+    };
+}
+
+static EnvironmentSettings environmentFromJson(const json& in) {
+    const std::string ctx = "scene.settings.environment";
+    requireObject(in, ctx);
+    EnvironmentSettings e;
+    e.background = readOptionalVector<4>(in, "background", e.background, ctx);
+    if (const auto* g = optionalObject(in, "glow", ctx)) {
+        e.glow          = readBool(*g, "enabled", e.glow, ctx + ".glow");
+        e.glowIntensity = std::clamp(readFloat(*g, "intensity", e.glowIntensity, ctx + ".glow"), 0.f, 10.f);
+        e.glowThreshold = std::clamp(readFloat(*g, "threshold", e.glowThreshold, ctx + ".glow"), 0.f, 10.f);
+        e.glowSpread    = std::clamp(readFloat(*g, "spread", e.glowSpread, ctx + ".glow"), 0.1f, 4.f);
+    }
+    if (const auto* a = optionalObject(in, "adjust", ctx)) {
+        e.adjust     = readBool(*a, "enabled", e.adjust, ctx + ".adjust");
+        e.brightness = std::clamp(readFloat(*a, "brightness", e.brightness, ctx + ".adjust"), 0.f, 8.f);
+        e.contrast   = std::clamp(readFloat(*a, "contrast", e.contrast, ctx + ".adjust"), 0.f, 8.f);
+        e.saturation = std::clamp(readFloat(*a, "saturation", e.saturation, ctx + ".adjust"), 0.f, 8.f);
+        e.tint       = readOptionalVector<3>(*a, "tint", e.tint, ctx + ".adjust");
+    }
+    if (const auto* v = optionalObject(in, "vignette", ctx)) {
+        e.vignette           = readBool(*v, "enabled", e.vignette, ctx + ".vignette");
+        e.vignetteIntensity  = std::clamp(readFloat(*v, "intensity", e.vignetteIntensity, ctx + ".vignette"), 0.f, 1.f);
+        e.vignetteSmoothness = std::clamp(readFloat(*v, "smoothness", e.vignetteSmoothness, ctx + ".vignette"), 0.f, 1.f);
+        e.vignetteColor      = readOptionalVector<3>(*v, "color", e.vignetteColor, ctx + ".vignette");
+    }
+    return e;
+}
+
+static json settingsToJson(const SceneSettings& s) {
+    json out = {
         {"gravity", {s.gravity.x, s.gravity.y}},
         {"music", s.music},
         {"musicVolume", s.musicVolume},
     };
+    // Varsayılan ortam yazılmaz: eski sahne dosyaları kaydedilince değişmez.
+    if (s.environment != EnvironmentSettings{})
+        out["environment"] = environmentToJson(s.environment);
+    return out;
 }
 
 static SceneSettings settingsFromJson(const json& in) {
@@ -845,6 +894,8 @@ static SceneSettings settingsFromJson(const json& in) {
     s.music = readString(in, "music", s.music, "scene.settings");
     s.musicVolume = std::clamp(readFloat(in, "musicVolume", s.musicVolume,
                                          "scene.settings"), 0.f, 1.f);
+    if (in.contains("environment"))
+        s.environment = environmentFromJson(in["environment"]);
     return s;
 }
 

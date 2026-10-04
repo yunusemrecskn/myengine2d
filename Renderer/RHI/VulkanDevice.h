@@ -31,13 +31,23 @@ public:
 
     void bindRenderTarget(RenderTargetHandle target) override;
     void clear(float r, float g, float b, float a) override;
+    void cancelPendingClear() override { if (!m_renderingActive) m_pendingClear = false; }
     void setViewport(int x, int y, int width, int height) override;
 
     TextureHandle createTexture(const TextureDesc& desc) override;
     void          destroyTexture(TextureHandle texture) override;
     bool          getTextureSize(TextureHandle texture, int& w, int& h) const override;
 
-    RenderTargetHandle createRenderTarget(int width, int height) override;
+    RenderTargetHandle createRenderTarget(int width, int height,
+                                          RenderTargetFormat format) override;
+    RenderTargetHandle currentRenderTarget() const override { return m_currentTarget; }
+    bool targetSize(RenderTargetHandle target, int& width, int& height) const override {
+        uint32_t w = 0, h = 0;
+        targetExtent(target, w, h);
+        width = static_cast<int>(w);
+        height = static_cast<int>(h);
+        return w > 0 && h > 0;
+    }
     void               destroyRenderTarget(RenderTargetHandle target) override;
     TextureHandle      renderTargetTexture(RenderTargetHandle target) const override;
     bool               readRenderTarget(RenderTargetHandle target,
@@ -54,6 +64,8 @@ public:
                               size_t count) override;
     void destroyInstanceBuffer(InstanceBufferHandle buffer) override;
     void submitRetained(const RetainedDrawDesc& desc) override;
+    void drawFullscreen(const FullscreenDesc& desc) override;
+    double drawableWaitMs() const override { return m_drawableWaitMs; }
 
     bool           imguiInit() override;
     void           imguiShutdown() override;
@@ -150,10 +162,12 @@ private:
                              VkImageLayout from, VkImageLayout to,
                              uint32_t mipLevels = 1) const;
     VkPipeline pipelineFor(VkFormat format, BlendMode blend);
+    VkPipeline postPipelineFor(VkFormat format, bool additive);
     // Örnekleme kodu (≠ 0) için sampler (önbellekli).
     VkSampler  samplerFor(const Texture& tex, SamplerCode code);
     VkDescriptorPool createBatchDescriptorPool() const;
-    VkDescriptorSet  allocateBatchSet(FrameResources& frame);
+    VkDescriptorSet  allocateBatchSet(FrameResources& frame,
+                                      VkDescriptorSetLayout layout = VK_NULL_HANDLE);
     bool             allocateInstances(FrameResources& frame, VkDeviceSize bytes,
                                        VkBuffer& outBuffer, VkDeviceSize& outOffset,
                                        void*& outPtr);
@@ -222,6 +236,18 @@ private:
         VkPipeline pipeline;
     };
     std::vector<PipelineEntry> m_pipelines;
+    // Tam ekran (post-processing) geçişi: 2 dokulu set + push constant.
+    VkDescriptorSetLayout m_postSetLayout      = VK_NULL_HANDLE;
+    VkPipelineLayout      m_postPipelineLayout = VK_NULL_HANDLE;
+    VkShaderModule        m_postVertModule     = VK_NULL_HANDLE;
+    VkShaderModule        m_postFragModule     = VK_NULL_HANDLE;
+    struct PostPipelineEntry {
+        VkFormat   format;
+        bool       additive;
+        VkPipeline pipeline;
+    };
+    std::vector<PostPipelineEntry> m_postPipelines;
+    double m_drawableWaitMs = 0.0;   // vkAcquireNextImageKHR beklemesi (artan sayaç)
     // Sampler'lar: (filtre 3 × kenar 3 × mipmap 2); VK_NULL_HANDLE = henüz yok.
     static constexpr size_t kSamplerSlots = 18;
     VkSampler m_samplers[kSamplerSlots] = {};

@@ -2,7 +2,7 @@
 #include "Renderer/RHI/GraphicsDevice.h"
 #include "Core/Log.h"
 
-bool Framebuffer::create(int width, int height) {
+bool Framebuffer::create(int width, int height, RenderTargetFormat format) {
     destroy();
     if (width <= 0 || height <= 0) return false;
 
@@ -12,8 +12,9 @@ bool Framebuffer::create(int width, int height) {
         return false;
     }
 
-    m_target = dev->createRenderTarget(width, height);
+    m_target = dev->createRenderTarget(width, height, format);
     if (m_target == kDefaultRenderTarget) return false;
+    m_format = format;
 
     m_width  = width;
     m_height = height;
@@ -31,7 +32,7 @@ void Framebuffer::destroy() {
 void Framebuffer::resize(int width, int height) {
     if (width <= 0 || height <= 0) return;
     if (width == m_width && height == m_height) return;
-    create(width, height);
+    create(width, height, m_format);
 }
 
 void Framebuffer::bind() const {

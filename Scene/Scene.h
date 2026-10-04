@@ -19,13 +19,58 @@ struct CollisionInfo;
 //  Sahne dosyasına ("settings") yazılır. Editörün Oynat modu ve dışa aktarılan
 //  oyun sahneyi AYNI değerlerle çalıştırır; ayar editörde değil sahnededir.
 // ══════════════════════════════════════════════════════════════════════════════
+// ── Görüntü ortamı (Godot'taki WorldEnvironment'ın 2D karşılığı) ──────────
+// Arka plan rengi ve sahnenin üstüne uygulanan ekran efektleri. Efektlerden
+// biri açıksa sahne HDR bir ara hedefe çizilir ve tam ekran geçişlerle
+// (Renderer/PostProcess) pencereye birleştirilir; ekrana sabit metinler (HUD)
+// efektlerden SONRA çizilir, etkilenmez.
+struct EnvironmentSettings {
+    glm::vec4 background = { 0.10f, 0.10f, 0.15f, 1.f };   // ekranın temizlendiği renk
+
+    // Parlama (glow / bloom): eşiği aşan parlak yerler çevresine taşar.
+    // HDR ara hedef sayesinde üst üste binen toplamalı (Add) çizimler 1'i
+    // aşar — ateş, ışık, büyü efektleri en çok onlar parlar.
+    bool  glow = false;
+    float glowIntensity = 0.8f;
+    float glowThreshold = 0.8f;
+    float glowSpread    = 1.f;      // 0.5 dar .. 2 geniş
+
+    // Renk ayarı
+    bool      adjust = false;
+    float     brightness = 1.f;
+    float     contrast   = 1.f;
+    float     saturation = 1.f;
+    glm::vec3 tint = { 1.f, 1.f, 1.f };
+
+    // Vinyet: kenarlar karartılır (ya da renklendirilir).
+    bool      vignette = false;
+    float     vignetteIntensity  = 0.45f;
+    float     vignetteSmoothness = 0.6f;
+    glm::vec3 vignetteColor = { 0.f, 0.f, 0.f };
+
+    bool postEnabled() const { return glow || adjust || vignette; }
+
+    bool operator==(const EnvironmentSettings& o) const {
+        return background == o.background && glow == o.glow &&
+               glowIntensity == o.glowIntensity && glowThreshold == o.glowThreshold &&
+               glowSpread == o.glowSpread && adjust == o.adjust &&
+               brightness == o.brightness && contrast == o.contrast &&
+               saturation == o.saturation && tint == o.tint && vignette == o.vignette &&
+               vignetteIntensity == o.vignetteIntensity &&
+               vignetteSmoothness == o.vignetteSmoothness && vignetteColor == o.vignetteColor;
+    }
+    bool operator!=(const EnvironmentSettings& o) const { return !(*this == o); }
+};
+
 struct SceneSettings {
     glm::vec2   gravity = { 0.f, -800.f };  // px/s² (25 m/s² × 32 px/m)
     std::string music;                     // boş → sahne açılınca müzik susar
     float       musicVolume = 0.5f;        // 0..1
+    EnvironmentSettings environment;
 
     bool operator==(const SceneSettings& o) const {
-        return gravity == o.gravity && music == o.music && musicVolume == o.musicVolume;
+        return gravity == o.gravity && music == o.music && musicVolume == o.musicVolume &&
+               environment == o.environment;
     }
 };
 

@@ -119,7 +119,13 @@ void Application::run() {
             continue;
         }
 
-        Renderer2D::clear();
+        // Ekran sahnenin arka plan rengiyle temizlenir (Sahne ayarları → Görüntü).
+        {
+            const Scene* current = SceneManager::getCurrent();
+            const glm::vec4 bg = current ? current->settings().environment.background
+                                         : EnvironmentSettings{}.background;
+            Renderer2D::clear(bg.r, bg.g, bg.b, bg.a);
+        }
         if (m_useDefaultSceneRender)
             renderScene();
         onRender();

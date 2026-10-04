@@ -26,7 +26,8 @@ public:
     Framebuffer(const Framebuffer&) = delete;
     Framebuffer& operator=(const Framebuffer&) = delete;
 
-    bool create(int width, int height);
+    // RGBA16F (HDR) post-processing ara hedefleri içindir; geri okunamaz.
+    bool create(int width, int height, RenderTargetFormat format = RenderTargetFormat::RGBA8);
     void destroy();
 
     // Boyut değiştiyse hedefi yeniden oluşturur (viewport paneli yeniden boyutlanınca)
@@ -47,5 +48,6 @@ public:
 
 private:
     RenderTargetHandle m_target = kDefaultRenderTarget;
+    RenderTargetFormat m_format = RenderTargetFormat::RGBA8;
     int m_width = 0, m_height = 0;
 };

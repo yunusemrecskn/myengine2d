@@ -2,6 +2,8 @@
 #include "Core/Log.h"
 #include "Renderer/RHI/shaders/batch_vert.spv.h"
 #include "Renderer/RHI/shaders/batch_frag.spv.h"
+#include "Renderer/RHI/shaders/post_vert.spv.h"
+#include "Renderer/RHI/shaders/post_frag.spv.h"
 
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_vulkan.h>
@@ -10,6 +12,7 @@
 #include <imgui.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cstdlib>
 #include <cstring>
 
@@ -580,6 +583,36 @@ bool VulkanDevice::createPipelineResources() {
                       m_indexBuffer))
         return false;
     std::memcpy(m_indexBuffer.mapped, RHI::kQuadIndices, indexBytes);
+
+    // ── Tam ekran geçişi: binding 0 ve 1 = iki doku ──────────────────────
+    VkDescriptorSetLayoutBinding postBindings[2]{};
+    for (uint32_t i = 0; i < 2; ++i) {
+        postBindings[i].binding = i;
+        postBindings[i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        postBindings[i].descriptorCount = 1;
+        postBindings[i].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    }
+    VkDescriptorSetLayoutCreateInfo pdli{};
+    pdli.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+    pdli.bindingCount = 2;
+    pdli.pBindings = postBindings;
+    if (!vkOk(vkCreateDescriptorSetLayout(m_device, &pdli, nullptr, &m_postSetLayout),
+              "vkCreateDescriptorSetLayout(post)"))
+        return false;
+    VkPushConstantRange ppcr{};
+    ppcr.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+    ppcr.size = sizeof(PostUniforms);
+    VkPipelineLayoutCreateInfo ppli{};
+    ppli.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+    ppli.setLayoutCount = 1;
+    ppli.pSetLayouts = &m_postSetLayout;
+    ppli.pushConstantRangeCount = 1;
+    ppli.pPushConstantRanges = &ppcr;
+    if (!vkOk(vkCreatePipelineLayout(m_device, &ppli, nullptr, &m_postPipelineLayout),
+              "vkCreatePipelineLayout(post)"))
+        return false;
+    if (!makeModule(kPostVertSPIRV, sizeof(kPostVertSPIRV), m_postVertModule)) return false;
+    if (!makeModule(kPostFragSPIRV, sizeof(kPostFragSPIRV), m_postFragModule)) return false;
     return true;
 }
 
@@ -689,6 +722,86 @@ VkPipeline VulkanDevice::pipelineFor(VkFormat format, BlendMode blendMode) {
         return VK_NULL_HANDLE;
 
     m_pipelines.push_back({ format, blendMode, pipeline });
+    return pipeline;
+}
+
+VkPipeline VulkanDevice::postPipelineFor(VkFormat format, bool additive) {
+    for (const PostPipelineEntry& entry : m_postPipelines)
+        if (entry.format == format && entry.additive == additive) return entry.pipeline;
+
+    VkPipelineShaderStageCreateInfo stages[2]{};
+    stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
+    stages[0].module = m_postVertModule;
+    stages[0].pName = "main";
+    stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
+    stages[1].module = m_postFragModule;
+    stages[1].pName = "main";
+
+    VkPipelineVertexInputStateCreateInfo vertexInput{};   // köşe tamponu yok
+    vertexInput.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
+    VkPipelineInputAssemblyStateCreateInfo inputAssembly{};
+    inputAssembly.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
+    inputAssembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+    VkPipelineViewportStateCreateInfo viewportState{};
+    viewportState.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
+    viewportState.viewportCount = 1;
+    viewportState.scissorCount = 1;
+    VkPipelineRasterizationStateCreateInfo raster{};
+    raster.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
+    raster.polygonMode = VK_POLYGON_MODE_FILL;
+    raster.cullMode = VK_CULL_MODE_NONE;
+    raster.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
+    raster.lineWidth = 1.f;
+    VkPipelineMultisampleStateCreateInfo multisample{};
+    multisample.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
+    multisample.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+    VkPipelineColorBlendAttachmentState blend{};
+    blend.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
+                           VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+    if (additive) {
+        blend.blendEnable = VK_TRUE;
+        blend.srcColorBlendFactor = VK_BLEND_FACTOR_ONE;
+        blend.dstColorBlendFactor = VK_BLEND_FACTOR_ONE;
+        blend.colorBlendOp = VK_BLEND_OP_ADD;
+        blend.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+        blend.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+        blend.alphaBlendOp = VK_BLEND_OP_ADD;
+    }
+    VkPipelineColorBlendStateCreateInfo blendState{};
+    blendState.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
+    blendState.attachmentCount = 1;
+    blendState.pAttachments = &blend;
+    const VkDynamicState dynamicStates[] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
+    VkPipelineDynamicStateCreateInfo dynamic{};
+    dynamic.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
+    dynamic.dynamicStateCount = 2;
+    dynamic.pDynamicStates = dynamicStates;
+    VkPipelineRenderingCreateInfo renderingInfo{};
+    renderingInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO;
+    renderingInfo.colorAttachmentCount = 1;
+    renderingInfo.pColorAttachmentFormats = &format;
+
+    VkGraphicsPipelineCreateInfo ci{};
+    ci.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
+    ci.pNext = &renderingInfo;
+    ci.stageCount = 2;
+    ci.pStages = stages;
+    ci.pVertexInputState = &vertexInput;
+    ci.pInputAssemblyState = &inputAssembly;
+    ci.pViewportState = &viewportState;
+    ci.pRasterizationState = &raster;
+    ci.pMultisampleState = &multisample;
+    ci.pColorBlendState = &blendState;
+    ci.pDynamicState = &dynamic;
+    ci.layout = m_postPipelineLayout;
+
+    VkPipeline pipeline = VK_NULL_HANDLE;
+    if (!vkOk(vkCreateGraphicsPipelines(m_device, VK_NULL_HANDLE, 1, &ci, nullptr, &pipeline),
+              "vkCreateGraphicsPipelines(post)"))
+        return VK_NULL_HANDLE;
+    m_postPipelines.push_back({ format, additive, pipeline });
     return pipeline;
 }
 
@@ -951,6 +1064,16 @@ void VulkanDevice::shutdown() {
     for (const PipelineEntry& entry : m_pipelines)
         vkDestroyPipeline(m_device, entry.pipeline, nullptr);
     m_pipelines.clear();
+    for (const PostPipelineEntry& entry : m_postPipelines)
+        vkDestroyPipeline(m_device, entry.pipeline, nullptr);
+    m_postPipelines.clear();
+    if (m_postVertModule)     vkDestroyShaderModule(m_device, m_postVertModule, nullptr);
+    if (m_postFragModule)     vkDestroyShaderModule(m_device, m_postFragModule, nullptr);
+    if (m_postPipelineLayout) vkDestroyPipelineLayout(m_device, m_postPipelineLayout, nullptr);
+    if (m_postSetLayout)      vkDestroyDescriptorSetLayout(m_device, m_postSetLayout, nullptr);
+    m_postVertModule = m_postFragModule = VK_NULL_HANDLE;
+    m_postPipelineLayout = VK_NULL_HANDLE;
+    m_postSetLayout = VK_NULL_HANDLE;
     for (VkSampler& smp : m_samplers)
         if (smp) { vkDestroySampler(m_device, smp, nullptr); smp = VK_NULL_HANDLE; }
 
@@ -1166,9 +1289,12 @@ void VulkanDevice::targetExtent(RenderTargetHandle target,
 bool VulkanDevice::acquireImage() {
     if (m_imageAcquired) return true;
     if (!m_frameActive || m_acquireFailed) return false;
+    const auto waitStart = std::chrono::steady_clock::now();
     const VkResult acquired = vkAcquireNextImageKHR(m_device, m_swapchain, UINT64_MAX,
                                                     m_imageAvailable[m_frame],
                                                     VK_NULL_HANDLE, &m_imageIndex);
+    m_drawableWaitMs += std::chrono::duration<double, std::milli>(
+        std::chrono::steady_clock::now() - waitStart).count();
     if (acquired == VK_SUCCESS || acquired == VK_SUBOPTIMAL_KHR) {
         if (acquired == VK_SUBOPTIMAL_KHR) m_swapchainDirty = true;   // sonraki karede kur
         m_imageAcquired = true;
@@ -1564,13 +1690,15 @@ bool VulkanDevice::getTextureSize(TextureHandle texture, int& w, int& h) const {
 // ═══════════════════════════════════════════════════════════════════════════
 //  Offscreen render hedefi
 // ═══════════════════════════════════════════════════════════════════════════
-RenderTargetHandle VulkanDevice::createRenderTarget(int width, int height) {
+RenderTargetHandle VulkanDevice::createRenderTarget(int width, int height,
+                                                    RenderTargetFormat format) {
     if (width <= 0 || height <= 0 || !m_device) return kDefaultRenderTarget;
 
     Texture tex;
     tex.width = width;
     tex.height = height;
-    tex.format = VK_FORMAT_R8G8B8A8_UNORM;
+    tex.format = format == RenderTargetFormat::RGBA16F ? VK_FORMAT_R16G16B16A16_SFLOAT
+                                                      : VK_FORMAT_R8G8B8A8_UNORM;
     tex.filter = TextureFilter::Linear;
     tex.isRenderTarget = true;
 
@@ -1678,7 +1806,9 @@ void VulkanDevice::resetBindingState() {
 // Karenin havuzlarından bir set ayırır. Etkin havuz dolunca (sayaçla ya da
 // sürücü OUT_OF_POOL_MEMORY / FRAGMENTED_POOL döndürünce) sıradaki havuza
 // geçer, yoksa yenisini oluşturur — hiçbir çizim atılmaz.
-VkDescriptorSet VulkanDevice::allocateBatchSet(FrameResources& frame) {
+VkDescriptorSet VulkanDevice::allocateBatchSet(FrameResources& frame,
+                                               VkDescriptorSetLayout layout) {
+    if (!layout) layout = m_setLayout;
     for (;;) {
         if (frame.setsInActivePool >= kDescriptorSetsPerPool) {
             ++frame.activePool;
@@ -1695,7 +1825,7 @@ VkDescriptorSet VulkanDevice::allocateBatchSet(FrameResources& frame) {
         dai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
         dai.descriptorPool = frame.descriptorPools[frame.activePool];
         dai.descriptorSetCount = 1;
-        dai.pSetLayouts = &m_setLayout;
+        dai.pSetLayouts = &layout;
         VkDescriptorSet set = VK_NULL_HANDLE;
         const VkResult r = vkAllocateDescriptorSets(m_device, &dai, &set);
         if (r == VK_SUCCESS) {
@@ -1856,6 +1986,56 @@ void VulkanDevice::drawInstances(VkBuffer instanceBuffer, VkDeviceSize instanceO
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
+//  Tam ekran geçiş (post-processing)
+// ═══════════════════════════════════════════════════════════════════════════
+void VulkanDevice::drawFullscreen(const FullscreenDesc& desc) {
+    if (!m_frameActive) return;
+    ensureRendering();
+    if (!m_renderingActive) return;
+    VkPipeline pipeline = postPipelineFor(targetFormat(m_currentTarget), desc.additive);
+    if (!pipeline) return;
+
+    FrameResources& frame = m_frames[m_frame];
+    VkDescriptorSet set = allocateBatchSet(frame, m_postSetLayout);
+    if (!set) return;
+    VkDescriptorImageInfo images[2]{};
+    for (int i = 0; i < 2; ++i) {
+        const TextureHandle handle = desc.textures[i] ? desc.textures[i] : desc.textures[0];
+        const Texture* tex = lookupTexture(handle);
+        if (!tex) return;
+        images[i].sampler = tex->sampler;
+        images[i].imageView = tex->view;
+        images[i].imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    }
+    VkWriteDescriptorSet writes[2]{};
+    for (uint32_t i = 0; i < 2; ++i) {
+        writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        writes[i].dstSet = set;
+        writes[i].dstBinding = i;
+        writes[i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        writes[i].descriptorCount = 1;
+        writes[i].pImageInfo = &images[i];
+    }
+    vkUpdateDescriptorSets(m_device, 2, writes, 0, nullptr);
+
+    PostUniforms pc{};
+    for (int i = 0; i < 4; ++i) pc.params[i] = desc.params[i];
+    pc.pass  = static_cast<float>(desc.pass);
+    // Batch ile aynı: swapchain'de çevir, offscreen hedefte GL satır düzeni.
+    pc.flipY = (m_currentTarget == kDefaultRenderTarget) ? -1.f : 1.f;
+
+    vkCmdBindPipeline(m_cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+    vkCmdBindDescriptorSets(m_cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_postPipelineLayout, 0, 1,
+                            &set, 0, nullptr);
+    vkCmdPushConstants(m_cmd, m_postPipelineLayout,
+                       VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
+                       sizeof(pc), &pc);
+    vkCmdDraw(m_cmd, 3, 1, 0, 0);
+    // Batch yolu pipeline, set ve push constant'ı yeniden bağlasın.
+    resetBindingState();
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
 //  Kalıcı instance tamponları
 // ═══════════════════════════════════════════════════════════════════════════
 // Silme ve güncelleme ertelenir: tamponu okuyan kareler henüz bitmemiş
@@ -1963,6 +2143,8 @@ bool VulkanDevice::readRenderTarget(RenderTargetHandle target,
         h = tex->height;
     }
     if (w <= 0 || h <= 0) return false;
+    // Geri okuma 8 bitlik hedefler içindir (HDR ara hedefler okunmaz).
+    if (format == VK_FORMAT_R16G16B16A16_SFLOAT) return false;
 
     // Önceki kareye ait GPU işi bitmiş olmalı.
     vkDeviceWaitIdle(m_device);

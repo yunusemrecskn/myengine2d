@@ -84,6 +84,96 @@ static const char* kFragmentSrc = R"(
     }
 )";
 
+// ═══════════════════════════════════════════════════════════════════════════
+//  Tam ekran (post-processing) shader'ı — Renderer/RHI/shaders/post.* ile aynı
+// ═══════════════════════════════════════════════════════════════════════════
+static const char* kPostVertexSrc = R"(
+    #version 330 core
+    uniform float u_FlipY;
+    out vec2 vUV;
+    void main() {
+        vec2 pos = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2)) * 2.0 - 1.0;
+        vUV = pos * 0.5 + 0.5;
+        gl_Position = vec4(pos.x, pos.y * u_FlipY, 0.0, 1.0);
+    }
+)";
+
+static const char* kPostFragmentSrc = R"(
+    #version 330 core
+    uniform vec4  u_Params[4];
+    uniform float u_Pass;
+    uniform sampler2D uTex0;
+    uniform sampler2D uTex1;
+    in vec2 vUV;
+    out vec4 FragColor;
+
+    void main() {
+        int pass = int(u_Pass + 0.5);
+        vec2 uv = vUV;
+        vec4 p0 = u_Params[0];
+
+        if (pass == 1) {
+            vec2 t = p0.xy * 0.5;
+            vec3 c = texture(uTex0, uv + vec2(-t.x, -t.y)).rgb + texture(uTex0, uv + vec2(t.x, -t.y)).rgb +
+                     texture(uTex0, uv + vec2(-t.x,  t.y)).rgb + texture(uTex0, uv + vec2(t.x,  t.y)).rgb;
+            c *= 0.25;
+            float br = max(c.r, max(c.g, c.b));
+            float knee = max(p0.w, 1e-4);
+            float soft = clamp(br - p0.z + knee, 0.0, 2.0 * knee);
+            soft = soft * soft / (4.0 * knee + 1e-5);
+            float contrib = max(soft, br - p0.z) / max(br, 1e-5);
+            FragColor = vec4(c * contrib, 1.0);
+            return;
+        }
+        if (pass == 2) {
+            vec2 h = p0.xy * 0.5;
+            vec3 s = texture(uTex0, uv).rgb * 4.0;
+            s += texture(uTex0, uv - h).rgb;
+            s += texture(uTex0, uv + h).rgb;
+            s += texture(uTex0, uv + vec2(h.x, -h.y)).rgb;
+            s += texture(uTex0, uv - vec2(h.x, -h.y)).rgb;
+            FragColor = vec4(s * 0.125, 1.0);
+            return;
+        }
+        if (pass == 3) {
+            vec2 h = p0.xy * 0.5 * p0.z;
+            vec3 s = texture(uTex0, uv + vec2(-2.0 * h.x, 0.0)).rgb;
+            s += texture(uTex0, uv + vec2(-h.x,  h.y)).rgb * 2.0;
+            s += texture(uTex0, uv + vec2(0.0,  2.0 * h.y)).rgb;
+            s += texture(uTex0, uv + vec2( h.x,  h.y)).rgb * 2.0;
+            s += texture(uTex0, uv + vec2( 2.0 * h.x, 0.0)).rgb;
+            s += texture(uTex0, uv + vec2( h.x, -h.y)).rgb * 2.0;
+            s += texture(uTex0, uv + vec2(0.0, -2.0 * h.y)).rgb;
+            s += texture(uTex0, uv + vec2(-h.x, -h.y)).rgb * 2.0;
+            FragColor = vec4(s / 12.0, 1.0);
+            return;
+        }
+        if (pass == 4) {
+            vec3 c = texture(uTex0, uv).rgb;
+            if (p0.y > 0.5) c += texture(uTex1, uv).rgb * p0.x;
+            vec4 p1 = u_Params[1];
+            vec4 p2 = u_Params[2];
+            vec4 p3 = u_Params[3];
+            if (p1.w > 0.5) {
+                c *= p1.x;
+                c = (c - 0.5) * p1.y + 0.5;
+                float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+                c = mix(vec3(l), c, p1.z);
+                c *= p2.rgb;
+            }
+            if (p3.w > 0.5) {
+                vec2 aspect = vec2(p2.w, 1.0);
+                float d = length((uv - 0.5) * 2.0 * aspect) / length(aspect);
+                float v = smoothstep(clamp(1.0 - p0.w, 0.0, 0.99), 1.0, d);
+                c = mix(c, p3.rgb, v * p0.z);
+            }
+            FragColor = vec4(max(c, vec3(0.0)), 1.0);
+            return;
+        }
+        FragColor = texture(uTex0, uv);
+    }
+)";
+
 namespace {
 
 // BlendMode → GL karışım durumu (kaynak ön-çarpılmış). Metal ve Vulkan
@@ -259,6 +349,15 @@ void GLDevice::createBatchResources() {
     }
     glActiveTexture(GL_TEXTURE0);
     glBindVertexArray(0);
+
+    m_postProgram = compileProgram(kPostVertexSrc, kPostFragmentSrc);
+    m_postParamsLoc = glGetUniformLocation(m_postProgram, "u_Params");
+    m_postPassLoc   = glGetUniformLocation(m_postProgram, "u_Pass");
+    m_postFlipLoc   = glGetUniformLocation(m_postProgram, "u_FlipY");
+    glUseProgram(m_postProgram);
+    glUniform1i(glGetUniformLocation(m_postProgram, "uTex0"), 0);
+    glUniform1i(glGetUniformLocation(m_postProgram, "uTex1"), 1);
+    glGenVertexArrays(1, &m_postVao);
     invalidateStateCache();
 }
 
@@ -291,6 +390,8 @@ void GLDevice::destroyBatchResources() {
     if (m_ibo) { glDeleteBuffers(1, &m_ibo); m_ibo = 0; }
     if (m_fallbackTexture) { glDeleteTextures(1, &m_fallbackTexture); m_fallbackTexture = 0; }
     if (m_shader) { glDeleteProgram(m_shader); m_shader = 0; }
+    if (m_postProgram) { glDeleteProgram(m_postProgram); m_postProgram = 0; }
+    if (m_postVao) { glDeleteVertexArrays(1, &m_postVao); m_postVao = 0; }
     for (unsigned int& smp : m_samplers)
         if (smp) { glDeleteSamplers(1, &smp); smp = 0; }
     m_vpLocation = -1;
@@ -485,8 +586,10 @@ bool GLDevice::getTextureSize(TextureHandle texture, int& w, int& h) const {
 // ═══════════════════════════════════════════════════════════════════════════
 //  Offscreen render hedefi
 // ═══════════════════════════════════════════════════════════════════════════
-RenderTargetHandle GLDevice::createRenderTarget(int width, int height) {
+RenderTargetHandle GLDevice::createRenderTarget(int width, int height,
+                                                RenderTargetFormat format) {
     if (width <= 0 || height <= 0) return kDefaultRenderTarget;
+    const bool hdr = format == RenderTargetFormat::RGBA16F;
 
     RenderTarget t;
     t.width = width;
@@ -500,8 +603,8 @@ RenderTargetHandle GLDevice::createRenderTarget(int width, int height) {
 
     glGenTextures(1, &t.colorTex);
     glBindTexture(GL_TEXTURE_2D, t.colorTex);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0,
-                 GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    glTexImage2D(GL_TEXTURE_2D, 0, hdr ? GL_RGBA16F : GL_RGBA8, width, height, 0,
+                 GL_RGBA, hdr ? GL_HALF_FLOAT : GL_UNSIGNED_BYTE, nullptr);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
@@ -553,6 +656,19 @@ void GLDevice::destroyRenderTarget(RenderTargetHandle target) {
     if (t.fbo)      glDeleteFramebuffers(1, &t.fbo);
     t = RenderTarget{};
     if (m_currentTarget == target) bindRenderTarget(kDefaultRenderTarget);
+}
+
+bool GLDevice::targetSize(RenderTargetHandle target, int& width, int& height) const {
+    if (target == kDefaultRenderTarget) {
+        width = m_drawableWidth;
+        height = m_drawableHeight;
+        return width > 0 && height > 0;
+    }
+    const size_t index = target - 1;
+    if (index >= m_targets.size() || m_targets[index].fbo == 0) return false;
+    width = m_targets[index].width;
+    height = m_targets[index].height;
+    return true;
 }
 
 TextureHandle GLDevice::renderTargetTexture(RenderTargetHandle target) const {
@@ -750,6 +866,45 @@ void GLDevice::submitRetained(const RetainedDrawDesc& desc) {
                   desc.viewProjection);
     glDrawElementsInstanced(GL_TRIANGLES, 6, GL_UNSIGNED_INT, nullptr,
                             static_cast<GLsizei>(count));
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  Tam ekran geçiş (post-processing)
+// ═══════════════════════════════════════════════════════════════════════════
+void GLDevice::drawFullscreen(const FullscreenDesc& desc) {
+    if (!m_postProgram) return;
+    glBindVertexArray(m_postVao);
+    m_vaoBound = false;
+    glUseProgram(m_postProgram);
+    m_programBound = false;
+
+    for (int i = 0; i < 2; ++i) {
+        const TextureHandle tex = desc.textures[i] ? desc.textures[i] : m_fallbackTexture;
+        if (m_boundSampler[i] != 0) {
+            glBindSampler(static_cast<GLuint>(i), 0);   // dokunun kendi (doğrusal) ayarı
+            m_boundSampler[i] = 0;
+        }
+        if (m_boundTex[i] == tex) continue;
+        glActiveTexture(GL_TEXTURE0 + static_cast<GLenum>(i));
+        glBindTexture(GL_TEXTURE_2D, tex);
+        m_boundTex[i] = tex;
+    }
+    glActiveTexture(GL_TEXTURE0);
+
+    if (desc.additive) {
+        glEnable(GL_BLEND);
+        glBlendEquation(GL_FUNC_ADD);
+        glBlendFunc(GL_ONE, GL_ONE);
+    } else {
+        glDisable(GL_BLEND);
+    }
+    glUniform4fv(m_postParamsLoc, 4, &desc.params[0].x);
+    glUniform1f(m_postPassLoc, static_cast<float>(desc.pass));
+    glUniform1f(m_postFlipLoc, 1.f);   // GL'de satır düzeni zaten doğal
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+
+    glEnable(GL_BLEND);
+    m_blendValid = false;   // batch yolu kendi karışımını yeniden kurar
 }
 
 // Örnekleme kodu için GL sampler nesnesi (tembel oluşturulur, önbellekli).

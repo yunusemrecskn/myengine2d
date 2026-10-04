@@ -2,6 +2,7 @@
 #include "Core/Utf8.h"
 #include "Renderer/Font.h"
 #include "Renderer/QuadMath.h"
+#include "Renderer/PostProcess.h"
 #include "Renderer/RHI/GraphicsDevice.h"
 #include "Core/Types.h"
 #include <glm/gtc/matrix_transform.hpp>
@@ -71,6 +72,7 @@ void Renderer2D::init() {
 }
 
 void Renderer2D::shutdown() {
+    PostProcess::shutdown();   // ara hedefler cihaz kapanmadan bırakılır
     if (s_whiteTexture != kInvalidTexture) {
         if (GraphicsDevice* dev = RHI::device()) dev->destroyTexture(s_whiteTexture);
         s_whiteTexture = kInvalidTexture;

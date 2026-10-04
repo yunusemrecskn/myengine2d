@@ -167,6 +167,22 @@ std::vector<Scenario> makeScenarios() {
             return gridBounds(kSpriteCount);
         } });
 
+    list.push_back({ "glow", "static + ekran efektleri (HDR, parlama, renk ayarı)",
+        [](Scene& scene, const Textures&) {
+            const int side = gridSide(kSpriteCount);
+            for (int i = 0; i < kSpriteCount; ++i)
+                addSprite(scene, i, side).textureID = Renderer2D::getWhiteTextureID();
+            EnvironmentSettings& env = scene.settings().environment;
+            env.background = { 0.10f, 0.11f, 0.14f, 1.f };
+            env.glow = true;
+            env.glowIntensity = 1.f;
+            env.glowThreshold = 0.8f;
+            env.adjust = true;
+            env.contrast = 1.1f;
+            env.saturation = 1.2f;
+            return gridBounds(kSpriteCount);
+        } });
+
     list.push_back({ "scaled", "10k dönüşsüz, ölçekli, dokulu sprite",
         [](Scene& scene, const Textures& tex) {
             const int side = gridSide(kSpriteCount);

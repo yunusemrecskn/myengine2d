@@ -938,7 +938,13 @@ void EditorApp::onRender() {
     m_fbo.resize(vw, vh);
 
     m_fbo.bind();
-    Renderer2D::clear(0.10f, 0.11f, 0.14f, 1.f);
+    // Oynarken oyunun gerçek arka planı; düzenlerken editörün zemini.
+    if (m_playing && active) {
+        const glm::vec4 bg = active->settings().environment.background;
+        Renderer2D::clear(bg.r, bg.g, bg.b, bg.a);
+    } else {
+        Renderer2D::clear(0.10f, 0.11f, 0.14f, 1.f);
+    }
 
     if (m_playing) {
         renderSceneTo(active, vw, vh, nullptr);
@@ -1037,7 +1043,8 @@ void EditorApp::onRender() {
         int gh = std::max(8, (int)m_gameViewSize.y);
         m_gameFbo.resize(gw, gh);
         m_gameFbo.bind();
-        Renderer2D::clear(0.10f, 0.11f, 0.14f, 1.f);
+        const glm::vec4 bg = m_editScene->settings().environment.background;
+        Renderer2D::clear(bg.r, bg.g, bg.b, bg.a);
         renderSceneTo(m_editScene.get(), gw, gh, nullptr);  // nullptr = primary kamera
         m_gameFbo.unbind();
     }

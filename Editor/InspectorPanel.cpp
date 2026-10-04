@@ -159,6 +159,12 @@ void FilterField(const char* id, SamplerFilter& filter) {
     if (picked >= 0) filter = static_cast<SamplerFilter>(picked);
 }
 
+// RGB renk (saydamlıksız) — ColorField RGBA çalışır; alfa 1'de tutulur.
+void ColorField3(const char* id, glm::vec3& rgb) {
+    float c[4] = { rgb.r, rgb.g, rgb.b, 1.f };
+    if (EditorUI::ColorField(id, c)) rgb = { c[0], c[1], c[2] };
+}
+
 void WrapField(const char* id, TextureWrap& wrap) {
     static const char* const kNames[] = { "Kapalı", "Tekrarla", "Aynala" };
     const int picked = EditorUI::Segmented(id, kNames, 3, static_cast<int>(wrap));
@@ -750,6 +756,48 @@ void InspectorPanel::drawScene(Scene& scene, const SceneInspectorInfo* info) {
         EditorUI::AssetField("##music", st.music, EditorUI::AssetKind::Audio, "Müzik yok");
         Property("Ses düzeyi");
         EditorUI::SliderFloat("##mvol", &st.musicVolume, 0.f, 1.f, "%.2f");
+        EditorUI::EndProperties();
+    }
+    ImGui::Spacing();
+    // Görüntü ortamı (Godot'taki WorldEnvironment): arka plan ve ekran efektleri.
+    if (EditorUI::ComponentHeader("scene_env", Icon::Monitor, "Görüntü") &&
+        EditorUI::BeginProperties("##senv")) {
+        EnvironmentSettings& env = st.environment;
+        Property("Arka plan", "Ekranın temizlendiği renk (oyunda ve Oyun panelinde).");
+        if (EditorUI::ColorField("##bg", &env.background.x)) env.background.a = 1.f;
+        Property("Parlama", "Parlak yerler çevresine taşar (bloom).\n"
+                            "Toplamalı (Add) çizilen ateş, ışık ve büyüler en çok parlar.");
+        ImGui::Checkbox("##glow", &env.glow);
+        if (env.glow) {
+            Property("Şiddet");
+            EditorUI::SliderFloat("##gint", &env.glowIntensity, 0.f, 4.f, "%.2f");
+            Property("Eşik", "Bu parlaklığın üstü parlar (0 = her şey).");
+            EditorUI::SliderFloat("##gth", &env.glowThreshold, 0.f, 2.f, "%.2f");
+            Property("Yayılma");
+            EditorUI::SliderFloat("##gsp", &env.glowSpread, 0.5f, 2.f, "%.2f");
+        }
+        Property("Renk ayarı", "Parlaklık, kontrast, doygunluk ve renk tonu.");
+        ImGui::Checkbox("##adj", &env.adjust);
+        if (env.adjust) {
+            Property("Parlaklık");
+            EditorUI::SliderFloat("##bri", &env.brightness, 0.f, 2.f, "%.2f");
+            Property("Kontrast");
+            EditorUI::SliderFloat("##con", &env.contrast, 0.f, 2.f, "%.2f");
+            Property("Doygunluk", "0 = siyah beyaz.");
+            EditorUI::SliderFloat("##sat", &env.saturation, 0.f, 2.f, "%.2f");
+            Property("Renk tonu");
+            ColorField3("##tint", env.tint);
+        }
+        Property("Vinyet", "Ekranın kenarlarını karartır (ya da renklendirir).");
+        ImGui::Checkbox("##vig", &env.vignette);
+        if (env.vignette) {
+            Property("Şiddet");
+            EditorUI::SliderFloat("##vint", &env.vignetteIntensity, 0.f, 1.f, "%.2f");
+            Property("Yumuşaklık");
+            EditorUI::SliderFloat("##vsm", &env.vignetteSmoothness, 0.f, 1.f, "%.2f");
+            Property("Renk");
+            ColorField3("##vcol", env.vignetteColor);
+        }
         EditorUI::EndProperties();
     }
     if (!editable) ImGui::EndDisabled();

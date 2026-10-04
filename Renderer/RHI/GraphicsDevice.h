@@ -51,6 +51,11 @@ public:
     // ── Hedef / durum ────────────────────────────────────────────────────
     virtual void bindRenderTarget(RenderTargetHandle target) = 0;
     virtual void clear(float r, float g, float b, float a) = 0;
+    // Bağlı hedefin henüz uygulanmamış temizliğini iptal eder (hedef birazdan
+    // tamamen üzerine yazılacaksa). Metal/Vulkan'da temizlik bir pass açar;
+    // pencere hedefinde bu, yüzeyi erkenden almak (beklemek) demektir.
+    // Temizlik zaten uygulandıysa ya da backend anında temizliyorsa etkisizdir.
+    virtual void cancelPendingClear() {}
     virtual void setViewport(int x, int y, int width, int height) = 0;
 
     // ── Doku ─────────────────────────────────────────────────────────────
@@ -59,8 +64,17 @@ public:
     virtual bool          getTextureSize(TextureHandle texture,
                                          int& width, int& height) const = 0;
 
-    // ── Offscreen render hedefi (editör viewport'u) ──────────────────────
-    virtual RenderTargetHandle createRenderTarget(int width, int height) = 0;
+    // ── Offscreen render hedefi (editör viewport'u, post-processing) ─────
+    virtual RenderTargetHandle createRenderTarget(int width, int height,
+                                                  RenderTargetFormat format) = 0;
+    RenderTargetHandle createRenderTarget(int width, int height) {
+        return createRenderTarget(width, height, RenderTargetFormat::RGBA8);
+    }
+    // Şu an bağlı hedef (bindRenderTarget ile en son seçilen).
+    virtual RenderTargetHandle currentRenderTarget() const = 0;
+    // Hedefin PİKSEL boyutu (0 = pencerenin çizim yüzeyi; Retina'da nokta
+    // boyutunun katı). Hedef yoksa false.
+    virtual bool targetSize(RenderTargetHandle target, int& width, int& height) const = 0;
     virtual void               destroyRenderTarget(RenderTargetHandle target) = 0;
     virtual TextureHandle      renderTargetTexture(RenderTargetHandle target) const = 0;
 
@@ -91,6 +105,15 @@ public:
                                       size_t count) = 0;
     virtual void destroyInstanceBuffer(InstanceBufferHandle buffer) = 0;
     virtual void submitRetained(const RetainedDrawDesc& desc) = 0;
+
+    // Bağlı hedefin tamamına tam ekran geçiş çizer (post-processing). Girdi
+    // dokuları offscreen hedeflerin renk ekleridir (doğrusal örneklenir).
+    virtual void drawFullscreen(const FullscreenDesc& desc) = 0;
+
+    // Pencere yüzeyini (drawable / swapchain görüntüsü) beklemekle geçen
+    // TOPLAM süre (ms, artan sayaç). Ölçüm araçları CPU işinden ayırmak için
+    // fark alır. Bekleme yapmayan backend'lerde 0.
+    virtual double drawableWaitMs() const { return 0.0; }
 
     // Son tamamlanan karenin GPU süresi (ms). Backend ölçemiyorsa -1.
     // Değer birkaç kare geriden gelir (GPU işi CPU'dan sonra biter).

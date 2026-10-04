@@ -98,6 +98,94 @@ fragment half4 fs_batch(VSOut in [[stage_in]],
     const half4 c = texColor * in.color;
     return half4(c.rgb * c.a, c.a);
 }
+
+// ── Tam ekran (post-processing) geçişi — shaders/post.* ile birebir aynı ─────
+struct PostUniforms {
+    float4 params[4];
+    float  pass;
+    float  flipY;
+    float2 _pad;
+};
+
+struct PostOut {
+    float4 position [[position]];
+    float2 uv;
+};
+
+vertex PostOut vs_post(uint vid [[vertex_id]], constant PostUniforms& u [[buffer(0)]]) {
+    const float2 pos = float2(float((vid << 1) & 2u), float(vid & 2u)) * 2.0 - 1.0;
+    PostOut o;
+    o.uv = pos * 0.5 + 0.5;
+    o.position = float4(pos.x, pos.y * u.flipY, 0.0, 1.0);
+    return o;
+}
+
+fragment float4 fs_post(PostOut in [[stage_in]],
+                        constant PostUniforms& u [[buffer(0)]],
+                        texture2d<float> tex0 [[texture(0)]],
+                        texture2d<float> tex1 [[texture(1)]],
+                        sampler s0 [[sampler(0)]],
+                        sampler s1 [[sampler(1)]]) {
+    const int pass = int(u.pass + 0.5);
+    const float2 uv = in.uv;
+    const float4 p0 = u.params[0];
+
+    if (pass == 1) {
+        const float2 t = p0.xy * 0.5;
+        float3 c = tex0.sample(s0, uv + float2(-t.x, -t.y)).rgb + tex0.sample(s0, uv + float2(t.x, -t.y)).rgb +
+                   tex0.sample(s0, uv + float2(-t.x,  t.y)).rgb + tex0.sample(s0, uv + float2(t.x,  t.y)).rgb;
+        c *= 0.25;
+        const float br = max(c.r, max(c.g, c.b));
+        const float knee = max(p0.w, 1e-4);
+        float soft = clamp(br - p0.z + knee, 0.0, 2.0 * knee);
+        soft = soft * soft / (4.0 * knee + 1e-5);
+        const float contrib = max(soft, br - p0.z) / max(br, 1e-5);
+        return float4(c * contrib, 1.0);
+    }
+    if (pass == 2) {
+        const float2 h = p0.xy * 0.5;
+        float3 s = tex0.sample(s0, uv).rgb * 4.0;
+        s += tex0.sample(s0, uv - h).rgb;
+        s += tex0.sample(s0, uv + h).rgb;
+        s += tex0.sample(s0, uv + float2(h.x, -h.y)).rgb;
+        s += tex0.sample(s0, uv - float2(h.x, -h.y)).rgb;
+        return float4(s * 0.125, 1.0);
+    }
+    if (pass == 3) {
+        const float2 h = p0.xy * 0.5 * p0.z;
+        float3 s = tex0.sample(s0, uv + float2(-2.0 * h.x, 0.0)).rgb;
+        s += tex0.sample(s0, uv + float2(-h.x,  h.y)).rgb * 2.0;
+        s += tex0.sample(s0, uv + float2(0.0,  2.0 * h.y)).rgb;
+        s += tex0.sample(s0, uv + float2( h.x,  h.y)).rgb * 2.0;
+        s += tex0.sample(s0, uv + float2( 2.0 * h.x, 0.0)).rgb;
+        s += tex0.sample(s0, uv + float2( h.x, -h.y)).rgb * 2.0;
+        s += tex0.sample(s0, uv + float2(0.0, -2.0 * h.y)).rgb;
+        s += tex0.sample(s0, uv + float2(-h.x, -h.y)).rgb * 2.0;
+        return float4(s / 12.0, 1.0);
+    }
+    if (pass == 4) {
+        float3 c = tex0.sample(s0, uv).rgb;
+        if (p0.y > 0.5) c += tex1.sample(s1, uv).rgb * p0.x;
+        const float4 p1 = u.params[1];
+        const float4 p2 = u.params[2];
+        const float4 p3 = u.params[3];
+        if (p1.w > 0.5) {
+            c *= p1.x;
+            c = (c - 0.5) * p1.y + 0.5;
+            const float l = dot(c, float3(0.2126, 0.7152, 0.0722));
+            c = mix(float3(l), c, p1.z);
+            c *= p2.rgb;
+        }
+        if (p3.w > 0.5) {
+            const float2 aspect = float2(p2.w, 1.0);
+            const float d = length((uv - 0.5) * 2.0 * aspect) / length(aspect);
+            const float v = smoothstep(clamp(1.0 - p0.w, 0.0, 0.99), 1.0, d);
+            c = mix(c, p3.rgb, v * p0.z);
+        }
+        return float4(max(c, float3(0.0)), 1.0);
+    }
+    return tex0.sample(s0, uv);
+}
 )MSL";
 
 namespace {
@@ -116,6 +204,7 @@ struct MetalUniforms {
     float     flipY;
     float     _pad[3];
 };
+using PostUniforms = ::PostUniforms;   // RHITypes.h (shader'larla aynı düzen)
 
 // BlendMode → Metal karışım durumu (kaynak ön-çarpılmış). GL ve Vulkan
 // backend'lerindeki tablolarla birebir aynıdır.
@@ -180,13 +269,28 @@ public:
 
     void bindRenderTarget(RenderTargetHandle target) override;
     void clear(float r, float g, float b, float a) override;
+    void cancelPendingClear() override { if (!m_encoder) m_pendingClear = false; }
     void setViewport(int x, int y, int width, int height) override;
 
     TextureHandle createTexture(const TextureDesc& desc) override;
     void          destroyTexture(TextureHandle texture) override;
     bool          getTextureSize(TextureHandle texture, int& w, int& h) const override;
 
-    RenderTargetHandle createRenderTarget(int width, int height) override;
+    RenderTargetHandle createRenderTarget(int width, int height,
+                                          RenderTargetFormat format) override;
+    RenderTargetHandle currentRenderTarget() const override { return m_currentTarget; }
+    bool targetSize(RenderTargetHandle target, int& width, int& height) const override {
+        if (target == kDefaultRenderTarget) {
+            width = m_drawableWidth;
+            height = m_drawableHeight;
+            return width > 0 && height > 0;
+        }
+        const size_t index = target - 1;
+        if (index >= m_targets.size() || !m_targets[index].inUse) return false;
+        width = m_targets[index].width;
+        height = m_targets[index].height;
+        return true;
+    }
     void               destroyRenderTarget(RenderTargetHandle target) override;
     TextureHandle      renderTargetTexture(RenderTargetHandle target) const override;
     bool               readRenderTarget(RenderTargetHandle target,
@@ -208,6 +312,8 @@ public:
                               size_t count) override;
     void destroyInstanceBuffer(InstanceBufferHandle buffer) override;
     void submitRetained(const RetainedDrawDesc& desc) override;
+    void drawFullscreen(const FullscreenDesc& desc) override;
+    double drawableWaitMs() const override { return m_drawableWaitMs; }
     float lastGpuFrameMs() const override { return m_gpuFrameMs.load(std::memory_order_relaxed); }
 
     bool           imguiInit() override;
@@ -225,7 +331,8 @@ private:
         bool                inUse   = false;
     };
     struct TargetEntry {
-        TextureHandle color = kInvalidTexture;
+        TextureHandle  color  = kInvalidTexture;
+        MTLPixelFormat format = MTLPixelFormatRGBA8Unorm;
         int  width  = 0;
         int  height = 0;
         bool inUse  = false;
@@ -247,6 +354,7 @@ private:
     id<MTLTexture>            targetTexture(RenderTargetHandle target) const;
     MTLPixelFormat            targetPixelFormat(RenderTargetHandle target) const;
     id<MTLRenderPipelineState> pipelineFor(MTLPixelFormat format, BlendMode blend);
+    id<MTLRenderPipelineState> postPipelineFor(MTLPixelFormat format, bool additive);
     // Örnekleme kodu (≠ 0) için sampler durumu (önbellekli).
     id<MTLSamplerState>        samplerFor(const TextureEntry& entry, SamplerCode code);
     // Encoder'a pipeline, instance tamponu, uniform ve doku/sampler kümesini
@@ -326,6 +434,13 @@ private:
         id<MTLRenderPipelineState> pso;
     };
     std::vector<PipelineEntry> m_pipelines;
+    struct PostPipelineEntry {
+        MTLPixelFormat             format;
+        bool                       additive;
+        id<MTLRenderPipelineState> pso;
+    };
+    std::vector<PostPipelineEntry> m_postPipelines;
+    double m_drawableWaitMs = 0.0;   // nextDrawable beklemesi (artan sayaç)
     // Sampler durumları: (filtre 3 × kenar 3 × mipmap 2); nil = henüz yok.
     static constexpr size_t kSamplerSlots = 18;
     id<MTLSamplerState> m_samplers[kSamplerSlots] = {};
@@ -436,6 +551,7 @@ void MetalDevice::shutdown() {
         m_targets.clear();
         m_retained.clear();
         m_pipelines.clear();
+        m_postPipelines.clear();
         for (NSUInteger i = 0; i < kSamplerSlots; ++i) m_samplers[i] = nil;
         for (FrameArena& arena : m_arenas) arena = FrameArena{};
         resetBindingCache();
@@ -564,7 +680,9 @@ MTLRenderPassDescriptor* MetalDevice::passDescriptorFor(RenderTargetHandle targe
 bool MetalDevice::acquireDrawable() {
     if (m_drawable) return true;
     if (!m_frameActive || m_drawableFailed) return false;
+    const CFTimeInterval waitStart = CACurrentMediaTime();
     m_drawable = [m_layer nextDrawable];
+    m_drawableWaitMs += (CACurrentMediaTime() - waitStart) * 1000.0;
     if (!m_drawable) m_drawableFailed = true;   // bu kare ekrana çizim atlanır
     return m_drawable != nil;
 }
@@ -783,19 +901,25 @@ id<MTLTexture> MetalDevice::targetTexture(RenderTargetHandle target) const {
 }
 
 MTLPixelFormat MetalDevice::targetPixelFormat(RenderTargetHandle target) const {
-    return target == kDefaultRenderTarget ? MTLPixelFormatBGRA8Unorm
-                                          : MTLPixelFormatRGBA8Unorm;
+    if (target == kDefaultRenderTarget) return MTLPixelFormatBGRA8Unorm;
+    const size_t index = target - 1;
+    if (index < m_targets.size() && m_targets[index].inUse) return m_targets[index].format;
+    return MTLPixelFormatRGBA8Unorm;
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
 //  Offscreen render hedefi
 // ══════════════════════════════════════════════════════════════════════════════
-RenderTargetHandle MetalDevice::createRenderTarget(int width, int height) {
+RenderTargetHandle MetalDevice::createRenderTarget(int width, int height,
+                                                   RenderTargetFormat format) {
     if (width <= 0 || height <= 0 || !m_device) return kDefaultRenderTarget;
+    const MTLPixelFormat pixelFormat = format == RenderTargetFormat::RGBA16F
+                                           ? MTLPixelFormatRGBA16Float
+                                           : MTLPixelFormatRGBA8Unorm;
 
     @autoreleasepool {
         MTLTextureDescriptor* td = [MTLTextureDescriptor
-            texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm
+            texture2DDescriptorWithPixelFormat:pixelFormat
                                          width:width
                                         height:height
                                      mipmapped:NO];
@@ -813,6 +937,7 @@ RenderTargetHandle MetalDevice::createRenderTarget(int width, int height) {
 
         TargetEntry entry;
         entry.color  = storeTexture(tex, smp, TextureFilter::Linear, false);
+        entry.format = pixelFormat;
         entry.width  = width;
         entry.height = height;
         entry.inUse  = true;
@@ -853,6 +978,10 @@ bool MetalDevice::readRenderTarget(RenderTargetHandle target,
     @autoreleasepool {
         id<MTLTexture> tex = targetTexture(target);
         if (!tex || tex.framebufferOnly) return false;   // yalnız-çizim yüzeyi okunamaz
+        // Geri okuma 8 bitlik hedefler içindir (HDR ara hedefler okunmaz).
+        if (tex.pixelFormat != MTLPixelFormatRGBA8Unorm &&
+            tex.pixelFormat != MTLPixelFormatBGRA8Unorm)
+            return false;
 
         const NSUInteger w = tex.width, h = tex.height;
         if (w == 0 || h == 0) return false;
@@ -1120,6 +1249,70 @@ void MetalDevice::drawInstances(id<MTLBuffer> ibuf, NSUInteger ioffset, size_t q
                          indexBuffer:m_indexBuffer
                    indexBufferOffset:0
                        instanceCount:quadCount];
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  Tam ekran geçiş (post-processing)
+// ══════════════════════════════════════════════════════════════════════════════
+id<MTLRenderPipelineState> MetalDevice::postPipelineFor(MTLPixelFormat format, bool additive) {
+    for (const PostPipelineEntry& entry : m_postPipelines)
+        if (entry.format == format && entry.additive == additive) return entry.pso;
+    @autoreleasepool {
+        MTLRenderPipelineDescriptor* pd = [MTLRenderPipelineDescriptor new];
+        pd.vertexFunction   = [m_library newFunctionWithName:@"vs_post"];
+        pd.fragmentFunction = [m_library newFunctionWithName:@"fs_post"];
+        pd.colorAttachments[0].pixelFormat = format;
+        if (additive) {
+            MTLRenderPipelineColorAttachmentDescriptor* att = pd.colorAttachments[0];
+            att.blendingEnabled             = YES;
+            att.rgbBlendOperation           = MTLBlendOperationAdd;
+            att.alphaBlendOperation         = MTLBlendOperationAdd;
+            att.sourceRGBBlendFactor        = MTLBlendFactorOne;
+            att.destinationRGBBlendFactor   = MTLBlendFactorOne;
+            att.sourceAlphaBlendFactor      = MTLBlendFactorOne;
+            att.destinationAlphaBlendFactor = MTLBlendFactorOne;
+        }
+        NSError* error = nil;
+        id<MTLRenderPipelineState> pso =
+            [m_device newRenderPipelineStateWithDescriptor:pd error:&error];
+        if (!pso) {
+            LOG_ERROR("Metal post pipeline oluşturulamadı: "
+                      << (error ? error.localizedDescription.UTF8String : "?"));
+            return nil;
+        }
+        m_postPipelines.push_back({ format, additive, pso });
+        return pso;
+    }
+}
+
+void MetalDevice::drawFullscreen(const FullscreenDesc& desc) {
+    if (!m_frameActive) return;
+    ensureEncoder();
+    if (!m_encoder) return;
+    id<MTLRenderPipelineState> pso =
+        postPipelineFor(targetPixelFormat(m_currentTarget), desc.additive);
+    if (!pso) return;
+
+    PostUniforms uniforms{};
+    for (int i = 0; i < 4; ++i) uniforms.params[i] = desc.params[i];
+    uniforms.pass  = static_cast<float>(desc.pass);
+    // Batch ile aynı: offscreen hedefte GL satır düzeni taklit edilir.
+    uniforms.flipY = (m_currentTarget == kDefaultRenderTarget) ? 1.f : -1.f;
+
+    [m_encoder setRenderPipelineState:pso];
+    [m_encoder setVertexBytes:&uniforms length:sizeof(uniforms) atIndex:0];
+    [m_encoder setFragmentBytes:&uniforms length:sizeof(uniforms) atIndex:0];
+    for (NSUInteger i = 0; i < 2; ++i) {
+        TextureHandle handle = desc.textures[i] ? desc.textures[i] : desc.textures[0];
+        const size_t index = handle ? handle - 1 : m_textures.size();
+        if (index < m_textures.size() && m_textures[index].inUse) {
+            [m_encoder setFragmentTexture:m_textures[index].texture atIndex:i];
+            [m_encoder setFragmentSamplerState:m_textures[index].sampler atIndex:i];
+        }
+    }
+    [m_encoder drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+    // Pipeline, vertex tamponu 0 ve doku yuvaları 0-1 değişti.
+    resetBindingCache();
 }
 
 // ══════════════════════════════════════════════════════════════════════════════

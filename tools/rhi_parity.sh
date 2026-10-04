@@ -22,32 +22,39 @@ TOLERANCE=1
 OUT=$(mktemp -d)
 trap 'rm -rf "$OUT"' EXIT
 
-produced=()
-for backend in opengl metal vulkan; do
-    if "$TOOL" "$backend" "$OUT/$backend.png" >/dev/null 2>&1; then
-        echo "  ✓ $backend"
-        produced+=("$backend")
-    else
-        echo "  – $backend (bu platformda yok / baslatilamadi)"
-    fi
-done
-
-[ ${#produced[@]} -ge 2 ] || { echo "Karsilastirma icin en az iki backend gerekir."; exit 1; }
-
-reference="${produced[0]}"
 status=0
-for backend in "${produced[@]:1}"; do
-    if cmp -s "$OUT/$reference.png" "$OUT/$backend.png"; then
-        echo "  = $backend, $reference ile birebir ayni"
-    elif "$COMPARE" compare "$OUT/$reference.png" "$OUT/$backend.png" "$TOLERANCE" >/dev/null; then
-        echo "  ≈ $backend, $reference ile ayni (kanal farki <= $TOLERANCE)"
-    else
-        echo "  ! $backend, $reference ile FARKLI"
-        "$COMPARE" compare "$OUT/$reference.png" "$OUT/$backend.png" "$TOLERANCE" | sed 's/^/    /'
-        status=1
-    fi
+# İki sahne: düz batch yolu ve ekran efektleri (HDR + parlama + renk ayarı + vinyet).
+for mode in batch post; do
+    echo "[$mode]"
+    produced=()
+    for backend in opengl metal vulkan; do
+        arg=""
+        [ "$mode" = post ] && arg=post
+        if "$TOOL" "$backend" "$OUT/$mode-$backend.png" $arg >/dev/null 2>&1; then
+            echo "  ✓ $backend"
+            produced+=("$backend")
+        else
+            echo "  – $backend (bu platformda yok / baslatilamadi)"
+        fi
+    done
+
+    [ ${#produced[@]} -ge 2 ] || { echo "Karsilastirma icin en az iki backend gerekir."; exit 1; }
+
+    reference="${produced[0]}"
+    for backend in "${produced[@]:1}"; do
+        a="$OUT/$mode-$reference.png"; b="$OUT/$mode-$backend.png"
+        if cmp -s "$a" "$b"; then
+            echo "  = $backend, $reference ile birebir ayni"
+        elif "$COMPARE" compare "$a" "$b" "$TOLERANCE" >/dev/null; then
+            echo "  ≈ $backend, $reference ile ayni (kanal farki <= $TOLERANCE)"
+        else
+            echo "  ! $backend, $reference ile FARKLI"
+            "$COMPARE" compare "$a" "$b" "$TOLERANCE" | sed 's/^/    /'
+            status=1
+        fi
+    done
 done
 
-[ $status -eq 0 ] && echo "Gorsel esitlik dogrulandi (${#produced[@]} backend)." \
+[ $status -eq 0 ] && echo "Gorsel esitlik dogrulandi (${#produced[@]} backend, 2 sahne)." \
                   || echo "Gorsel esitlik BOZUK."
 exit $status

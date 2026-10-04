@@ -38,6 +38,42 @@ inline constexpr InstanceBufferHandle kInvalidInstanceBuffer = 0;
 using RenderTargetHandle = unsigned int;
 inline constexpr RenderTargetHandle kDefaultRenderTarget = 0;
 
+// Offscreen hedefin renk biçimi. RGBA16F (HDR) 1'in üstündeki değerleri
+// tutar: üst üste binen toplamalı ışık/ateş parlama (glow) efektine taşar.
+enum class RenderTargetFormat : std::uint8_t {
+    RGBA8 = 0,
+    RGBA16F,
+};
+
+// ── Tam ekran (post-processing) geçişleri ──────────────────────────────────
+// Üç backend'de aynı "post" shader'ı; geçiş türü ve parametreler:
+//   Copy       out = tex0
+//   Prefilter  4 örnekli küçültme + yumuşak eşik:   p0 = (texel.xy, eşik, diz)
+//   Downsample dual-Kawase küçültme (5 örnek):        p0 = (texel.xy)
+//   Upsample   dual-Kawase büyütme (8 örnek):         p0 = (texel.xy, yayılma)
+//   Composite  sahne + parlama, renk ayarı, vinyet:
+//              p0 = (parlama şiddeti, parlama açık, vinyet şiddeti, vinyet yumuşaklığı)
+//              p1 = (parlaklık, kontrast, doygunluk, renk ayarı açık)
+//              p2 = (renk tonu.rgb, en-boy oranı)
+//              p3 = (vinyet rengi.rgb, vinyet açık)
+// texel = GİRİŞ dokusunun (tex0) 1/boyutu.
+enum class PostPass : std::uint8_t { Copy = 0, Prefilter, Downsample, Upsample, Composite };
+
+struct FullscreenDesc {
+    PostPass      pass = PostPass::Copy;
+    TextureHandle textures[2] = { 0, 0 };   // [1] yalnız Composite'te (parlama)
+    glm::vec4     params[4]{};
+    bool          additive = false;         // true: hedefe EKLE (ONE, ONE); false: üzerine yaz
+};
+// Shader'lardaki uniform bloğu ile birebir (GLSL std140 / MSL / push constant).
+struct PostUniforms {
+    glm::vec4 params[4];
+    float     pass;      // PostPass
+    float     flipY;
+    float     _pad[2];
+};
+static_assert(sizeof(PostUniforms) == 80, "PostUniforms duzeni shader'larla uyusmuyor");
+
 // Doku örnekleme modu — pixel-art için Nearest, UI/foto için Linear.
 enum class TextureFilter {
     Nearest,

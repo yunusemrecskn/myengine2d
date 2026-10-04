@@ -7,6 +7,10 @@
 //      ./MyEngineRhiParity opengl out_gl.png
 //      ./MyEngineRhiParity metal  out_mtl.png
 //      ./MyEngineRhiParity vulkan out_vk.png
+//      ./MyEngineRhiParity metal  out_mtl_post.png post   (ekran efektleriyle)
+//
+//  "post" modunda aynı sahne HDR ara hedefe çizilir ve parlama + renk ayarı +
+//  vinyet zinciriyle (Renderer/PostProcess) çıkışa birleştirilir.
 //
 //  Sahne bilerek zor seçilmiştir: düz renk, gradient, çoklu doku slot'u, UV
 //  alt-dikdörtgeni, alfa harmanlama ve döndürülmüş sprite bir arada; üst
@@ -18,6 +22,8 @@
 #include "Renderer/Framebuffer.h"
 #include "Renderer/RHI/GraphicsDevice.h"
 #include "Renderer/ScreenCapture.h"
+#include "Renderer/PostProcess.h"
+#include "Scene/Scene.h"
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <cstdio>
@@ -147,6 +153,7 @@ void drawScene() {
 int main(int argc, char** argv) {
     const std::string backendName = argc > 1 ? argv[1] : "opengl";
     const std::string outPath     = argc > 2 ? argv[2] : "rhi_parity.png";
+    const bool postMode = argc > 3 && std::string(argv[3]) == "post";
 
     RenderBackend backend{};
     if (!RHI::parseBackend(backendName, backend)) {
@@ -184,7 +191,27 @@ int main(int argc, char** argv) {
         if (!window.beginFrame()) continue;
         fbo.bind();
         Renderer2D::clear(0.12f, 0.13f, 0.18f, 1.f);
-        drawScene();
+        if (postMode) {
+            EnvironmentSettings env;
+            env.background = { 0.05f, 0.06f, 0.10f, 1.f };
+            env.glow = true;
+            env.glowIntensity = 1.5f;
+            env.glowThreshold = 0.6f;
+            env.adjust = true;
+            env.contrast = 1.1f;
+            env.saturation = 1.2f;
+            env.tint = { 1.f, 0.95f, 0.9f };
+            env.vignette = true;
+            env.vignetteIntensity = 0.6f;
+            if (!PostProcess::begin(env.background)) {
+                std::fprintf(stderr, "PostProcess baslatilamadi\n");
+                return 9;
+            }
+            drawScene();
+            PostProcess::end(env);
+        } else {
+            drawScene();
+        }
         fbo.unbind();
         window.endFrame();
     }

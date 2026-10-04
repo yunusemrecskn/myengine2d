@@ -218,6 +218,27 @@ func build_scenario() -> Rect2:
 				add_sprite(white, i, side, Vector2(40, 40))
 			return grid_bounds(SPRITE_COUNT)
 
+		"glow":
+			# static + WorldEnvironment: 2D'de parlama ve renk ayarı (MyEngine:
+			# Sahne ayarları → Görüntü). İki motorun parlama algoritması farklıdır;
+			# bu senaryo maliyeti karşılaştırır, görüntüyü değil.
+			var white := make_white()
+			var side := grid_side(SPRITE_COUNT)
+			for i in SPRITE_COUNT:
+				add_sprite(white, i, side, Vector2(40, 40))
+			var env := Environment.new()
+			env.background_mode = Environment.BG_CANVAS
+			env.glow_enabled = true
+			env.glow_intensity = 1.0
+			env.glow_hdr_threshold = 0.8
+			env.adjustment_enabled = true
+			env.adjustment_contrast = 1.1
+			env.adjustment_saturation = 1.2
+			var we := WorldEnvironment.new()
+			we.environment = env
+			add_child(we)
+			return grid_bounds(SPRITE_COUNT)
+
 		"scaled":
 			var tex := checkers()[0]
 			var side := grid_side(SPRITE_COUNT)

@@ -40,7 +40,10 @@ public:
     void          destroyTexture(TextureHandle texture) override;
     bool          getTextureSize(TextureHandle texture, int& w, int& h) const override;
 
-    RenderTargetHandle createRenderTarget(int width, int height) override;
+    RenderTargetHandle createRenderTarget(int width, int height,
+                                          RenderTargetFormat format) override;
+    RenderTargetHandle currentRenderTarget() const override { return m_currentTarget; }
+    bool targetSize(RenderTargetHandle target, int& width, int& height) const override;
     void               destroyRenderTarget(RenderTargetHandle target) override;
     TextureHandle      renderTargetTexture(RenderTargetHandle target) const override;
     bool               readRenderTarget(RenderTargetHandle target,
@@ -57,6 +60,7 @@ public:
                               size_t count) override;
     void destroyInstanceBuffer(InstanceBufferHandle buffer) override;
     void submitRetained(const RetainedDrawDesc& desc) override;
+    void drawFullscreen(const FullscreenDesc& desc) override;
 
     bool        imguiInit() override;
     void        imguiShutdown() override;
@@ -100,6 +104,13 @@ private:
     unsigned int m_ibo      = 0;
     unsigned int m_fallbackTexture = 0;   // kullanılmayan sampler unit'leri için
     int          m_vpLocation = -1;
+
+    // Tam ekran (post-processing) programı; köşe tamponu yok (boş VAO).
+    unsigned int m_postProgram = 0;
+    unsigned int m_postVao     = 0;
+    int          m_postParamsLoc = -1;
+    int          m_postPassLoc   = -1;
+    int          m_postFlipLoc   = -1;
     size_t       m_maxQuadsPerBatch = 0;
 
     // Halka instance buffer'ı: kapasite = kRingBatches × batch başına azami bayt.
