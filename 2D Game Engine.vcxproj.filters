@@ -165,6 +165,9 @@
     <ClCompile Include="Core\JobSystem.cpp">
       <Filter>Core</Filter>
     </ClCompile>
+    <ClCompile Include="Renderer\Geometry2D.cpp">
+      <Filter>Renderer</Filter>
+    </ClCompile>
     <ClCompile Include="Renderer\Lighting2D.cpp">
       <Filter>Renderer</Filter>
     </ClCompile>
@@ -352,6 +355,12 @@
     </ClInclude>
     <ClInclude Include="Core\JobSystem.h">
       <Filter>Core</Filter>
+    </ClInclude>
+    <ClInclude Include="Renderer\Geometry2D.h">
+      <Filter>Renderer</Filter>
+    </ClInclude>
+    <ClInclude Include="Renderer\RHI\shaders\mesh_vert.spv.h">
+      <Filter>Renderer\RHI</Filter>
     </ClInclude>
     <ClInclude Include="Renderer\Lighting2D.h">
       <Filter>Renderer</Filter>

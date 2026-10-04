@@ -214,6 +214,21 @@ inline float packTexCode(int slot, int normalSlot, bool unshaded) {
     return static_cast<float>((slot & 15) | (((normalSlot + 1) & 31) << 4) |
                               (unshaded ? 512 : 0));
 }
+// ── Genel üçgen çizimi (mesh) ──────────────────────────────────────────────
+// Quad'la ifade edilemeyen geometri: Polygon2D (çokgen), Line2D (kalın çizgi,
+// birleşim ve uçlar), iz efektleri. Fragment aşaması batch ile AYNIDIR (doku
+// kodu, aydınlatma, karışım, örnekleme); yalnız köşeler hazır verilir.
+struct MeshVertex {
+    glm::vec3     position;   //  0  dünya konumu (z = çizim z'si)
+    float         texCode;    // 12  packTexCode (yuva + normal map + unshaded)
+    glm::vec2     uv;         // 16
+    std::uint32_t color;      // 24  RGBA8 (packRGBA8)
+    float         _pad;       // 28
+};
+static_assert(sizeof(MeshVertex) == 32, "MeshVertex duzeni shader'larla uyusmuyor");
+static_assert(offsetof(MeshVertex, texCode) == 12 && offsetof(MeshVertex, uv) == 16 &&
+              offsetof(MeshVertex, color) == 24, "MeshVertex offsetleri degisti");
+
 // Tek bir draw call'a karşılık gelen batch tanımı.
 struct BatchDrawDesc {
     const QuadInstance*  instances   = nullptr;
@@ -226,6 +241,22 @@ struct BatchDrawDesc {
     glm::mat4            viewProjection{1.f};
     // nullptr → aydınlatma kapalı. lightingRevision aynıysa içerik aynıdır
     // (backend yeniden yüklemeyi atlayabilir).
+    const LightingUniforms* lighting = nullptr;
+    std::uint64_t        lightingRevision = 0;
+};
+
+// Üçgen listesi çizimi (indices 3'erli). Doku/örnekleme/karışım/VP/ışık
+// alanları BatchDrawDesc ile aynı anlamdadır.
+struct MeshDrawDesc {
+    const MeshVertex*    vertices    = nullptr;
+    size_t               vertexCount = 0;
+    const std::uint32_t* indices     = nullptr;
+    size_t               indexCount  = 0;
+    const TextureHandle* textures    = nullptr;
+    size_t               textureCount = 0;
+    const SamplerCode*   samplers    = nullptr;
+    BlendMode            blend       = BlendMode::Mix;
+    glm::mat4            viewProjection{1.f};
     const LightingUniforms* lighting = nullptr;
     std::uint64_t        lightingRevision = 0;
 };
@@ -257,6 +288,9 @@ inline constexpr size_t kMaxQuadsPerBatch = 10000;
 inline constexpr size_t kMaxInstanceBytesPerBatch = kMaxQuadsPerBatch * sizeof(QuadInstance);
 // Tek quad'ın index deseni (instanced çizimde bütün batch'ler paylaşır).
 inline constexpr std::uint32_t kQuadIndices[6] = { 0, 1, 2, 2, 3, 0 };
+// Bir mesh batch'ine sığan azami köşe ve indeks sayısı.
+inline constexpr size_t kMaxMeshVertices = 65536;
+inline constexpr size_t kMaxMeshIndices  = kMaxMeshVertices * 3;
 
 const char*   backendName(RenderBackend backend);
 // "opengl" / "gl" / "metal" / "vulkan" (büyük-küçük harf duyarsız).

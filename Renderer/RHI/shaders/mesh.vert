@@ -1,0 +1,32 @@
+#version 450
+// Mesh (üçgen listesi) — vertex shader (Vulkan / SPIR-V)
+// Köşe düzeni C++ tarafındaki MeshVertex ile birebir (RHITypes.h). Fragment
+// aşaması batch.frag'dir: çıkışlar onunla aynı konum ve türdedir.
+
+layout(location = 0) in vec3  aPosition;   // dünya konumu (z = çizim z'si)
+layout(location = 1) in float aTexCode;    // doku kodu (packTexCode)
+layout(location = 2) in vec2  aUV;
+layout(location = 3) in vec4  aColor;      // R8G8B8A8_UNORM
+
+layout(push_constant) uniform PushConstants {
+    mat4  viewProjection;
+    float flipY;
+} pc;
+
+layout(location = 0) out vec4 vColor;
+layout(location = 1) out vec2 vUV;
+layout(location = 2) flat out int vTexCode;
+layout(location = 3) out vec2 vWorldPos;
+layout(location = 4) flat out vec4 vAxes;   // mesh'te normal map dünya eksenlerinde
+
+void main() {
+    vColor    = aColor;
+    vUV       = aUV;
+    vTexCode  = int(aTexCode + 0.5);
+    vWorldPos = aPosition.xy;
+    vAxes     = vec4(1.0, 0.0, 0.0, 1.0);
+    vec4 clip = pc.viewProjection * vec4(aPosition, 1.0);
+    clip.y *= pc.flipY;
+    clip.z  = (clip.z + clip.w) * 0.5;
+    gl_Position = clip;
+}

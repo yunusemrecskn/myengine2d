@@ -59,6 +59,7 @@ public:
                                     int& outWidth, int& outHeight) override;
 
     void submitBatch(const BatchDrawDesc& desc) override;
+    void submitMesh(const MeshDrawDesc& desc) override;
 
     InstanceBufferHandle createInstanceBuffer(const QuadInstance* data, size_t count) override;
     void updateInstanceBuffer(InstanceBufferHandle buffer, const QuadInstance* data,
@@ -176,6 +177,8 @@ private:
                              VkImageLayout from, VkImageLayout to,
                              uint32_t mipLevels = 1) const;
     VkPipeline pipelineFor(VkFormat format, BlendMode blend);
+    VkPipeline meshPipelineFor(VkFormat format, BlendMode blend);
+    VkPipeline createBatchPipeline(VkFormat format, BlendMode blend, bool mesh);
     VkPipeline postPipelineFor(VkFormat format, bool additive);
     // Örnekleme kodu (≠ 0) için sampler (önbellekli).
     VkSampler  samplerFor(const Texture& tex, SamplerCode code);
@@ -195,6 +198,12 @@ private:
                                    const LightingUniforms* lighting,
                                    std::uint64_t lightingRevision);
     void             deferDestroy(Buffer& buffer);
+    bool             bindDrawState(VkPipeline pipeline, VkBuffer vertexBuffer,
+                                   VkDeviceSize vertexOffset, const TextureHandle* textures,
+                                   size_t textureCount, const SamplerCode* samplers,
+                                   const glm::mat4& viewProjection,
+                                   const LightingUniforms* lighting,
+                                   std::uint64_t lightingRevision);
     // Bu karenin aydınlatma bloğu: (set, dinamik ofset). nullptr → kapalı blok.
     bool             lightingBlock(const LightingUniforms* lighting, std::uint64_t revision,
                                    VkDescriptorSet& outSet, uint32_t& outOffset);
@@ -259,6 +268,8 @@ private:
         VkPipeline pipeline;
     };
     std::vector<PipelineEntry> m_pipelines;
+    std::vector<PipelineEntry> m_meshPipelines;
+    VkShaderModule        m_meshVertModule = VK_NULL_HANDLE;
     // Tam ekran (post-processing) geçişi: 2 dokulu set + push constant.
     VkDescriptorSetLayout m_postSetLayout      = VK_NULL_HANDLE;
     VkPipelineLayout      m_postPipelineLayout = VK_NULL_HANDLE;

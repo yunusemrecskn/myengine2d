@@ -55,6 +55,7 @@ public:
                                     int& outWidth, int& outHeight) override;
 
     void submitBatch(const BatchDrawDesc& desc) override;
+    void submitMesh(const MeshDrawDesc& desc) override;
 
     InstanceBufferHandle createInstanceBuffer(const QuadInstance* data, size_t count) override;
     void updateInstanceBuffer(InstanceBufferHandle buffer, const QuadInstance* data,
@@ -70,6 +71,18 @@ public:
     ImGuiTextureID imguiTextureID(TextureHandle texture) override;
 
 private:
+    // Batch programları: instanced quad ve üçgen listesi (mesh) aynı fragment
+    // shader'ını paylaşır. Uniform değerleri program durumudur; önbellek de
+    // program başınadır.
+    struct ProgramState {
+        unsigned int  id = 0;
+        int           vpLocation = -1;
+        int           lightingLocation = -1;
+        mutable bool  vpValid = false;
+        glm::mat4     lastVP{1.f};
+        mutable bool  lightingValid = false;
+        std::uint64_t lightingKey = 0;
+    };
     struct RenderTarget {
         unsigned int fbo      = 0;
         unsigned int colorTex = 0;
@@ -89,26 +102,29 @@ private:
     // Örnekleme kodu (≠ 0) için sampler nesnesi.
     unsigned int samplerFor(TextureHandle texture, SamplerCode code);
     // Doku/sampler/karışım/program/VP durumunu kurar (batch ve kalıcı çizim ortak).
-    void bindDrawState(const TextureHandle* textures, size_t textureCount,
-                       const SamplerCode* samplers, BlendMode blend,
+    void bindDrawState(ProgramState& program, const TextureHandle* textures,
+                       size_t textureCount, const SamplerCode* samplers, BlendMode blend,
                        const glm::mat4& viewProjection,
                        const LightingUniforms* lighting, std::uint64_t revision);
+    void initProgram(ProgramState& program, const char* vertexSrc);
 
     SDL_Window*   m_window    = nullptr;
     SDL_GLContext m_glContext = nullptr;
     std::string   m_deviceName = "OpenGL";
     bool          m_imguiReady = false;
 
+    ProgramState m_quadProgram;
+    ProgramState m_meshProgram;
+
     // Batch kaynakları
-    unsigned int m_shader   = 0;
     unsigned int m_vao      = 0;
     unsigned int m_vbo      = 0;
     unsigned int m_ibo      = 0;
     unsigned int m_fallbackTexture = 0;   // kullanılmayan sampler unit'leri için
-    int          m_vpLocation = -1;
-    int          m_lightingLocation = -1;
-    mutable bool          m_lightingValid = false;
-    std::uint64_t         m_lightingKey   = 0;
+    // Mesh kaynakları (her çizimde yeniden doldurulan akış tamponları)
+    unsigned int m_meshVao  = 0;
+    unsigned int m_meshVbo  = 0;
+    unsigned int m_meshIbo  = 0;
 
     // Tam ekran (post-processing) programı; köşe tamponu yok (boş VAO).
     unsigned int m_postProgram = 0;
@@ -126,10 +142,8 @@ private:
     // Durum önbelleği (kUnknownGL = bilinmiyor → mutlaka bağla)
     static constexpr unsigned int kUnknownGL = 0xFFFFFFFFu;
     mutable unsigned int m_boundTex[RHI::kMaxBatchTextures] = {};
-    mutable bool         m_programBound = false;
-    mutable bool         m_vaoBound     = false;
-    mutable bool         m_vpValid      = false;
-    glm::mat4            m_lastVP{1.f};
+    mutable unsigned int m_boundProgram = kUnknownGL;
+    mutable bool         m_vaoBound     = false;   // m_vao (instanced quad) bağlı mı
     mutable unsigned int m_boundSampler[RHI::kMaxBatchTextures] = {};
     mutable bool         m_blendValid   = false;
     BlendMode            m_blend        = BlendMode::Mix;

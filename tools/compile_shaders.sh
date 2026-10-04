@@ -10,9 +10,11 @@ DIR=Renderer/RHI/shaders
 
 command -v glslc >/dev/null || { echo "glslc bulunamadi (brew install shaderc)"; exit 1; }
 
-# batch.* → kBatch{Vert,Frag}SPIRV, post.* → kPost{Vert,Frag}SPIRV
-for shader in batch post; do
+# batch.* → kBatch{Vert,Frag}SPIRV, post.* → kPost{Vert,Frag}SPIRV,
+# mesh.vert → kMeshVertSPIRV (fragment aşaması batch.frag)
+for shader in batch post mesh; do
 for stage in vert frag; do
+    [ -f "$DIR/$shader.$stage" ] || continue
     case "$stage" in
         vert) name=Vert ;;
         frag) name=Frag ;;
@@ -20,6 +22,7 @@ for stage in vert frag; do
     case "$shader" in
         batch) prefix=Batch ;;
         post)  prefix=Post ;;
+        mesh)  prefix=Mesh ;;
     esac
     tmp=$(mktemp)
     glslc -O -fshader-stage="$stage" "$DIR/$shader.$stage" -o "$tmp"

@@ -21,6 +21,9 @@ bool          Renderer2D::s_initialized = false;
 QuadInstance* Renderer2D::s_instanceBuffer = nullptr;
 QuadInstance* Renderer2D::s_instancePtr = nullptr;
 size_t Renderer2D::s_quadCount = 0;
+bool   Renderer2D::s_meshBatch = false;
+std::vector<MeshVertex>    Renderer2D::s_meshVertices;
+std::vector<std::uint32_t> Renderer2D::s_meshIndices;
 
 std::array<TextureHandle, Renderer2D::MAX_TEXTURES> Renderer2D::s_textureSlots{};
 std::array<SamplerCode, Renderer2D::MAX_TEXTURES>   Renderer2D::s_slotSamplers{};
@@ -113,6 +116,9 @@ void Renderer2D::clear(float r, float g, float b, float a) {
 void Renderer2D::startBatch() {
     s_instancePtr = s_instanceBuffer;
     s_quadCount = 0;
+    s_meshBatch = false;
+    s_meshVertices.clear();
+    s_meshIndices.clear();
     s_textureSlotCount = 1;
     // Kullanılmayan sampler unit'leri de her zaman geçerli bir fallback'e
     // bakar. Bu, Apple OpenGL'deki "texture unloadable" uyarısını önler.
@@ -124,6 +130,29 @@ void Renderer2D::startBatch() {
 }
 
 void Renderer2D::flushBatch() {
+    if (s_meshBatch) {
+        if (s_meshIndices.empty()) { startBatch(); return; }
+        if (GraphicsDevice* dev = RHI::device()) {
+            s_textureSlots[RHI::kShadowTextureSlot] =
+                s_shadowTexture != kInvalidTexture ? s_shadowTexture : s_whiteTexture;
+            MeshDrawDesc draw;
+            draw.vertices     = s_meshVertices.data();
+            draw.vertexCount  = s_meshVertices.size();
+            draw.indices      = s_meshIndices.data();
+            draw.indexCount   = s_meshIndices.size();
+            draw.textures     = s_textureSlots.data();
+            draw.textureCount = MAX_TEXTURES;
+            draw.samplers     = s_slotSamplers.data();
+            draw.blend        = s_blend;
+            draw.viewProjection = s_viewProjection;
+            draw.lighting     = s_lighting;
+            draw.lightingRevision = s_lightingRevision;
+            dev->submitMesh(draw);
+            s_stats.drawCalls++;
+        }
+        startBatch();
+        return;
+    }
     if (s_quadCount == 0) return;
 
     GraphicsDevice* dev = RHI::device();
@@ -189,7 +218,7 @@ void Renderer2D::beginScene(const glm::mat4& vp) {
 }
 
 void Renderer2D::setLighting(const LightingUniforms* lighting, unsigned int shadowTexture) {
-    if (s_quadCount > 0) {
+    if (s_quadCount > 0 || !s_meshIndices.empty()) {
         s_stats.flushStateChange++;
         flushBatch();
     }
@@ -200,7 +229,7 @@ void Renderer2D::setLighting(const LightingUniforms* lighting, unsigned int shad
 
 void Renderer2D::setBlendMode(BlendMode mode) {
     if (mode == s_blend) return;
-    if (s_quadCount > 0) {
+    if (s_quadCount > 0 || !s_meshIndices.empty()) {
         s_stats.flushStateChange++;
         flushBatch();
     }
@@ -242,10 +271,15 @@ int Renderer2D::getTextureSlot(unsigned int textureID) {
 }
 
 int Renderer2D::reserveQuad(unsigned int textureID) {
+    if (s_meshBatch) flushBatch();   // bekleyen mesh önce (çizim sırası)
     if (s_quadCount >= MAX_QUADS) {
         s_stats.flushQuadFull++;
         flushBatch();
     }
+    return reserveTextureCode(textureID);
+}
+
+int Renderer2D::reserveTextureCode(unsigned int textureID) {
     int slot = getTextureSlot(textureID);
     int normalSlot = s_normalMap ? getTextureSlot(s_normalMap) : -1;
     if (slot < 0 || (s_normalMap && normalSlot < 0)) {
@@ -276,6 +310,32 @@ void Renderer2D::pushInstance(const glm::vec3& center, const glm::vec4& axes,
     q.colors[3] = colorTL;
     s_quadCount++;
     s_stats.quadCount++;
+}
+
+void Renderer2D::drawMesh(const MeshVertex* vertices, size_t vertexCount,
+                          const std::uint32_t* indices, size_t indexCount,
+                          unsigned int textureID) {
+    if (!vertices || !indices || vertexCount == 0 || indexCount < 3) return;
+    if (vertexCount > RHI::kMaxMeshVertices || indexCount > RHI::kMaxMeshIndices) return;
+    if (!s_meshBatch) {
+        if (s_quadCount > 0) flushBatch();   // bekleyen quad'lar önce
+        s_meshBatch = true;
+    }
+    if (s_meshVertices.size() + vertexCount > RHI::kMaxMeshVertices ||
+        s_meshIndices.size() + indexCount > RHI::kMaxMeshIndices) {
+        flushBatch();
+        s_meshBatch = true;
+    }
+    const int code = reserveTextureCode(textureID);
+    s_meshBatch = true;   // reserveTextureCode flush ettiyse tür sıfırlanmış olabilir
+    const auto base = static_cast<std::uint32_t>(s_meshVertices.size());
+    const float texCode = static_cast<float>(code);
+    for (size_t i = 0; i < vertexCount; ++i) {
+        MeshVertex v = vertices[i];
+        v.texCode = texCode;
+        s_meshVertices.push_back(v);
+    }
+    for (size_t i = 0; i < indexCount; ++i) s_meshIndices.push_back(base + indices[i]);
 }
 
 void Renderer2D::drawQuad(const glm::vec3& pos, const glm::vec2& size,

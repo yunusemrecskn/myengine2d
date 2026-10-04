@@ -101,6 +101,28 @@ vertex VSOut vs_batch(InstanceIn         in  [[stage_in]],
     return out;
 }
 
+// Mesh (üçgen listesi): köşeler hazır; çıkışlar vs_batch ile aynı (fs_batch ortak).
+struct MeshIn {
+    float3 position [[attribute(0)]];
+    float  texCode  [[attribute(1)]];
+    float2 uv       [[attribute(2)]];
+    float4 color    [[attribute(3)]];
+};
+
+vertex VSOut vs_mesh(MeshIn in [[stage_in]], constant Uniforms& u [[buffer(1)]]) {
+    float4 clip = u.viewProjection * float4(in.position, 1.0);
+    clip.y *= u.flipY;
+    clip.z  = (clip.z + clip.w) * 0.5;
+    VSOut out;
+    out.position = clip;
+    out.color    = half4(in.color);
+    out.uv       = in.uv;
+    out.worldPos = in.position.xy;
+    out.axes     = float4(1.0, 0.0, 0.0, 1.0);
+    out.texCode  = uint(in.texCode + 0.5);
+    return out;
+}
+
 // Kutupsal gölge haritası (yuva 15): 5 örnekli yumuşatma (PCF).
 static float shadowFactor(texture2d<half> shadowMap, sampler smp, constant Lighting& L,
                           float row, float2 d, float dist, float soft) {
@@ -364,6 +386,7 @@ public:
                                     int& outWidth, int& outHeight) override;
 
     void submitBatch(const BatchDrawDesc& desc) override;
+    void submitMesh(const MeshDrawDesc& desc) override;
 
     InstanceBufferHandle createInstanceBuffer(const QuadInstance* data, size_t count) override;
     void updateInstanceBuffer(InstanceBufferHandle buffer, const QuadInstance* data,
@@ -422,6 +445,14 @@ private:
                        const SamplerCode* samplers, BlendMode blend,
                        const glm::mat4& viewProjection,
                        const LightingUniforms* lighting, std::uint64_t lightingRevision);
+    // Pipeline, köşe tamponu (0), VP (1), aydınlatma ve doku/sampler kümesini
+    // bağlar — çizim çağrısı çağıranındır (quad: instanced, mesh: indeksli).
+    void bindDrawState(id<MTLRenderPipelineState> pso, id<MTLBuffer> vertexBuffer,
+                       NSUInteger vertexOffset, const TextureHandle* textures,
+                       size_t textureCount, const SamplerCode* samplers,
+                       const glm::mat4& viewProjection,
+                       const LightingUniforms* lighting, std::uint64_t lightingRevision);
+    id<MTLRenderPipelineState> meshPipelineFor(MTLPixelFormat format, BlendMode blend);
     MTLRenderPassDescriptor*  passDescriptorFor(RenderTargetHandle target,
                                                 bool useClear) const;
     // Bu karenin arenasından `bytes` kadar yer ayırır; buffer ve ofseti döner.
@@ -501,6 +532,7 @@ private:
         id<MTLRenderPipelineState> pso;
     };
     std::vector<PostPipelineEntry> m_postPipelines;
+    std::vector<PipelineEntry>     m_meshPipelines;
     double m_drawableWaitMs = 0.0;   // nextDrawable beklemesi (artan sayaç)
     // Sampler durumları: (filtre 3 × kenar 3 × mipmap 2); nil = henüz yok.
     static constexpr size_t kSamplerSlots = 18;
@@ -613,6 +645,7 @@ void MetalDevice::shutdown() {
         m_retained.clear();
         m_pipelines.clear();
         m_postPipelines.clear();
+        m_meshPipelines.clear();
         for (NSUInteger i = 0; i < kSamplerSlots; ++i) m_samplers[i] = nil;
         for (FrameArena& arena : m_arenas) arena = FrameArena{};
         resetBindingCache();
@@ -1286,7 +1319,21 @@ void MetalDevice::drawInstances(id<MTLBuffer> ibuf, NSUInteger ioffset, size_t q
                                 const LightingUniforms* lighting, std::uint64_t lightingRevision) {
     id<MTLRenderPipelineState> pso = pipelineFor(targetPixelFormat(m_currentTarget), blend);
     if (!pso) return;
+    bindDrawState(pso, ibuf, ioffset, textureHandles, textureCount, samplerCodes,
+                  viewProjection, lighting, lightingRevision);
+    [m_encoder drawIndexedPrimitives:MTLPrimitiveTypeTriangle
+                          indexCount:6
+                           indexType:MTLIndexTypeUInt32
+                         indexBuffer:m_indexBuffer
+                   indexBufferOffset:0
+                       instanceCount:quadCount];
+}
 
+void MetalDevice::bindDrawState(id<MTLRenderPipelineState> pso, id<MTLBuffer> vertexBuffer,
+                                NSUInteger vertexOffset, const TextureHandle* textureHandles,
+                                size_t textureCount, const SamplerCode* samplerCodes,
+                                const glm::mat4& viewProjection,
+                                const LightingUniforms* lighting, std::uint64_t lightingRevision) {
     MetalUniforms uniforms{};
     uniforms.viewProjection = viewProjection;
     // Offscreen hedefte GL'in satır düzenini taklit et (bkz. shader yorumu).
@@ -1297,11 +1344,11 @@ void MetalDevice::drawInstances(id<MTLBuffer> ibuf, NSUInteger ioffset, size_t q
         m_boundPipeline = pso;
     }
     // Aynı arena parçası → yalnız ofseti güncelle (buffer yeniden bağlanmaz).
-    if (ibuf == m_boundInstanceBuffer) {
-        [m_encoder setVertexBufferOffset:ioffset atIndex:0];
+    if (vertexBuffer == m_boundInstanceBuffer) {
+        [m_encoder setVertexBufferOffset:vertexOffset atIndex:0];
     } else {
-        [m_encoder setVertexBuffer:ibuf offset:ioffset atIndex:0];
-        m_boundInstanceBuffer = ibuf;
+        [m_encoder setVertexBuffer:vertexBuffer offset:vertexOffset atIndex:0];
+        m_boundInstanceBuffer = vertexBuffer;
     }
     [m_encoder setVertexBytes:&uniforms length:sizeof(uniforms) atIndex:1];
     // Aydınlatma bloğu: içerik (revizyon) değişince bağlanır. Kapalıyken
@@ -1362,12 +1409,73 @@ void MetalDevice::drawInstances(id<MTLBuffer> ibuf, NSUInteger ioffset, size_t q
     }
     m_texturesBound = true;
 
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  Mesh (üçgen listesi)
+// ══════════════════════════════════════════════════════════════════════════════
+id<MTLRenderPipelineState> MetalDevice::meshPipelineFor(MTLPixelFormat format, BlendMode blend) {
+    for (const PipelineEntry& entry : m_meshPipelines)
+        if (entry.format == format && entry.blend == blend) return entry.pso;
+    @autoreleasepool {
+        MTLRenderPipelineDescriptor* pd = [MTLRenderPipelineDescriptor new];
+        pd.vertexFunction   = [m_library newFunctionWithName:@"vs_mesh"];
+        pd.fragmentFunction = [m_library newFunctionWithName:@"fs_batch"];
+        MTLVertexDescriptor* vd = [MTLVertexDescriptor vertexDescriptor];
+        const struct { MTLVertexFormat format; NSUInteger offset; } attrs[4] = {
+            { MTLVertexFormatFloat3,           offsetof(MeshVertex, position) },
+            { MTLVertexFormatFloat,            offsetof(MeshVertex, texCode)  },
+            { MTLVertexFormatFloat2,           offsetof(MeshVertex, uv)       },
+            { MTLVertexFormatUChar4Normalized, offsetof(MeshVertex, color)    },
+        };
+        for (NSUInteger i = 0; i < 4; ++i) {
+            vd.attributes[i].format      = attrs[i].format;
+            vd.attributes[i].offset      = attrs[i].offset;
+            vd.attributes[i].bufferIndex = 0;
+        }
+        vd.layouts[0].stride       = sizeof(MeshVertex);
+        vd.layouts[0].stepFunction = MTLVertexStepFunctionPerVertex;
+        pd.vertexDescriptor = vd;
+        pd.colorAttachments[0].pixelFormat = format;
+        applyBlend(pd.colorAttachments[0], blend);
+        NSError* error = nil;
+        id<MTLRenderPipelineState> pso =
+            [m_device newRenderPipelineStateWithDescriptor:pd error:&error];
+        if (!pso) {
+            LOG_ERROR("Metal mesh pipeline oluşturulamadı: "
+                      << (error ? error.localizedDescription.UTF8String : "?"));
+            return nil;
+        }
+        m_meshPipelines.push_back({ format, blend, pso });
+        return pso;
+    }
+}
+
+void MetalDevice::submitMesh(const MeshDrawDesc& desc) {
+    if (!m_frameActive || !desc.vertices || !desc.indices || desc.vertexCount == 0 ||
+        desc.indexCount < 3)
+        return;
+    ensureEncoder();
+    if (!m_encoder) return;
+    id<MTLRenderPipelineState> pso = meshPipelineFor(targetPixelFormat(m_currentTarget), desc.blend);
+    if (!pso) return;
+    const size_t vbytes = desc.vertexCount * sizeof(MeshVertex);
+    const size_t ibytes = desc.indexCount * sizeof(std::uint32_t);
+    id<MTLBuffer> vbuf = nil, ibuf = nil;
+    NSUInteger voff = 0, ioff = 0;
+    void* vdst = allocInstances(vbytes, vbuf, voff);
+    if (!vdst) return;
+    std::memcpy(vdst, desc.vertices, vbytes);
+    void* idst = allocInstances(ibytes, ibuf, ioff);
+    if (!idst) return;
+    std::memcpy(idst, desc.indices, ibytes);
+    bindDrawState(pso, vbuf, voff, desc.textures, desc.textureCount, desc.samplers,
+                  desc.viewProjection, desc.lighting, desc.lightingRevision);
     [m_encoder drawIndexedPrimitives:MTLPrimitiveTypeTriangle
-                          indexCount:6
+                          indexCount:desc.indexCount
                            indexType:MTLIndexTypeUInt32
-                         indexBuffer:m_indexBuffer
-                   indexBufferOffset:0
-                       instanceCount:quadCount];
+                         indexBuffer:ibuf
+                   indexBufferOffset:ioff];
 }
 
 // ══════════════════════════════════════════════════════════════════════════════

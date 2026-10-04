@@ -4,6 +4,7 @@
 #include "Renderer/RHI/shaders/batch_frag.spv.h"
 #include "Renderer/RHI/shaders/post_vert.spv.h"
 #include "Renderer/RHI/shaders/post_frag.spv.h"
+#include "Renderer/RHI/shaders/mesh_vert.spv.h"
 
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_vulkan.h>
@@ -591,6 +592,7 @@ bool VulkanDevice::createPipelineResources() {
     };
     if (!makeModule(kBatchVertSPIRV, sizeof(kBatchVertSPIRV), m_vertModule)) return false;
     if (!makeModule(kBatchFragSPIRV, sizeof(kBatchFragSPIRV), m_fragModule)) return false;
+    if (!makeModule(kMeshVertSPIRV, sizeof(kMeshVertSPIRV), m_meshVertModule)) return false;
 
     // Tek quad'ın 6 indeksi (0,1,2, 2,3,0) — instanced çizimde bütün
     // batch'ler paylaşır; köşeyi shader index değerinden seçer.
@@ -637,11 +639,26 @@ bool VulkanDevice::createPipelineResources() {
 VkPipeline VulkanDevice::pipelineFor(VkFormat format, BlendMode blendMode) {
     for (const PipelineEntry& entry : m_pipelines)
         if (entry.format == format && entry.blend == blendMode) return entry.pipeline;
+    VkPipeline pipeline = createBatchPipeline(format, blendMode, false);
+    if (pipeline) m_pipelines.push_back({ format, blendMode, pipeline });
+    return pipeline;
+}
 
+VkPipeline VulkanDevice::meshPipelineFor(VkFormat format, BlendMode blendMode) {
+    for (const PipelineEntry& entry : m_meshPipelines)
+        if (entry.format == format && entry.blend == blendMode) return entry.pipeline;
+    VkPipeline pipeline = createBatchPipeline(format, blendMode, true);
+    if (pipeline) m_meshPipelines.push_back({ format, blendMode, pipeline });
+    return pipeline;
+}
+
+// Batch (instanced quad) ya da mesh (üçgen listesi) pipeline'ı: fragment
+// shader, set düzeni ve push constant ortak; köşe girdisi farklı.
+VkPipeline VulkanDevice::createBatchPipeline(VkFormat format, BlendMode blendMode, bool mesh) {
     VkPipelineShaderStageCreateInfo stages[2]{};
     stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
     stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
-    stages[0].module = m_vertModule;
+    stages[0].module = mesh ? m_meshVertModule : m_vertModule;
     stages[0].pName = "main";
     stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
     stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
@@ -675,6 +692,22 @@ VkPipeline VulkanDevice::pipelineFor(VkFormat format, BlendMode blendMode) {
     vertexInput.pVertexBindingDescriptions = &bindingDesc;
     vertexInput.vertexAttributeDescriptionCount = 8;
     vertexInput.pVertexAttributeDescriptions = attrs;
+
+    // Mesh: köşe başına MeshVertex (RHITypes.h).
+    VkVertexInputBindingDescription meshBinding{};
+    meshBinding.binding = 0;
+    meshBinding.stride = sizeof(MeshVertex);
+    meshBinding.inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
+    VkVertexInputAttributeDescription meshAttrs[4]{};
+    meshAttrs[0] = {0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(MeshVertex, position)};
+    meshAttrs[1] = {1, 0, VK_FORMAT_R32_SFLOAT,       offsetof(MeshVertex, texCode)};
+    meshAttrs[2] = {2, 0, VK_FORMAT_R32G32_SFLOAT,    offsetof(MeshVertex, uv)};
+    meshAttrs[3] = {3, 0, VK_FORMAT_R8G8B8A8_UNORM,   offsetof(MeshVertex, color)};
+    if (mesh) {
+        vertexInput.pVertexBindingDescriptions = &meshBinding;
+        vertexInput.vertexAttributeDescriptionCount = 4;
+        vertexInput.pVertexAttributeDescriptions = meshAttrs;
+    }
 
     VkPipelineInputAssemblyStateCreateInfo inputAssembly{};
     inputAssembly.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
@@ -738,8 +771,6 @@ VkPipeline VulkanDevice::pipelineFor(VkFormat format, BlendMode blendMode) {
                                         &pipeline),
               "vkCreateGraphicsPipelines"))
         return VK_NULL_HANDLE;
-
-    m_pipelines.push_back({ format, blendMode, pipeline });
     return pipeline;
 }
 
@@ -1087,6 +1118,11 @@ void VulkanDevice::shutdown() {
     for (const PostPipelineEntry& entry : m_postPipelines)
         vkDestroyPipeline(m_device, entry.pipeline, nullptr);
     m_postPipelines.clear();
+    for (const PipelineEntry& entry : m_meshPipelines)
+        vkDestroyPipeline(m_device, entry.pipeline, nullptr);
+    m_meshPipelines.clear();
+    if (m_meshVertModule) vkDestroyShaderModule(m_device, m_meshVertModule, nullptr);
+    m_meshVertModule = VK_NULL_HANDLE;
     if (m_postVertModule)     vkDestroyShaderModule(m_device, m_postVertModule, nullptr);
     if (m_postFragModule)     vkDestroyShaderModule(m_device, m_postFragModule, nullptr);
     if (m_postPipelineLayout) vkDestroyPipelineLayout(m_device, m_postPipelineLayout, nullptr);
@@ -1883,7 +1919,8 @@ bool VulkanDevice::allocateInstances(FrameResources& frame, VkDeviceSize bytes,
     }
     if (frame.chunkIndex == frame.instanceChunks.size()) {
         Buffer chunk{};
-        if (!createBuffer(kInstanceChunkBytes, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
+        if (!createBuffer(kInstanceChunkBytes,
+                          VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
                           VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
                               VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, chunk)) {
             destroyBuffer(chunk);
@@ -1930,7 +1967,50 @@ void VulkanDevice::drawInstances(VkBuffer instanceBuffer, VkDeviceSize instanceO
                                  std::uint64_t lightingRevision) {
     VkPipeline pipeline = pipelineFor(targetFormat(m_currentTarget), blend);
     if (!pipeline) return;
+    if (!bindDrawState(pipeline, instanceBuffer, instanceOffset, textures, textureCount,
+                       samplers, viewProjection, lighting, lightingRevision))
+        return;
+    if (!m_indexBufferBound) {
+        vkCmdBindIndexBuffer(m_cmd, m_indexBuffer.buffer, 0, VK_INDEX_TYPE_UINT32);
+        m_indexBufferBound = true;
+    }
+    // 6 indeks × quadCount instance: köşeleri vertex shader üretir.
+    vkCmdDrawIndexed(m_cmd, 6, static_cast<uint32_t>(quadCount), 0, 0, 0);
+}
 
+void VulkanDevice::submitMesh(const MeshDrawDesc& desc) {
+    if (!m_frameActive || !desc.vertices || !desc.indices || desc.vertexCount == 0 ||
+        desc.indexCount < 3)
+        return;
+    ensureRendering();
+    if (!m_renderingActive) return;
+    VkPipeline pipeline = meshPipelineFor(targetFormat(m_currentTarget), desc.blend);
+    if (!pipeline) return;
+    FrameResources& frame = m_frames[m_frame];
+    const VkDeviceSize vbytes = desc.vertexCount * sizeof(MeshVertex);
+    const VkDeviceSize ibytes = desc.indexCount * sizeof(std::uint32_t);
+    VkBuffer vbuf = VK_NULL_HANDLE, ibuf = VK_NULL_HANDLE;
+    VkDeviceSize voff = 0, ioff = 0;
+    void* vdst = nullptr;
+    void* idst = nullptr;
+    if (!allocateInstances(frame, vbytes, vbuf, voff, vdst)) return;
+    std::memcpy(vdst, desc.vertices, static_cast<size_t>(vbytes));
+    if (!allocateInstances(frame, ibytes, ibuf, ioff, idst)) return;
+    std::memcpy(idst, desc.indices, static_cast<size_t>(ibytes));
+    if (!bindDrawState(pipeline, vbuf, voff, desc.textures, desc.textureCount, desc.samplers,
+                       desc.viewProjection, desc.lighting, desc.lightingRevision))
+        return;
+    vkCmdBindIndexBuffer(m_cmd, ibuf, ioff, VK_INDEX_TYPE_UINT32);
+    m_indexBufferBound = false;   // quad yolu kendi indeks tamponunu yeniden bağlar
+    vkCmdDrawIndexed(m_cmd, static_cast<uint32_t>(desc.indexCount), 1, 0, 0, 0);
+}
+
+bool VulkanDevice::bindDrawState(VkPipeline pipeline, VkBuffer instanceBuffer,
+                                 VkDeviceSize instanceOffset, const TextureHandle* textures,
+                                 size_t textureCount, const SamplerCode* samplers,
+                                 const glm::mat4& viewProjection,
+                                 const LightingUniforms* lighting,
+                                 std::uint64_t lightingRevision) {
     FrameResources& frame = m_frames[m_frame];
 
     // ── Doku descriptor set'i (kare içi önbellekli) ───────────────────────
@@ -1939,7 +2019,7 @@ void VulkanDevice::drawInstances(VkBuffer instanceBuffer, VkDeviceSize instanceO
     const TextureHandle fallback =
         (textureCount > 0 && lookupTexture(textures[0]))
             ? textures[0] : kInvalidTexture;
-    if (fallback == kInvalidTexture) return;   // beyaz doku bile yoksa çizecek bir şey yok
+    if (fallback == kInvalidTexture) return false;   // beyaz doku bile yoksa çizecek bir şey yok
 
     TextureSetKey key;
     for (size_t i = 0; i < RHI::kMaxBatchTextures; ++i) {
@@ -1957,7 +2037,7 @@ void VulkanDevice::drawInstances(VkBuffer instanceBuffer, VkDeviceSize instanceO
         set = allocateBatchSet(frame);
         if (!set) {
             LOG_WARN("Vulkan: batch descriptor set'i ayrılamadı; batch atlandı.");
-            return;
+            return false;
         }
         VkDescriptorImageInfo images[RHI::kMaxBatchTextures]{};
         for (size_t i = 0; i < RHI::kMaxBatchTextures; ++i) {
@@ -1990,10 +2070,6 @@ void VulkanDevice::drawInstances(VkBuffer instanceBuffer, VkDeviceSize instanceO
         vkCmdBindPipeline(m_cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
         m_boundPipeline = pipeline;
     }
-    if (!m_indexBufferBound) {
-        vkCmdBindIndexBuffer(m_cmd, m_indexBuffer.buffer, 0, VK_INDEX_TYPE_UINT32);
-        m_indexBufferBound = true;
-    }
     if (set != m_boundSet) {
         vkCmdBindDescriptorSets(m_cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
                                 m_pipelineLayout, 0, 1, &set, 0, nullptr);
@@ -2001,7 +2077,7 @@ void VulkanDevice::drawInstances(VkBuffer instanceBuffer, VkDeviceSize instanceO
     }
     VkDescriptorSet lightingSet = VK_NULL_HANDLE;
     uint32_t lightingOffset = 0;
-    if (!lightingBlock(lighting, lightingRevision, lightingSet, lightingOffset)) return;
+    if (!lightingBlock(lighting, lightingRevision, lightingSet, lightingOffset)) return false;
     if (lightingSet != m_boundLightingSet || lightingOffset != m_boundLightingOffset) {
         vkCmdBindDescriptorSets(m_cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_pipelineLayout, 1, 1,
                                 &lightingSet, 1, &lightingOffset);
@@ -2021,9 +2097,7 @@ void VulkanDevice::drawInstances(VkBuffer instanceBuffer, VkDeviceSize instanceO
         m_lastFlipY = pc.flipY;
         m_pushConstantsValid = true;
     }
-
-    // 6 indeks × quadCount instance: köşeleri vertex shader üretir.
-    vkCmdDrawIndexed(m_cmd, 6, static_cast<uint32_t>(quadCount), 0, 0, 0);
+    return true;
 }
 
 // ═══════════════════════════════════════════════════════════════════════════

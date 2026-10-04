@@ -3,6 +3,7 @@
 #include <string>
 #include <array>
 #include <cstdint>
+#include <vector>
 #include "Renderer/RHI/RHITypes.h"
 
 class Font;
@@ -116,6 +117,14 @@ public:
                              unsigned int textureID, SamplerCode sampler,
                              const glm::mat4& model);
 
+    // Üçgen listesi (dünya uzayı): Polygon2D, Line2D. Köşelerin texCode alanı
+    // doku + normal map + unshaded durumuna göre doldurulur; indeksler 3'erli.
+    // Ardışık mesh'ler aynı batch'te birleşir; quad'a geçişte gönderilir
+    // (çizim sırası korunur).
+    static void drawMesh(const MeshVertex* vertices, size_t vertexCount,
+                         const std::uint32_t* indices, size_t indexCount,
+                         unsigned int textureID);
+
     // ── Text ────────────────────────────────────────────────────────────
     static void drawText(const Font& font,
         const std::string& text,
@@ -180,6 +189,8 @@ private:
     // Bir quad için yer ayırır: gerekirse flush eder. Dönen değer doku kodudur
     // (yuva + normal map yuvası + unshaded; RHITypes.h, packTexCode).
     static int  reserveQuad(unsigned int textureID);
+    // Doku (+ normal map) yuvalarını ayırır; sığmazsa flush edip yeniden dener.
+    static int  reserveTextureCode(unsigned int textureID);
     // Ayrılmış yere instance yazar. Düz renkli quad'da dört köşe aynı renktir.
     static void pushInstance(const glm::vec3& center, const glm::vec4& axes,
                              const glm::vec2& uvOffset, const glm::vec2& uvSize,
@@ -194,6 +205,10 @@ private:
     static QuadInstance* s_instanceBuffer;  // CPU buffer, flush'ta GPU'ya yüklenir
     static QuadInstance* s_instancePtr;     // Yazma cursor'u
     static size_t      s_quadCount;
+    // Bekleyen batch'in türü: quad'lar ya da mesh (ikisi aynı anda bekleyemez).
+    static bool        s_meshBatch;
+    static std::vector<MeshVertex>    s_meshVertices;
+    static std::vector<std::uint32_t> s_meshIndices;
 
     static std::array<TextureHandle, MAX_TEXTURES> s_textureSlots; // 0'ıncı = white
     static std::array<SamplerCode, MAX_TEXTURES>   s_slotSamplers; // yuvanın örnekleme kodu

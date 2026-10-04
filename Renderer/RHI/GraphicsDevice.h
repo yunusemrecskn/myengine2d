@@ -99,6 +99,8 @@ public:
 
     // ── Çizim ────────────────────────────────────────────────────────────
     virtual void submitBatch(const BatchDrawDesc& desc) = 0;
+    // Üçgen listesi (Polygon2D, Line2D). Batch ile aynı fragment aşaması.
+    virtual void submitMesh(const MeshDrawDesc& desc) = 0;
 
     // ── Kalıcı instance tamponları ───────────────────────────────────────
     // İçerik GPU'da kalır; her kare yeniden yüklenmez. update içeriği (ve

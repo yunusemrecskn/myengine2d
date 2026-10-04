@@ -54,6 +54,33 @@ static const char* kVertexSrc = R"(
     }
 )";
 
+// Mesh (üçgen listesi) — köşeler hazır; çıkışlar quad vertex shader'ıyla aynı
+// (fragment shader ortak). Düzen: RHITypes.h, MeshVertex.
+static const char* kMeshVertexSrc = R"(
+    #version 330 core
+    layout(location = 0) in vec3  aPosition;
+    layout(location = 1) in float aTexCode;
+    layout(location = 2) in vec2  aUV;
+    layout(location = 3) in vec4  aColor;
+
+    uniform mat4 u_VP;
+
+    out vec4 vColor;
+    out vec2 vUV;
+    flat out int vTexCode;
+    out vec2 vWorldPos;
+    flat out vec4 vAxes;
+
+    void main() {
+        vColor    = aColor;
+        vUV       = aUV;
+        vTexCode  = int(aTexCode + 0.5);
+        vWorldPos = aPosition.xy;
+        vAxes     = vec4(1.0, 0.0, 0.0, 1.0);
+        gl_Position = u_VP * vec4(aPosition, 1.0);
+    }
+)";
+
 // GLSL 330 sampler array'ini runtime index'lemez; explicit if-else zinciri.
 // Aydınlatma bloğu (u_Lighting) RHITypes.h'deki LightingUniforms ile aynı.
 static const char* kFragmentSrc = R"(
@@ -385,15 +412,30 @@ void GLDevice::createBatchResources() {
     desc.debugName = "rhi_white_fallback";
     m_fallbackTexture = createTexture(desc);
 
-    m_shader = compileProgram(kVertexSrc, kFragmentSrc);
-    m_vpLocation = glGetUniformLocation(m_shader, "u_VP");
-    m_lightingLocation = glGetUniformLocation(m_shader, "u_Lighting");
+    initProgram(m_quadProgram, kVertexSrc);
+    initProgram(m_meshProgram, kMeshVertexSrc);
 
-    glUseProgram(m_shader);
-    int samplers[RHI::kMaxBatchTextures];
-    for (int i = 0; i < static_cast<int>(RHI::kMaxBatchTextures); ++i) samplers[i] = i;
-    glUniform1iv(glGetUniformLocation(m_shader, "u_Textures"),
-                 static_cast<GLsizei>(RHI::kMaxBatchTextures), samplers);
+    // Mesh: akış tamponları + MeshVertex öznitelikleri (köşe başına).
+    glGenVertexArrays(1, &m_meshVao);
+    glBindVertexArray(m_meshVao);
+    glGenBuffers(1, &m_meshVbo);
+    glGenBuffers(1, &m_meshIbo);
+    glBindBuffer(GL_ARRAY_BUFFER, m_meshVbo);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, m_meshIbo);
+    const GLsizei mstride = static_cast<GLsizei>(sizeof(MeshVertex));
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, mstride,
+                          reinterpret_cast<const void*>(offsetof(MeshVertex, position)));
+    glEnableVertexAttribArray(1);
+    glVertexAttribPointer(1, 1, GL_FLOAT, GL_FALSE, mstride,
+                          reinterpret_cast<const void*>(offsetof(MeshVertex, texCode)));
+    glEnableVertexAttribArray(2);
+    glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, mstride,
+                          reinterpret_cast<const void*>(offsetof(MeshVertex, uv)));
+    glEnableVertexAttribArray(3);
+    glVertexAttribPointer(3, 4, GL_UNSIGNED_BYTE, GL_TRUE, mstride,
+                          reinterpret_cast<const void*>(offsetof(MeshVertex, color)));
+    glBindVertexArray(0);
 
     for (size_t i = 0; i < RHI::kMaxBatchTextures; ++i) {
         glActiveTexture(GL_TEXTURE0 + static_cast<GLenum>(i));
@@ -413,6 +455,17 @@ void GLDevice::createBatchResources() {
     invalidateStateCache();
 }
 
+void GLDevice::initProgram(ProgramState& program, const char* vertexSrc) {
+    program.id = compileProgram(vertexSrc, kFragmentSrc);
+    program.vpLocation = glGetUniformLocation(program.id, "u_VP");
+    program.lightingLocation = glGetUniformLocation(program.id, "u_Lighting");
+    glUseProgram(program.id);
+    int samplers[RHI::kMaxBatchTextures];
+    for (int i = 0; i < static_cast<int>(RHI::kMaxBatchTextures); ++i) samplers[i] = i;
+    glUniform1iv(glGetUniformLocation(program.id, "u_Textures"),
+                 static_cast<GLsizei>(RHI::kMaxBatchTextures), samplers);
+}
+
 void GLDevice::pointInstanceAttributes(size_t byteOffset) {
     const GLsizei stride = static_cast<GLsizei>(sizeof(QuadInstance));
     auto at = [byteOffset](size_t field) {
@@ -429,12 +482,14 @@ void GLDevice::pointInstanceAttributes(size_t byteOffset) {
 
 void GLDevice::invalidateStateCache() const {
     for (unsigned int& tex : m_boundTex) tex = kUnknownGL;
-    m_lightingValid = false;
+    m_quadProgram.lightingValid = false;
+    m_meshProgram.lightingValid = false;
     for (unsigned int& smp : m_boundSampler) smp = kUnknownGL;
     m_blendValid   = false;
-    m_programBound = false;
+    m_boundProgram = kUnknownGL;
     m_vaoBound     = false;
-    m_vpValid      = false;
+    m_quadProgram.vpValid = false;
+    m_meshProgram.vpValid = false;
 }
 
 void GLDevice::destroyBatchResources() {
@@ -442,12 +497,17 @@ void GLDevice::destroyBatchResources() {
     if (m_vbo) { glDeleteBuffers(1, &m_vbo); m_vbo = 0; }
     if (m_ibo) { glDeleteBuffers(1, &m_ibo); m_ibo = 0; }
     if (m_fallbackTexture) { glDeleteTextures(1, &m_fallbackTexture); m_fallbackTexture = 0; }
-    if (m_shader) { glDeleteProgram(m_shader); m_shader = 0; }
+    for (ProgramState* program : { &m_quadProgram, &m_meshProgram }) {
+        if (program->id) glDeleteProgram(program->id);
+        *program = ProgramState{};
+    }
+    if (m_meshVao) { glDeleteVertexArrays(1, &m_meshVao); m_meshVao = 0; }
+    if (m_meshVbo) { glDeleteBuffers(1, &m_meshVbo); m_meshVbo = 0; }
+    if (m_meshIbo) { glDeleteBuffers(1, &m_meshIbo); m_meshIbo = 0; }
     if (m_postProgram) { glDeleteProgram(m_postProgram); m_postProgram = 0; }
     if (m_postVao) { glDeleteVertexArrays(1, &m_postVao); m_postVao = 0; }
     for (unsigned int& smp : m_samplers)
         if (smp) { glDeleteSamplers(1, &smp); smp = 0; }
-    m_vpLocation = -1;
     m_ringCapacity = 0;
     m_ringOffset   = 0;
     invalidateStateCache();
@@ -822,14 +882,14 @@ void GLDevice::submitBatch(const BatchDrawDesc& desc) {
     pointInstanceAttributes(m_ringOffset);
     m_ringOffset += bytes;
 
-    bindDrawState(desc.textures, desc.textureCount, desc.samplers, desc.blend,
+    bindDrawState(m_quadProgram, desc.textures, desc.textureCount, desc.samplers, desc.blend,
                   desc.viewProjection, desc.lighting, desc.lightingRevision);
     glDrawElementsInstanced(GL_TRIANGLES, 6, GL_UNSIGNED_INT, nullptr,
                             static_cast<GLsizei>(quadCount));
 }
 
-void GLDevice::bindDrawState(const TextureHandle* textures, size_t textureCount,
-                             const SamplerCode* samplers, BlendMode blend,
+void GLDevice::bindDrawState(ProgramState& program, const TextureHandle* textures,
+                             size_t textureCount, const SamplerCode* samplers, BlendMode blend,
                              const glm::mat4& viewProjection,
                              const LightingUniforms* lighting, std::uint64_t revision) {
     // ── Dokular ─────────────────────────────────────────────────────────
@@ -861,29 +921,30 @@ void GLDevice::bindDrawState(const TextureHandle* textures, size_t textureCount,
         m_blendValid = true;
     }
 
-    if (!m_programBound) {
-        glUseProgram(m_shader);
-        m_programBound = true;
+    if (m_boundProgram != program.id) {
+        glUseProgram(program.id);
+        m_boundProgram = program.id;
     }
-    if (m_vpLocation >= 0 &&
-        (!m_vpValid || std::memcmp(&m_lastVP, &viewProjection, sizeof(glm::mat4)) != 0)) {
-        glUniformMatrix4fv(m_vpLocation, 1, GL_FALSE, glm::value_ptr(viewProjection));
-        m_lastVP  = viewProjection;
-        m_vpValid = true;
+    if (program.vpLocation >= 0 &&
+        (!program.vpValid ||
+         std::memcmp(&program.lastVP, &viewProjection, sizeof(glm::mat4)) != 0)) {
+        glUniformMatrix4fv(program.vpLocation, 1, GL_FALSE, glm::value_ptr(viewProjection));
+        program.lastVP  = viewProjection;
+        program.vpValid = true;
     }
     // Aydınlatma bloğu: içerik (revizyon) değişince yüklenir. nullptr → kapalı
     // (yalnız "açık" bayrağı sıfırlanır; ışık verisi okunmaz).
     const std::uint64_t key = lighting ? revision : 0;
-    if (m_lightingLocation >= 0 && (!m_lightingValid || m_lightingKey != key)) {
+    if (program.lightingLocation >= 0 && (!program.lightingValid || program.lightingKey != key)) {
         if (lighting) {
-            glUniform4fv(m_lightingLocation, 2 + 3 * static_cast<GLsizei>(RHI::kMaxLights),
-                         &lighting->ambient.x);
+            glUniform4fv(program.lightingLocation,
+                         2 + 3 * static_cast<GLsizei>(RHI::kMaxLights), &lighting->ambient.x);
         } else {
             static const LightingUniforms kUnlit{ { 1.f, 1.f, 1.f, 0.f }, { 0.f, 0.f, 0.f, 0.f }, {} };
-            glUniform4fv(m_lightingLocation, 2, &kUnlit.ambient.x);
+            glUniform4fv(program.lightingLocation, 2, &kUnlit.ambient.x);
         }
-        m_lightingKey   = key;
-        m_lightingValid = true;
+        program.lightingKey   = key;
+        program.lightingValid = true;
     }
 
 }
@@ -944,10 +1005,30 @@ void GLDevice::submitRetained(const RetainedDrawDesc& desc) {
     // bağlayıp işaretçileri ona yönlendir (sonraki batch halkaya geri döner).
     glBindBuffer(GL_ARRAY_BUFFER, rb.vbo);
     pointInstanceAttributes(desc.first * sizeof(QuadInstance));
-    bindDrawState(desc.textures, desc.textureCount, desc.samplers, desc.blend,
+    bindDrawState(m_quadProgram, desc.textures, desc.textureCount, desc.samplers, desc.blend,
                   desc.viewProjection, desc.lighting, desc.lightingRevision);
     glDrawElementsInstanced(GL_TRIANGLES, 6, GL_UNSIGNED_INT, nullptr,
                             static_cast<GLsizei>(count));
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  Mesh (üçgen listesi)
+// ═══════════════════════════════════════════════════════════════════════════
+void GLDevice::submitMesh(const MeshDrawDesc& desc) {
+    if (!desc.vertices || !desc.indices || desc.vertexCount == 0 || desc.indexCount < 3) return;
+    glBindVertexArray(m_meshVao);
+    m_vaoBound = false;   // quad yolu kendi VAO'sunu yeniden bağlar
+    // Akış tamponları: her çizimde yeni depolama (orphan) — uçuştaki çizimler
+    // eski veriyi okumayı sürdürür.
+    glBindBuffer(GL_ARRAY_BUFFER, m_meshVbo);
+    glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(desc.vertexCount * sizeof(MeshVertex)),
+                 desc.vertices, GL_STREAM_DRAW);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER,
+                 static_cast<GLsizeiptr>(desc.indexCount * sizeof(std::uint32_t)),
+                 desc.indices, GL_STREAM_DRAW);
+    bindDrawState(m_meshProgram, desc.textures, desc.textureCount, desc.samplers, desc.blend,
+                  desc.viewProjection, desc.lighting, desc.lightingRevision);
+    glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(desc.indexCount), GL_UNSIGNED_INT, nullptr);
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -958,7 +1039,7 @@ void GLDevice::drawFullscreen(const FullscreenDesc& desc) {
     glBindVertexArray(m_postVao);
     m_vaoBound = false;
     glUseProgram(m_postProgram);
-    m_programBound = false;
+    m_boundProgram = m_postProgram;
 
     for (int i = 0; i < 2; ++i) {
         const TextureHandle tex = desc.textures[i] ? desc.textures[i] : m_fallbackTexture;

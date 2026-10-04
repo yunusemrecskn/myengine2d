@@ -138,6 +138,62 @@ struct Light2DComponent {
     bool      enabled = true;
 };
 
+// Çokgen/çizgi bileşenlerinin çalışma zamanı önbelleği: yerel uzay üçgenleri,
+// içerik (noktalar, renk, doku...) değişmedikçe yeniden üretilmez.
+struct ShapeMeshCache {
+    std::uint64_t              key = 0;
+    std::vector<MeshVertex>    vertices;
+    std::vector<std::uint32_t> indices;
+};
+
+// ─── Çokgen (Godot Polygon2D) ──────────────────────────────────────────────
+//  Yerel uzayda dolu bir çokgen (içbükey olabilir, kendini kesmemeli). Doku
+//  verilirse yerel konumdan UV üretilir: doku pikseli = döndür(nokta) / ölçek
+//  + kaydırma; varsayılan tekrar açıktır (zemin, arazi dolgusu).
+struct Polygon2DComponent {
+    std::vector<glm::vec2> points = { { -48.f, -32.f }, { 48.f, -32.f },
+                                      { 64.f, 24.f },   { 0.f, 48.f }, { -64.f, 24.f } };
+    glm::vec4    color = { 1.f, 1.f, 1.f, 1.f };
+    std::string  texturePath;
+    unsigned int textureID = 0;
+    glm::vec2    textureOffset = { 0.f, 0.f };   // doku pikseli
+    glm::vec2    textureScale  = { 1.f, 1.f };
+    float        textureRotation = 0.f;          // derece
+    int          layer = 0;
+    BlendMode    blend  = BlendMode::Mix;
+    SamplerFilter filter = SamplerFilter::Default;
+    TextureWrap  wrap   = TextureWrap::Repeat;
+    bool         unshaded = false;
+
+    mutable ShapeMeshCache meshCache;   // çalışma zamanı
+};
+
+// ─── Kalın çizgi (Godot Line2D) ────────────────────────────────────────────
+struct Line2DComponent {
+    enum class Joint : std::uint8_t { Sharp = 0, Bevel, Round };
+    enum class Cap   : std::uint8_t { None = 0, Box, Round };
+    enum class TextureMode : std::uint8_t { Stretch = 0, Tile };
+
+    std::vector<glm::vec2> points = { { -64.f, 0.f }, { 0.f, 32.f }, { 64.f, 0.f } };
+    float     width = 8.f;
+    glm::vec4 color = { 1.f, 1.f, 1.f, 1.f };
+    bool      gradient = false;                 // başlangıç → bitiş rengi
+    glm::vec4 endColor = { 1.f, 1.f, 1.f, 1.f };
+    Joint     joint = Joint::Sharp;
+    Cap       beginCap = Cap::None;
+    Cap       endCap   = Cap::None;
+    bool      closed = false;
+    float     sharpLimit = 2.f;                 // sivri köşe en fazla genişlik × bu kadar uzar
+    std::string  texturePath;
+    unsigned int textureID = 0;
+    TextureMode  textureMode = TextureMode::Stretch;
+    int       layer = 0;
+    BlendMode blend = BlendMode::Mix;
+    bool      unshaded = false;
+
+    mutable ShapeMeshCache meshCache;   // çalışma zamanı
+};
+
 // ─── Işık engelleyici (Godot LightOccluder2D) ─────────────────────────────
 //  Yerel uzayda bir çokgen; kenarları gölge düşüren ışıkları keser.
 struct LightOccluder2DComponent {

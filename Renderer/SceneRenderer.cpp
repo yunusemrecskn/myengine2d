@@ -4,6 +4,7 @@
 #include "Renderer/Font.h"
 #include "Renderer/PostProcess.h"
 #include "Renderer/Lighting2D.h"
+#include "Renderer/Geometry2D.h"
 #include "Renderer/RHI/GraphicsDevice.h"
 #include "Renderer/TilemapRenderer.h"
 #include "Scene/Scene.h"
@@ -16,6 +17,62 @@
 #include <cmath>
 #include <cstdint>
 #include <vector>
+
+namespace {
+
+// FNV-1a: çokgen/çizgi önbelleğinin içerik anahtarı.
+struct Hasher {
+    std::uint64_t h = 1469598103934665603ull;
+    void bytes(const void* data, size_t size) {
+        const auto* p = static_cast<const unsigned char*>(data);
+        for (size_t i = 0; i < size; ++i) { h ^= p[i]; h *= 1099511628211ull; }
+    }
+    template <typename T> void value(const T& v) { bytes(&v, sizeof(T)); }
+};
+
+glm::vec2 textureSizeOf(unsigned int texture) {
+    int w = 1, h = 1;
+    if (texture != 0) {
+        if (GraphicsDevice* dev = RHI::device()) dev->getTextureSize(texture, w, h);
+    }
+    return { static_cast<float>(std::max(w, 1)), static_cast<float>(std::max(h, 1)) };
+}
+
+const ShapeMeshCache& polygonMesh(const Polygon2DComponent& p) {
+    Hasher k;
+    k.bytes(p.points.data(), p.points.size() * sizeof(glm::vec2));
+    k.value(p.color); k.value(p.textureOffset); k.value(p.textureScale);
+    k.value(p.textureRotation); k.value(p.textureID);
+    if (k.h != p.meshCache.key) {
+        Geometry2D::buildPolygon(p, textureSizeOf(p.textureID), p.meshCache.vertices,
+                                 p.meshCache.indices);
+        p.meshCache.key = k.h;
+    }
+    return p.meshCache;
+}
+
+const ShapeMeshCache& lineMesh(const Line2DComponent& l) {
+    Hasher k;
+    k.bytes(l.points.data(), l.points.size() * sizeof(glm::vec2));
+    k.value(l.width); k.value(l.color); k.value(l.gradient); k.value(l.endColor);
+    k.value(l.joint); k.value(l.beginCap); k.value(l.endCap); k.value(l.closed);
+    k.value(l.sharpLimit); k.value(l.textureMode); k.value(l.textureID);
+    if (k.h != l.meshCache.key) {
+        Geometry2D::buildLine(l, textureSizeOf(l.textureID), l.meshCache.vertices,
+                              l.meshCache.indices);
+        l.meshCache.key = k.h;
+    }
+    return l.meshCache;
+}
+
+// Şeklin yerel noktalarından kaba bir çevreleyen yarıçap (culling).
+float shapeRadius(const std::vector<glm::vec2>& points, float pad) {
+    float r2 = 0.f;
+    for (const glm::vec2& p : points) r2 = std::max(r2, glm::dot(p, p));
+    return std::sqrt(r2) + pad;
+}
+
+}  // namespace
 
 bool SceneRenderer::render(Scene& scene, int width, int height, const Options& options) {
     const auto cpuStart = std::chrono::steady_clock::now();
@@ -73,11 +130,15 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
     // numarası artan = oluşturulma sırası) çizilir: SONRA gelen ÜSTTE kalır.
     // Her kökün hemen ardından alt ağacı gelir (önce ebeveyn, sonra çocuklar,
     // çocuk sırasıyla). Sıra anahtarı = kök numarası << 32 | ağaç içi sıra.
+    // Katmanda çizilecek öğe: sprite, çokgen ya da çizgi (aynı çizim sırasında).
+    enum class ItemKind : std::uint8_t { Sprite, Polygon, Line };
     struct SpriteRef {
         const TransformComponent* t;
         const SpriteComponent*    s;
         int                       world = -1;   // ağaçtaki çocuk: s_worlds indeksi
         std::uint64_t             order = 0;
+        ItemKind                  kind = ItemKind::Sprite;
+        const void*               shape = nullptr;   // Polygon2D / Line2D
     };
     struct TilemapRef {
         const TransformComponent* t;
@@ -131,6 +192,26 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
             const int layer = std::clamp(s.layer, 0, MAX_LAYERS - 1);
             layerBuckets[layer].push_back({ &t, &s, -1, rootKey(e) });
         });
+    // Çokgen ve çizgiler (kök): sprite'larla aynı kovalara, aynı sıra anahtarıyla.
+    auto pushShape = [&](entt::entity e, const TransformComponent& t, ItemKind kind,
+                         const void* shape, const std::vector<glm::vec2>& points, float pad,
+                         int layerValue) {
+        const float scale = std::max(std::abs(t.scale.x), std::abs(t.scale.y));
+        if (culled({ t.position.x, t.position.y }, shapeRadius(points, pad) * scale)) return;
+        const int layer = std::clamp(layerValue, 0, MAX_LAYERS - 1);
+        layerBuckets[layer].push_back({ &t, nullptr, -1, rootKey(e), kind, shape });
+    };
+    reg.view<TransformComponent, Polygon2DComponent>().each(
+        [&](entt::entity e, const TransformComponent& t, const Polygon2DComponent& p) {
+            if (isChild(e)) return;
+            pushShape(e, t, ItemKind::Polygon, &p, p.points, 0.f, p.layer);
+        });
+    reg.view<TransformComponent, Line2DComponent>().each(
+        [&](entt::entity e, const TransformComponent& t, const Line2DComponent& l) {
+            if (isChild(e)) return;
+            pushShape(e, t, ItemKind::Line, &l, l.points, l.width, l.layer);
+        });
+
     // EnTT havuzları sondan başa dolaşır: kovalar çoğunlukla azalan sıradadır.
     // Ters çevirmek O(n); silinen/yeniden kullanılan numaralar sırayı
     // bozduysa (nadir) sıralanır.
@@ -138,7 +219,8 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
         auto& b = layerBuckets[L];
         std::reverse(b.begin(), b.end());
         auto byOrder = [](const SpriteRef& a, const SpriteRef& c) { return a.order < c.order; };
-        if (!std::is_sorted(b.begin(), b.end(), byOrder)) std::sort(b.begin(), b.end(), byOrder);
+        if (!std::is_sorted(b.begin(), b.end(), byOrder))
+            std::stable_sort(b.begin(), b.end(), byOrder);
         rootCounts[L] = b.size();
     }
 
@@ -169,14 +251,35 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
                                           : item.parentWorld;
             ++preorder;
             if (nt) {
+                int worldIndex = -1;
+                auto worldSlot = [&]() {
+                    if (worldIndex < 0) {
+                        s_worlds.push_back(w);
+                        worldIndex = static_cast<int>(s_worlds.size()) - 1;
+                    }
+                    return worldIndex;
+                };
+                const float axisScale = std::max(glm::length(w.axisX), glm::length(w.axisY));
                 if (const auto* sp = reg.try_get<SpriteComponent>(item.e)) {
                     const float rad = 0.5f * (glm::length(w.axisX) * std::abs(sp->size.x) +
                                               glm::length(w.axisY) * std::abs(sp->size.y));
                     if (!culled(w.position, rad)) {
                         const int layer = std::clamp(sp->layer, 0, MAX_LAYERS - 1);
-                        s_worlds.push_back(w);
-                        layerBuckets[layer].push_back({ nt, sp,
-                            static_cast<int>(s_worlds.size()) - 1, key | preorder });
+                        layerBuckets[layer].push_back({ nt, sp, worldSlot(), key | preorder });
+                    }
+                }
+                if (const auto* pg = reg.try_get<Polygon2DComponent>(item.e)) {
+                    if (!culled(w.position, shapeRadius(pg->points, 0.f) * axisScale)) {
+                        const int layer = std::clamp(pg->layer, 0, MAX_LAYERS - 1);
+                        layerBuckets[layer].push_back({ nt, nullptr, worldSlot(), key | preorder,
+                                                        ItemKind::Polygon, pg });
+                    }
+                }
+                if (const auto* ln = reg.try_get<Line2DComponent>(item.e)) {
+                    if (!culled(w.position, shapeRadius(ln->points, ln->width) * axisScale)) {
+                        const int layer = std::clamp(ln->layer, 0, MAX_LAYERS - 1);
+                        layerBuckets[layer].push_back({ nt, nullptr, worldSlot(), key | preorder,
+                                                        ItemKind::Line, ln });
                     }
                 }
             }
@@ -223,6 +326,42 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
             TilemapRenderer::renderMap(*ref.t, *ref.tm, camAABB, options.culledOut);
 
         for (const SpriteRef& ref : layerBuckets[L]) {
+            if (ref.kind != ItemKind::Sprite) {   // çokgen / çizgi: üçgen listesi
+                const Hierarchy::World w = ref.world >= 0
+                    ? s_worlds[static_cast<std::size_t>(ref.world)] : Hierarchy::local(*ref.t);
+                const ShapeMeshCache* mesh = nullptr;
+                unsigned int texture = 0;
+                if (ref.kind == ItemKind::Polygon) {
+                    const auto& pg = *static_cast<const Polygon2DComponent*>(ref.shape);
+                    mesh = &polygonMesh(pg);
+                    texture = pg.textureID;
+                    Renderer2D::setBlendMode(pg.blend);
+                    Renderer2D::setSampler(makeSamplerCode(pg.filter, pg.wrap));
+                    Renderer2D::setUnshaded(pg.unshaded);
+                } else {
+                    const auto& ln = *static_cast<const Line2DComponent*>(ref.shape);
+                    mesh = &lineMesh(ln);
+                    texture = ln.textureID;
+                    Renderer2D::setBlendMode(ln.blend);
+                    Renderer2D::setSampler(makeSamplerCode(
+                        SamplerFilter::Default,
+                        ln.textureMode == Line2DComponent::TextureMode::Tile ? TextureWrap::Repeat
+                                                                              : TextureWrap::Clamp));
+                    Renderer2D::setUnshaded(ln.unshaded);
+                }
+                Renderer2D::setNormalMap(0);
+                if (!mesh->indices.empty()) {
+                    static std::vector<MeshVertex> s_meshScratch;
+                    s_meshScratch.assign(mesh->vertices.begin(), mesh->vertices.end());
+                    for (MeshVertex& v : s_meshScratch) {
+                        const glm::vec2 p = w.apply({ v.position.x, v.position.y });
+                        v.position = { p.x, p.y, w.z };
+                    }
+                    Renderer2D::drawMesh(s_meshScratch.data(), s_meshScratch.size(),
+                                         mesh->indices.data(), mesh->indices.size(), texture);
+                }
+                continue;
+            }
             const TransformComponent& t = *ref.t;
             const SpriteComponent&    s = *ref.s;
 
