@@ -3,6 +3,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <string>
 #include <functional>
+#include <map>
 #include <memory>
 #include <vector>
 #include <algorithm>
@@ -128,6 +129,55 @@ struct SpriteComponent {
     std::string  normalMapPath;        // boş = normal map yok (düz yüzey)
     unsigned int normalMapID = 0;      // runtime
     bool         unshaded = false;     // ışık ve ortam ışığından etkilenmez
+};
+
+// ─── Shader materyali (Godot ShaderMaterial) ─────────────────────────────────
+//  Sprite, Polygon2D, Line2D ve Tilemap'in fragment aşamasını kullanıcı
+//  shader'ıyla (.shader, Renderer/ShaderCompiler.h) değiştirir. params yalnız
+//  shader'daki varsayılandan farklı verilen değerleri tutar (float: x, vec2:
+//  xy, ... int/bool: x). Değerleri setParam/setTexture ile değiştirin:
+//  revision artar ve çizim önbelleği yeniden kurulur.
+struct ShaderMaterialRuntime;   // Renderer/ShaderLibrary.cpp
+// Çalışma zamanı önbelleği: serileştirilmez, kopyalanmaz (TilemapCacheSlot gibi).
+struct ShaderMaterialSlot {
+    std::shared_ptr<ShaderMaterialRuntime> ptr;
+    ShaderMaterialSlot() = default;
+    ShaderMaterialSlot(const ShaderMaterialSlot&) {}
+    ShaderMaterialSlot& operator=(const ShaderMaterialSlot&) { ptr.reset(); return *this; }
+    ShaderMaterialSlot(ShaderMaterialSlot&&) noexcept = default;
+    ShaderMaterialSlot& operator=(ShaderMaterialSlot&&) noexcept = default;
+};
+
+struct ShaderMaterialComponent {
+    std::string                        shaderPath;
+    std::map<std::string, glm::vec4>   params;     // uniform adı → değer
+    std::map<std::string, std::string> textures;   // sampler2D uniform'u → doku dosyası
+    std::uint64_t                      revision = 0;
+
+    void setParam(const std::string& name, const glm::vec4& value) {
+        params[name] = value;
+        ++revision;
+    }
+    void setParam(const std::string& name, float value) {
+        setParam(name, glm::vec4(value, 0.f, 0.f, 0.f));
+    }
+    void setTexture(const std::string& name, const std::string& path) {
+        if (path.empty()) textures.erase(name);
+        else textures[name] = path;
+        ++revision;
+    }
+    // Uniform'u shader'daki varsayılanına döndürür.
+    void resetParam(const std::string& name) {
+        params.erase(name);
+        textures.erase(name);
+        ++revision;
+    }
+    void setShader(const std::string& path) {
+        shaderPath = path;
+        ++revision;
+    }
+
+    mutable ShaderMaterialSlot runtime;
 };
 
 // ─── 2D ışık (Godot PointLight2D) ─────────────────────────────────────────

@@ -22,6 +22,8 @@
 #include "Renderer/Lighting2D.h"
 #include "Renderer/Geometry2D.h"
 #include "Renderer/Parallax.h"
+#include "Renderer/ShaderCompiler.h"
+#include "Renderer/ShaderLibrary.h"
 #include <box2d/box2d.h>
 #include <SDL2/SDL.h>
 #include <atomic>
@@ -930,6 +932,135 @@ int main() {
         b.getRegistry().view<RigidBodyComponent>().each(
             [&](const RigidBodyComponent& rb) { kept = !rb.canSleep; });
         CHECK(kept, "canSleep serilestirilir");
+    }
+
+    printf("\n[Shader] .shader cozumleme ve derleme\n");
+    {
+        const std::string src =
+            "shader_type canvas_item;\n"
+            "render_mode unshaded, blend_add;\n"
+            "// yorum: uniform float yok;\n"
+            "uniform float hiz : hint_range(0.0, 10.0, 0.5) = 2.0;\n"
+            "uniform vec4 renk : source_color = vec4(1.0, 0.5, 0.25, 1.0);\n"
+            "uniform vec2 yon = vec2(1.0);\n"
+            "uniform int adim = 3;\n"
+            "uniform bool acik = true;\n"
+            "uniform sampler2D gurultu : filter_nearest, repeat_enable, hint_default_black;\n"
+            "/* cok\n satirli */\n"
+            "float dalga(float y) { return sin(y * 20.0 + TIME * hiz) * 0.01; }\n"
+            "void fragment() {\n"
+            "    vec2 uv = UV + vec2(dalga(UV.y), 0.0) * yon;\n"
+            "    COLOR = texture(TEXTURE, uv) * renk * texture(gurultu, uv).r;\n"
+            "    if (acik) COLOR.rgb *= float(adim) * TEXTURE_PIXEL_SIZE.x;\n"
+            "}\n";
+        ShaderInfo info;
+        std::string err;
+        const bool ok = ShaderCompiler::parse(src, info, err);
+        CHECK(ok, "gecerli shader cozumlenir");
+        CHECK(info.params.size() == 6 && info.textureParamCount == 1, "6 uniform, 1 doku");
+        const ShaderParam* hiz = info.find("hiz");
+        CHECK(hiz && hiz->type == ShaderParamType::Float && hiz->hint == ShaderParamHint::Range &&
+              hiz->rangeMax == 10.f && hiz->rangeStep == 0.5f && hiz->defaultValue.x == 2.f,
+              "hint_range ve varsayilan");
+        const ShaderParam* renk = info.find("renk");
+        CHECK(renk && renk->hint == ShaderParamHint::Color &&
+              renk->defaultValue == glm::vec4(1.f, .5f, .25f, 1.f), "source_color + vec4 varsayilan");
+        const ShaderParam* yon = info.find("yon");
+        CHECK(yon && yon->defaultValue == glm::vec4(1.f, 1.f, 0.f, 0.f), "vec2(1.0) tek degerle doldurulur");
+        const ShaderParam* adim = info.find("adim");
+        const ShaderParam* acik = info.find("acik");
+        CHECK(adim && adim->defaultValue.x == 3.f && acik && acik->defaultValue.x == 1.f,
+              "int ve bool varsayilanlari");
+        const ShaderParam* gurultu = info.find("gurultu");
+        CHECK(gurultu && gurultu->type == ShaderParamType::Sampler && gurultu->slot == 5 &&
+              gurultu->defaultTexel == glm::vec4(0.f, 0.f, 0.f, 1.f) &&
+              gurultu->sampler == makeSamplerCode(SamplerFilter::Nearest, TextureWrap::Repeat),
+              "doku uniform'u: yuva, ornekleme ve varsayilan doku");
+        CHECK(info.unshaded && info.hasBlend && info.blend == BlendMode::Add && info.hasFragment,
+              "render_mode ve fragment()");
+        CHECK(info.glsl.find("#line 1\n") != std::string::npos &&
+              info.glsl.find("_me_texture(_me_tex_gurultu,") != std::string::npos &&
+              info.glsl.find("_me_texture(_me_slot,") != std::string::npos &&
+              info.glsl.find("_me_shadowFactor") == std::string::npos,
+              "uretilen GLSL: doku cagrilari yuvaya cevrilir, unshaded isik kodu yok");
+        CHECK(ShaderCompiler::packParam(*adim, glm::vec4(2.6f, 9.f, 9.f, 9.f)) == glm::vec4(3.f, 0.f, 0.f, 0.f) &&
+              ShaderCompiler::packParam(*acik, glm::vec4(0.2f)) == glm::vec4(0.f) &&
+              ShaderCompiler::packParam(*yon, glm::vec4(1.f, 2.f, 3.f, 4.f)) == glm::vec4(1.f, 2.f, 0.f, 0.f),
+              "packParam tipe gore paketler");
+
+        // Hatalar: kullanıcının dosyasındaki satır numarasıyla.
+        auto failsAt = [](const std::string& source, const char* needle) {
+            ShaderInfo i;
+            std::string e;
+            if (ShaderCompiler::parse(source, i, e)) return std::string("(gecti)");
+            return e.find(needle) != std::string::npos ? std::string() : e;
+        };
+        CHECK(failsAt("uniform mat4 m;", "satır 1: desteklenmeyen uniform tipi").empty(), "desteklenmeyen tip");
+        CHECK(failsAt("\n\nuniform float a : hint_foo;", "satır 3: bilinmeyen").empty(), "bilinmeyen ipucu");
+        CHECK(failsAt("uniform float a;\nuniform float a;", "satır 2: 'a' iki kez").empty(), "ayni ad iki kez");
+        CHECK(failsAt("uniform float UV;", "ayrılmış").empty(), "yerlesik adlar ayrilmis");
+        CHECK(failsAt("shader_type spatial;", "canvas_item").empty(), "yalniz canvas_item");
+        CHECK(failsAt("void vertex() { }", "vertex() henüz").empty(), "vertex() henuz yok");
+        CHECK(failsAt("void fragment() { vec4 c = TEXTURE; }", "TEXTURE' yalnız").empty(),
+              "TEXTURE yalniz ornekleme fonksiyonlarinda");
+        CHECK(failsAt("uniform float x = vec2(1.0);", "varsayılan değer").empty(), "uyumsuz varsayilan");
+
+        if (ShaderCompiler::available()) {
+            for (RenderBackend b : { RenderBackend::OpenGL, RenderBackend::Metal, RenderBackend::Vulkan }) {
+#if !defined(__APPLE__)
+                if (b == RenderBackend::Metal) continue;
+#endif
+                CompiledShader cs;
+                std::string e;
+                const bool compiled = ShaderCompiler::compile(src, b, cs, e);
+                const bool output = b == RenderBackend::OpenGL ? cs.glsl330.find("uniform vec4 Lighting[") != std::string::npos
+                                  : b == RenderBackend::Metal  ? cs.msl.find(ShaderCompiler::kMslEntry) != std::string::npos
+                                                               : cs.spirv.size() > 5 && cs.spirv[0] == 0x07230203u;
+                CHECK(compiled && output, (std::string("derlenir: ") + RHI::backendName(b) +
+                                           (e.empty() ? "" : " — " + e)).c_str());
+            }
+            CompiledShader cs;
+            std::string e;
+            const bool bad = ShaderCompiler::compile(
+                "void fragment() {\n    COLOR = vec4(1.0);\n    COLOR.rgb = bilinmeyen;\n}\n",
+                RenderBackend::Vulkan, cs, e);
+            CHECK(!bad && e.find("satır 3:") == 0 && e.find("bilinmeyen") != std::string::npos,
+                  "derleme hatasi kullanicinin satiriyla raporlanir");
+            const bool empty = ShaderCompiler::compile("shader_type canvas_item;\n",
+                                                       RenderBackend::OpenGL, cs, e);
+            CHECK(empty && !cs.info.hasFragment, "fragment()'siz shader varsayilan cizim gibi derlenir");
+        } else {
+            printf("  [ATLA] derleyici bu derlemede yok\n");
+        }
+
+        // Materyal: serileştirme ve kopyalama.
+        Scene a("M");
+        Entity me = a.createEntity("Materyalli");
+        me.addComponent<SpriteComponent>();
+        auto& mat = me.addComponent<ShaderMaterialComponent>();
+        mat.setShader("shaders/dalga.shader");
+        mat.setParam("hiz", 3.5f);
+        mat.setParam("renk", glm::vec4(0.25f, 0.5f, 0.75f, 1.f));
+        mat.setTexture("gurultu", "noise.png");
+        std::string text;
+        SceneSerializer::serializeToString(a, text);
+        CHECK(text.find("\"hiz\":3.5") != std::string::npos, "x-yalniz parametre tek sayi yazilir");
+        Scene b("M2");
+        SceneSerializer::deserializeFromString(b, text);
+        bool same = false;
+        b.getRegistry().view<ShaderMaterialComponent>().each([&](const ShaderMaterialComponent& m) {
+            same = m.shaderPath == "shaders/dalga.shader" && m.params.size() == 2 &&
+                   m.params.at("hiz") == glm::vec4(3.5f, 0.f, 0.f, 0.f) &&
+                   m.params.at("renk") == glm::vec4(0.25f, 0.5f, 0.75f, 1.f) &&
+                   m.textures.at("gurultu") == "noise.png";
+        });
+        CHECK(same, "materyal serilestirme gidis-donus");
+        const std::uint64_t rev = mat.revision;
+        mat.resetParam("hiz");
+        CHECK(mat.revision == rev + 1 && !mat.params.count("hiz"), "resetParam varsayilana dondurur");
+        ShaderMaterialComponent copy = mat;
+        CHECK(!copy.runtime.ptr, "kopya calisma zamani onbellegini paylasmaz");
+        CHECK(ShaderLibrary::resolve(mat) == nullptr, "cihazsiz/dosyasiz materyal varsayilan cizilir");
     }
 
     printf("\n=== SONUC: %d PASS / %d FAIL ===\n", g_pass, g_fail);

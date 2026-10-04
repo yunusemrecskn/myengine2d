@@ -66,6 +66,8 @@ public:
                               size_t count) override;
     void destroyInstanceBuffer(InstanceBufferHandle buffer) override;
     void submitRetained(const RetainedDrawDesc& desc) override;
+    ShaderHandle createShader(const ShaderDesc& desc, std::string& error) override;
+    void         destroyShader(ShaderHandle shader) override;
     void drawFullscreen(const FullscreenDesc& desc) override;
     double drawableWaitMs() const override { return m_drawableWaitMs; }
 
@@ -140,6 +142,7 @@ private:
         // Bu kare yuvası yeniden başlarken (fence beklendikten sonra) silinecek
         // kalıcı tamponlar: GPU onları okuyor olabilirdi.
         std::vector<Buffer> deferredFree;
+        std::vector<VkPipeline> deferredPipelines;   // silinen kullanıcı shader'ları
         // Aydınlatma blokları (dinamik ofsetli uniform tamponu): parça başına
         // bir set; aynı revizyon kare içinde bir kez yüklenir.
         struct UboChunk {
@@ -176,9 +179,13 @@ private:
     void     transitionImage(VkCommandBuffer cmd, VkImage image,
                              VkImageLayout from, VkImageLayout to,
                              uint32_t mipLevels = 1) const;
-    VkPipeline pipelineFor(VkFormat format, BlendMode blend);
-    VkPipeline meshPipelineFor(VkFormat format, BlendMode blend);
-    VkPipeline createBatchPipeline(VkFormat format, BlendMode blend, bool mesh);
+    // shader ≠ 0 → kullanıcı shader'ının fragment modülü (yoksa varsayılan).
+    VkPipeline pipelineFor(VkFormat format, BlendMode blend, ShaderHandle shader = kDefaultShader);
+    VkPipeline meshPipelineFor(VkFormat format, BlendMode blend,
+                               ShaderHandle shader = kDefaultShader);
+    VkPipeline createBatchPipeline(VkFormat format, BlendMode blend, bool mesh,
+                                   VkShaderModule fragment);
+    VkShaderModule fragmentModuleFor(ShaderHandle shader) const;
     VkPipeline postPipelineFor(VkFormat format, bool additive);
     // Örnekleme kodu (≠ 0) için sampler (önbellekli).
     VkSampler  samplerFor(const Texture& tex, SamplerCode code);
@@ -196,7 +203,7 @@ private:
                                    const SamplerCode* samplers, BlendMode blend,
                                    const glm::mat4& viewProjection,
                                    const LightingUniforms* lighting,
-                                   std::uint64_t lightingRevision);
+                                   std::uint64_t lightingRevision, ShaderHandle shader);
     void             deferDestroy(Buffer& buffer);
     bool             bindDrawState(VkPipeline pipeline, VkBuffer vertexBuffer,
                                    VkDeviceSize vertexOffset, const TextureHandle* textures,
@@ -263,10 +270,13 @@ private:
     VkShaderModule        m_vertModule     = VK_NULL_HANDLE;
     VkShaderModule        m_fragModule     = VK_NULL_HANDLE;
     struct PipelineEntry {
-        VkFormat   format;
-        BlendMode  blend;
-        VkPipeline pipeline;
+        VkFormat     format;
+        BlendMode    blend;
+        ShaderHandle shader;
+        VkPipeline   pipeline;
     };
+    // Kullanıcı shader'larının fragment modülleri: handle = index + 1.
+    std::vector<VkShaderModule> m_shaderModules;
     std::vector<PipelineEntry> m_pipelines;
     std::vector<PipelineEntry> m_meshPipelines;
     VkShaderModule        m_meshVertModule = VK_NULL_HANDLE;

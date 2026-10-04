@@ -144,7 +144,7 @@ void TilemapRenderer::renderMap(const TransformComponent& t, const TilemapCompon
 
     const float cell = std::max(1.f, tm.cellSize);
     const glm::vec2 origin{ t.position.x, t.position.y };   // sol-üst köşe
-    Renderer2D::setBlendMode(BlendMode::Mix);
+    // Karışım modu çağıranındır (SceneRenderer: Mix ya da materyalin render_mode'u).
     const SamplerCode sampler = makeSamplerCode(tm.filter, TextureWrap::Clamp);
     // Not: karolar her zaman ışıktan etkilenir (parça instance'larının doku
     // kodu 0 = yuva 0, normal map yok, gölgelenir).

@@ -112,6 +112,12 @@ public:
     virtual void destroyInstanceBuffer(InstanceBufferHandle buffer) = 0;
     virtual void submitRetained(const RetainedDrawDesc& desc) = 0;
 
+    // ── Kullanıcı shader'ları ────────────────────────────────────────────
+    // Fragment aşamasını değiştiren shader (ShaderCompiler çıktısı). Hata
+    // olursa 0 döner ve error doldurulur. destroy uçuştaki kareleri bozmaz.
+    virtual ShaderHandle createShader(const ShaderDesc& desc, std::string& error) = 0;
+    virtual void         destroyShader(ShaderHandle shader) = 0;
+
     // Bağlı hedefin tamamına tam ekran geçiş çizer (post-processing). Girdi
     // dokuları offscreen hedeflerin renk ekleridir (doğrusal örneklenir).
     virtual void drawFullscreen(const FullscreenDesc& desc) = 0;

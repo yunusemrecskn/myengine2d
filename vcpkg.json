@@ -7,6 +7,8 @@
     "sdl2",
     "glew",
     "glm",
-    "box2d"
+    "box2d",
+    "glslang",
+    "spirv-cross"
   ]
 }

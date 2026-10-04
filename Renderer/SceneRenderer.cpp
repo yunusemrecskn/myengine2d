@@ -7,6 +7,7 @@
 #include "Renderer/Geometry2D.h"
 #include "Renderer/Parallax.h"
 #include "Renderer/QuadMath.h"
+#include "Renderer/ShaderLibrary.h"
 #include "Renderer/RHI/GraphicsDevice.h"
 #include "Renderer/TilemapRenderer.h"
 #include "Scene/Scene.h"
@@ -151,6 +152,8 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
     const double waitBefore = dev ? dev->drawableWaitMs() : 0.0;
 
     Renderer2D::beginScene(viewProj);
+    Renderer2D::setShaderTime(options.shaderTime >= 0.f ? options.shaderTime
+                                                        : ShaderLibrary::clockSeconds());
 
     // ── Kameranın gördüğü dünya dikdörtgeni (frustum culling için) ──────
     // beginScene ters VP'den zaten hesaplar. VP dejenereyse (ör. zoom = 0)
@@ -183,10 +186,12 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
         std::uint64_t             order = 0;
         ItemKind                  kind = ItemKind::Sprite;
         const void*               shape = nullptr;   // Polygon2D / Line2D
+        const ShaderMaterialComponent* material = nullptr;
     };
     struct TilemapRef {
         const TransformComponent* t;
         const TilemapComponent*   tm;
+        const ShaderMaterialComponent* material;
     };
     struct TreeItem {
         entt::entity     e;
@@ -238,6 +243,12 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
     auto parallaxOf = [&](entt::entity e) -> const ParallaxComponent* {
         return parallaxOn && parallaxPool.contains(e) ? &parallaxPool.get(e) : nullptr;
     };
+    // Materyal (kullanıcı shader'ı): sahnede hiç yoksa arama yapılmaz.
+    const auto& materialPool = reg.storage<ShaderMaterialComponent>();
+    const bool anyMaterial = !materialPool.empty();
+    auto materialOf = [&](entt::entity e) -> const ShaderMaterialComponent* {
+        return anyMaterial && materialPool.contains(e) ? &materialPool.get(e) : nullptr;
+    };
     auto pushWorld = [&](const Hierarchy::World& w) {
         s_worlds.push_back(w);
         return static_cast<int>(s_worlds.size()) - 1;
@@ -257,7 +268,8 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
                     Hierarchy::World w = Hierarchy::local(t);
                     w.position += off;
                     if (culled(w.position, std::max(ext.x, ext.y) * 1.4143f)) continue;
-                    layerBuckets[layer].push_back({ &t, &s, pushWorld(w), rootKey(e) });
+                    layerBuckets[layer].push_back({ &t, &s, pushWorld(w), rootKey(e),
+                                                    ItemKind::Sprite, nullptr, materialOf(e) });
                 }
                 return;
             }
@@ -267,7 +279,8 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
             const float hy = std::abs(s.size.y * t.scale.y) * 0.5f;
             if (culled({ t.position.x, t.position.y }, std::max(hx, hy) * 1.4143f)) return;
             const int layer = std::clamp(s.layer, 0, MAX_LAYERS - 1);
-            layerBuckets[layer].push_back({ &t, &s, -1, rootKey(e) });
+            layerBuckets[layer].push_back({ &t, &s, -1, rootKey(e), ItemKind::Sprite, nullptr,
+                                            materialOf(e) });
         });
     // Çokgen ve çizgiler (kök): sprite'larla aynı kovalara, aynı sıra anahtarıyla.
     auto pushShape = [&](entt::entity e, const TransformComponent& t, ItemKind kind,
@@ -283,12 +296,14 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
                 Hierarchy::World w = Hierarchy::local(t);
                 w.position += off;
                 if (culled(w.position, radius)) continue;
-                layerBuckets[layer].push_back({ &t, nullptr, pushWorld(w), rootKey(e), kind, shape });
+                layerBuckets[layer].push_back({ &t, nullptr, pushWorld(w), rootKey(e), kind, shape,
+                                                materialOf(e) });
             }
             return;
         }
         if (culled({ t.position.x, t.position.y }, radius)) return;
-        layerBuckets[layer].push_back({ &t, nullptr, -1, rootKey(e), kind, shape });
+        layerBuckets[layer].push_back({ &t, nullptr, -1, rootKey(e), kind, shape,
+                                        materialOf(e) });
     };
     reg.view<TransformComponent, Polygon2DComponent>().each(
         [&](entt::entity e, const TransformComponent& t, const Polygon2DComponent& p) {
@@ -364,21 +379,25 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
                                               glm::length(w.axisY) * std::abs(sp->size.y));
                     if (!culled(w.position, rad)) {
                         const int layer = std::clamp(sp->layer, 0, MAX_LAYERS - 1);
-                        layerBuckets[layer].push_back({ nt, sp, worldSlot(), key | preorder });
+                        layerBuckets[layer].push_back({ nt, sp, worldSlot(), key | preorder,
+                                                        ItemKind::Sprite, nullptr,
+                                                        materialOf(item.e) });
                     }
                 }
                 if (const auto* pg = reg.try_get<Polygon2DComponent>(item.e)) {
                     if (!culled(w.position, shapeRadius(pg->points, 0.f) * axisScale)) {
                         const int layer = std::clamp(pg->layer, 0, MAX_LAYERS - 1);
                         layerBuckets[layer].push_back({ nt, nullptr, worldSlot(), key | preorder,
-                                                        ItemKind::Polygon, pg });
+                                                        ItemKind::Polygon, pg,
+                                                        materialOf(item.e) });
                     }
                 }
                 if (const auto* ln = reg.try_get<Line2DComponent>(item.e)) {
                     if (!culled(w.position, shapeRadius(ln->points, ln->width) * axisScale)) {
                         const int layer = std::clamp(ln->layer, 0, MAX_LAYERS - 1);
                         layerBuckets[layer].push_back({ nt, nullptr, worldSlot(), key | preorder,
-                                                        ItemKind::Line, ln });
+                                                        ItemKind::Line, ln,
+                                                        materialOf(item.e) });
                     }
                 }
             }
@@ -404,7 +423,12 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
     // Çocuk tilemap'lerin dünya konumu ayrı tutulur (dönüşü yok sayılır).
     // Vektör önce doldurulur, sonra işaretçiler alınır: büyürken yer değiştirmesin.
     // Parallax'lı kök tilemap'ler kaydırılmış kopyalar olarak yerleşir.
-    struct PlacedMap { int world; const TransformComponent* t; const TilemapComponent* tm; };
+    struct PlacedMap {
+        int world;
+        const TransformComponent* t;
+        const TilemapComponent* tm;
+        const ShaderMaterialComponent* material;
+    };
     static std::vector<PlacedMap> s_placedMaps;
     s_placedMaps.clear();
     reg.view<TransformComponent, TilemapComponent>().each(
@@ -414,7 +438,8 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
                 TransformComponent wt = t;
                 wt.position = { w.position.x, w.position.y, w.z };
                 s_worldTilemaps.push_back(wt);
-                s_placedMaps.push_back({ static_cast<int>(s_worldTilemaps.size()) - 1, nullptr, &tm });
+                s_placedMaps.push_back({ static_cast<int>(s_worldTilemaps.size()) - 1, nullptr, &tm,
+                                         materialOf(e) });
                 return;
             }
             if (const ParallaxComponent* px = parallaxOf(e)) {
@@ -427,23 +452,35 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
                     wt.position.x += off.x;
                     wt.position.y += off.y;
                     s_worldTilemaps.push_back(wt);
-                    s_placedMaps.push_back({ static_cast<int>(s_worldTilemaps.size()) - 1, nullptr, &tm });
+                    s_placedMaps.push_back({ static_cast<int>(s_worldTilemaps.size()) - 1, nullptr,
+                                             &tm, materialOf(e) });
                 }
                 return;
             }
-            s_placedMaps.push_back({ -1, &t, &tm });
+            s_placedMaps.push_back({ -1, &t, &tm, materialOf(e) });
         });
     for (const PlacedMap& pm : s_placedMaps) {
         const TransformComponent* placed =
             pm.world >= 0 ? &s_worldTilemaps[static_cast<std::size_t>(pm.world)] : pm.t;
         if (pm.tm->layer >= 0 && pm.tm->layer < MAX_LAYERS)
-            tilemapBuckets[pm.tm->layer].push_back({ placed, pm.tm });
+            tilemapBuckets[pm.tm->layer].push_back({ placed, pm.tm, pm.material });
     }
+
+    // Materyal: kullanıcı shader'ı ve (render_mode verdiyse) karışım modu.
+    // Shader ya da parametreler değişince Renderer2D batch'i böler; aynı
+    // materyalli ardışık çizimler birleşir.
+    auto applyMaterial = [](const ShaderMaterialComponent* m, BlendMode blend) {
+        const ShaderLibrary::Resolved* r = m ? ShaderLibrary::resolve(*m) : nullptr;
+        Renderer2D::setShader(r ? &r->state : nullptr);
+        Renderer2D::setBlendMode(r && r->hasBlend ? r->blend : blend);
+    };
 
     for (int L = 0; L < MAX_LAYERS; L++) {
         // Katman içi sıra: tilemap (zemin) → sprite'lar → parçacıklar (üstte)
-        for (const TilemapRef& ref : tilemapBuckets[L])
+        for (const TilemapRef& ref : tilemapBuckets[L]) {
+            applyMaterial(ref.material, BlendMode::Mix);
             TilemapRenderer::renderMap(*ref.t, *ref.tm, camAABB, options.culledOut);
+        }
 
         for (const SpriteRef& ref : layerBuckets[L]) {
             if (ref.kind != ItemKind::Sprite) {   // çokgen / çizgi: üçgen listesi
@@ -455,14 +492,14 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
                     const auto& pg = *static_cast<const Polygon2DComponent*>(ref.shape);
                     mesh = &polygonMesh(pg);
                     texture = pg.textureID;
-                    Renderer2D::setBlendMode(pg.blend);
+                    applyMaterial(ref.material, pg.blend);
                     Renderer2D::setSampler(makeSamplerCode(pg.filter, pg.wrap));
                     Renderer2D::setUnshaded(pg.unshaded);
                 } else {
                     const auto& ln = *static_cast<const Line2DComponent*>(ref.shape);
                     mesh = &lineMesh(ln);
                     texture = ln.textureID;
-                    Renderer2D::setBlendMode(ln.blend);
+                    applyMaterial(ref.material, ln.blend);
                     Renderer2D::setSampler(makeSamplerCode(
                         SamplerFilter::Default,
                         ln.textureMode == Line2DComponent::TextureMode::Tile ? TextureWrap::Repeat
@@ -487,7 +524,7 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
 
             // Malzeme: karışım modu değişirse batch bölünür; örnekleme kodu,
             // normal map ve ışıktan etkilenmeme instance'a gider (bölmez).
-            Renderer2D::setBlendMode(s.blend);
+            applyMaterial(ref.material, s.blend);
             Renderer2D::setSampler(s.samplerCode());
             Renderer2D::setNormalMap(s.normalMapID);
             Renderer2D::setUnshaded(s.unshaded);
@@ -544,8 +581,10 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
             }
         }
 
+        Renderer2D::setShader(nullptr);
         ParticleSystem::renderLayer(reg, L);
     }
+    Renderer2D::setShader(nullptr);
     Renderer2D::setBlendMode(BlendMode::Mix);
     Renderer2D::setSampler(0);
     Renderer2D::setNormalMap(0);

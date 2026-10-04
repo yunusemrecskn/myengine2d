@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <string>
 #include <vector>
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -292,8 +293,15 @@ GLint glWrapFor(TextureWrap wrap) {
 
 }  // namespace
 
-static unsigned int compileProgram(const char* vs, const char* fs) {
-    auto compile = [](GLenum type, const char* src) -> unsigned int {
+// Hata olursa 0 döner; günlük error'a yazılır (nullptr → LOG_ERROR).
+static unsigned int compileProgram(const char* vs, const char* fs, std::string* error = nullptr) {
+    bool failed = false;
+    auto report = [&](const char* what, const char* log) {
+        failed = true;
+        if (error) *error += std::string(what) + ": " + log;
+        else LOG_ERROR("Shader " << what << " error: " << log);
+    };
+    auto compile = [&](GLenum type, const char* src) -> unsigned int {
         unsigned int s = glCreateShader(type);
         glShaderSource(s, 1, &src, nullptr);
         glCompileShader(s);
@@ -302,7 +310,7 @@ static unsigned int compileProgram(const char* vs, const char* fs) {
         if (!ok) {
             char log[1024];
             glGetShaderInfoLog(s, sizeof(log), nullptr, log);
-            LOG_ERROR("Shader compile error: " << log);
+            report("compile", log);
         }
         return s;
     };
@@ -317,10 +325,14 @@ static unsigned int compileProgram(const char* vs, const char* fs) {
     if (!ok) {
         char log[1024];
         glGetProgramInfoLog(p, sizeof(log), nullptr, log);
-        LOG_ERROR("Shader link error: " << log);
+        report("link", log);
     }
     glDeleteShader(v);
     glDeleteShader(f);
+    if (failed && error) {
+        glDeleteProgram(p);
+        return 0;
+    }
     return p;
 }
 
@@ -466,6 +478,66 @@ void GLDevice::initProgram(ProgramState& program, const char* vertexSrc) {
                  static_cast<GLsizei>(RHI::kMaxBatchTextures), samplers);
 }
 
+GLDevice::ProgramState& GLDevice::programFor(ShaderHandle shader, bool mesh) {
+    if (shader != kDefaultShader && shader <= m_shaders.size() && m_shaders[shader - 1]) {
+        CustomShader& custom = *m_shaders[shader - 1];
+        return mesh ? custom.mesh : custom.quad;
+    }
+    return mesh ? m_meshProgram : m_quadProgram;
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  Kullanıcı shader'ları
+// ═══════════════════════════════════════════════════════════════════════════
+// Fragment kaynağı SPIRV-Cross'un GLSL 330 çıktısıdır: girişler varsayılan
+// köşe aşamalarının çıkışlarıyla aynı adları taşır; ışık/parametre bloğu düz
+// bir vec4 dizisine ("Lighting") açılmıştır.
+ShaderHandle GLDevice::createShader(const ShaderDesc& desc, std::string& error) {
+    if (!desc.glsl || !*desc.glsl) {
+        error = "OpenGL için GLSL kaynağı yok";
+        return kDefaultShader;
+    }
+    auto shader = std::make_unique<CustomShader>();
+    for (const bool mesh : { false, true }) {
+        ProgramState& program = mesh ? shader->mesh : shader->quad;
+        program.id = compileProgram(mesh ? kMeshVertexSrc : kVertexSrc, desc.glsl, &error);
+        if (!program.id) {
+            if (shader->quad.id) glDeleteProgram(shader->quad.id);
+            m_boundProgram = kUnknownGL;
+            return kDefaultShader;
+        }
+        program.vpLocation = glGetUniformLocation(program.id, "u_VP");
+        program.lightingLocation = glGetUniformLocation(program.id, "Lighting");
+        if (program.lightingLocation < 0)
+            program.lightingLocation = glGetUniformLocation(program.id, "_me_L");
+        program.lightingVec4s = static_cast<int>(sizeof(LightingUniforms) / sizeof(glm::vec4));
+        glUseProgram(program.id);
+        int samplers[RHI::kMaxBatchTextures];
+        for (int i = 0; i < static_cast<int>(RHI::kMaxBatchTextures); ++i) samplers[i] = i;
+        glUniform1iv(glGetUniformLocation(program.id, "u_Textures"),
+                     static_cast<GLsizei>(RHI::kMaxBatchTextures), samplers);
+    }
+    m_boundProgram = kUnknownGL;
+    for (size_t i = 0; i < m_shaders.size(); ++i) {
+        if (!m_shaders[i]) {
+            m_shaders[i] = std::move(shader);
+            return static_cast<ShaderHandle>(i + 1);
+        }
+    }
+    m_shaders.push_back(std::move(shader));
+    return static_cast<ShaderHandle>(m_shaders.size());
+}
+
+void GLDevice::destroyShader(ShaderHandle shader) {
+    if (shader == kDefaultShader || shader > m_shaders.size() || !m_shaders[shader - 1]) return;
+    // GL programı kullanımda olsa bile silinebilir: sürücü, uçuştaki çizimler
+    // bitince bırakır.
+    for (ProgramState* program : { &m_shaders[shader - 1]->quad, &m_shaders[shader - 1]->mesh })
+        if (program->id) glDeleteProgram(program->id);
+    m_shaders[shader - 1].reset();
+    m_boundProgram = kUnknownGL;
+}
+
 void GLDevice::pointInstanceAttributes(size_t byteOffset) {
     const GLsizei stride = static_cast<GLsizei>(sizeof(QuadInstance));
     auto at = [byteOffset](size_t field) {
@@ -490,6 +562,11 @@ void GLDevice::invalidateStateCache() const {
     m_vaoBound     = false;
     m_quadProgram.vpValid = false;
     m_meshProgram.vpValid = false;
+    for (const auto& custom : m_shaders) {
+        if (!custom) continue;
+        custom->quad.vpValid = custom->mesh.vpValid = false;
+        custom->quad.lightingValid = custom->mesh.lightingValid = false;
+    }
 }
 
 void GLDevice::destroyBatchResources() {
@@ -501,6 +578,8 @@ void GLDevice::destroyBatchResources() {
         if (program->id) glDeleteProgram(program->id);
         *program = ProgramState{};
     }
+    for (ShaderHandle h = 1; h <= m_shaders.size(); ++h) destroyShader(h);
+    m_shaders.clear();
     if (m_meshVao) { glDeleteVertexArrays(1, &m_meshVao); m_meshVao = 0; }
     if (m_meshVbo) { glDeleteBuffers(1, &m_meshVbo); m_meshVbo = 0; }
     if (m_meshIbo) { glDeleteBuffers(1, &m_meshIbo); m_meshIbo = 0; }
@@ -882,8 +961,9 @@ void GLDevice::submitBatch(const BatchDrawDesc& desc) {
     pointInstanceAttributes(m_ringOffset);
     m_ringOffset += bytes;
 
-    bindDrawState(m_quadProgram, desc.textures, desc.textureCount, desc.samplers, desc.blend,
-                  desc.viewProjection, desc.lighting, desc.lightingRevision);
+    bindDrawState(programFor(desc.shader, false), desc.textures, desc.textureCount,
+                  desc.samplers, desc.blend, desc.viewProjection, desc.lighting,
+                  desc.lightingRevision);
     glDrawElementsInstanced(GL_TRIANGLES, 6, GL_UNSIGNED_INT, nullptr,
                             static_cast<GLsizei>(quadCount));
 }
@@ -937,8 +1017,7 @@ void GLDevice::bindDrawState(ProgramState& program, const TextureHandle* texture
     const std::uint64_t key = lighting ? revision : 0;
     if (program.lightingLocation >= 0 && (!program.lightingValid || program.lightingKey != key)) {
         if (lighting) {
-            glUniform4fv(program.lightingLocation,
-                         2 + 3 * static_cast<GLsizei>(RHI::kMaxLights), &lighting->ambient.x);
+            glUniform4fv(program.lightingLocation, program.lightingVec4s, &lighting->ambient.x);
         } else {
             static const LightingUniforms kUnlit{ { 1.f, 1.f, 1.f, 0.f }, { 0.f, 0.f, 0.f, 0.f }, {} };
             glUniform4fv(program.lightingLocation, 2, &kUnlit.ambient.x);
@@ -1005,8 +1084,9 @@ void GLDevice::submitRetained(const RetainedDrawDesc& desc) {
     // bağlayıp işaretçileri ona yönlendir (sonraki batch halkaya geri döner).
     glBindBuffer(GL_ARRAY_BUFFER, rb.vbo);
     pointInstanceAttributes(desc.first * sizeof(QuadInstance));
-    bindDrawState(m_quadProgram, desc.textures, desc.textureCount, desc.samplers, desc.blend,
-                  desc.viewProjection, desc.lighting, desc.lightingRevision);
+    bindDrawState(programFor(desc.shader, false), desc.textures, desc.textureCount,
+                  desc.samplers, desc.blend, desc.viewProjection, desc.lighting,
+                  desc.lightingRevision);
     glDrawElementsInstanced(GL_TRIANGLES, 6, GL_UNSIGNED_INT, nullptr,
                             static_cast<GLsizei>(count));
 }
@@ -1026,8 +1106,9 @@ void GLDevice::submitMesh(const MeshDrawDesc& desc) {
     glBufferData(GL_ELEMENT_ARRAY_BUFFER,
                  static_cast<GLsizeiptr>(desc.indexCount * sizeof(std::uint32_t)),
                  desc.indices, GL_STREAM_DRAW);
-    bindDrawState(m_meshProgram, desc.textures, desc.textureCount, desc.samplers, desc.blend,
-                  desc.viewProjection, desc.lighting, desc.lightingRevision);
+    bindDrawState(programFor(desc.shader, true), desc.textures, desc.textureCount,
+                  desc.samplers, desc.blend, desc.viewProjection, desc.lighting,
+                  desc.lightingRevision);
     glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(desc.indexCount), GL_UNSIGNED_INT, nullptr);
 }
 

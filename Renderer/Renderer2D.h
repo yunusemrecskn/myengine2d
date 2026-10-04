@@ -61,6 +61,28 @@ public:
     // Sonraki çizimler ışıktan etkilenmesin (arayüz, ateş, efekt). Batch bölmez.
     static void setUnshaded(bool unshaded) { s_unshaded = unshaded; }
 
+    // ── Kullanıcı shader'ı (materyal) ───────────────────────────────────
+    // Sonraki çizimlerin fragment aşaması (Renderer/ShaderCompiler.h). params
+    // LightingUniforms::user düzenindedir; doku parametrelerinin x bileşenini
+    // (batch'teki doku yuvası) Renderer2D doldurur. Durum (shader, parametre,
+    // doku) değişince bekleyen batch gönderilir; aynı materyalli ardışık
+    // çizimler tek batch'te kalır.
+    static constexpr int kMaxShaderTextures = 4;
+    struct ShaderState {
+        ShaderHandle  shader = kDefaultShader;
+        glm::vec4     params[RHI::kMaxShaderParams]{};
+        TextureHandle textures[kMaxShaderTextures]{};
+        SamplerCode   samplers[kMaxShaderTextures]{};
+        std::uint8_t  textureParams[kMaxShaderTextures]{};   // doku → params yuvası
+        std::uint8_t  textureCount = 0;
+    };
+    // nullptr → varsayılan shader.
+    static void setShader(const ShaderState* state);
+    static ShaderHandle getShader() { return s_shader.shader; }
+    // Kullanıcı shader'larının TIME değeri (saniye).
+    static void  setShaderTime(float seconds) { s_shaderTime = seconds; }
+    static float getShaderTime() { return s_shaderTime; }
+
     // ── Çizim komutları (batch'e ekler) ─────────────────────────────────
     static void drawQuad(const glm::vec3& position,
         const glm::vec2& size,
@@ -186,6 +208,13 @@ private:
     static void startBatch();
     static void flushBatch();
     static int  getTextureSlot(unsigned int textureID); // -1 dönerse batch dolu
+    static int  getTextureSlot(unsigned int textureID, SamplerCode sampler);
+    // Materyalin dokularını bu batch'te yuvalara yerleştirir (batch başında).
+    static void reserveShaderTextures();
+    // Çizimin uniform bloğu: varsayılan shader'da ışık bloğu; kullanıcı
+    // shader'ında ışık + TIME + parametreler (texSlots: doku parametrelerinin
+    // batch yuvaları).
+    static const LightingUniforms* drawUniforms(const int* texSlots, std::uint64_t& revision);
     // Bir quad için yer ayırır: gerekirse flush eder. Dönen değer doku kodudur
     // (yuva + normal map yuvası + unshaded; RHITypes.h, packTexCode).
     static int  reserveQuad(unsigned int textureID);
@@ -225,6 +254,15 @@ private:
     static bool         s_unshaded;
     static const LightingUniforms* s_lighting;
     static std::uint64_t s_lightingRevision;
+    // Bütün uniform blok revizyonları tek sayaçtan: backend önbelleği
+    // (revizyon → içerik) ışık ve materyal bloklarını karıştırmaz.
+    static std::uint64_t s_revisionCounter;
+    static ShaderState   s_shader;
+    static int           s_shaderTexSlots[kMaxShaderTextures];
+    static float         s_shaderTime;
+    static LightingUniforms s_shaderBlock;
+    static LightingUniforms s_lastShaderBlock;
+    static std::uint64_t s_shaderBlockRevision;
     static TextureHandle s_shadowTexture;
 
     static glm::mat4 s_viewProjection;

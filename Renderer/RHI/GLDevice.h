@@ -1,5 +1,7 @@
 #pragma once
 #include "Renderer/RHI/GraphicsDevice.h"
+#include <memory>
+#include <string>
 #include <unordered_map>
 #include <vector>
 
@@ -62,6 +64,8 @@ public:
                               size_t count) override;
     void destroyInstanceBuffer(InstanceBufferHandle buffer) override;
     void submitRetained(const RetainedDrawDesc& desc) override;
+    ShaderHandle createShader(const ShaderDesc& desc, std::string& error) override;
+    void         destroyShader(ShaderHandle shader) override;
     void drawFullscreen(const FullscreenDesc& desc) override;
 
     bool        imguiInit() override;
@@ -82,6 +86,14 @@ private:
         glm::mat4     lastVP{1.f};
         mutable bool  lightingValid = false;
         std::uint64_t lightingKey = 0;
+        // Işık bloğundan yüklenen vec4 sayısı: varsayılan program yalnız ışık
+        // kısmını, kullanıcı shader'ı bloğun tamamını (TIME + parametreler) okur.
+        int           lightingVec4s = 2 + 3 * static_cast<int>(RHI::kMaxLights);
+    };
+    // Kullanıcı shader'ı: aynı fragment iki köşe aşamasıyla (quad, mesh) bağlanır.
+    struct CustomShader {
+        ProgramState quad;
+        ProgramState mesh;
     };
     struct RenderTarget {
         unsigned int fbo      = 0;
@@ -107,6 +119,8 @@ private:
                        const glm::mat4& viewProjection,
                        const LightingUniforms* lighting, std::uint64_t revision);
     void initProgram(ProgramState& program, const char* vertexSrc);
+    // Çizimin programı: kullanıcı shader'ı varsa onunki (yoksa varsayılan).
+    ProgramState& programFor(ShaderHandle shader, bool mesh);
 
     SDL_Window*   m_window    = nullptr;
     SDL_GLContext m_glContext = nullptr;
@@ -115,6 +129,8 @@ private:
 
     ProgramState m_quadProgram;
     ProgramState m_meshProgram;
+    // handle = index + 1; boş yuva = nullptr.
+    std::vector<std::unique_ptr<CustomShader>> m_shaders;
 
     // Batch kaynakları
     unsigned int m_vao      = 0;

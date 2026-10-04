@@ -123,6 +123,53 @@ vertex VSOut vs_mesh(MeshIn in [[stage_in]], constant Uniforms& u [[buffer(1)]])
     return out;
 }
 
+// ── Kullanıcı shader'ları (ShaderCompiler → SPIRV-Cross MSL) ─────────────────
+// Fragment girişleri SPIRV-Cross'un adlandırmasıyla eşleşmelidir: konum N →
+// [[user(locnN)]], tipler GLSL'deki gibi tam hassasiyet (Renderer/ShaderCompiler.cpp,
+// kPrelude). Hesap vs_batch / vs_mesh ile aynıdır.
+struct VSOutCustom {
+    float4 position  [[position]];
+    float4 vColor    [[user(locn0)]];
+    float2 vUV       [[user(locn1)]];
+    int    vTexCode  [[user(locn2)]];
+    float2 vWorldPos [[user(locn3)]];
+    float4 vAxes     [[user(locn4), flat]];
+};
+
+vertex VSOutCustom vs_batch_custom(InstanceIn         in  [[stage_in]],
+                                   uint               vid [[vertex_id]],
+                                   constant Uniforms& u   [[buffer(1)]]) {
+    const float2 local = kLocal[vid & 3u];
+    const float2 xy = in.center.xy + in.axes.xy * local.x + in.axes.zw * local.y;
+    float4 clip = u.viewProjection * float4(xy, in.center.z, 1.0);
+    clip.y *= u.flipY;
+    clip.z  = (clip.z + clip.w) * 0.5;
+    const float4 colors[4] = { in.color0, in.color1, in.color2, in.color3 };
+    VSOutCustom out;
+    out.position  = clip;
+    out.vColor    = colors[vid & 3u];
+    out.vUV       = in.uvRect.xy + in.uvRect.zw * (local + 0.5);
+    out.vWorldPos = xy;
+    out.vAxes     = float4(in.axes.xy / max(length(in.axes.xy), 1e-6) * (in.uvRect.z < 0.0 ? -1.0 : 1.0),
+                           in.axes.zw / max(length(in.axes.zw), 1e-6) * (in.uvRect.w < 0.0 ? -1.0 : 1.0));
+    out.vTexCode  = int(in.texIndex + 0.5);
+    return out;
+}
+
+vertex VSOutCustom vs_mesh_custom(MeshIn in [[stage_in]], constant Uniforms& u [[buffer(1)]]) {
+    float4 clip = u.viewProjection * float4(in.position, 1.0);
+    clip.y *= u.flipY;
+    clip.z  = (clip.z + clip.w) * 0.5;
+    VSOutCustom out;
+    out.position  = clip;
+    out.vColor    = in.color;
+    out.vUV       = in.uv;
+    out.vWorldPos = in.position.xy;
+    out.vAxes     = float4(1.0, 0.0, 0.0, 1.0);
+    out.vTexCode  = int(in.texCode + 0.5);
+    return out;
+}
+
 // Kutupsal gölge haritası (yuva 15): 5 örnekli yumuşatma (PCF).
 static float shadowFactor(texture2d<half> shadowMap, sampler smp, constant Lighting& L,
                           float row, float2 d, float dist, float soft) {
@@ -393,6 +440,8 @@ public:
                               size_t count) override;
     void destroyInstanceBuffer(InstanceBufferHandle buffer) override;
     void submitRetained(const RetainedDrawDesc& desc) override;
+    ShaderHandle createShader(const ShaderDesc& desc, std::string& error) override;
+    void         destroyShader(ShaderHandle shader) override;
     void drawFullscreen(const FullscreenDesc& desc) override;
     double drawableWaitMs() const override { return m_drawableWaitMs; }
     float lastGpuFrameMs() const override { return m_gpuFrameMs.load(std::memory_order_relaxed); }
@@ -434,7 +483,12 @@ private:
 
     id<MTLTexture>            targetTexture(RenderTargetHandle target) const;
     MTLPixelFormat            targetPixelFormat(RenderTargetHandle target) const;
-    id<MTLRenderPipelineState> pipelineFor(MTLPixelFormat format, BlendMode blend);
+    // Batch pipeline'ı; shader ≠ 0 → kullanıcı shader'ının fragment'ı.
+    id<MTLRenderPipelineState> pipelineFor(MTLPixelFormat format, BlendMode blend,
+                                           ShaderHandle shader = kDefaultShader);
+    // Pipeline oluşturur (mesh: MeshVertex köşeleri, değilse QuadInstance).
+    id<MTLRenderPipelineState> buildPipeline(MTLPixelFormat format, BlendMode blend, bool mesh,
+                                             id<MTLFunction> fragment, std::string* error);
     id<MTLRenderPipelineState> postPipelineFor(MTLPixelFormat format, bool additive);
     // Örnekleme kodu (≠ 0) için sampler durumu (önbellekli).
     id<MTLSamplerState>        samplerFor(const TextureEntry& entry, SamplerCode code);
@@ -444,7 +498,8 @@ private:
                        const TextureHandle* textures, size_t textureCount,
                        const SamplerCode* samplers, BlendMode blend,
                        const glm::mat4& viewProjection,
-                       const LightingUniforms* lighting, std::uint64_t lightingRevision);
+                       const LightingUniforms* lighting, std::uint64_t lightingRevision,
+                       ShaderHandle shader);
     // Pipeline, köşe tamponu (0), VP (1), aydınlatma ve doku/sampler kümesini
     // bağlar — çizim çağrısı çağıranındır (quad: instanced, mesh: indeksli).
     void bindDrawState(id<MTLRenderPipelineState> pso, id<MTLBuffer> vertexBuffer,
@@ -452,7 +507,8 @@ private:
                        size_t textureCount, const SamplerCode* samplers,
                        const glm::mat4& viewProjection,
                        const LightingUniforms* lighting, std::uint64_t lightingRevision);
-    id<MTLRenderPipelineState> meshPipelineFor(MTLPixelFormat format, BlendMode blend);
+    id<MTLRenderPipelineState> meshPipelineFor(MTLPixelFormat format, BlendMode blend,
+                                               ShaderHandle shader = kDefaultShader);
     MTLRenderPassDescriptor*  passDescriptorFor(RenderTargetHandle target,
                                                 bool useClear) const;
     // Bu karenin arenasından `bytes` kadar yer ayırır; buffer ve ofseti döner.
@@ -523,8 +579,16 @@ private:
     struct PipelineEntry {
         MTLPixelFormat             format;
         BlendMode                  blend;
+        ShaderHandle               shader;
         id<MTLRenderPipelineState> pso;
     };
+    // Kullanıcı shader'ları: handle = index + 1; nil fragment = boş yuva.
+    struct CustomShader {
+        id<MTLLibrary>  library  = nil;
+        id<MTLFunction> fragment = nil;
+    };
+    std::vector<CustomShader> m_shaders;
+    id<MTLFunction> customFragment(ShaderHandle shader) const;
     std::vector<PipelineEntry> m_pipelines;
     struct PostPipelineEntry {
         MTLPixelFormat             format;
@@ -646,6 +710,7 @@ void MetalDevice::shutdown() {
         m_pipelines.clear();
         m_postPipelines.clear();
         m_meshPipelines.clear();
+        m_shaders.clear();
         for (NSUInteger i = 0; i < kSamplerSlots; ++i) m_samplers[i] = nil;
         for (FrameArena& arena : m_arenas) arena = FrameArena{};
         resetBindingCache();
@@ -1190,50 +1255,89 @@ bool MetalDevice::fetchCapture(std::vector<unsigned char>& outRGBA,
 // ══════════════════════════════════════════════════════════════════════════════
 //  Çizim
 // ══════════════════════════════════════════════════════════════════════════════
-id<MTLRenderPipelineState> MetalDevice::pipelineFor(MTLPixelFormat format, BlendMode blend) {
-    for (const PipelineEntry& entry : m_pipelines)
-        if (entry.format == format && entry.blend == blend) return entry.pso;
+id<MTLFunction> MetalDevice::customFragment(ShaderHandle shader) const {
+    if (shader == kDefaultShader || shader > m_shaders.size()) return nil;
+    return m_shaders[shader - 1].fragment;
+}
 
+id<MTLRenderPipelineState> MetalDevice::buildPipeline(MTLPixelFormat format, BlendMode blend,
+                                                      bool mesh, id<MTLFunction> fragment,
+                                                      std::string* error) {
     @autoreleasepool {
         MTLRenderPipelineDescriptor* pd = [MTLRenderPipelineDescriptor new];
-        pd.vertexFunction   = [m_library newFunctionWithName:@"vs_batch"];
-        pd.fragmentFunction = [m_library newFunctionWithName:@"fs_batch"];
-
-        // QuadInstance düzeni (RHITypes.h) — buffer(0), instance başına bir adım.
-        MTLVertexDescriptor* vd = [MTLVertexDescriptor vertexDescriptor];
-        const struct { MTLVertexFormat format; NSUInteger offset; } attrs[8] = {
-            { MTLVertexFormatFloat3,           offsetof(QuadInstance, center)   },
-            { MTLVertexFormatFloat,            offsetof(QuadInstance, texIndex) },
-            { MTLVertexFormatFloat4,           offsetof(QuadInstance, axes)     },
-            { MTLVertexFormatFloat4,           offsetof(QuadInstance, uvRect)   },
-            { MTLVertexFormatUChar4Normalized, offsetof(QuadInstance, colors) + 0  },
-            { MTLVertexFormatUChar4Normalized, offsetof(QuadInstance, colors) + 4  },
-            { MTLVertexFormatUChar4Normalized, offsetof(QuadInstance, colors) + 8  },
-            { MTLVertexFormatUChar4Normalized, offsetof(QuadInstance, colors) + 12 },
-        };
-        for (NSUInteger i = 0; i < 8; ++i) {
-            vd.attributes[i].format      = attrs[i].format;
-            vd.attributes[i].offset      = attrs[i].offset;
-            vd.attributes[i].bufferIndex = 0;
+        if (fragment) {
+            pd.vertexFunction = [m_library newFunctionWithName:mesh ? @"vs_mesh_custom"
+                                                                    : @"vs_batch_custom"];
+            pd.fragmentFunction = fragment;
+        } else {
+            pd.vertexFunction   = [m_library newFunctionWithName:mesh ? @"vs_mesh" : @"vs_batch"];
+            pd.fragmentFunction = [m_library newFunctionWithName:@"fs_batch"];
         }
-        vd.layouts[0].stride       = sizeof(QuadInstance);
-        vd.layouts[0].stepFunction = MTLVertexStepFunctionPerInstance;
-        vd.layouts[0].stepRate     = 1;
+
+        MTLVertexDescriptor* vd = [MTLVertexDescriptor vertexDescriptor];
+        if (mesh) {
+            // MeshVertex düzeni (RHITypes.h) — köşe başına bir adım.
+            const struct { MTLVertexFormat format; NSUInteger offset; } attrs[4] = {
+                { MTLVertexFormatFloat3,           offsetof(MeshVertex, position) },
+                { MTLVertexFormatFloat,            offsetof(MeshVertex, texCode)  },
+                { MTLVertexFormatFloat2,           offsetof(MeshVertex, uv)       },
+                { MTLVertexFormatUChar4Normalized, offsetof(MeshVertex, color)    },
+            };
+            for (NSUInteger i = 0; i < 4; ++i) {
+                vd.attributes[i].format      = attrs[i].format;
+                vd.attributes[i].offset      = attrs[i].offset;
+                vd.attributes[i].bufferIndex = 0;
+            }
+            vd.layouts[0].stride       = sizeof(MeshVertex);
+            vd.layouts[0].stepFunction = MTLVertexStepFunctionPerVertex;
+        } else {
+            // QuadInstance düzeni (RHITypes.h) — buffer(0), instance başına bir adım.
+            const struct { MTLVertexFormat format; NSUInteger offset; } attrs[8] = {
+                { MTLVertexFormatFloat3,           offsetof(QuadInstance, center)   },
+                { MTLVertexFormatFloat,            offsetof(QuadInstance, texIndex) },
+                { MTLVertexFormatFloat4,           offsetof(QuadInstance, axes)     },
+                { MTLVertexFormatFloat4,           offsetof(QuadInstance, uvRect)   },
+                { MTLVertexFormatUChar4Normalized, offsetof(QuadInstance, colors) + 0  },
+                { MTLVertexFormatUChar4Normalized, offsetof(QuadInstance, colors) + 4  },
+                { MTLVertexFormatUChar4Normalized, offsetof(QuadInstance, colors) + 8  },
+                { MTLVertexFormatUChar4Normalized, offsetof(QuadInstance, colors) + 12 },
+            };
+            for (NSUInteger i = 0; i < 8; ++i) {
+                vd.attributes[i].format      = attrs[i].format;
+                vd.attributes[i].offset      = attrs[i].offset;
+                vd.attributes[i].bufferIndex = 0;
+            }
+            vd.layouts[0].stride       = sizeof(QuadInstance);
+            vd.layouts[0].stepFunction = MTLVertexStepFunctionPerInstance;
+            vd.layouts[0].stepRate     = 1;
+        }
         pd.vertexDescriptor = vd;
         pd.colorAttachments[0].pixelFormat = format;
         applyBlend(pd.colorAttachments[0], blend);
 
-        NSError* error = nil;
+        NSError* nsError = nil;
         id<MTLRenderPipelineState> pso =
-            [m_device newRenderPipelineStateWithDescriptor:pd error:&error];
+            [m_device newRenderPipelineStateWithDescriptor:pd error:&nsError];
         if (!pso) {
-            LOG_ERROR("Metal pipeline oluşturulamadı: "
-                      << (error ? error.localizedDescription.UTF8String : "?"));
-            return nil;
+            const char* message = nsError ? nsError.localizedDescription.UTF8String : "?";
+            if (error) *error = std::string("Metal pipeline oluşturulamadı: ") + message;
+            else LOG_ERROR("Metal " << (mesh ? "mesh " : "") << "pipeline oluşturulamadı: "
+                                    << message);
         }
-        m_pipelines.push_back({ format, blend, pso });
         return pso;
     }
+}
+
+id<MTLRenderPipelineState> MetalDevice::pipelineFor(MTLPixelFormat format, BlendMode blend,
+                                                    ShaderHandle shader) {
+    for (const PipelineEntry& entry : m_pipelines)
+        if (entry.format == format && entry.blend == blend && entry.shader == shader)
+            return entry.pso;
+    id<MTLFunction> fragment = customFragment(shader);
+    if (shader != kDefaultShader && !fragment) return pipelineFor(format, blend);
+    id<MTLRenderPipelineState> pso = buildPipeline(format, blend, false, fragment, nullptr);
+    if (pso) m_pipelines.push_back({ format, blend, shader, pso });
+    return pso;
 }
 
 id<MTLSamplerState> MetalDevice::samplerFor(const TextureEntry& entry, SamplerCode code) {
@@ -1309,15 +1413,17 @@ void MetalDevice::submitBatch(const BatchDrawDesc& desc) {
     if (!dst) return;
     std::memcpy(dst, desc.instances, bytes);
     drawInstances(ibuf, ioffset, quadCount, desc.textures, desc.textureCount, desc.samplers,
-                  desc.blend, desc.viewProjection, desc.lighting, desc.lightingRevision);
+                  desc.blend, desc.viewProjection, desc.lighting, desc.lightingRevision,
+                  desc.shader);
 }
 
 void MetalDevice::drawInstances(id<MTLBuffer> ibuf, NSUInteger ioffset, size_t quadCount,
                                 const TextureHandle* textureHandles, size_t textureCount,
                                 const SamplerCode* samplerCodes, BlendMode blend,
                                 const glm::mat4& viewProjection,
-                                const LightingUniforms* lighting, std::uint64_t lightingRevision) {
-    id<MTLRenderPipelineState> pso = pipelineFor(targetPixelFormat(m_currentTarget), blend);
+                                const LightingUniforms* lighting, std::uint64_t lightingRevision,
+                                ShaderHandle shader) {
+    id<MTLRenderPipelineState> pso = pipelineFor(targetPixelFormat(m_currentTarget), blend, shader);
     if (!pso) return;
     bindDrawState(pso, ibuf, ioffset, textureHandles, textureCount, samplerCodes,
                   viewProjection, lighting, lightingRevision);
@@ -1414,41 +1520,76 @@ void MetalDevice::bindDrawState(id<MTLRenderPipelineState> pso, id<MTLBuffer> ve
 // ══════════════════════════════════════════════════════════════════════════════
 //  Mesh (üçgen listesi)
 // ══════════════════════════════════════════════════════════════════════════════
-id<MTLRenderPipelineState> MetalDevice::meshPipelineFor(MTLPixelFormat format, BlendMode blend) {
+id<MTLRenderPipelineState> MetalDevice::meshPipelineFor(MTLPixelFormat format, BlendMode blend,
+                                                        ShaderHandle shader) {
     for (const PipelineEntry& entry : m_meshPipelines)
-        if (entry.format == format && entry.blend == blend) return entry.pso;
-    @autoreleasepool {
-        MTLRenderPipelineDescriptor* pd = [MTLRenderPipelineDescriptor new];
-        pd.vertexFunction   = [m_library newFunctionWithName:@"vs_mesh"];
-        pd.fragmentFunction = [m_library newFunctionWithName:@"fs_batch"];
-        MTLVertexDescriptor* vd = [MTLVertexDescriptor vertexDescriptor];
-        const struct { MTLVertexFormat format; NSUInteger offset; } attrs[4] = {
-            { MTLVertexFormatFloat3,           offsetof(MeshVertex, position) },
-            { MTLVertexFormatFloat,            offsetof(MeshVertex, texCode)  },
-            { MTLVertexFormatFloat2,           offsetof(MeshVertex, uv)       },
-            { MTLVertexFormatUChar4Normalized, offsetof(MeshVertex, color)    },
-        };
-        for (NSUInteger i = 0; i < 4; ++i) {
-            vd.attributes[i].format      = attrs[i].format;
-            vd.attributes[i].offset      = attrs[i].offset;
-            vd.attributes[i].bufferIndex = 0;
-        }
-        vd.layouts[0].stride       = sizeof(MeshVertex);
-        vd.layouts[0].stepFunction = MTLVertexStepFunctionPerVertex;
-        pd.vertexDescriptor = vd;
-        pd.colorAttachments[0].pixelFormat = format;
-        applyBlend(pd.colorAttachments[0], blend);
-        NSError* error = nil;
-        id<MTLRenderPipelineState> pso =
-            [m_device newRenderPipelineStateWithDescriptor:pd error:&error];
-        if (!pso) {
-            LOG_ERROR("Metal mesh pipeline oluşturulamadı: "
-                      << (error ? error.localizedDescription.UTF8String : "?"));
-            return nil;
-        }
-        m_meshPipelines.push_back({ format, blend, pso });
-        return pso;
+        if (entry.format == format && entry.blend == blend && entry.shader == shader)
+            return entry.pso;
+    id<MTLFunction> fragment = customFragment(shader);
+    if (shader != kDefaultShader && !fragment) return meshPipelineFor(format, blend);
+    id<MTLRenderPipelineState> pso = buildPipeline(format, blend, true, fragment, nullptr);
+    if (pso) m_meshPipelines.push_back({ format, blend, shader, pso });
+    return pso;
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  Kullanıcı shader'ları
+// ══════════════════════════════════════════════════════════════════════════════
+ShaderHandle MetalDevice::createShader(const ShaderDesc& desc, std::string& error) {
+    if (!desc.msl || !*desc.msl) {
+        error = "Metal için MSL kaynağı yok";
+        return kDefaultShader;
     }
+    @autoreleasepool {
+        NSError* nsError = nil;
+        MTLCompileOptions* options = [MTLCompileOptions new];
+        CustomShader shader;
+        shader.library = [m_device newLibraryWithSource:[NSString stringWithUTF8String:desc.msl]
+                                                options:options
+                                                  error:&nsError];
+        if (!shader.library) {
+            error = std::string("MSL derlenemedi: ") +
+                    (nsError ? nsError.localizedDescription.UTF8String : "?");
+            return kDefaultShader;
+        }
+        shader.fragment = [shader.library
+            newFunctionWithName:[NSString stringWithUTF8String:desc.mslEntry ? desc.mslEntry
+                                                                            : "fs_custom"]];
+        if (!shader.fragment) {
+            error = "MSL giriş noktası bulunamadı";
+            return kDefaultShader;
+        }
+        // Köşe/fragment arayüz uyumu pipeline kurulurken denetlenir: hatayı
+        // çizim anında değil şimdi raporla (pencere biçimi, varsayılan karışım).
+        const MTLPixelFormat probeFormat = m_layer ? m_layer.pixelFormat : MTLPixelFormatBGRA8Unorm;
+        for (const bool mesh : { false, true }) {
+            if (!buildPipeline(probeFormat, BlendMode::Mix, mesh, shader.fragment, &error))
+                return kDefaultShader;
+        }
+        for (size_t i = 0; i < m_shaders.size(); ++i) {
+            if (!m_shaders[i].fragment) {
+                m_shaders[i] = shader;
+                return static_cast<ShaderHandle>(i + 1);
+            }
+        }
+        m_shaders.push_back(shader);
+        return static_cast<ShaderHandle>(m_shaders.size());
+    }
+}
+
+void MetalDevice::destroyShader(ShaderHandle shader) {
+    if (shader == kDefaultShader || shader > m_shaders.size()) return;
+    // Uçuştaki komut buffer'ları pipeline'larını kendileri tutar (ARC).
+    auto drop = [&](std::vector<PipelineEntry>& list) {
+        for (const PipelineEntry& e : list)
+            if (e.shader == shader && e.pso == m_boundPipeline) m_boundPipeline = nil;
+        list.erase(std::remove_if(list.begin(), list.end(),
+                                  [&](const PipelineEntry& e) { return e.shader == shader; }),
+                   list.end());
+    };
+    drop(m_pipelines);
+    drop(m_meshPipelines);
+    m_shaders[shader - 1] = CustomShader{};
 }
 
 void MetalDevice::submitMesh(const MeshDrawDesc& desc) {
@@ -1457,7 +1598,8 @@ void MetalDevice::submitMesh(const MeshDrawDesc& desc) {
         return;
     ensureEncoder();
     if (!m_encoder) return;
-    id<MTLRenderPipelineState> pso = meshPipelineFor(targetPixelFormat(m_currentTarget), desc.blend);
+    id<MTLRenderPipelineState> pso =
+        meshPipelineFor(targetPixelFormat(m_currentTarget), desc.blend, desc.shader);
     if (!pso) return;
     const size_t vbytes = desc.vertexCount * sizeof(MeshVertex);
     const size_t ibytes = desc.indexCount * sizeof(std::uint32_t);
@@ -1594,7 +1736,7 @@ void MetalDevice::submitRetained(const RetainedDrawDesc& desc) {
     const size_t count = std::min(desc.count, rb.count - desc.first);
     drawInstances(rb.buffer, static_cast<NSUInteger>(desc.first * sizeof(QuadInstance)), count,
                   desc.textures, desc.textureCount, desc.samplers, desc.blend,
-                  desc.viewProjection, desc.lighting, desc.lightingRevision);
+                  desc.viewProjection, desc.lighting, desc.lightingRevision, desc.shader);
 }
 
 // ══════════════════════════════════════════════════════════════════════════════

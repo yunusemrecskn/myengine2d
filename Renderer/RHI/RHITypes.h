@@ -34,6 +34,22 @@ using ImGuiTextureID = unsigned long long;
 using InstanceBufferHandle = unsigned int;
 inline constexpr InstanceBufferHandle kInvalidInstanceBuffer = 0;
 
+// Kullanıcı shader'ı (Renderer/ShaderCompiler.h çıktısından oluşturulur). Batch,
+// mesh ve kalıcı çizimlerin fragment aşamasını değiştirir; köşe aşaması ve
+// bağlama düzeni varsayılanla aynıdır. 0 = varsayılan batch shader'ı.
+using ShaderHandle = unsigned int;
+inline constexpr ShaderHandle kDefaultShader = 0;
+
+// Backend'in kullandığı biçim dolu olmalıdır (diğerleri boş kalabilir).
+struct ShaderDesc {
+    const std::uint32_t* spirv      = nullptr;   // Vulkan: SPIR-V fragment
+    size_t               spirvWords = 0;
+    const char*          glsl       = nullptr;   // OpenGL: GLSL 330 fragment
+    const char*          msl        = nullptr;   // Metal: MSL kaynağı
+    const char*          mslEntry   = "fs_custom";
+    const char*          debugName  = "";
+};
+
 // Render hedefi (offscreen). 0 = pencerenin backbuffer'ı.
 using RenderTargetHandle = unsigned int;
 inline constexpr RenderTargetHandle kDefaultRenderTarget = 0;
@@ -198,13 +214,23 @@ struct LightGPU {
     glm::vec4 colorFalloff;  // rgb = renk·enerji, w = zayıflama üssü
     glm::vec4 shadow;        // x = gölge satırı (-1 = gölgesiz), y = yumuşaklık (açı kutusu)
 };
-// Shader'lardaki "Lighting" bloğu ile birebir (std140: yalnız vec4'ler).
+namespace RHI {
+// Kullanıcı shader'ının (.shader) parametre yuvası sayısı: parametre başına bir
+// vec4 (doku parametresinde x = batch doku yuvası).
+inline constexpr size_t kMaxShaderParams = 16;
+}  // namespace RHI
+
+// Shader'lardaki "Lighting" bloğu ile birebir (std140: yalnız vec4'ler). Varsayılan
+// batch shader'ı yalnız ışık kısmını okur; kullanıcı shader'ları (ShaderCompiler)
+// TIME'ı ve parametrelerini de buradan alır.
 struct LightingUniforms {
     glm::vec4 ambient{ 1.f, 1.f, 1.f, 0.f };   // rgb = ortam ışığı, a = 1 → aydınlatma açık
-    glm::vec4 info{ 0.f };                       // x = ışık sayısı, y = kShadowBins, z = gölge satırı sayısı
+    glm::vec4 info{ 0.f };                       // x = ışık sayısı, y = kShadowBins, z = gölge satırı sayısı,
+                                                 // w = TIME (saniye; kullanıcı shader'ları)
     LightGPU  lights[RHI::kMaxLights]{};
+    glm::vec4 user[RHI::kMaxShaderParams]{};    // kullanıcı shader parametreleri
 };
-static_assert(sizeof(LightingUniforms) == 32 + 48 * RHI::kMaxLights,
+static_assert(sizeof(LightingUniforms) == 32 + 48 * RHI::kMaxLights + 16 * RHI::kMaxShaderParams,
               "LightingUniforms duzeni shader'larla uyusmuyor");
 
 // Instance'ın texIndex alanı bir koddur (tam sayı, float'ta kesin):
@@ -243,6 +269,9 @@ struct BatchDrawDesc {
     // (backend yeniden yüklemeyi atlayabilir).
     const LightingUniforms* lighting = nullptr;
     std::uint64_t        lightingRevision = 0;
+    // Kullanıcı shader'ı (0 = varsayılan). Kullanıcı shader'ı TIME ve
+    // parametrelerini lighting bloğundan okur: o zaman lighting boş olamaz.
+    ShaderHandle         shader = kDefaultShader;
 };
 
 // Üçgen listesi çizimi (indices 3'erli). Doku/örnekleme/karışım/VP/ışık
@@ -259,6 +288,7 @@ struct MeshDrawDesc {
     glm::mat4            viewProjection{1.f};
     const LightingUniforms* lighting = nullptr;
     std::uint64_t        lightingRevision = 0;
+    ShaderHandle         shader = kDefaultShader;
 };
 
 // Kalıcı tampondaki [first, first + count) instance'larını çizer. Doku, örnekleme,
@@ -275,6 +305,7 @@ struct RetainedDrawDesc {
     glm::mat4            viewProjection{1.f};
     const LightingUniforms* lighting = nullptr;
     std::uint64_t        lightingRevision = 0;
+    ShaderHandle         shader = kDefaultShader;
 };
 
 namespace RHI {

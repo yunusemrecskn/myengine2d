@@ -25,9 +25,10 @@ OUT=$(mktemp -d)
 trap 'rm -rf "$OUT"' EXIT
 
 status=0
-# Üç sahne: düz batch yolu, ekran efektleri (HDR + parlama + renk ayarı +
-# vinyet) ve 2D aydınlatma (ışıklar, gölge, normal map, ışıksız quad).
-for mode in batch post light shapes; do
+# Sahneler: düz batch yolu, ekran efektleri (HDR + parlama + renk ayarı +
+# vinyet), 2D aydınlatma (ışıklar, gölge, normal map, ışıksız quad), şekiller
+# (çokgen, çizgi, 9 dilim, parallax) ve kullanıcı shader'ları.
+for mode in batch post light shapes shader; do
     echo "[$mode]"
     produced=()
     for backend in opengl metal vulkan; do
@@ -60,6 +61,6 @@ for mode in batch post light shapes; do
     done
 done
 
-[ $status -eq 0 ] && echo "Gorsel esitlik dogrulandi (${#produced[@]} backend, 4 sahne)." \
+[ $status -eq 0 ] && echo "Gorsel esitlik dogrulandi (${#produced[@]} backend, 5 sahne)." \
                   || echo "Gorsel esitlik BOZUK."
 exit $status

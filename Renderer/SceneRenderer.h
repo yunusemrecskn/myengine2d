@@ -33,6 +33,9 @@ public:
         // Parallax kaydırması uygulansın mı (editörün düzenleme görünümünde
         // kapalı: nesneler yazıldıkları yerde görünür).
         bool applyParallax = true;
+        // Kullanıcı shader'larının TIME değeri; < 0 → ShaderLibrary saati.
+        // (Testler ve ölçümler sabit verir: her backend'de aynı kare.)
+        float shaderTime = -1.f;
     };
 
     // Çizim yapıldıysa true (kamera bulunamadıysa false). Ekrana sabit

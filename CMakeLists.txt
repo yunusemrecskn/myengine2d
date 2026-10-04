@@ -109,6 +109,56 @@ find_package(box2d CONFIG REQUIRED)
 # GLM yalnız başlık dosyalarıdır; hedefi varsa (vcpkg, Homebrew) bağlanır.
 find_package(glm CONFIG QUIET)
 
+# ---- Kullanıcı shader'ları (.shader) ------------------------------------------
+# Godot benzeri shader dili: kullanıcı kodu GLSL 450 şablonuna sarılır,
+# glslang ile SPIR-V'ye derlenir (Vulkan), SPIRV-Cross ile GLSL 330 (OpenGL) ve
+# MSL'e (Metal) çevrilir. Böylece üç backend aynı derlenmiş kodu çalıştırır.
+# Derleyici bulunamazsa özellik kapanır: materyalli çizimler varsayılan
+# shader'la yapılır, motor yine derlenir.
+option(MYENGINE_ENABLE_SHADER_COMPILER "Kullanıcı shader'larını (.shader) derle" ON)
+set(MYENGINE_SHADER_COMPILER_LIBS)
+if(MYENGINE_ENABLE_SHADER_COMPILER)
+    find_package(glslang CONFIG QUIET)
+    if(NOT TARGET glslang::glslang OR NOT TARGET glslang::SPIRV)
+        message(WARNING "glslang bulunamadi; kullanici shader'lari kapatiliyor.")
+        set(MYENGINE_ENABLE_SHADER_COMPILER OFF)
+    endif()
+endif()
+if(MYENGINE_ENABLE_SHADER_COMPILER)
+    find_package(spirv_cross_core CONFIG QUIET)
+    find_package(spirv_cross_glsl CONFIG QUIET)
+    if(APPLE)
+        find_package(spirv_cross_msl CONFIG QUIET)
+    endif()
+    if(NOT TARGET spirv-cross-glsl OR (APPLE AND NOT TARGET spirv-cross-msl))
+        # Sistemde yoksa sabit sürüm kaynaktan derlenir (yalnız gereken kısımlar).
+        include(FetchContent)
+        set(SPIRV_CROSS_CLI OFF CACHE BOOL "" FORCE)
+        set(SPIRV_CROSS_ENABLE_TESTS OFF CACHE BOOL "" FORCE)
+        set(SPIRV_CROSS_ENABLE_HLSL OFF CACHE BOOL "" FORCE)
+        set(SPIRV_CROSS_ENABLE_CPP OFF CACHE BOOL "" FORCE)
+        set(SPIRV_CROSS_ENABLE_REFLECT OFF CACHE BOOL "" FORCE)
+        set(SPIRV_CROSS_ENABLE_C_API OFF CACHE BOOL "" FORCE)
+        set(SPIRV_CROSS_ENABLE_UTIL OFF CACHE BOOL "" FORCE)
+        set(SPIRV_CROSS_SHARED OFF CACHE BOOL "" FORCE)
+        set(SPIRV_CROSS_STATIC ON CACHE BOOL "" FORCE)
+        set(SPIRV_CROSS_SKIP_INSTALL ON CACHE BOOL "" FORCE)
+        FetchContent_Declare(spirv_cross
+            GIT_REPOSITORY https://github.com/KhronosGroup/SPIRV-Cross.git
+            GIT_TAG        vulkan-sdk-1.4.350.1
+            GIT_SHALLOW    TRUE)
+        FetchContent_MakeAvailable(spirv_cross)
+    endif()
+    list(APPEND MYENGINE_SHADER_COMPILER_LIBS
+        glslang::glslang glslang::SPIRV spirv-cross-core spirv-cross-glsl)
+    if(TARGET glslang::glslang-default-resource-limits)
+        list(APPEND MYENGINE_SHADER_COMPILER_LIBS glslang::glslang-default-resource-limits)
+    endif()
+    if(APPLE)
+        list(APPEND MYENGINE_SHADER_COMPILER_LIBS spirv-cross-msl)
+    endif()
+endif()
+
 # SDL2main bağlanmaz: bütün programlar (editör, testler, araçlar) kendi
 # main()'ini tanımlar ve SDL_MAIN_HANDLED ile SDL'nin main'i SDL_main'e
 # çevirmesi kapatılır (bkz. MyEngineRuntime tanımları). Windows'ta testlerdeki
@@ -203,6 +253,10 @@ target_link_libraries(MyEngineRuntime
         ${MYENGINE_SDL_LIBS}
         box2d::box2d
 )
+if(MYENGINE_SHADER_COMPILER_LIBS)
+    # Derleyici yalnız motorun içinde kullanılır (Renderer/ShaderCompiler.cpp).
+    target_link_libraries(MyEngineRuntime PRIVATE ${MYENGINE_SHADER_COMPILER_LIBS})
+endif()
 if(TARGET glm::glm)
     target_link_libraries(MyEngineRuntime PUBLIC glm::glm)
 endif()
@@ -273,6 +327,7 @@ target_compile_definitions(MyEngineRuntime PUBLIC
     MYENGINE_HAS_OPENGL=$<IF:$<BOOL:${MYENGINE_ENABLE_OPENGL}>,1,0>
     MYENGINE_HAS_METAL=$<IF:$<BOOL:${MYENGINE_ENABLE_METAL}>,1,0>
     MYENGINE_HAS_VULKAN=$<IF:$<BOOL:${MYENGINE_ENABLE_VULKAN}>,1,0>
+    MYENGINE_HAS_SHADER_COMPILER=$<IF:$<BOOL:${MYENGINE_ENABLE_SHADER_COMPILER}>,1,0>
 )
 
 if(MYENGINE_ENABLE_WARNINGS)
@@ -511,3 +566,9 @@ if(MYENGINE_BUILD_BENCH)
     add_executable(MyEngineRenderBench tests/render_bench.cpp)
     target_link_libraries(MyEngineRenderBench PRIVATE MyEngineRuntime)
 endif()
+
+# ---- Shader denetleyicisi -----------------------------------------------------
+# .shader dosyasını derler; hataları satır numarasıyla yazar ve isteğe göre
+# üretilen GLSL 450 / GLSL 330 / MSL çıktısını gösterir (tools/shaderc.cpp).
+add_executable(MyEngineShaderc tools/shaderc.cpp)
+target_link_libraries(MyEngineShaderc PRIVATE MyEngineRuntime)

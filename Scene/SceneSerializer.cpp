@@ -403,6 +403,20 @@ static json entityToJson(entt::registry& reg, entt::entity e) {
         };
     }
 
+    // Shader materyali: parametre yalnız x ise tek sayı, değilse 4'lü dizi.
+    if (reg.all_of<ShaderMaterialComponent>(e)) {
+        const auto& m = reg.get<ShaderMaterialComponent>(e);
+        json jm = { {"shader", m.shaderPath} };
+        if (!m.params.empty()) {
+            json params = json::object();
+            for (const auto& [name, v] : m.params)
+                params[name] = (v.y == 0.f && v.z == 0.f && v.w == 0.f) ? json(v.x) : vec4ToJson(v);
+            jm["params"] = params;
+        }
+        if (!m.textures.empty()) jm["textures"] = m.textures;
+        ej["ShaderMaterial"] = jm;
+    }
+
     // Polygon2D
     if (reg.all_of<Polygon2DComponent>(e)) {
         const auto& p = reg.get<Polygon2DComponent>(e);
@@ -737,6 +751,40 @@ static Entity entityFromJson(Scene& scene, const json& ej) {
         p.repeatSize = glm::max(readOptionalVector<2>(*jx, "repeatSize", p.repeatSize, ctx),
                                 glm::vec2(0.f));
         p.autoScroll = readOptionalVector<2>(*jx, "autoScroll", p.autoScroll, ctx);
+    }
+
+    // Shader materyali
+    if (const auto* jm = optionalObject(ej, "ShaderMaterial", "entity")) {
+        auto& m = e.addComponent<ShaderMaterialComponent>();
+        const std::string ctx = "entity.ShaderMaterial";
+        m.shaderPath = readString(*jm, "shader", m.shaderPath, ctx);
+        if (const auto* params = optionalObject(*jm, "params", ctx)) {
+            for (auto it = params->begin(); it != params->end(); ++it) {
+                const std::string pctx = ctx + ".params." + it.key();
+                glm::vec4 v(0.f);
+                if (it->is_number()) {
+                    v.x = it->get<float>();
+                } else if (it->is_array() && !it->empty() && it->size() <= 4) {
+                    for (std::size_t i = 0; i < it->size(); ++i) {
+                        if (!(*it)[i].is_number()) schemaError(pctx, "expected numbers");
+                        v[static_cast<glm::length_t>(i)] = (*it)[i].get<float>();
+                    }
+                } else {
+                    schemaError(pctx, "expected a number or an array of 1-4 numbers");
+                }
+                if (!std::isfinite(v.x) || !std::isfinite(v.y) || !std::isfinite(v.z) ||
+                    !std::isfinite(v.w))
+                    schemaError(pctx, "must be finite");
+                m.params[it.key()] = v;
+            }
+        }
+        if (const auto* textures = optionalObject(*jm, "textures", ctx)) {
+            for (auto it = textures->begin(); it != textures->end(); ++it) {
+                if (!it->is_string()) schemaError(ctx + ".textures." + it.key(), "expected a string");
+                m.textures[it.key()] = it->get<std::string>();
+            }
+        }
+        ++m.revision;
     }
 
     // Polygon2D

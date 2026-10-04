@@ -4,6 +4,7 @@
 #include "Renderer/QuadMath.h"
 #include "Renderer/PostProcess.h"
 #include "Renderer/Lighting2D.h"
+#include "Renderer/ShaderLibrary.h"
 #include "Renderer/RHI/GraphicsDevice.h"
 #include "Core/Types.h"
 #include <glm/gtc/matrix_transform.hpp>
@@ -12,6 +13,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <limits>
 
 // ─── Statik üyeler ──────────────────────────────────────────────────────────
@@ -37,6 +39,13 @@ unsigned int  Renderer2D::s_normalMap = 0;
 bool          Renderer2D::s_unshaded  = false;
 const LightingUniforms* Renderer2D::s_lighting = nullptr;
 std::uint64_t Renderer2D::s_lightingRevision = 0;
+std::uint64_t Renderer2D::s_revisionCounter = 0;
+Renderer2D::ShaderState Renderer2D::s_shader{};
+int           Renderer2D::s_shaderTexSlots[Renderer2D::kMaxShaderTextures] = {};
+float         Renderer2D::s_shaderTime = 0.f;
+LightingUniforms Renderer2D::s_shaderBlock{};
+LightingUniforms Renderer2D::s_lastShaderBlock{};
+std::uint64_t Renderer2D::s_shaderBlockRevision = 0;
 TextureHandle Renderer2D::s_shadowTexture = kInvalidTexture;
 
 glm::mat4         Renderer2D::s_viewProjection = glm::mat4(1.f);
@@ -83,6 +92,7 @@ void Renderer2D::init() {
 void Renderer2D::shutdown() {
     PostProcess::shutdown();   // ara hedefler cihaz kapanmadan bırakılır
     Lighting2D::shutdown();
+    ShaderLibrary::shutdown();
     if (s_whiteTexture != kInvalidTexture) {
         if (GraphicsDevice* dev = RHI::device()) dev->destroyTexture(s_whiteTexture);
         s_whiteTexture = kInvalidTexture;
@@ -99,6 +109,8 @@ void Renderer2D::shutdown() {
     s_normalMap        = 0;
     s_unshaded         = false;
     s_lighting         = nullptr;
+    s_shader           = ShaderState{};
+    s_shaderBlockRevision = 0;
     s_shadowTexture    = kInvalidTexture;
     s_hasViewBounds    = false;
     s_viewProjection   = glm::mat4(1.f);
@@ -127,6 +139,58 @@ void Renderer2D::startBatch() {
     s_lastSlotTexture = kInvalidTexture;
     s_lastSlotSampler = 0;
     s_lastSlot = 0;
+    if (s_shader.textureCount > 0) reserveShaderTextures();
+}
+
+void Renderer2D::reserveShaderTextures() {
+    for (int i = 0; i < s_shader.textureCount; ++i) {
+        const int slot = getTextureSlot(s_shader.textures[i], s_shader.samplers[i]);
+        s_shaderTexSlots[i] = slot < 0 ? 0 : slot;   // yer yoksa beyaz (olmaz: batch başı)
+    }
+}
+
+const LightingUniforms* Renderer2D::drawUniforms(const int* texSlots, std::uint64_t& revision) {
+    if (s_shader.shader == kDefaultShader) {
+        revision = s_lightingRevision;
+        return s_lighting;
+    }
+    static const LightingUniforms kUnlit{ { 1.f, 1.f, 1.f, 0.f }, { 0.f, 0.f, 0.f, 0.f }, {}, {} };
+    s_shaderBlock = s_lighting ? *s_lighting : kUnlit;
+    s_shaderBlock.info.w = s_shaderTime;
+    for (size_t i = 0; i < RHI::kMaxShaderParams; ++i) s_shaderBlock.user[i] = s_shader.params[i];
+    for (int i = 0; i < s_shader.textureCount; ++i)
+        s_shaderBlock.user[s_shader.textureParams[i] % RHI::kMaxShaderParams].x =
+            static_cast<float>(texSlots[i]);
+    // İçerik değişmediyse revizyon aynı kalır: backend yeniden yüklemez.
+    if (s_shaderBlockRevision == 0 ||
+        std::memcmp(&s_shaderBlock, &s_lastShaderBlock, sizeof(LightingUniforms)) != 0) {
+        s_lastShaderBlock = s_shaderBlock;
+        s_shaderBlockRevision = ++s_revisionCounter;
+    }
+    revision = s_shaderBlockRevision;
+    return &s_shaderBlock;
+}
+
+void Renderer2D::setShader(const ShaderState* state) {
+    static const ShaderState kDefault{};
+    const ShaderState& next = state ? *state : kDefault;
+    const bool same =
+        next.shader == s_shader.shader && next.textureCount == s_shader.textureCount &&
+        (next.shader == kDefaultShader ||
+         (std::memcmp(next.params, s_shader.params, sizeof(next.params)) == 0 &&
+          std::memcmp(next.textures, s_shader.textures, sizeof(next.textures)) == 0 &&
+          std::memcmp(next.samplers, s_shader.samplers, sizeof(next.samplers)) == 0 &&
+          std::memcmp(next.textureParams, s_shader.textureParams,
+                      sizeof(next.textureParams)) == 0));
+    if (same) return;
+    if (s_quadCount > 0 || !s_meshIndices.empty()) {
+        s_stats.flushStateChange++;
+        flushBatch();
+    }
+    s_shader = next;
+    if (s_shader.shader == kDefaultShader) s_shader.textureCount = 0;
+    s_shader.textureCount = std::min<std::uint8_t>(s_shader.textureCount, kMaxShaderTextures);
+    reserveShaderTextures();
 }
 
 void Renderer2D::flushBatch() {
@@ -145,8 +209,8 @@ void Renderer2D::flushBatch() {
             draw.samplers     = s_slotSamplers.data();
             draw.blend        = s_blend;
             draw.viewProjection = s_viewProjection;
-            draw.lighting     = s_lighting;
-            draw.lightingRevision = s_lightingRevision;
+            draw.lighting     = drawUniforms(s_shaderTexSlots, draw.lightingRevision);
+            draw.shader       = s_shader.shader;
             dev->submitMesh(draw);
             s_stats.drawCalls++;
         }
@@ -167,8 +231,8 @@ void Renderer2D::flushBatch() {
         draw.textureCount   = MAX_TEXTURES;
         draw.samplers       = s_slotSamplers.data();
         draw.blend          = s_blend;
-        draw.lighting       = s_lighting;
-        draw.lightingRevision = s_lightingRevision;
+        draw.lighting       = drawUniforms(s_shaderTexSlots, draw.lightingRevision);
+        draw.shader         = s_shader.shader;
         draw.viewProjection = s_viewProjection;
         dev->submitBatch(draw);
         s_stats.drawCalls++;
@@ -214,6 +278,7 @@ void Renderer2D::beginScene(const glm::mat4& vp) {
     s_unshaded = false;
     s_lighting = nullptr;
     s_shadowTexture = kInvalidTexture;
+    s_shader = ShaderState{};
     startBatch();
 }
 
@@ -224,7 +289,8 @@ void Renderer2D::setLighting(const LightingUniforms* lighting, unsigned int shad
     }
     s_lighting = lighting;
     s_shadowTexture = lighting ? shadowTexture : kInvalidTexture;
-    if (lighting) ++s_lightingRevision;   // içerik değişmiş olabilir: yeniden yüklensin
+    // İçerik değişmiş olabilir: yeniden yüklensin.
+    if (lighting) s_lightingRevision = ++s_revisionCounter;
 }
 
 void Renderer2D::setBlendMode(BlendMode mode) {
@@ -246,13 +312,17 @@ void Renderer2D::endScene() {
 // Yuva (doku, örnekleme kodu) çiftidir: aynı doku iki farklı filtreyle aynı
 // batch'te iki yuva kaplar. Beyaz doku düz renktir; kodu önemsizdir.
 int Renderer2D::getTextureSlot(unsigned int textureID) {
+    return getTextureSlot(textureID, s_sampler);
+}
+
+int Renderer2D::getTextureSlot(unsigned int textureID, SamplerCode sampler) {
     if (textureID == 0 || textureID == s_whiteTexture) return 0; // beyaz texture
-    if (textureID == s_lastSlotTexture && s_sampler == s_lastSlotSampler) return s_lastSlot;
+    if (textureID == s_lastSlotTexture && sampler == s_lastSlotSampler) return s_lastSlot;
 
     for (size_t i = 1; i < s_textureSlotCount; i++) {
-        if (s_textureSlots[i] == textureID && s_slotSamplers[i] == s_sampler) {
+        if (s_textureSlots[i] == textureID && s_slotSamplers[i] == sampler) {
             s_lastSlotTexture = textureID;
-            s_lastSlotSampler = s_sampler;
+            s_lastSlotSampler = sampler;
             s_lastSlot = (int)i;
             return s_lastSlot;
         }
@@ -262,10 +332,10 @@ int Renderer2D::getTextureSlot(unsigned int textureID) {
 
     int slot = (int)s_textureSlotCount;
     s_textureSlots[slot] = textureID;
-    s_slotSamplers[slot] = s_sampler;
+    s_slotSamplers[slot] = sampler;
     s_textureSlotCount++;
     s_lastSlotTexture = textureID;
-    s_lastSlotSampler = s_sampler;
+    s_lastSlotSampler = sampler;
     s_lastSlot = slot;
     return slot;
 }
@@ -426,6 +496,14 @@ void Renderer2D::drawRetained(InstanceBufferHandle buffer, size_t first, size_t 
     textures[RHI::kShadowTextureSlot] =
         s_shadowTexture != kInvalidTexture ? s_shadowTexture : s_whiteTexture;
     samplers[0] = sampler;
+    // Materyal dokuları 1..4 yuvalarına (0 = harita dokusu, 15 = gölge).
+    int shaderSlots[kMaxShaderTextures] = {};
+    for (int i = 0; i < s_shader.textureCount; ++i) {
+        const int slot = 1 + i;
+        textures[slot] = s_shader.textures[i] ? s_shader.textures[i] : s_whiteTexture;
+        samplers[slot] = s_shader.samplers[i];
+        shaderSlots[i] = slot;
+    }
     RetainedDrawDesc draw;
     draw.buffer         = buffer;
     draw.first          = first;
@@ -435,8 +513,8 @@ void Renderer2D::drawRetained(InstanceBufferHandle buffer, size_t first, size_t 
     draw.samplers       = samplers.data();
     draw.blend          = s_blend;
     draw.viewProjection = s_viewProjection * model;
-    draw.lighting       = s_lighting;
-    draw.lightingRevision = s_lightingRevision;
+    draw.lighting       = drawUniforms(shaderSlots, draw.lightingRevision);
+    draw.shader         = s_shader.shader;
     dev->submitRetained(draw);
     s_stats.drawCalls++;
     s_stats.quadCount += static_cast<unsigned int>(count);

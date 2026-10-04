@@ -13,6 +13,8 @@
 //  vinyet zinciriyle (Renderer/PostProcess) çıkışa birleştirilir.
 //  "light" modunda karanlık ortam ışığı, biri gölgeli iki 2D ışık, bir
 //  engelleyici, normal map'li ve ışıktan etkilenmeyen sprite'lar eklenir.
+//  "shader" modunda kullanıcı shader'ları (.shader → SPIR-V → GLSL/MSL) quad,
+//  mesh ve kalıcı tampon yollarında, doku parametresi ve ışıkla çizilir.
 //
 //  Sahne bilerek zor seçilmiştir: düz renk, gradient, çoklu doku slot'u, UV
 //  alt-dikdörtgeni, alfa harmanlama ve döndürülmüş sprite bir arada; üst
@@ -28,7 +30,10 @@
 #include "Renderer/Lighting2D.h"
 #include "Renderer/Geometry2D.h"
 #include "Renderer/SceneRenderer.h"
+#include "Renderer/ShaderLibrary.h"
 #include <cmath>
+#include <filesystem>
+#include <fstream>
 #include "Scene/Scene.h"
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -289,6 +294,185 @@ void drawScene(const Lighting2D::Frame* lighting = nullptr,
     dev->destroyInstanceBuffer(retained);
 }
 
+// ── Kullanıcı shader'ları ────────────────────────────────────────────────────
+// Çıktılar bilerek yumuşaktır (smoothstep, doğrusal renk işlemleri): GPU'ların
+// sin/exp gibi fonksiyonlarındaki son-basamak farkları örnekleme sınırında
+// büyük piksel farkına dönüşmesin.
+const char* const kShaderTint = R"(
+shader_type canvas_item;
+uniform vec4 renk : source_color = vec4(1.0);
+uniform float hiz = 2.0;
+uniform int bant = 4;
+uniform bool ters = false;
+void fragment() {
+    vec4 c = texture(TEXTURE, UV);
+    float b = floor(UV.y * float(bant)) / float(bant);
+    vec3 dalga = vec3(0.5 + 0.5 * sin(TIME * hiz + UV.x * 3.0), 0.8, 0.6 + 0.4 * b);
+    if (ters) c.rgb = vec3(1.0) - c.rgb;
+    COLOR = vec4(c.rgb * dalga, c.a) * COLOR * renk;
+}
+)";
+
+const char* const kShaderDissolve = R"(
+shader_type canvas_item;
+uniform sampler2D gurultu : filter_nearest, repeat_enable;
+uniform float miktar : hint_range(0.0, 1.0) = 0.45;
+uniform vec4 kenar : source_color = vec4(1.0, 0.6, 0.1, 1.0);
+void fragment() {
+    float n = texture(gurultu, UV * 2.0).r;
+    float a = smoothstep(miktar - 0.08, miktar + 0.08, n);
+    vec4 c = COLOR;
+    float k = smoothstep(0.0, 0.5, a) * (1.0 - smoothstep(0.5, 1.0, a));
+    COLOR = vec4(mix(c.rgb, kenar.rgb, k * 2.0), c.a * a);
+    float px = TEXTURE_PIXEL_SIZE.x;   // 1/32
+    COLOR.g += px * 2.0;
+}
+)";
+
+const char* const kShaderStripes = R"(
+shader_type canvas_item;
+render_mode blend_add;
+uniform float aralik = 16.0;
+void fragment() {
+    float s = smoothstep(0.3, 0.7, abs(fract(WORLD_POSITION.x / aralik) - 0.5) * 2.0);
+    COLOR = vec4(COLOR.rgb * s, COLOR.a * 0.8);
+}
+)";
+
+std::string writeTemp(const std::string& name, const std::string& text) {
+    const std::filesystem::path dir =
+        std::filesystem::temp_directory_path() / "myengine_rhi_parity";
+    std::filesystem::create_directories(dir);
+    const std::filesystem::path path = dir / name;
+    std::ofstream(path, std::ios::binary) << text;
+    return path.string();
+}
+
+// Deterministik gürültü dokusu (PNG dosyası: materyal dokuları yoldan yüklenir).
+std::string writeNoisePng() {
+    constexpr int kTex = 32;
+    std::vector<unsigned char> px(kTex * kTex * 4);
+    std::uint32_t state = 1234567u;
+    for (int i = 0; i < kTex * kTex; ++i) {
+        state = state * 1664525u + 1013904223u;
+        const unsigned char v = static_cast<unsigned char>(state >> 24);
+        px[i * 4 + 0] = px[i * 4 + 1] = px[i * 4 + 2] = v;
+        px[i * 4 + 3] = 255;
+    }
+    const std::string path =
+        (std::filesystem::temp_directory_path() / "myengine_rhi_parity" / "gurultu.png").string();
+    std::filesystem::create_directories(std::filesystem::path(path).parent_path());
+    ScreenCapture::writePNG(path, px, kTex, kTex);
+    return path;
+}
+
+void drawShaders() {
+    const glm::mat4 vp = glm::ortho(0.f, static_cast<float>(kSize),
+                                    0.f, static_cast<float>(kHeight), -1.f, 1.f);
+    static const std::string tintPath = writeTemp("renk.shader", kShaderTint);
+    static const std::string dissolvePath = writeTemp("cozulme.shader", kShaderDissolve);
+    static const std::string stripesPath = writeTemp("serit.shader", kShaderStripes);
+    static const std::string noisePath = writeNoisePng();
+    for (const std::string& path : { tintPath, dissolvePath, stripesPath }) {
+        const ShaderLibrary::Shader* sh = ShaderLibrary::load(path);
+        if (!sh || sh->handle == kDefaultShader)
+            std::fprintf(stderr, "shader yuklenemedi: %s\n%s\n", path.c_str(),
+                         sh ? sh->error.c_str() : "?");
+    }
+
+    Scene scene("Shader");
+    const unsigned int texA = makeCheckerTexture(4, 230, 60, 60);
+    const unsigned int texB = makeCheckerTexture(8, 60, 200, 90);
+    auto sprite = [&](const char* name, glm::vec3 pos, glm::vec2 size, unsigned int tex,
+                      float rot = 0.f) {
+        Entity e = scene.createEntity(name);
+        auto& t = e.getComponent<TransformComponent>();
+        t.position = pos;
+        t.rotation.z = rot;
+        auto& s = e.addComponent<SpriteComponent>();
+        s.textureID = tex;
+        s.size = size;
+        return e;
+    };
+    Entity back = sprite("Zemin", { 128.f, 168.f, 0.f }, { 250.f, 330.f }, 0);
+    back.getComponent<SpriteComponent>().color = { 0.16f, 0.18f, 0.26f, 1.f };
+
+    // Renk shader'ı: iki sprite aynı materyal değerleriyle (tek batch), biri
+    // farklı parametrelerle (batch bölünür), biri döndürülmüş.
+    for (int i = 0; i < 3; ++i) {
+        Entity e = sprite("Renk", { 40.f + i * 60.f, 290.f, 0.f }, { 52.f, 52.f },
+                          i == 1 ? texB : texA, i == 2 ? 20.f : 0.f);
+        auto& m = e.addComponent<ShaderMaterialComponent>();
+        m.setShader(tintPath);
+        m.setParam("renk", glm::vec4(1.f, 0.9f, 0.8f, 1.f));
+        if (i == 2) {
+            m.setParam("bant", 3.f);
+            m.setParam("ters", 1.f);
+        }
+    }
+    // Çözülme: gürültü dokusu parametresi + kenar rengi.
+    for (int i = 0; i < 2; ++i) {
+        Entity e = sprite("Cozulme", { 50.f + i * 80.f, 210.f, 0.f }, { 64.f, 64.f }, texB);
+        e.getComponent<SpriteComponent>().color = { 0.7f, 0.85f, 1.f, 1.f };
+        auto& m = e.addComponent<ShaderMaterialComponent>();
+        m.setShader(dissolvePath);
+        m.setTexture("gurultu", noisePath);
+        m.setParam("miktar", i == 0 ? 0.35f : 0.6f);
+    }
+    // Mesh yolu: toplamalı (render_mode blend_add) şeritli çokgen.
+    Entity poly = scene.createEntity("Cokgen");
+    poly.getComponent<TransformComponent>().position = { 150.f, 120.f, 0.f };
+    auto& pg = poly.addComponent<Polygon2DComponent>();
+    pg.points = { { -60, -40 }, { 60, -40 }, { 80, 20 }, { 0, 50 }, { -80, 20 } };
+    pg.color = { 0.9f, 0.5f, 0.3f, 1.f };
+    poly.addComponent<ShaderMaterialComponent>().setShader(stripesPath);
+    // Işıklı kullanıcı shader'ı: ışık bloğunun TIME/parametrelerle birlikte
+    // okunduğu yol (gölgeli ışık + engelleyici).
+    Entity lit = sprite("Isikli", { 200.f, 40.f, 0.f }, { 70.f, 50.f }, texA);
+    lit.addComponent<ShaderMaterialComponent>().setShader(tintPath);
+    Entity light = scene.createEntity("Isik");
+    light.getComponent<TransformComponent>().position = { 160.f, 60.f, 0.f };
+    auto& l = light.addComponent<Light2DComponent>();
+    l.radius = 140.f;
+    l.color = { 1.f, 0.85f, 0.6f };
+    l.shadows = true;
+    Entity wall = scene.createEntity("Duvar");
+    wall.getComponent<TransformComponent>().position = { 175.f, 52.f, 0.f };
+    wall.addComponent<LightOccluder2DComponent>().points = { { -4, -4 }, { 4, -4 }, { 4, 4 }, { -4, 4 } };
+    scene.settings().environment.ambientLight = { 0.35f, 0.35f, 0.45f };
+
+    SceneRenderer::Options options;
+    options.overrideViewProj = &vp;
+    options.postProcess = false;
+    options.shaderTime = 1.25f;
+    SceneRenderer::render(scene, kSize, kHeight, options);
+
+    // Kalıcı tampon yolu (tilemap parçaları): materyal Renderer2D'ye doğrudan.
+    GraphicsDevice* dev = RHI::device();
+    std::vector<QuadInstance> quads;
+    for (int i = 0; i < 4; ++i) {
+        QuadInstance q{};
+        q.center = { 12.f + i * 18.f, 0.f, 0.f };
+        q.axes = { 16.f, 0.f, 0.f, 16.f };
+        q.uvRect = { 0.f, 0.f, 1.f, 1.f };
+        q.colors[0] = q.colors[1] = q.colors[2] = q.colors[3] = packRGBA8({ 1.f, 1.f, 1.f, 1.f });
+        quads.push_back(q);
+    }
+    const InstanceBufferHandle retained = dev->createInstanceBuffer(quads.data(), quads.size());
+    ShaderMaterialComponent dissolve;
+    dissolve.setShader(dissolvePath);
+    dissolve.setTexture("gurultu", noisePath);
+    Renderer2D::beginScene(vp);
+    Renderer2D::setShaderTime(1.25f);
+    if (const ShaderLibrary::Resolved* r = ShaderLibrary::resolve(dissolve))
+        Renderer2D::setShader(&r->state);
+    Renderer2D::drawRetained(retained, 0, quads.size(), texA, 0,
+                             glm::translate(glm::mat4(1.f), { 6.f, 150.f, 0.f }));
+    Renderer2D::setShader(nullptr);
+    Renderer2D::endScene();
+    dev->destroyInstanceBuffer(retained);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -297,6 +481,7 @@ int main(int argc, char** argv) {
     const bool postMode  = argc > 3 && std::string(argv[3]) == "post";
     const bool lightMode = argc > 3 && std::string(argv[3]) == "light";
     const bool shapeMode = argc > 3 && std::string(argv[3]) == "shapes";
+    const bool shaderMode = argc > 3 && std::string(argv[3]) == "shader";
 
     RenderBackend backend{};
     if (!RHI::parseBackend(backendName, backend)) {
@@ -354,6 +539,8 @@ int main(int argc, char** argv) {
             PostProcess::end(env);
         } else if (shapeMode) {
             drawShapes();
+        } else if (shaderMode) {
+            drawShaders();
         } else if (lightMode) {
             Scene scene("Isik");
             Lighting2D::Frame frame;
