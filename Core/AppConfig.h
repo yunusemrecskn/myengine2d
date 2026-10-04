@@ -29,6 +29,11 @@ struct AppConfig {
     int         height = 720;
     bool        vsync  = false;
     bool        fullscreen = false;   // borderless tam ekran (masaüstü çözünürlüğü)
+    // Pencerenin küçültülebileceği en küçük boyut (nokta). 0 = sınır yok.
+    // Editör arayüzü sığsın diye kendi sınırını verir; oyunlar istedikleri
+    // boyutta açılır (ör. 640×360 retro pencere).
+    int         minWidth  = 0;
+    int         minHeight = 0;
 
     // ── Render backend seçimi ────────────────────────────────────────────
     // Boş  → platformun varsayılanı (macOS: Metal, diğerleri: OpenGL).

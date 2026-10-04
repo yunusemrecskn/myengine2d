@@ -565,6 +565,13 @@ endif()
 if(MYENGINE_BUILD_BENCH)
     add_executable(MyEngineRenderBench tests/render_bench.cpp)
     target_link_libraries(MyEngineRenderBench PRIVATE MyEngineRuntime)
+    if(APPLE)
+        target_sources(MyEngineRenderBench PRIVATE tests/bench_front_mac.mm)
+        set_source_files_properties(tests/bench_front_mac.mm PROPERTIES COMPILE_OPTIONS
+            "-fobjc-arc;-Wno-deprecated-declarations")
+        target_compile_definitions(MyEngineRenderBench PRIVATE MYENGINE_BENCH_FRONT=1)
+        target_link_libraries(MyEngineRenderBench PRIVATE "-framework AppKit")
+    endif()
 endif()
 
 # ---- Shader denetleyicisi -----------------------------------------------------

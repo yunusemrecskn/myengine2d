@@ -207,6 +207,9 @@ int main() {
 
 #if EDITOR_BUILD
     cfg.title = "MyEngine 2D";
+    // Ana araç çubuğu, dock başlıkları ve modal düğmeleri üst üste binmesin.
+    cfg.minWidth = 900;
+    cfg.minHeight = 600;
     EditorHost app(cfg);
 #else
     cfg.title = "MyEngine 2D — Oyun";

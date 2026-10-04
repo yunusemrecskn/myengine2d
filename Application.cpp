@@ -46,6 +46,8 @@ void Application::run() {
         LOG_ERROR("Window could not be created!");
         return;
     }
+    if (m_config.minWidth > 0 || m_config.minHeight > 0)
+        m_window.setMinimumSize(m_config.minWidth, m_config.minHeight);
 
     Renderer2D::init();
     AssetManager::init();

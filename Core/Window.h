@@ -32,6 +32,8 @@ public:
     void endFrame();
 
     void refreshSize();
+    // Kullanıcının pencereyi küçültebileceği en küçük boyut (nokta); 0 = sınırsız.
+    void setMinimumSize(int width, int height);
 
     GraphicsDevice* getDevice() const { return m_device.get(); }
     RenderBackend   getBackend() const { return m_backend; }

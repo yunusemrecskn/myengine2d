@@ -1,4 +1,5 @@
 #include "Core/Window.h"
+#include <algorithm>
 #include "Core/Log.h"
 #include <SDL2/SDL_metal.h>
 #include <SDL2/SDL_vulkan.h>
@@ -103,10 +104,6 @@ bool Window::createWindowAndDevice(const std::string& title, int width, int heig
         return false;
     }
 
-    // Ana araç çubuğunun, dock başlıklarının ve modal düğmelerinin üst üste
-    // binmeyeceği kullanılabilir bir alt sınır. Tam ekran modunu etkilemez.
-    SDL_SetWindowMinimumSize(m_window, 900, 600);
-
     m_device = RHI::createDevice(backend);
     if (!m_device || !m_device->init(m_window, vsync)) {
         m_device.reset();
@@ -144,6 +141,10 @@ bool Window::beginFrame() {
 
 void Window::endFrame() {
     if (m_device) m_device->endFrame();
+}
+
+void Window::setMinimumSize(int width, int height) {
+    if (m_window) SDL_SetWindowMinimumSize(m_window, std::max(width, 1), std::max(height, 1));
 }
 
 void Window::refreshSize() {

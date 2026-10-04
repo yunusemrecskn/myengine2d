@@ -55,6 +55,10 @@
 #include <string>
 #include <vector>
 
+#if MYENGINE_BENCH_FRONT
+void benchBringWindowToFront(SDL_Window* window);   // tests/bench_front_mac.mm
+#endif
+
 namespace {
 
 constexpr int kTargetW = 1280;
@@ -717,6 +721,9 @@ int main(int argc, char** argv) {
             window.refreshSize();
         }
         SDL_RaiseWindow(window.getSDLWindow());
+#if MYENGINE_BENCH_FRONT
+        benchBringWindowToFront(window.getSDLWindow());
+#endif
         if (window.getDrawableWidth() != kTargetW || window.getDrawableHeight() != kTargetH)
             std::fprintf(stderr, "Uyari: cizim yuzeyi %dx%d (beklenen %dx%d)\n",
                          window.getDrawableWidth(), window.getDrawableHeight(),
