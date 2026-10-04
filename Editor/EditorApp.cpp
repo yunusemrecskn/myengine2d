@@ -883,6 +883,7 @@ bool insideBox(const VisualBounds& b, const glm::vec2& p) {
 // Görünmeyen nesnenin sahnedeki ikonu.
 EditorUI::Icon markerIcon(const entt::registry& reg, entt::entity e) {
     if (reg.all_of<CameraComponent>(e))          return EditorUI::Icon::Camera;
+    if (reg.all_of<Light2DComponent>(e))         return EditorUI::Icon::Light;
     if (reg.all_of<ParticleEmitterComponent>(e)) return EditorUI::Icon::Spark;
     if (reg.all_of<AudioSourceComponent>(e))     return EditorUI::Icon::Sound;
     if (reg.all_of<TextComponent>(e))            return EditorUI::Icon::Text;
@@ -1019,6 +1020,31 @@ void EditorApp::onRender() {
                 (void)ct;
                 DebugDraw::drawRect(camWorld, { gw, gh },
                     0.f, { a.x, a.y, a.z, 0.55f }, 1.5f / m_zoom);
+            }
+        }
+
+        // Işık engelleyicilerin çokgenleri ve seçili ışığın erişim çemberi
+        // (Godot editörü gibi): ışıklar oyunda görünmez, burada görünür.
+        {
+            auto& reg = m_editScene->getRegistry();
+            const float px = 1.f / m_zoom;
+            reg.view<TransformComponent, LightOccluder2DComponent>().each(
+                [&](entt::entity e, const TransformComponent&, const LightOccluder2DComponent& o) {
+                    const size_t n = o.points.size();
+                    if (n < 2) return;
+                    const Hierarchy::World w = Hierarchy::world(reg, e);
+                    const glm::vec4 col = e == m_selected ? glm::vec4(1.f, 0.78f, 0.25f, 0.95f)
+                                                          : glm::vec4(1.f, 0.78f, 0.25f, 0.45f);
+                    const size_t edges = o.closed && n > 2 ? n : n - 1;
+                    for (size_t i = 0; i < edges; ++i)
+                        DebugDraw::drawLine(w.apply(o.points[i]), w.apply(o.points[(i + 1) % n]),
+                                            col, 1.5f * px);
+                });
+            if (m_selected != entt::null && reg.valid(m_selected)) {
+                if (const auto* l = reg.try_get<Light2DComponent>(m_selected)) {
+                    const glm::vec2 c = Hierarchy::world(reg, m_selected).position;
+                    DebugDraw::drawCircle(c, l->radius, glm::vec4(l->color, 0.7f), 1.5f * px, 64);
+                }
             }
         }
 

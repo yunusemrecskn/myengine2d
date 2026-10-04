@@ -11,6 +11,8 @@
 //
 //  "post" modunda aynı sahne HDR ara hedefe çizilir ve parlama + renk ayarı +
 //  vinyet zinciriyle (Renderer/PostProcess) çıkışa birleştirilir.
+//  "light" modunda karanlık ortam ışığı, biri gölgeli iki 2D ışık, bir
+//  engelleyici, normal map'li ve ışıktan etkilenmeyen sprite'lar eklenir.
 //
 //  Sahne bilerek zor seçilmiştir: düz renk, gradient, çoklu doku slot'u, UV
 //  alt-dikdörtgeni, alfa harmanlama ve döndürülmüş sprite bir arada; üst
@@ -23,6 +25,8 @@
 #include "Renderer/RHI/GraphicsDevice.h"
 #include "Renderer/ScreenCapture.h"
 #include "Renderer/PostProcess.h"
+#include "Renderer/Lighting2D.h"
+#include <cmath>
 #include "Scene/Scene.h"
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -56,7 +60,52 @@ unsigned int makeCheckerTexture(int cells, unsigned char r, unsigned char g,
     return Renderer2D::createTexture(px.data(), kTex, kTex, 4, TextureFilter::Nearest);
 }
 
-void drawScene() {
+// Kubbe biçimli normal map (merkez düz, kenarlar dışa eğik) — dosyasız.
+unsigned int makeDomeNormalMap() {
+    constexpr int kTex = 32;
+    std::vector<unsigned char> px(kTex * kTex * 4);
+    for (int y = 0; y < kTex; ++y) {
+        for (int x = 0; x < kTex; ++x) {
+            const float nx = (x + 0.5f) / kTex * 2.f - 1.f;
+            const float ny = (y + 0.5f) / kTex * 2.f - 1.f;
+            const float r2 = std::min(nx * nx + ny * ny, 0.95f);
+            const float nz = std::sqrt(1.f - r2);
+            unsigned char* p = &px[(y * kTex + x) * 4];
+            p[0] = static_cast<unsigned char>((nx * 0.5f + 0.5f) * 255.f + 0.5f);
+            p[1] = static_cast<unsigned char>((ny * 0.5f + 0.5f) * 255.f + 0.5f);
+            p[2] = static_cast<unsigned char>((nz * 0.5f + 0.5f) * 255.f + 0.5f);
+            p[3] = 255;
+        }
+    }
+    return Renderer2D::createTexture(px.data(), kTex, kTex, 4, TextureFilter::Nearest);
+}
+
+// Aydınlatma: gerçek Lighting2D yolu (ışık ve engelleyici bileşenleriyle).
+void setupLighting(Scene& scene, Lighting2D::Frame& frame) {
+    Entity warm = scene.createEntity("Sicak");
+    warm.getComponent<TransformComponent>().position = { 70.f, 250.f, 0.f };
+    auto& l1 = warm.addComponent<Light2DComponent>();
+    l1.color = { 1.f, 0.8f, 0.5f };
+    l1.energy = 1.6f;
+    l1.radius = 220.f;
+    l1.falloff = 1.3f;
+    l1.shadows = true;
+    l1.shadowSoftness = 2.f;
+    Entity cold = scene.createEntity("Soguk");
+    cold.getComponent<TransformComponent>().position = { 210.f, 70.f, 0.f };
+    auto& l2 = cold.addComponent<Light2DComponent>();
+    l2.color = { 0.4f, 0.6f, 1.f };
+    l2.radius = 170.f;
+    l2.falloff = 2.f;
+    Entity wall = scene.createEntity("Duvar");
+    wall.getComponent<TransformComponent>().position = { 120.f, 215.f, 0.f };
+    wall.addComponent<LightOccluder2DComponent>();   // 32×32 kare
+    const glm::vec4 view{ 0.f, 0.f, static_cast<float>(kSize), static_cast<float>(kHeight) };
+    Lighting2D::build(scene.getRegistry(), view, { 0.15f, 0.15f, 0.25f }, frame);
+}
+
+void drawScene(const Lighting2D::Frame* lighting = nullptr,
+               unsigned int normalMap = 0) {
     const glm::mat4 vp = glm::ortho(0.f, static_cast<float>(kSize),
                                     0.f, static_cast<float>(kHeight), -1.f, 1.f);
 
@@ -64,6 +113,8 @@ void drawScene() {
     const unsigned int texB = makeCheckerTexture(8, 60, 200, 90);
 
     Renderer2D::beginScene(vp);
+    if (lighting)
+        Renderer2D::setLighting(&lighting->uniforms, Lighting2D::uploadShadows(*lighting));
 
     // 1) Dokusuz düz renk quad'lar
     Renderer2D::drawQuad({48.f, 200.f, 0.f}, {64.f, 40.f}, {0.2f, 0.5f, 1.0f, 1.f});
@@ -144,6 +195,18 @@ void drawScene() {
     Renderer2D::drawRetained(retained, 1, 2, 0, 0,
                              glm::translate(glm::mat4(1.f), { 8.f, 220.f, 0.f }));
 
+    // 11) Aydınlatma: normal map'li iki sprite ve ışıktan etkilenmeyen bir quad
+    if (lighting) {
+        Renderer2D::setNormalMap(normalMap);
+        Renderer2D::drawSpriteFast({ 40.f, 200.f, 0.f }, { 40.f, 40.f }, 0, { 0.9f, 0.9f, 0.9f, 1.f });
+        Renderer2D::drawSpriteRotated({ 180.f, 160.f, 0.f }, { 36.f, -36.f }, 0.7f, 0,
+                                      { 0.8f, 0.9f, 1.f, 1.f });
+        Renderer2D::setNormalMap(0);
+        Renderer2D::setUnshaded(true);
+        Renderer2D::drawQuad({ 240.f, 20.f, 0.f }, { 24.f, 24.f }, { 1.f, 0.9f, 0.2f, 1.f });
+        Renderer2D::setUnshaded(false);
+    }
+
     Renderer2D::endScene();
     dev->destroyInstanceBuffer(retained);
 }
@@ -153,7 +216,8 @@ void drawScene() {
 int main(int argc, char** argv) {
     const std::string backendName = argc > 1 ? argv[1] : "opengl";
     const std::string outPath     = argc > 2 ? argv[2] : "rhi_parity.png";
-    const bool postMode = argc > 3 && std::string(argv[3]) == "post";
+    const bool postMode  = argc > 3 && std::string(argv[3]) == "post";
+    const bool lightMode = argc > 3 && std::string(argv[3]) == "light";
 
     RenderBackend backend{};
     if (!RHI::parseBackend(backendName, backend)) {
@@ -209,6 +273,12 @@ int main(int argc, char** argv) {
             }
             drawScene();
             PostProcess::end(env);
+        } else if (lightMode) {
+            Scene scene("Isik");
+            Lighting2D::Frame frame;
+            setupLighting(scene, frame);
+            static const unsigned int normalMap = makeDomeNormalMap();
+            drawScene(&frame, normalMap);
         } else {
             drawScene();
         }

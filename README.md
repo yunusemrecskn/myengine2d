@@ -9,6 +9,7 @@ C++17 ile geliştirilen, masaüstü odaklı bir 2D oyun motoru ve editörü. Mot
 - Sprite batching (quad başına 64 baytlık instance), görünürlük ayıklama ve kamera katmanları
 - Karışım modları (toplama, çıkarma, çarpma), çizim başına doku filtresi ve döşeme
 - Ekran efektleri: HDR, parlama (bloom), renk ayarı, vinyet
+- 2D ışıklar, yumuşak gölgeler, normal map ve ortam ışığı (Godot PointLight2D / LightOccluder2D / CanvasModulate)
 - Tilemap'ler GPU'da kalıcı parçalar halinde (Godot quadrant'ları gibi)
 - Godot 4 ile aynı makinede, aynı görüntüyle kıyas paketi (`tools/compare_godot.sh`)
 - Tilemap, parçacık, ses, animasyon ve bağlı prefab'lar (iç içe sahneler)
@@ -167,6 +168,16 @@ Hiçbir nesne seçili değilken Inspector sahne ayarlarını gösterir. **Görü
 | Vinyet | Ekran kenarlarını karartır ya da renklendirir |
 
 Bir efekt açıkken sahne HDR (16 bit kayan nokta) bir ara hedefe çizilir. Bu yüzden üst üste binen toplamalı çizimler 1'in üstüne çıkar ve en çok onlar parlar. Parlama, yarım çözünürlükten başlayan 6 kademeli bir dual-Kawase zinciridir; HUD metinleri efektlerden sonra çizilir. Efektler GL, Metal ve Vulkan'da aynı shader'la çalışır; `tools/rhi_parity.sh` üç backend'in çıktısını karşılaştırır. Ayarlar scriptten de değiştirilebilir: `scene->settings().environment.glowIntensity = 2.f;`
+
+### 2D ışıklar ve gölgeler
+
+- **Işık 2D** bileşeni (Ekle → Işık): renk, enerji, yarıçap, zayıflama, yükseklik (normal map açısı), gölge ve gölge yumuşaklığı. Seçili ışığın erişim çemberi sahnede görünür.
+- **Ortam ışığı** (Sahne ayarları → Görüntü): ışıksız yerlerin rengi (Godot CanvasModulate). Beyaz bırakılırsa ve sahnede ışık yoksa aydınlatma tamamen kapalıdır; ek maliyet yoktur.
+- **Işık Engelleyici** bileşeni: yerel uzayda bir çokgen (Inspector'da noktalar, "Görsele sığdır"). *Önü aydınlık* açıkken (varsayılan) ışığa bakan yüz aydınlık kalır, gölge nesnenin arkasından başlar. Tilemap'te **Gölge düşürür** dolu karoların dış kenarlarını engelleyici yapar.
+- **Normal map** (Sprite): ışıklar yüzeydeki kabartmaları gösterir; sprite dönse ya da aynalansa da doğru yönde.
+- **Işıktan etkilenmez** (Sprite, Parçacık): arayüz, ateş ve parlayan nesneler karanlıkta da kendi rengindedir; ateş şablonu böyle gelir.
+
+Aydınlatma ileri (forward) yöntemle batch shader'ında yapılır: her piksel karedeki görünür ışıkları dolaşır (en çok 16; görüş merkezine en yakın olanlar). Gölgeler her ışık için 1024 açılık kutupsal bir gölge haritasından okunur ve 5 örnekle yumuşatılır. Harita CPU'da, ışık başına paralel kurulur ve üç backend'de aynıdır.
 
 ## Sahneler ve sahne geçişleri
 
@@ -414,13 +425,13 @@ CTest beş başlıksız test hedefini çalıştırır:
 
 | CTest hedefi | Güncel kontrol sayısı | Kapsam |
 |---|---:|---|
-| `engine_core` | 101 | Çekirdek veri yapıları, serileştirme, giriş/fizik mantığı, render instance matematiği, UTF-8 ve font glyph'leri, malzeme ve ortam ayarları, JobSystem, seri/paralel fizik determinizmi |
+| `engine_core` | 120 | Çekirdek veri yapıları, serileştirme, giriş/fizik mantığı, render instance matematiği, UTF-8 ve font glyph'leri, malzeme ve ortam ayarları, JobSystem, seri/paralel fizik determinizmi, 2D gölge haritası ve tilemap dış hattı |
 | `game_exporter` | 21 | Proje kökü, varlık toplama, runtime ve güvenli dışa aktarma |
 | `gameplay_layer` | 75 | Gameplay yardımcıları, zamanlama, sinyaller ve sorgular |
 | `scene_correctness` | 100 | Sahne yaşam döngüsü, serileştirme, sahne ayarları, sahne geçişleri, GameData, proje ayarları, sahne/nesne şablonları, sahne ağacı, prefab örnekleri ve script hot reload kayıtları |
 | `demo_game` | 20 | Örnek oyunun gerçek script'lerle uçtan uca akışı: menü, bölüm, para, duraklatma, kazanma/kaybetme |
 
-Toplam 317 kontrolün tamamı CMake/CTest akışıyla çalıştırılabilir:
+Toplam 336 kontrolün tamamı CMake/CTest akışıyla çalıştırılabilir:
 
 ```bash
 cmake -S . -B build/test -DCMAKE_BUILD_TYPE=Debug -DMYENGINE_ENABLE_VULKAN=OFF -DBUILD_TESTING=ON

@@ -179,6 +179,41 @@ inline std::uint32_t packRGBA8(const glm::vec4& c) {
     return u8(c.r) | (u8(c.g) << 8) | (u8(c.b) << 16) | (u8(c.a) << 24);
 }
 
+// ── 2D aydınlatma (ileri / forward) ────────────────────────────────────────
+// Batch shader'ı her pikselde karedeki görünür ışıkları dolaşır:
+//     ışık = ortam + Σ renk·enerji · zayıflama · (normal map'te N·L) · gölge
+//     sonuç = doku·renk · ışık
+// Gölgeler kutupsal bir gölge haritasından okunur (doku yuvası 15): satır
+// başına bir ışık, sütun = açı (kShadowBins), değer = ışık yarıçapına oranla
+// en yakın engelleyicinin uzaklığı (16 bit: R yüksek, G düşük bayt).
+namespace RHI {
+inline constexpr size_t kMaxLights = 16;
+inline constexpr int    kShadowBins = 1024;
+// Batch'te gölge haritasına ayrılan doku yuvası (kullanıcı dokuları 0..14).
+inline constexpr size_t kShadowTextureSlot = 15;
+}  // namespace RHI
+
+struct LightGPU {
+    glm::vec4 posRadius;     // xy = dünya konumu, z = yarıçap, w = yükseklik (normal map)
+    glm::vec4 colorFalloff;  // rgb = renk·enerji, w = zayıflama üssü
+    glm::vec4 shadow;        // x = gölge satırı (-1 = gölgesiz), y = yumuşaklık (açı kutusu)
+};
+// Shader'lardaki "Lighting" bloğu ile birebir (std140: yalnız vec4'ler).
+struct LightingUniforms {
+    glm::vec4 ambient{ 1.f, 1.f, 1.f, 0.f };   // rgb = ortam ışığı, a = 1 → aydınlatma açık
+    glm::vec4 info{ 0.f };                       // x = ışık sayısı, y = kShadowBins, z = gölge satırı sayısı
+    LightGPU  lights[RHI::kMaxLights]{};
+};
+static_assert(sizeof(LightingUniforms) == 32 + 48 * RHI::kMaxLights,
+              "LightingUniforms duzeni shader'larla uyusmuyor");
+
+// Instance'ın texIndex alanı bir koddur (tam sayı, float'ta kesin):
+//   bit 0-3 doku yuvası, bit 4-8 normal map yuvası + 1 (0 = yok),
+//   bit 9  ışıktan etkilenmez (unshaded).
+inline float packTexCode(int slot, int normalSlot, bool unshaded) {
+    return static_cast<float>((slot & 15) | (((normalSlot + 1) & 31) << 4) |
+                              (unshaded ? 512 : 0));
+}
 // Tek bir draw call'a karşılık gelen batch tanımı.
 struct BatchDrawDesc {
     const QuadInstance*  instances   = nullptr;
@@ -189,6 +224,10 @@ struct BatchDrawDesc {
     const SamplerCode*   samplers    = nullptr;
     BlendMode            blend       = BlendMode::Mix;
     glm::mat4            viewProjection{1.f};
+    // nullptr → aydınlatma kapalı. lightingRevision aynıysa içerik aynıdır
+    // (backend yeniden yüklemeyi atlayabilir).
+    const LightingUniforms* lighting = nullptr;
+    std::uint64_t        lightingRevision = 0;
 };
 
 // Kalıcı tampondaki [first, first + count) instance'larını çizer. Doku, örnekleme,
@@ -203,6 +242,8 @@ struct RetainedDrawDesc {
     const SamplerCode*   samplers    = nullptr;
     BlendMode            blend       = BlendMode::Mix;
     glm::mat4            viewProjection{1.f};
+    const LightingUniforms* lighting = nullptr;
+    std::uint64_t        lightingRevision = 0;
 };
 
 namespace RHI {

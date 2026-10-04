@@ -28,6 +28,8 @@ class Renderer2D {
 public:
     static constexpr size_t MAX_QUADS = RHI::kMaxQuadsPerBatch;
     static constexpr size_t MAX_TEXTURES = RHI::kMaxBatchTextures;
+    // Kullanıcı dokularına açık yuvalar: sonuncusu (15) gölge haritasınındır.
+    static constexpr size_t MAX_USER_TEXTURES = RHI::kShadowTextureSlot;
 
     static void init();
     static void shutdown();
@@ -46,6 +48,17 @@ public:
     // Batch bölmez: doku yuvası (doku, kod) çiftine göre ayrılır.
     static void        setSampler(SamplerCode code) { s_sampler = code; }
     static SamplerCode getSampler() { return s_sampler; }
+
+    // ── 2D aydınlatma ───────────────────────────────────────────────────
+    // lighting != nullptr → sonraki çizimler ışıklarla gölgelenir (bkz.
+    // RHITypes.h, LightingUniforms). İşaretçi endScene'e kadar geçerli
+    // kalmalıdır. shadowTexture: kutupsal gölge haritası (0 → beyaz).
+    // Değişince bekleyen batch gönderilir.
+    static void setLighting(const LightingUniforms* lighting, unsigned int shadowTexture);
+    // Sonraki dokulu çizimlerin normal map'i (0 = yok). Batch bölmez.
+    static void setNormalMap(unsigned int textureID) { s_normalMap = textureID; }
+    // Sonraki çizimler ışıktan etkilenmesin (arayüz, ateş, efekt). Batch bölmez.
+    static void setUnshaded(bool unshaded) { s_unshaded = unshaded; }
 
     // ── Çizim komutları (batch'e ekler) ─────────────────────────────────
     static void drawQuad(const glm::vec3& position,
@@ -164,7 +177,8 @@ private:
     static void startBatch();
     static void flushBatch();
     static int  getTextureSlot(unsigned int textureID); // -1 dönerse batch dolu
-    // Bir quad için yer ayırır: gerekirse flush eder, doku yuvasını döndürür.
+    // Bir quad için yer ayırır: gerekirse flush eder. Dönen değer doku kodudur
+    // (yuva + normal map yuvası + unshaded; RHITypes.h, packTexCode).
     static int  reserveQuad(unsigned int textureID);
     // Ayrılmış yere instance yazar. Düz renkli quad'da dört köşe aynı renktir.
     static void pushInstance(const glm::vec3& center, const glm::vec4& axes,
@@ -192,6 +206,11 @@ private:
 
     static BlendMode   s_blend;
     static SamplerCode s_sampler;
+    static unsigned int s_normalMap;
+    static bool         s_unshaded;
+    static const LightingUniforms* s_lighting;
+    static std::uint64_t s_lightingRevision;
+    static TextureHandle s_shadowTexture;
 
     static glm::mat4 s_viewProjection;
     static glm::vec4 s_viewBounds; // minX, minY, maxX, maxY

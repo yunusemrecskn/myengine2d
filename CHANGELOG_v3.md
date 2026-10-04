@@ -43,6 +43,27 @@
 - `rhi_parity`: karışım, örnekleme, kalıcı tampon ve ekran efektleri üç
   backend'de karşılaştırılır (Metal'in yarım hassasiyeti nedeniyle ±1 tolerans).
 
+## 💡 2D ışıklar ve gölgeler (Godot PointLight2D / LightOccluder2D / CanvasModulate)
+
+- **Işık 2D**: renk, enerji, yarıçap, zayıflama, yükseklik, gölge ve gölge yumuşaklığı.
+  **Ortam ışığı** (Sahne ayarları → Görüntü). Işık yoksa ve ortam beyazsa aydınlatma
+  tamamen kapalı (ek maliyet yok).
+- **Işık Engelleyici**: çokgen; *Önü aydınlık* (Godot cull_mode) ile nesnenin ışığa
+  bakan yüzü aydınlık, gölge arkasından. Tilemap'te *Gölge düşürür* (dış hat, birleşik
+  kenarlar, karo dizisi değişmedikçe önbellekte).
+- **Normal map** ve **Işıktan etkilenmez** (Sprite, Parçacık); ateş şablonu ışıksız.
+- İleri (forward) aydınlatma: batch shader'ı görünür ışıkları (en çok 16) dolaşır;
+  kutupsal gölge haritası (1024 açı, 16 bit uzaklık) CPU'da ışık başına paralel kurulur,
+  shader 5 örnekle yumuşatır. Doku yuvası 15 gölge haritasına ayrıldı (kullanıcı
+  dokuları 15 yuva).
+- RHI: aydınlatma bloğu (GL uniform dizisi, Metal fragment bytes, Vulkan dinamik
+  uniform tamponu + 2. descriptor set), kare içi `updateTexture`.
+- Editör: Işık/Işık engelleyici şablonları ve bileşenleri, güneş ikonu, sahnede
+  engelleyici çokgenleri ve seçili ışığın çemberi.
+- `rhi_parity` "light" sahnesi (Metal'in yarım hassasiyeti nedeniyle ±2 tolerans);
+  bench `lights` senaryosu (Godot: PointLight2D + LightOccluder2D + CanvasModulate):
+  başa baş, CPU süresi daha düşük.
+
 ## ⚙️ Fizik
 
 - **Core/JobSystem:** motorun ortak iş parçacığı havuzu (paralel-for). Apple
@@ -57,9 +78,11 @@
 
 ## 🧪 Testler
 
-`engine_core` 71 → 101 kontrol: malzeme ve ortam serileştirme, örnekleme
+`engine_core` 71 → 120 kontrol: malzeme ve ortam serileştirme, örnekleme
 kodları, JobSystem (tam bir kez işleme, işçi numaraları, eşzamanlı görevler),
-seri/paralel fizik determinizmi, hareket olaylarıyla eşitleme. Toplam 317.
+seri/paralel fizik determinizmi, hareket olaylarıyla eşitleme, kutupsal gölge
+haritası (uzaklık, açı aralığı, dikiş, önü aydınlık), tilemap dış hattı, ışık
+seçimi ve serileştirme. Toplam 336.
 
 ---
 

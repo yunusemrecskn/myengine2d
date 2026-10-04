@@ -85,6 +85,7 @@ constexpr const char* kDragPayload = "HIER_ENTITY";
 EditorUI::Icon iconOf(const entt::registry& reg, entt::entity e) {
     if (reg.all_of<CameraComponent>(e))          return EditorUI::Icon::Camera;
     if (reg.all_of<TilemapComponent>(e))         return EditorUI::Icon::Grid;
+    if (reg.all_of<Light2DComponent>(e))         return EditorUI::Icon::Light;
     if (reg.all_of<ParticleEmitterComponent>(e)) return EditorUI::Icon::Spark;
     if (reg.all_of<TextComponent>(e))            return EditorUI::Icon::Text;
     if (reg.all_of<SpriteComponent>(e))          return EditorUI::Icon::Scene;

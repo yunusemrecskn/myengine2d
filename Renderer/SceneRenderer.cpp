@@ -3,6 +3,7 @@
 #include "Renderer/DebugDraw.h"
 #include "Renderer/Font.h"
 #include "Renderer/PostProcess.h"
+#include "Renderer/Lighting2D.h"
 #include "Renderer/RHI/GraphicsDevice.h"
 #include "Renderer/TilemapRenderer.h"
 #include "Scene/Scene.h"
@@ -56,6 +57,11 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
     glm::vec4 camAABB;
     if (!Renderer2D::getViewBounds(camAABB))
         camAABB = { -FLT_MAX, -FLT_MAX, FLT_MAX, FLT_MAX };
+
+    // ── 2D aydınlatma: görünür ışıklar + gölge haritası (yoksa kapalı) ──
+    static Lighting2D::Frame s_lighting;
+    if (Lighting2D::build(reg, camAABB, env.ambientLight, s_lighting))
+        Renderer2D::setLighting(&s_lighting.uniforms, Lighting2D::uploadShadows(s_lighting));
 
     // Kovalar bileşen İŞARETÇİSİ tutar: çizim döngüsü her sprite için iki
     // bileşeni sparse-set'ten yeniden aramaz. Çizim sırasında hiçbir storage
@@ -220,9 +226,12 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
             const TransformComponent& t = *ref.t;
             const SpriteComponent&    s = *ref.s;
 
-            // Malzeme: karışım modu değişirse batch bölünür; örnekleme kodu yuvaya gider.
+            // Malzeme: karışım modu değişirse batch bölünür; örnekleme kodu,
+            // normal map ve ışıktan etkilenmeme instance'a gider (bölmez).
             Renderer2D::setBlendMode(s.blend);
             Renderer2D::setSampler(s.samplerCode());
+            Renderer2D::setNormalMap(s.normalMapID);
+            Renderer2D::setUnshaded(s.unshaded);
 
             glm::vec2 uvOff = s.uvOffset;
             // Döşeme yalnız tekrar açıkken uygulanır (kenara sabitlemede
@@ -265,6 +274,8 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
     }
     Renderer2D::setBlendMode(BlendMode::Mix);
     Renderer2D::setSampler(0);
+    Renderer2D::setNormalMap(0);
+    Renderer2D::setUnshaded(false);
 
     // Metin: "position" ortalanmışsa metnin merkezi, değilse sol üst köşesi.
     auto drawTextAt = [](const TextComponent& txt, glm::vec2 pos, float scaleMul = 1.f) {
@@ -289,9 +300,12 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
         drawTextAt(txt, { t.position.x, t.position.y });
         });
 
-    // ── Debug pass (F1) ──────────────────────────────────────────────────
-    if (options.drawColliders)
+    // ── Debug pass (F1) — ışıktan etkilenmez ─────────────────────────────
+    if (options.drawColliders) {
+        Renderer2D::setUnshaded(true);
         DebugDraw::drawPhysics(reg, /*drawVelocities=*/true);
+        Renderer2D::setUnshaded(false);
+    }
 
     Renderer2D::endScene();
     if (post) PostProcess::end(env);   // çıkış hedefi yeniden bağlı

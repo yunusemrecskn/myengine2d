@@ -330,6 +330,14 @@ void DrawIcon(ImDrawList* dl, Icon icon, ImVec2 c, float s, ImU32 col, float th)
         p.dot(6.f, -6.f, 1.4f);
         p.dot(-6.f, 6.f, 1.1f);
         break;
+    case Icon::Light:         // güneş: daire + sekiz ışın
+        p.circle(0.f, 0.f, 3.6f);
+        for (int i = 0; i < 8; ++i) {
+            const float a = static_cast<float>(i) * 0.785398f;
+            const float c = std::cos(a), s = std::sin(a);
+            p.line(c * 6.f, s * 6.f, c * 8.8f, s * 8.8f);
+        }
+        break;
     }
 }
 

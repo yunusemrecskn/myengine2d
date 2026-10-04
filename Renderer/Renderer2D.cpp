@@ -3,6 +3,7 @@
 #include "Renderer/Font.h"
 #include "Renderer/QuadMath.h"
 #include "Renderer/PostProcess.h"
+#include "Renderer/Lighting2D.h"
 #include "Renderer/RHI/GraphicsDevice.h"
 #include "Core/Types.h"
 #include <glm/gtc/matrix_transform.hpp>
@@ -29,6 +30,11 @@ SamplerCode   Renderer2D::s_lastSlotSampler = 0;
 int           Renderer2D::s_lastSlot = 0;
 BlendMode     Renderer2D::s_blend   = BlendMode::Mix;
 SamplerCode   Renderer2D::s_sampler = 0;
+unsigned int  Renderer2D::s_normalMap = 0;
+bool          Renderer2D::s_unshaded  = false;
+const LightingUniforms* Renderer2D::s_lighting = nullptr;
+std::uint64_t Renderer2D::s_lightingRevision = 0;
+TextureHandle Renderer2D::s_shadowTexture = kInvalidTexture;
 
 glm::mat4         Renderer2D::s_viewProjection = glm::mat4(1.f);
 glm::vec4         Renderer2D::s_viewBounds{};
@@ -73,6 +79,7 @@ void Renderer2D::init() {
 
 void Renderer2D::shutdown() {
     PostProcess::shutdown();   // ara hedefler cihaz kapanmadan bırakılır
+    Lighting2D::shutdown();
     if (s_whiteTexture != kInvalidTexture) {
         if (GraphicsDevice* dev = RHI::device()) dev->destroyTexture(s_whiteTexture);
         s_whiteTexture = kInvalidTexture;
@@ -86,6 +93,10 @@ void Renderer2D::shutdown() {
     s_quadCount        = 0;
     s_blend            = BlendMode::Mix;
     s_sampler          = 0;
+    s_normalMap        = 0;
+    s_unshaded         = false;
+    s_lighting         = nullptr;
+    s_shadowTexture    = kInvalidTexture;
     s_hasViewBounds    = false;
     s_viewProjection   = glm::mat4(1.f);
     s_stats            = {};
@@ -120,10 +131,15 @@ void Renderer2D::flushBatch() {
         BatchDrawDesc draw;
         draw.instances      = s_instanceBuffer;
         draw.quadCount      = s_quadCount;
+        // 16 yuvanın hepsi verilir: boşlar beyaz, 15 gölge haritası.
+        s_textureSlots[RHI::kShadowTextureSlot] =
+            s_shadowTexture != kInvalidTexture ? s_shadowTexture : s_whiteTexture;
         draw.textures       = s_textureSlots.data();
-        draw.textureCount   = s_textureSlotCount;
+        draw.textureCount   = MAX_TEXTURES;
         draw.samplers       = s_slotSamplers.data();
         draw.blend          = s_blend;
+        draw.lighting       = s_lighting;
+        draw.lightingRevision = s_lightingRevision;
         draw.viewProjection = s_viewProjection;
         dev->submitBatch(draw);
         s_stats.drawCalls++;
@@ -165,7 +181,21 @@ void Renderer2D::beginScene(const glm::mat4& vp) {
     }
     s_blend   = BlendMode::Mix;
     s_sampler = 0;
+    s_normalMap = 0;
+    s_unshaded = false;
+    s_lighting = nullptr;
+    s_shadowTexture = kInvalidTexture;
     startBatch();
+}
+
+void Renderer2D::setLighting(const LightingUniforms* lighting, unsigned int shadowTexture) {
+    if (s_quadCount > 0) {
+        s_stats.flushStateChange++;
+        flushBatch();
+    }
+    s_lighting = lighting;
+    s_shadowTexture = lighting ? shadowTexture : kInvalidTexture;
+    if (lighting) ++s_lightingRevision;   // içerik değişmiş olabilir: yeniden yüklensin
 }
 
 void Renderer2D::setBlendMode(BlendMode mode) {
@@ -199,7 +229,7 @@ int Renderer2D::getTextureSlot(unsigned int textureID) {
         }
     }
 
-    if (s_textureSlotCount >= MAX_TEXTURES) return -1; // dolu → flush
+    if (s_textureSlotCount >= MAX_USER_TEXTURES) return -1; // dolu → flush
 
     int slot = (int)s_textureSlotCount;
     s_textureSlots[slot] = textureID;
@@ -217,13 +247,15 @@ int Renderer2D::reserveQuad(unsigned int textureID) {
         flushBatch();
     }
     int slot = getTextureSlot(textureID);
-    if (slot < 0) {
-        // 16 texture slot doldu → flush, yeni batch'te yeniden dene
+    int normalSlot = s_normalMap ? getTextureSlot(s_normalMap) : -1;
+    if (slot < 0 || (s_normalMap && normalSlot < 0)) {
+        // Doku yuvaları doldu → flush, yeni batch'te ikisini birlikte yeniden dene
         s_stats.flushTextureFull++;
         flushBatch();
         slot = getTextureSlot(textureID);
+        normalSlot = s_normalMap ? getTextureSlot(s_normalMap) : -1;
     }
-    return slot;
+    return (slot & 15) | (((normalSlot + 1) & 31) << 4) | (s_unshaded ? 512 : 0);
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -235,7 +267,7 @@ void Renderer2D::pushInstance(const glm::vec3& center, const glm::vec4& axes,
     std::uint32_t colorTR, std::uint32_t colorTL, int texSlot) {
     QuadInstance& q = *s_instancePtr++;
     q.center    = center;
-    q.texIndex  = static_cast<float>(texSlot);
+    q.texIndex  = static_cast<float>(texSlot);   // doku kodu (packTexCode)
     q.axes      = axes;
     q.uvRect    = { uvOffset.x, uvOffset.y, uvSize.x, uvSize.y };
     q.colors[0] = colorBL;
@@ -327,16 +359,24 @@ void Renderer2D::drawRetained(InstanceBufferHandle buffer, size_t first, size_t 
     GraphicsDevice* dev = RHI::device();
     if (!dev) return;
     flushBatch();   // sıra: önce bu ana kadar biriken quad'lar
-    const TextureHandle tex = textureID ? textureID : s_whiteTexture;
+    std::array<TextureHandle, MAX_TEXTURES> textures;
+    std::array<SamplerCode, MAX_TEXTURES>   samplers{};
+    textures.fill(s_whiteTexture);
+    textures[0] = textureID ? textureID : s_whiteTexture;
+    textures[RHI::kShadowTextureSlot] =
+        s_shadowTexture != kInvalidTexture ? s_shadowTexture : s_whiteTexture;
+    samplers[0] = sampler;
     RetainedDrawDesc draw;
     draw.buffer         = buffer;
     draw.first          = first;
     draw.count          = count;
-    draw.textures       = &tex;
-    draw.textureCount   = 1;
-    draw.samplers       = &sampler;
+    draw.textures       = textures.data();
+    draw.textureCount   = MAX_TEXTURES;
+    draw.samplers       = samplers.data();
     draw.blend          = s_blend;
     draw.viewProjection = s_viewProjection * model;
+    draw.lighting       = s_lighting;
+    draw.lightingRevision = s_lightingRevision;
     dev->submitRetained(draw);
     s_stats.drawCalls++;
     s_stats.quadCount += static_cast<unsigned int>(count);
@@ -404,9 +444,15 @@ void Renderer2D::drawTextScreen(const Font& font, const std::string& text,
     const glm::mat4 savedVP = s_viewProjection;
     const BlendMode savedBlend = s_blend;
     const SamplerCode savedSampler = s_sampler;
+    const LightingUniforms* savedLighting = s_lighting;
+    const unsigned int savedNormal = s_normalMap;
+    const bool savedUnshaded = s_unshaded;
     s_viewProjection = glm::ortho(0.f, screenW, 0.f, screenH, -1.f, 1.f);
     s_blend = BlendMode::Mix;
     s_sampler = 0;
+    s_lighting = nullptr;   // ekran metni ışıktan etkilenmez
+    s_normalMap = 0;
+    s_unshaded = true;
     startBatch();
 
     glm::vec2 flipped = { screenPos.x, screenH - screenPos.y };
@@ -416,6 +462,9 @@ void Renderer2D::drawTextScreen(const Font& font, const std::string& text,
     s_viewProjection = savedVP;
     s_blend = savedBlend;
     s_sampler = savedSampler;
+    s_lighting = savedLighting;
+    s_normalMap = savedNormal;
+    s_unshaded = savedUnshaded;
     startBatch();  // ana batch'i yeniden başlat (çağıran endScene'e kadar yazmaya devam edebilir)
 }
 

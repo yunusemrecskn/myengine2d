@@ -19,6 +19,7 @@
 #include "Scene/Hierarchy.h"
 #include "Core/Utf8.h"
 #include "Core/JobSystem.h"
+#include "Renderer/Lighting2D.h"
 #include <box2d/box2d.h>
 #include <SDL2/SDL.h>
 #include <atomic>
@@ -542,6 +543,117 @@ int main() {
         Scene b("Okunan");
         CHECK(SceneSerializer::deserializeFromString(b, text), "ortamli sahne okunur");
         CHECK(b.settings().environment == env, "ortam ayarlari birebir geri okunur");
+    }
+
+    // ── 2D aydınlatma: gölge haritası çekirdeği ve kurulum ──────────────
+    printf("\n[Isik] golge haritasi, dis hat, kurulum\n");
+    {
+        using Lighting2D::Segment;
+        const int n = RHI::kShadowBins;
+        auto binOf = [n](float angle) {   // shader eşlemesi: u = atan/2π + 0.5
+            return static_cast<int>((angle / (2.f * 3.14159265f) + 0.5f) * n) % n;
+        };
+        std::vector<float> bins(static_cast<size_t>(n));
+        // Işığın 100 px sağında dikey bir duvar (y -50..50), yarıçap 200.
+        std::vector<Segment> wall = { { { 100.f, -50.f }, { 100.f, 50.f }, false } };
+        Lighting2D::buildShadowRow({ 0.f, 0.f }, 200.f, wall, bins);
+        CHECK(std::fabs(bins[static_cast<size_t>(binOf(0.f))] - 0.5f) < 0.002f,
+              "duvara uzaklik dogru (100/200)");
+        CHECK(std::fabs(bins[static_cast<size_t>(binOf(0.4f))] - 100.f / std::cos(0.4f) / 200.f) < 0.003f,
+              "egik isinda uzaklik dogru");
+        CHECK(bins[static_cast<size_t>(binOf(1.0f))] == 1.f &&
+              bins[static_cast<size_t>(binOf(3.14159f))] == 1.f,
+              "duvarin gormedigi acilar bos (1)");
+        std::vector<Segment> far = { { { 300.f, -50.f }, { 300.f, 50.f }, false } };
+        Lighting2D::buildShadowRow({ 0.f, 0.f }, 200.f, far, bins);
+        CHECK(std::all_of(bins.begin(), bins.end(), [](float v) { return v == 1.f; }),
+              "yaricap disindaki duvar golge yapmaz");
+        // Sol tarafta, -π/π dikişini kesen duvar.
+        std::vector<Segment> seam = { { { -100.f, 40.f }, { -100.f, -40.f }, false } };
+        Lighting2D::buildShadowRow({ 0.f, 0.f }, 200.f, seam, bins);
+        CHECK(bins.front() < 0.51f && bins.back() < 0.51f, "-pi/pi dikisi iki ucta da kapsanir");
+
+        // frontLit: ışığa bakan kenar atlanır, arka kenar gölge düşürür.
+        // Kutu x 100..140, y -20..20; saat yönü tersine (iç bölge solda).
+        std::vector<Segment> boxEdges = {
+            { { 100.f, -20.f }, { 140.f, -20.f }, true }, { { 140.f, -20.f }, { 140.f, 20.f }, true },
+            { { 140.f, 20.f },  { 100.f, 20.f },  true }, { { 100.f, 20.f },  { 100.f, -20.f }, true } };
+        Lighting2D::buildShadowRow({ 0.f, 0.f }, 200.f, boxEdges, bins);
+        CHECK(std::fabs(bins[static_cast<size_t>(binOf(0.f))] - 0.7f) < 0.002f,
+              "onu aydinlik kutuda golge arka yuzden (140) baslar");
+        for (Segment& e : boxEdges) e.frontLit = false;
+        Lighting2D::buildShadowRow({ 0.f, 0.f }, 200.f, boxEdges, bins);
+        CHECK(std::fabs(bins[static_cast<size_t>(binOf(0.f))] - 0.5f) < 0.002f,
+              "kapali kutuda golge on yuzden (100) baslar");
+
+        // Tilemap dış hattı: 3×2 dolu blok → 4 birleşik kenar, dolu taraf solda.
+        std::vector<int> tiles = { 1, 1, 1,
+                                   1, 1, 1 };
+        std::vector<Segment> outline;
+        Lighting2D::tilemapOutline(tiles, 3, 2, 10.f, outline);
+        CHECK(outline.size() == 4, "dolu blok 4 birlesik kenar");
+        bool inwardLeft = true;
+        for (const Segment& e : outline) {
+            const glm::vec2 mid = (e.a + e.b) * 0.5f;
+            const glm::vec2 d = glm::normalize(e.b - e.a);
+            const glm::vec2 left = mid + glm::vec2(-d.y, d.x) * 1.f;   // 1 px sola
+            inwardLeft = inwardLeft && left.x > 0.f && left.x < 30.f && left.y < 0.f && left.y > -20.f;
+        }
+        CHECK(inwardLeft, "kenarlarda dolu taraf solda (one bakan yuz aydinlik)");
+        std::vector<int> holes = { 1, 0, 1 };
+        Lighting2D::tilemapOutline(holes, 3, 1, 10.f, outline);
+        CHECK(outline.size() == 8, "iki ayri karo 8 kenar (yon farkli kenarlar birlesmez)");
+
+        // Kurulum: ışık yoksa ve ortam beyazsa aydınlatma kapalı.
+        Scene sc("Isik");
+        Lighting2D::Frame frame;
+        const glm::vec4 view{ -500.f, -500.f, 500.f, 500.f };
+        CHECK(!Lighting2D::build(sc.getRegistry(), view, glm::vec3(1.f), frame),
+              "isik yok + beyaz ortam = kapali");
+        CHECK(Lighting2D::build(sc.getRegistry(), view, glm::vec3(0.2f), frame) &&
+              frame.lightCount == 0 && frame.uniforms.ambient.a == 1.f,
+              "karanlik ortam isiksiz da acik");
+        for (int i = 0; i < 20; ++i) {
+            Entity l = sc.createEntity("L");
+            l.getComponent<TransformComponent>().position = { i * 10.f, 0.f, 0.f };
+            auto& lc = l.addComponent<Light2DComponent>();
+            lc.shadows = (i % 2) == 0;
+        }
+        Entity hidden = sc.createEntity("Uzak");
+        hidden.getComponent<TransformComponent>().position = { 5000.f, 0.f, 0.f };
+        hidden.addComponent<Light2DComponent>();
+        Lighting2D::build(sc.getRegistry(), view, glm::vec3(1.f), frame);
+        CHECK(frame.lightCount == static_cast<int>(RHI::kMaxLights), "en fazla 16 isik secilir");
+        CHECK(frame.uniforms.info.x == static_cast<float>(RHI::kMaxLights), "uniform isik sayisi");
+        bool nearest = true;
+        for (int i = 0; i < frame.lightCount; ++i)
+            nearest = nearest && frame.uniforms.lights[i].posRadius.x < 5000.f;
+        CHECK(nearest, "gorus disindaki isik elenir");
+        CHECK(frame.shadowRows > 0 && frame.shadowRows <= frame.lightCount, "golge satirlari ayrilir");
+
+        // Serileştirme
+        Entity occ = sc.createEntity("Engel");
+        auto& oc = occ.addComponent<LightOccluder2DComponent>();
+        oc.points = { { 0.f, 0.f }, { 10.f, 0.f }, { 5.f, 8.f } };
+        oc.frontLit = false;
+        Entity spr = sc.createEntity("Kabartma");
+        auto& sp = spr.addComponent<SpriteComponent>();
+        sp.normalMapPath = "yok_normal.png";
+        sp.unshaded = true;
+        sc.settings().environment.ambientLight = { 0.1f, 0.2f, 0.3f };
+        std::string text;
+        SceneSerializer::serializeToString(sc, text);
+        Scene back("Okunan");
+        CHECK(SceneSerializer::deserializeFromString(back, text), "isikli sahne okunur");
+        int lights = 0; bool occOk = false, sprOk = false;
+        back.getRegistry().view<Light2DComponent>().each([&](const Light2DComponent&) { ++lights; });
+        back.getRegistry().view<LightOccluder2DComponent>().each([&](const LightOccluder2DComponent& o) {
+            occOk = o.points.size() == 3 && o.points[2] == glm::vec2(5.f, 8.f) && !o.frontLit; });
+        back.getRegistry().view<SpriteComponent>().each([&](const SpriteComponent& s2) {
+            sprOk = sprOk || (s2.normalMapPath == "yok_normal.png" && s2.unshaded); });
+        CHECK(lights == 21 && occOk && sprOk, "isik, engelleyici ve normal map geri okunur");
+        CHECK(back.settings().environment.ambientLight == glm::vec3(0.1f, 0.2f, 0.3f),
+              "ortam isigi geri okunur");
     }
 
     // ── JobSystem: paralel-for ─────────────────────────────────────────

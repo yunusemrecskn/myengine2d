@@ -26,6 +26,9 @@ struct CollisionInfo;
 // efektlerden SONRA çizilir, etkilenmez.
 struct EnvironmentSettings {
     glm::vec4 background = { 0.10f, 0.10f, 0.15f, 1.f };   // ekranın temizlendiği renk
+    // Ortam ışığı (Godot CanvasModulate): ışıksız yerlerin rengi. Beyaz ve
+    // sahnede ışık yoksa aydınlatma tamamen kapalıdır (ek maliyet yok).
+    glm::vec3 ambientLight = { 1.f, 1.f, 1.f };
 
     // Parlama (glow / bloom): eşiği aşan parlak yerler çevresine taşar.
     // HDR ara hedef sayesinde üst üste binen toplamalı (Add) çizimler 1'i
@@ -51,7 +54,7 @@ struct EnvironmentSettings {
     bool postEnabled() const { return glow || adjust || vignette; }
 
     bool operator==(const EnvironmentSettings& o) const {
-        return background == o.background && glow == o.glow &&
+        return background == o.background && ambientLight == o.ambientLight && glow == o.glow &&
                glowIntensity == o.glowIntensity && glowThreshold == o.glowThreshold &&
                glowSpread == o.glowSpread && adjust == o.adjust &&
                brightness == o.brightness && contrast == o.contrast &&

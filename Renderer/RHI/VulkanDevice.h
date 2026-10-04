@@ -36,6 +36,7 @@ public:
 
     TextureHandle createTexture(const TextureDesc& desc) override;
     void          destroyTexture(TextureHandle texture) override;
+    void          updateTexture(TextureHandle texture, const void* rgbaPixels) override;
     bool          getTextureSize(TextureHandle texture, int& w, int& h) const override;
 
     RenderTargetHandle createRenderTarget(int width, int height,
@@ -138,6 +139,19 @@ private:
         // Bu kare yuvası yeniden başlarken (fence beklendikten sonra) silinecek
         // kalıcı tamponlar: GPU onları okuyor olabilirdi.
         std::vector<Buffer> deferredFree;
+        // Aydınlatma blokları (dinamik ofsetli uniform tamponu): parça başına
+        // bir set; aynı revizyon kare içinde bir kez yüklenir.
+        struct UboChunk {
+            Buffer          buffer{};
+            VkDescriptorSet set = VK_NULL_HANDLE;   // havuz her kare sıfırlanır
+        };
+        std::vector<UboChunk> uboChunks;
+        size_t       uboChunk  = 0;
+        VkDeviceSize uboOffset = 0;
+        std::unordered_map<std::uint64_t, std::pair<VkDescriptorSet, uint32_t>> lightingCache;
+        // Kare içi doku yüklemelerinin ara tamponu (büyüyebilir).
+        Buffer       staging{};
+        VkDeviceSize stagingOffset = 0;
     };
 
     // ── Kurulum adımları ─────────────────────────────────────────────────
@@ -177,8 +191,15 @@ private:
     void             drawInstances(VkBuffer buffer, VkDeviceSize offset, size_t quadCount,
                                    const TextureHandle* textures, size_t textureCount,
                                    const SamplerCode* samplers, BlendMode blend,
-                                   const glm::mat4& viewProjection);
+                                   const glm::mat4& viewProjection,
+                                   const LightingUniforms* lighting,
+                                   std::uint64_t lightingRevision);
     void             deferDestroy(Buffer& buffer);
+    // Bu karenin aydınlatma bloğu: (set, dinamik ofset). nullptr → kapalı blok.
+    bool             lightingBlock(const LightingUniforms* lighting, std::uint64_t revision,
+                                   VkDescriptorSet& outSet, uint32_t& outOffset);
+    void             recordTextureUpload(VkCommandBuffer cmd, Texture& tex, VkBuffer staging,
+                                         VkDeviceSize offset);
     TextureHandle storeTexture(const Texture& tex);
     Texture*       lookupTexture(TextureHandle handle);
     const Texture* lookupTexture(TextureHandle handle) const;
@@ -227,6 +248,8 @@ private:
 
     // Pipeline
     VkDescriptorSetLayout m_setLayout      = VK_NULL_HANDLE;
+    VkDescriptorSetLayout m_lightingSetLayout = VK_NULL_HANDLE;   // set 1: aydınlatma bloğu
+    VkDeviceSize          m_uboAlignment   = 256;
     VkPipelineLayout      m_pipelineLayout = VK_NULL_HANDLE;
     VkShaderModule        m_vertModule     = VK_NULL_HANDLE;
     VkShaderModule        m_fragModule     = VK_NULL_HANDLE;
@@ -270,6 +293,8 @@ private:
     VkPipeline      m_boundPipeline     = VK_NULL_HANDLE;
     VkDescriptorSet m_boundSet          = VK_NULL_HANDLE;
     VkBuffer        m_boundVertexBuffer = VK_NULL_HANDLE;
+    VkDescriptorSet m_boundLightingSet  = VK_NULL_HANDLE;
+    uint32_t        m_boundLightingOffset = 0;
     VkDeviceSize    m_boundVertexOffset = 0;
     bool            m_indexBufferBound  = false;
     bool            m_pushConstantsValid = false;

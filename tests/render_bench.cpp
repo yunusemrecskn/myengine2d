@@ -183,6 +183,36 @@ std::vector<Scenario> makeScenarios() {
             return gridBounds(kSpriteCount);
         } });
 
+    list.push_back({ "lights", "static + karanlık ortam, 8 gölgeli ışık, 40 engelleyici",
+        [](Scene& scene, const Textures&) {
+            const int side = gridSide(kSpriteCount);
+            for (int i = 0; i < kSpriteCount; ++i)
+                addSprite(scene, i, side).textureID = Renderer2D::getWhiteTextureID();
+            const glm::vec4 b = gridBounds(kSpriteCount);
+            const float half = b.z;
+            for (int i = 0; i < 8; ++i) {   // halka üzerinde 8 ışık
+                const float a = static_cast<float>(i) / 8.f * 6.2831853f;
+                Entity l = scene.createEntity("bench_light");
+                l.getComponent<TransformComponent>().position = {
+                    std::cos(a) * half * 0.5f, std::sin(a) * half * 0.5f, 0.f };
+                auto& lc = l.addComponent<Light2DComponent>();
+                lc.color = { 0.6f + 0.05f * i, 0.8f, 1.f - 0.05f * i };
+                lc.energy = 1.2f;
+                lc.radius = half * 0.6f;
+                lc.shadows = true;
+            }
+            for (int i = 0; i < 40; ++i) {   // ızgaraya serpilmiş engelleyici kutular
+                Entity o = scene.createEntity("bench_occluder");
+                o.getComponent<TransformComponent>().position = {
+                    static_cast<float>((i * 389) % 4000 - 2000),
+                    static_cast<float>((i * 613) % 4000 - 2000), 0.f };
+                o.addComponent<LightOccluder2DComponent>().points =
+                    { { -60.f, -60.f }, { 60.f, -60.f }, { 60.f, 60.f }, { -60.f, 60.f } };
+            }
+            scene.settings().environment.ambientLight = { 0.2f, 0.2f, 0.3f };
+            return b;
+        } });
+
     list.push_back({ "scaled", "10k dönüşsüz, ölçekli, dokulu sprite",
         [](Scene& scene, const Textures& tex) {
             const int side = gridSide(kSpriteCount);
@@ -566,7 +596,8 @@ Result runScenario(Window& window, Framebuffer& fbo, const Scenario& sc,
 }
 
 // ── PNG karşılaştırma ───────────────────────────────────────────────────────
-int comparePngs(const char* pathA, const char* pathB, int tolerance) {
+int comparePngs(const char* pathA, const char* pathB, int tolerance,
+                const char* diffPath = nullptr) {
     int wa = 0, ha = 0, ca = 0, wb = 0, hb = 0, cb = 0;
     unsigned char* a = stbi_load(pathA, &wa, &ha, &ca, 4);
     unsigned char* b = stbi_load(pathB, &wb, &hb, &cb, 4);
@@ -585,12 +616,32 @@ int comparePngs(const char* pathA, const char* pathB, int tolerance) {
     const size_t pixelCount = static_cast<size_t>(wa) * static_cast<size_t>(ha);
     size_t differing = 0;
     int maxDiff = 0;
+    // Fark görüntüsü: aynı pikseller sönük gri, farklılar farkla orantılı kırmızı.
+    std::vector<unsigned char> diff(diffPath ? pixelCount * 4 : 0);
     for (size_t i = 0; i < pixelCount; ++i) {
         int d = 0;
         for (int ch = 0; ch < 4; ++ch)
             d = std::max(d, std::abs(int(a[i * 4 + ch]) - int(b[i * 4 + ch])));
         if (d > 0) ++differing;
         maxDiff = std::max(maxDiff, d);
+        if (diffPath) {
+            const unsigned char gray = static_cast<unsigned char>(
+                (a[i * 4] + a[i * 4 + 1] + a[i * 4 + 2]) / 12);
+            diff[i * 4 + 0] = d ? static_cast<unsigned char>(std::min(255, 120 + d * 60)) : gray;
+            diff[i * 4 + 1] = d ? 0 : gray;
+            diff[i * 4 + 2] = d ? 0 : gray;
+            diff[i * 4 + 3] = 255;
+        }
+    }
+    if (diffPath) {
+        // PNG satır 0 = üst; stb ile okunan veri zaten üstten başlar → ters çevir
+        // ki ScreenCapture'ın (satır 0 = alt) düzenine uysun.
+        std::vector<unsigned char> flipped(diff.size());
+        const size_t row = static_cast<size_t>(wa) * 4;
+        for (int y = 0; y < ha; ++y)
+            std::memcpy(&flipped[static_cast<size_t>(ha - 1 - y) * row],
+                        &diff[static_cast<size_t>(y) * row], row);
+        ScreenCapture::writePNG(diffPath, flipped, wa, ha);
     }
     stbi_image_free(a);
     stbi_image_free(b);
@@ -608,7 +659,7 @@ void usage() {
         "Kullanim:\n"
         "  MyEngineRenderBench <opengl|metal|vulkan> [--frames N] [--only ad]"
         " [--shots dizin] [--window] [--count N]\n"
-        "  MyEngineRenderBench compare a.png b.png [tolerans=0]\n");
+        "  MyEngineRenderBench compare a.png b.png [tolerans=0] [fark.png]\n");
 }
 
 }  // namespace
@@ -619,7 +670,7 @@ int main(int argc, char** argv) {
     if (std::strcmp(argv[1], "compare") == 0) {
         if (argc < 4) { usage(); return 2; }
         const int tolerance = argc > 4 ? std::atoi(argv[4]) : 0;
-        return comparePngs(argv[2], argv[3], tolerance);
+        return comparePngs(argv[2], argv[3], tolerance, argc > 5 ? argv[5] : nullptr);
     }
 
     RenderBackend backend{};

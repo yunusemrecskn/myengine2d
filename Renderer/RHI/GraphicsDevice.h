@@ -61,6 +61,10 @@ public:
     // ── Doku ─────────────────────────────────────────────────────────────
     virtual TextureHandle createTexture(const TextureDesc& desc) = 0;
     virtual void          destroyTexture(TextureHandle texture) = 0;
+    // Dokunun bütün içeriğini yeniler (RGBA8, oluşturulduğu boyutta). Kare
+    // içinde çağrılabilir: yükleme sıradaki çizimlerden önce, önceki
+    // çizimlerden sonra uygulanır (GPU sırası korunur).
+    virtual void          updateTexture(TextureHandle texture, const void* rgbaPixels) = 0;
     virtual bool          getTextureSize(TextureHandle texture,
                                          int& width, int& height) const = 0;
 

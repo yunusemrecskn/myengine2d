@@ -2,9 +2,11 @@
 # Uc render backend'inin AYNI goruntuyu urettigini dogrular.
 #
 # MyEngineRhiParity ayni deterministik sahneyi offscreen bir hedefe cizer ve
-# PNG'ye yazar. Her kanalda en fazla 1/255 fark kabul edilir: Metal fragment
-# shader'i Apple GPU'larinda iki kat hizli calisan yarim hassasiyetle (half)
-# hesaplar, sonuc digerlerinden en cok 1 birim ayrilabilir (gozle gorulmez).
+# PNG'ye yazar. Her kanalda en fazla 1/255 fark kabul edilir (aydinlatma
+# sahnesinde 2/255): Metal fragment shader'i Apple GPU'larinda iki kat hizli
+# calisan yarim hassasiyetle (half) ve hizli matematikle hesaplar; sonuc
+# digerlerinden en cok 1-2 birim ayrilabilir (gozle gorulmez). Fark
+# goruntusu icin: MyEngineRenderBench compare a.png b.png 1 fark.png
 # Daha buyuk fark bir backend'in shader/koordinat/harmanlama davranisinin
 # ayristigini gosterir.
 #
@@ -23,13 +25,14 @@ OUT=$(mktemp -d)
 trap 'rm -rf "$OUT"' EXIT
 
 status=0
-# İki sahne: düz batch yolu ve ekran efektleri (HDR + parlama + renk ayarı + vinyet).
-for mode in batch post; do
+# Üç sahne: düz batch yolu, ekran efektleri (HDR + parlama + renk ayarı +
+# vinyet) ve 2D aydınlatma (ışıklar, gölge, normal map, ışıksız quad).
+for mode in batch post light; do
     echo "[$mode]"
     produced=()
     for backend in opengl metal vulkan; do
         arg=""
-        [ "$mode" = post ] && arg=post
+        [ "$mode" != batch ] && arg=$mode
         if "$TOOL" "$backend" "$OUT/$mode-$backend.png" $arg >/dev/null 2>&1; then
             echo "  ✓ $backend"
             produced+=("$backend")
@@ -43,18 +46,20 @@ for mode in batch post; do
     reference="${produced[0]}"
     for backend in "${produced[@]:1}"; do
         a="$OUT/$mode-$reference.png"; b="$OUT/$mode-$backend.png"
+        TOLERANCE=1
+        [ "$mode" = light ] && TOLERANCE=2
         if cmp -s "$a" "$b"; then
             echo "  = $backend, $reference ile birebir ayni"
         elif "$COMPARE" compare "$a" "$b" "$TOLERANCE" >/dev/null; then
             echo "  ≈ $backend, $reference ile ayni (kanal farki <= $TOLERANCE)"
         else
             echo "  ! $backend, $reference ile FARKLI"
-            "$COMPARE" compare "$a" "$b" "$TOLERANCE" | sed 's/^/    /'
+            "$COMPARE" compare "$a" "$b" "$TOLERANCE" | sed 's/^/    /' || true
             status=1
         fi
     done
 done
 
-[ $status -eq 0 ] && echo "Gorsel esitlik dogrulandi (${#produced[@]} backend, 2 sahne)." \
+[ $status -eq 0 ] && echo "Gorsel esitlik dogrulandi (${#produced[@]} backend, 3 sahne)." \
                   || echo "Gorsel esitlik BOZUK."
 exit $status

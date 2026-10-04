@@ -260,6 +260,7 @@ bool VulkanDevice::pickPhysicalDevice() {
         if (score > bestScore) {
             bestScore = score;
             m_physicalDevice = dev;
+            m_uboAlignment = std::max<VkDeviceSize>(props.limits.minUniformBufferOffsetAlignment, 16);
             m_queueFamily = chosen;
             m_deviceName = props.deviceName;
         }
@@ -512,15 +513,17 @@ bool VulkanDevice::createCommandResources() {
 }
 
 VkDescriptorPool VulkanDevice::createBatchDescriptorPool() const {
-    VkDescriptorPoolSize size{};
-    size.type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-    size.descriptorCount = kDescriptorSetsPerPool *
-                           static_cast<uint32_t>(RHI::kMaxBatchTextures);
+    VkDescriptorPoolSize sizes[2]{};
+    sizes[0].type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    sizes[0].descriptorCount = kDescriptorSetsPerPool *
+                               static_cast<uint32_t>(RHI::kMaxBatchTextures);
+    sizes[1].type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;   // aydınlatma blokları
+    sizes[1].descriptorCount = 64;
     VkDescriptorPoolCreateInfo dpi{};
     dpi.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
     dpi.maxSets = kDescriptorSetsPerPool;
-    dpi.poolSizeCount = 1;
-    dpi.pPoolSizes = &size;
+    dpi.poolSizeCount = 2;
+    dpi.pPoolSizes = sizes;
     VkDescriptorPool pool = VK_NULL_HANDLE;
     if (!vkOk(vkCreateDescriptorPool(m_device, &dpi, nullptr, &pool),
               "vkCreateDescriptorPool"))
@@ -547,15 +550,30 @@ bool VulkanDevice::createPipelineResources() {
               "vkCreateDescriptorSetLayout"))
         return false;
 
+    // Set 1: fragment shader'ın aydınlatma bloğu (dinamik ofsetli uniform).
+    VkDescriptorSetLayoutBinding lightingBinding{};
+    lightingBinding.binding = 0;
+    lightingBinding.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
+    lightingBinding.descriptorCount = 1;
+    lightingBinding.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    VkDescriptorSetLayoutCreateInfo ldli{};
+    ldli.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+    ldli.bindingCount = 1;
+    ldli.pBindings = &lightingBinding;
+    if (!vkOk(vkCreateDescriptorSetLayout(m_device, &ldli, nullptr, &m_lightingSetLayout),
+              "vkCreateDescriptorSetLayout(lighting)"))
+        return false;
+
     VkPushConstantRange pcr{};
     pcr.stageFlags = VK_SHADER_STAGE_VERTEX_BIT;
     pcr.offset = 0;
     pcr.size = sizeof(PushConstants);
 
+    const VkDescriptorSetLayout batchLayouts[2] = { m_setLayout, m_lightingSetLayout };
     VkPipelineLayoutCreateInfo pli{};
     pli.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-    pli.setLayoutCount = 1;
-    pli.pSetLayouts = &m_setLayout;
+    pli.setLayoutCount = 2;
+    pli.pSetLayouts = batchLayouts;
     pli.pushConstantRangeCount = 1;
     pli.pPushConstantRanges = &pcr;
     if (!vkOk(vkCreatePipelineLayout(m_device, &pli, nullptr, &m_pipelineLayout),
@@ -1056,6 +1074,8 @@ void VulkanDevice::shutdown() {
     for (FrameResources& frame : m_frames) {
         for (Buffer& b : frame.instanceChunks) destroyBuffer(b);
         for (Buffer& b : frame.deferredFree) destroyBuffer(b);
+        for (auto& chunk : frame.uboChunks) destroyBuffer(chunk.buffer);
+        destroyBuffer(frame.staging);
     }
     for (RetainedBuffer& rb : m_retained) destroyBuffer(rb.buffer);
     m_retained.clear();
@@ -1081,6 +1101,8 @@ void VulkanDevice::shutdown() {
     if (m_fragModule)     vkDestroyShaderModule(m_device, m_fragModule, nullptr);
     if (m_pipelineLayout) vkDestroyPipelineLayout(m_device, m_pipelineLayout, nullptr);
     if (m_setLayout)      vkDestroyDescriptorSetLayout(m_device, m_setLayout, nullptr);
+    if (m_lightingSetLayout) vkDestroyDescriptorSetLayout(m_device, m_lightingSetLayout, nullptr);
+    m_lightingSetLayout = VK_NULL_HANDLE;
     m_vertModule = m_fragModule = VK_NULL_HANDLE;
     m_pipelineLayout = VK_NULL_HANDLE;
     m_setLayout = VK_NULL_HANDLE;
@@ -1159,6 +1181,11 @@ bool VulkanDevice::beginFrame() {
     frame.chunkOffset = 0;
     for (Buffer& b : frame.deferredFree) destroyBuffer(b);
     frame.deferredFree.clear();
+    for (auto& chunk : frame.uboChunks) chunk.set = VK_NULL_HANDLE;   // havuz sıfırlandı
+    frame.uboChunk  = 0;
+    frame.uboOffset = 0;
+    frame.lightingCache.clear();
+    frame.stagingOffset = 0;
 
     m_cmd = m_commandBuffers[m_frame];
     vkResetCommandBuffer(m_cmd, 0);
@@ -1797,6 +1824,8 @@ TextureHandle VulkanDevice::renderTargetTexture(RenderTargetHandle target) const
 void VulkanDevice::resetBindingState() {
     m_boundPipeline      = VK_NULL_HANDLE;
     m_boundSet           = VK_NULL_HANDLE;
+    m_boundLightingSet   = VK_NULL_HANDLE;
+    m_boundLightingOffset = 0;
     m_boundVertexBuffer  = VK_NULL_HANDLE;
     m_boundVertexOffset  = 0;
     m_indexBufferBound   = false;
@@ -1889,13 +1918,16 @@ void VulkanDevice::submitBatch(const BatchDrawDesc& desc) {
     std::memcpy(dst, desc.instances, static_cast<size_t>(bytes));
 
     drawInstances(instanceBuffer, instanceOffset, quadCount, desc.textures, desc.textureCount,
-                  desc.samplers, desc.blend, desc.viewProjection);
+                  desc.samplers, desc.blend, desc.viewProjection, desc.lighting,
+                  desc.lightingRevision);
 }
 
 void VulkanDevice::drawInstances(VkBuffer instanceBuffer, VkDeviceSize instanceOffset,
                                  size_t quadCount, const TextureHandle* textures,
                                  size_t textureCount, const SamplerCode* samplers,
-                                 BlendMode blend, const glm::mat4& viewProjection) {
+                                 BlendMode blend, const glm::mat4& viewProjection,
+                                 const LightingUniforms* lighting,
+                                 std::uint64_t lightingRevision) {
     VkPipeline pipeline = pipelineFor(targetFormat(m_currentTarget), blend);
     if (!pipeline) return;
 
@@ -1967,6 +1999,15 @@ void VulkanDevice::drawInstances(VkBuffer instanceBuffer, VkDeviceSize instanceO
                                 m_pipelineLayout, 0, 1, &set, 0, nullptr);
         m_boundSet = set;
     }
+    VkDescriptorSet lightingSet = VK_NULL_HANDLE;
+    uint32_t lightingOffset = 0;
+    if (!lightingBlock(lighting, lightingRevision, lightingSet, lightingOffset)) return;
+    if (lightingSet != m_boundLightingSet || lightingOffset != m_boundLightingOffset) {
+        vkCmdBindDescriptorSets(m_cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_pipelineLayout, 1, 1,
+                                &lightingSet, 1, &lightingOffset);
+        m_boundLightingSet = lightingSet;
+        m_boundLightingOffset = lightingOffset;
+    }
     if (instanceBuffer != m_boundVertexBuffer || instanceOffset != m_boundVertexOffset) {
         vkCmdBindVertexBuffers(m_cmd, 0, 1, &instanceBuffer, &instanceOffset);
         m_boundVertexBuffer = instanceBuffer;
@@ -2033,6 +2074,119 @@ void VulkanDevice::drawFullscreen(const FullscreenDesc& desc) {
     vkCmdDraw(m_cmd, 3, 1, 0, 0);
     // Batch yolu pipeline, set ve push constant'ı yeniden bağlasın.
     resetBindingState();
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  Aydınlatma bloğu ve kare içi doku yükleme
+// ═══════════════════════════════════════════════════════════════════════════
+bool VulkanDevice::lightingBlock(const LightingUniforms* lighting, std::uint64_t revision,
+                                 VkDescriptorSet& outSet, uint32_t& outOffset) {
+    FrameResources& frame = m_frames[m_frame];
+    const std::uint64_t key = lighting ? revision : 0;
+    const auto found = frame.lightingCache.find(key);
+    if (found != frame.lightingCache.end()) {
+        outSet = found->second.first;
+        outOffset = found->second.second;
+        return true;
+    }
+    constexpr VkDeviceSize kChunkBytes = 64 * 1024;
+    const VkDeviceSize stride =
+        (sizeof(LightingUniforms) + m_uboAlignment - 1) / m_uboAlignment * m_uboAlignment;
+    if (frame.uboChunk < frame.uboChunks.size() && frame.uboOffset + stride > kChunkBytes) {
+        ++frame.uboChunk;
+        frame.uboOffset = 0;
+    }
+    if (frame.uboChunk == frame.uboChunks.size()) {
+        FrameResources::UboChunk chunk;
+        if (!createBuffer(kChunkBytes, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+                          VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                              VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, chunk.buffer)) {
+            destroyBuffer(chunk.buffer);
+            return false;
+        }
+        frame.uboChunks.push_back(chunk);
+    }
+    FrameResources::UboChunk& chunk = frame.uboChunks[frame.uboChunk];
+    if (!chunk.set) {
+        chunk.set = allocateBatchSet(frame, m_lightingSetLayout);
+        if (!chunk.set) return false;
+        VkDescriptorBufferInfo info{};
+        info.buffer = chunk.buffer.buffer;
+        info.offset = 0;
+        info.range = sizeof(LightingUniforms);
+        VkWriteDescriptorSet write{};
+        write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        write.dstSet = chunk.set;
+        write.dstBinding = 0;
+        write.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
+        write.descriptorCount = 1;
+        write.pBufferInfo = &info;
+        vkUpdateDescriptorSets(m_device, 1, &write, 0, nullptr);
+    }
+    static const LightingUniforms kUnlit{ { 1.f, 1.f, 1.f, 0.f }, { 0.f, 0.f, 0.f, 0.f }, {} };
+    std::memcpy(static_cast<unsigned char*>(chunk.buffer.mapped) + frame.uboOffset,
+                lighting ? lighting : &kUnlit, sizeof(LightingUniforms));
+    outSet = chunk.set;
+    outOffset = static_cast<uint32_t>(frame.uboOffset);
+    frame.uboOffset += stride;
+    frame.lightingCache.emplace(key, std::make_pair(outSet, outOffset));
+    return true;
+}
+
+void VulkanDevice::recordTextureUpload(VkCommandBuffer cmd, Texture& tex, VkBuffer staging,
+                                       VkDeviceSize offset) {
+    transitionImage(cmd, tex.image, tex.layout, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+    VkBufferImageCopy copy{};
+    copy.bufferOffset = offset;
+    copy.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    copy.imageSubresource.layerCount = 1;
+    copy.imageExtent = { static_cast<uint32_t>(tex.width), static_cast<uint32_t>(tex.height), 1 };
+    vkCmdCopyBufferToImage(cmd, staging, tex.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy);
+    transitionImage(cmd, tex.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    tex.layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+}
+
+// Kare içindeyse kopya karenin komut buffer'ına eklenir (açık rendering
+// kapsamı kapatılır; sonraki çizim LOAD ile yeniden açar) — GPU sırası korunur.
+// Kare dışındaysa tek seferlik bir komut buffer'ı ile yüklenir.
+void VulkanDevice::updateTexture(TextureHandle texture, const void* rgbaPixels) {
+    Texture* tex = lookupTexture(texture);
+    if (!tex || !rgbaPixels || tex->isRenderTarget) return;
+    const VkDeviceSize bytes = static_cast<VkDeviceSize>(tex->width) * tex->height * 4;
+    if (!m_frameActive) {
+        Buffer staging{};
+        if (!createBuffer(bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+                          VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                              VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, staging)) {
+            destroyBuffer(staging);
+            return;
+        }
+        std::memcpy(staging.mapped, rgbaPixels, static_cast<size_t>(bytes));
+        VkCommandBuffer cmd = beginOneShot();
+        recordTextureUpload(cmd, *tex, staging.buffer, 0);
+        endOneShot(cmd);
+        destroyBuffer(staging);
+        return;
+    }
+    FrameResources& frame = m_frames[m_frame];
+    if (frame.stagingOffset + bytes > frame.staging.size) {
+        // Bu karede kaydedilmiş kopyalar eski tamponu okuyor olabilir: ertele.
+        deferDestroy(frame.staging);
+        const VkDeviceSize size = std::max<VkDeviceSize>(bytes * 4, 256 * 1024);
+        if (!createBuffer(size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+                          VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                              VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, frame.staging)) {
+            destroyBuffer(frame.staging);
+            return;
+        }
+        frame.stagingOffset = 0;
+    }
+    std::memcpy(static_cast<unsigned char*>(frame.staging.mapped) + frame.stagingOffset,
+                rgbaPixels, static_cast<size_t>(bytes));
+    endRendering();
+    recordTextureUpload(m_cmd, *tex, frame.staging.buffer, frame.stagingOffset);
+    frame.stagingOffset += (bytes + 15) & ~VkDeviceSize(15);
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -2110,7 +2264,7 @@ void VulkanDevice::submitRetained(const RetainedDrawDesc& desc) {
     drawInstances(rb.buffer.buffer,
                   static_cast<VkDeviceSize>(desc.first * sizeof(QuadInstance)), count,
                   desc.textures, desc.textureCount, desc.samplers, desc.blend,
-                  desc.viewProjection);
+                  desc.viewProjection, desc.lighting, desc.lightingRevision);
 }
 
 // ═══════════════════════════════════════════════════════════════════════════

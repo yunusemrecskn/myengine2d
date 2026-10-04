@@ -239,6 +239,50 @@ func build_scenario() -> Rect2:
 			add_child(we)
 			return grid_bounds(SPRITE_COUNT)
 
+		"lights":
+			# static + CanvasModulate (ortam) + 8 gölgeli PointLight2D + 40
+			# LightOccluder2D kutu. İki motorun ışık/gölge algoritması farklıdır;
+			# bu senaryo maliyeti karşılaştırır.
+			var white := make_white()
+			var side := grid_side(SPRITE_COUNT)
+			for i in SPRITE_COUNT:
+				add_sprite(white, i, side, Vector2(40, 40))
+			var b := grid_bounds(SPRITE_COUNT)
+			var half := b.end.x
+			var grad := Gradient.new()
+			grad.set_color(0, Color.WHITE)
+			grad.set_color(1, Color(1, 1, 1, 0))
+			var tex := GradientTexture2D.new()
+			tex.gradient = grad
+			tex.fill = GradientTexture2D.FILL_RADIAL
+			tex.fill_from = Vector2(0.5, 0.5)
+			tex.fill_to = Vector2(1.0, 0.5)
+			tex.width = 256
+			tex.height = 256
+			for i in 8:
+				var a := float(i) / 8.0 * TAU
+				var light := PointLight2D.new()
+				light.texture = tex
+				light.texture_scale = (half * 0.6) / 128.0
+				light.position = Vector2(cos(a) * half * 0.5, -sin(a) * half * 0.5)
+				light.color = Color(0.6 + 0.05 * i, 0.8, 1.0 - 0.05 * i)
+				light.energy = 1.2
+				light.shadow_enabled = true
+				light.shadow_filter = Light2D.SHADOW_FILTER_PCF5
+				add_child(light)
+			for i in 40:
+				var occ := LightOccluder2D.new()
+				var poly := OccluderPolygon2D.new()
+				poly.polygon = PackedVector2Array([Vector2(-60, -60), Vector2(60, -60),
+					Vector2(60, 60), Vector2(-60, 60)])
+				occ.occluder = poly
+				occ.position = Vector2((i * 389) % 4000 - 2000, -((i * 613) % 4000 - 2000))
+				add_child(occ)
+			var cm := CanvasModulate.new()
+			cm.color = Color(0.2, 0.2, 0.3)
+			add_child(cm)
+			return b
+
 		"scaled":
 			var tex := checkers()[0]
 			var side := grid_side(SPRITE_COUNT)

@@ -38,6 +38,7 @@ public:
 
     TextureHandle createTexture(const TextureDesc& desc) override;
     void          destroyTexture(TextureHandle texture) override;
+    void          updateTexture(TextureHandle texture, const void* rgbaPixels) override;
     bool          getTextureSize(TextureHandle texture, int& w, int& h) const override;
 
     RenderTargetHandle createRenderTarget(int width, int height,
@@ -90,7 +91,8 @@ private:
     // Doku/sampler/karışım/program/VP durumunu kurar (batch ve kalıcı çizim ortak).
     void bindDrawState(const TextureHandle* textures, size_t textureCount,
                        const SamplerCode* samplers, BlendMode blend,
-                       const glm::mat4& viewProjection);
+                       const glm::mat4& viewProjection,
+                       const LightingUniforms* lighting, std::uint64_t revision);
 
     SDL_Window*   m_window    = nullptr;
     SDL_GLContext m_glContext = nullptr;
@@ -104,6 +106,9 @@ private:
     unsigned int m_ibo      = 0;
     unsigned int m_fallbackTexture = 0;   // kullanılmayan sampler unit'leri için
     int          m_vpLocation = -1;
+    int          m_lightingLocation = -1;
+    mutable bool          m_lightingValid = false;
+    std::uint64_t         m_lightingKey   = 0;
 
     // Tam ekran (post-processing) programı; köşe tamponu yok (boş VAO).
     unsigned int m_postProgram = 0;

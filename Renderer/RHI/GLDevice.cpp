@@ -20,7 +20,7 @@
 static const char* kVertexSrc = R"(
     #version 330 core
     layout(location = 0) in vec3  iCenter;
-    layout(location = 1) in float iTexIndex;
+    layout(location = 1) in float iTexIndex; // doku kodu (RHITypes.h, packTexCode)
     layout(location = 2) in vec4  iAxes;     // xy = X ekseni, zw = Y ekseni
     layout(location = 3) in vec4  iUVRect;   // xy = offset, zw = boyut
     layout(location = 4) in vec4  iColor0;   // RGBA8 normalize, köşe sırasıyla
@@ -32,7 +32,9 @@ static const char* kVertexSrc = R"(
 
     out vec4 vColor;
     out vec2 vUV;
-    flat out int vTexIndex;
+    flat out int vTexCode;
+    out vec2 vWorldPos;
+    flat out vec4 vAxes;
 
     const vec2 kLocal[4] = vec2[4](vec2(-0.5, -0.5), vec2( 0.5, -0.5),
                                    vec2( 0.5,  0.5), vec2(-0.5,  0.5));
@@ -44,42 +46,91 @@ static const char* kVertexSrc = R"(
         vec4 colors[4] = vec4[4](iColor0, iColor1, iColor2, iColor3);
         vColor    = colors[vid];
         vUV       = iUVRect.xy + iUVRect.zw * (local + 0.5);
-        vTexIndex = int(iTexIndex);
+        vTexCode  = int(iTexIndex + 0.5);
+        vWorldPos = pos;
+        vAxes = vec4(iAxes.xy / max(length(iAxes.xy), 1e-6) * (iUVRect.z < 0.0 ? -1.0 : 1.0),
+                     iAxes.zw / max(length(iAxes.zw), 1e-6) * (iUVRect.w < 0.0 ? -1.0 : 1.0));
         gl_Position = u_VP * vec4(pos, iCenter.z, 1.0);
     }
 )";
 
 // GLSL 330 sampler array'ini runtime index'lemez; explicit if-else zinciri.
+// Aydınlatma bloğu (u_Lighting) RHITypes.h'deki LightingUniforms ile aynı.
 static const char* kFragmentSrc = R"(
     #version 330 core
     in vec4 vColor;
     in vec2 vUV;
-    flat in int vTexIndex;
+    flat in int vTexCode;
+    in vec2 vWorldPos;
+    flat in vec4 vAxes;
 
     out vec4 FragColor;
 
     uniform sampler2D u_Textures[16];
+    uniform vec4 u_Lighting[50];   // 0 = ortam, 1 = bilgi, 2.. = ışıklar (3'er)
+
+    vec4 sampleSlot(int s, vec2 uv) {
+        if      (s ==  0) return texture(u_Textures[0],  uv);
+        else if (s ==  1) return texture(u_Textures[1],  uv);
+        else if (s ==  2) return texture(u_Textures[2],  uv);
+        else if (s ==  3) return texture(u_Textures[3],  uv);
+        else if (s ==  4) return texture(u_Textures[4],  uv);
+        else if (s ==  5) return texture(u_Textures[5],  uv);
+        else if (s ==  6) return texture(u_Textures[6],  uv);
+        else if (s ==  7) return texture(u_Textures[7],  uv);
+        else if (s ==  8) return texture(u_Textures[8],  uv);
+        else if (s ==  9) return texture(u_Textures[9],  uv);
+        else if (s == 10) return texture(u_Textures[10], uv);
+        else if (s == 11) return texture(u_Textures[11], uv);
+        else if (s == 12) return texture(u_Textures[12], uv);
+        else if (s == 13) return texture(u_Textures[13], uv);
+        else if (s == 14) return texture(u_Textures[14], uv);
+        return texture(u_Textures[15], uv);
+    }
+
+    float shadowFactor(float row, vec2 d, float dist, float soft) {
+        float u = atan(d.y, d.x) * 0.15915494 + 0.5;
+        float v = (row + 0.5) / max(u_Lighting[1].z, 1.0);
+        float lit = 0.0;
+        for (int k = -2; k <= 2; ++k) {
+            float uu = fract(u + float(k) * soft / u_Lighting[1].y);
+            vec2 enc = texture(u_Textures[15], vec2(uu, v)).rg;
+            float occ = (round(enc.r * 255.0) * 256.0 + round(enc.g * 255.0)) / 65535.0;
+            lit += dist <= occ + 0.004 ? 1.0 : 0.0;
+        }
+        return lit * 0.2;
+    }
 
     void main() {
-        vec4 texColor = vec4(1.0);
-        if      (vTexIndex ==  0) texColor = texture(u_Textures[0],  vUV);
-        else if (vTexIndex ==  1) texColor = texture(u_Textures[1],  vUV);
-        else if (vTexIndex ==  2) texColor = texture(u_Textures[2],  vUV);
-        else if (vTexIndex ==  3) texColor = texture(u_Textures[3],  vUV);
-        else if (vTexIndex ==  4) texColor = texture(u_Textures[4],  vUV);
-        else if (vTexIndex ==  5) texColor = texture(u_Textures[5],  vUV);
-        else if (vTexIndex ==  6) texColor = texture(u_Textures[6],  vUV);
-        else if (vTexIndex ==  7) texColor = texture(u_Textures[7],  vUV);
-        else if (vTexIndex ==  8) texColor = texture(u_Textures[8],  vUV);
-        else if (vTexIndex ==  9) texColor = texture(u_Textures[9],  vUV);
-        else if (vTexIndex == 10) texColor = texture(u_Textures[10], vUV);
-        else if (vTexIndex == 11) texColor = texture(u_Textures[11], vUV);
-        else if (vTexIndex == 12) texColor = texture(u_Textures[12], vUV);
-        else if (vTexIndex == 13) texColor = texture(u_Textures[13], vUV);
-        else if (vTexIndex == 14) texColor = texture(u_Textures[14], vUV);
-        else if (vTexIndex == 15) texColor = texture(u_Textures[15], vUV);
+        int  slot     = vTexCode & 15;
+        int  nslot    = ((vTexCode >> 4) & 31) - 1;
+        bool unshaded = (vTexCode & 512) != 0;
+        vec4 c = sampleSlot(slot, vUV) * vColor;
+
+        if (u_Lighting[0].a > 0.5 && !unshaded) {
+            vec3 n = vec3(0.0, 0.0, 1.0);
+            bool normalMapped = nslot >= 0;
+            if (normalMapped) {
+                vec3 t = sampleSlot(nslot, vUV).rgb * 2.0 - 1.0;
+                n = normalize(vec3(vAxes.xy * t.x + vAxes.zw * t.y, t.z));
+            }
+            vec3 light = u_Lighting[0].rgb;
+            int count = int(u_Lighting[1].x);
+            for (int i = 0; i < count; ++i) {
+                vec4 pr = u_Lighting[2 + i * 3];
+                vec4 cf = u_Lighting[3 + i * 3];
+                vec4 sh = u_Lighting[4 + i * 3];
+                vec2 d = vWorldPos - pr.xy;
+                float dist = length(d) / pr.z;
+                if (dist >= 1.0) continue;
+                float att = pow(1.0 - dist, cf.w);
+                if (normalMapped) att *= max(dot(n, normalize(vec3(-d, pr.w))), 0.0);
+                if (sh.x >= 0.0) att *= shadowFactor(sh.x, d, dist, sh.y);
+                light += cf.rgb * att;
+            }
+            c.rgb *= light;
+        }
         // Ön-çarpılmış çıktı: karışım modları (RHITypes.h, BlendMode) buna göre.
-        vec4 c = texColor * vColor;
         FragColor = vec4(c.rgb * c.a, c.a);
     }
 )";
@@ -336,6 +387,7 @@ void GLDevice::createBatchResources() {
 
     m_shader = compileProgram(kVertexSrc, kFragmentSrc);
     m_vpLocation = glGetUniformLocation(m_shader, "u_VP");
+    m_lightingLocation = glGetUniformLocation(m_shader, "u_Lighting");
 
     glUseProgram(m_shader);
     int samplers[RHI::kMaxBatchTextures];
@@ -377,6 +429,7 @@ void GLDevice::pointInstanceAttributes(size_t byteOffset) {
 
 void GLDevice::invalidateStateCache() const {
     for (unsigned int& tex : m_boundTex) tex = kUnknownGL;
+    m_lightingValid = false;
     for (unsigned int& smp : m_boundSampler) smp = kUnknownGL;
     m_blendValid   = false;
     m_programBound = false;
@@ -570,6 +623,20 @@ void GLDevice::destroyTexture(TextureHandle texture) {
     }
 }
 
+void GLDevice::updateTexture(TextureHandle texture, const void* rgbaPixels) {
+    int w = 0, h = 0;
+    if (!rgbaPixels || !getTextureSize(texture, w, h)) return;
+    GLint prevTexture = 0, prevAlignment = 4;
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &prevTexture);
+    glGetIntegerv(GL_UNPACK_ALIGNMENT, &prevAlignment);
+    glBindTexture(GL_TEXTURE_2D, texture);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, rgbaPixels);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, prevAlignment);
+    glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(prevTexture));
+    invalidateStateCache();
+}
+
 bool GLDevice::getTextureSize(TextureHandle texture, int& w, int& h) const {
     if (!texture || glIsTexture(texture) != GL_TRUE) return false;
     GLint pw = 0, ph = 0, prev = 0;
@@ -756,14 +823,15 @@ void GLDevice::submitBatch(const BatchDrawDesc& desc) {
     m_ringOffset += bytes;
 
     bindDrawState(desc.textures, desc.textureCount, desc.samplers, desc.blend,
-                  desc.viewProjection);
+                  desc.viewProjection, desc.lighting, desc.lightingRevision);
     glDrawElementsInstanced(GL_TRIANGLES, 6, GL_UNSIGNED_INT, nullptr,
                             static_cast<GLsizei>(quadCount));
 }
 
 void GLDevice::bindDrawState(const TextureHandle* textures, size_t textureCount,
                              const SamplerCode* samplers, BlendMode blend,
-                             const glm::mat4& viewProjection) {
+                             const glm::mat4& viewProjection,
+                             const LightingUniforms* lighting, std::uint64_t revision) {
     // ── Dokular ─────────────────────────────────────────────────────────
     // Shader sampler array'ini statik olarak görebilir; kullanılmayan unit'ler
     // de geçerli bir dokuya bakmalı (macOS GL sürücüsü bunu şart koşar).
@@ -802,6 +870,20 @@ void GLDevice::bindDrawState(const TextureHandle* textures, size_t textureCount,
         glUniformMatrix4fv(m_vpLocation, 1, GL_FALSE, glm::value_ptr(viewProjection));
         m_lastVP  = viewProjection;
         m_vpValid = true;
+    }
+    // Aydınlatma bloğu: içerik (revizyon) değişince yüklenir. nullptr → kapalı
+    // (yalnız "açık" bayrağı sıfırlanır; ışık verisi okunmaz).
+    const std::uint64_t key = lighting ? revision : 0;
+    if (m_lightingLocation >= 0 && (!m_lightingValid || m_lightingKey != key)) {
+        if (lighting) {
+            glUniform4fv(m_lightingLocation, 2 + 3 * static_cast<GLsizei>(RHI::kMaxLights),
+                         &lighting->ambient.x);
+        } else {
+            static const LightingUniforms kUnlit{ { 1.f, 1.f, 1.f, 0.f }, { 0.f, 0.f, 0.f, 0.f }, {} };
+            glUniform4fv(m_lightingLocation, 2, &kUnlit.ambient.x);
+        }
+        m_lightingKey   = key;
+        m_lightingValid = true;
     }
 
 }
@@ -863,7 +945,7 @@ void GLDevice::submitRetained(const RetainedDrawDesc& desc) {
     glBindBuffer(GL_ARRAY_BUFFER, rb.vbo);
     pointInstanceAttributes(desc.first * sizeof(QuadInstance));
     bindDrawState(desc.textures, desc.textureCount, desc.samplers, desc.blend,
-                  desc.viewProjection);
+                  desc.viewProjection, desc.lighting, desc.lightingRevision);
     glDrawElementsInstanced(GL_TRIANGLES, 6, GL_UNSIGNED_INT, nullptr,
                             static_cast<GLsizei>(count));
 }

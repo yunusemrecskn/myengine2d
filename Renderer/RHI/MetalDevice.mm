@@ -68,7 +68,16 @@ struct VSOut {
     float4 position [[position]];
     half4  color;
     float2 uv;
-    ushort texIndex [[flat]];
+    float2 worldPos;                 // aydınlatma: piksel dünya konumu
+    float4 axes     [[flat]];        // normal map: yerel X/Y'nin dünya yönleri
+    uint   texCode  [[flat]];        // RHITypes.h, packTexCode
+};
+
+// Aydınlatma bloğu — RHITypes.h'deki LightingUniforms ile birebir.
+struct Lighting {
+    float4 ambient;      // rgb = ortam ışığı, a = 1 → aydınlatma açık
+    float4 info;         // x = ışık sayısı, y = gölge açı kutusu, z = gölge satırı
+    float4 lights[48];   // ışık başına 3: konum/yarıçap/yükseklik, renk/zayıflama, gölge
 };
 
 vertex VSOut vs_batch(InstanceIn         in  [[stage_in]],
@@ -85,17 +94,65 @@ vertex VSOut vs_batch(InstanceIn         in  [[stage_in]],
     out.position = clip;
     out.color    = half4(colors[vid & 3u]);
     out.uv       = in.uvRect.xy + in.uvRect.zw * (local + 0.5);
-    out.texIndex = ushort(clamp(in.texIndex, 0.0, 15.0));
+    out.worldPos = xy;
+    out.axes     = float4(in.axes.xy / max(length(in.axes.xy), 1e-6) * (in.uvRect.z < 0.0 ? -1.0 : 1.0),
+                          in.axes.zw / max(length(in.axes.zw), 1e-6) * (in.uvRect.w < 0.0 ? -1.0 : 1.0));
+    out.texCode  = uint(in.texIndex + 0.5);
     return out;
+}
+
+// Kutupsal gölge haritası (yuva 15): 5 örnekli yumuşatma (PCF).
+static float shadowFactor(texture2d<half> shadowMap, sampler smp, constant Lighting& L,
+                          float row, float2 d, float dist, float soft) {
+    const float u = atan2(d.y, d.x) * 0.15915494 + 0.5;
+    const float v = (row + 0.5) / max(L.info.z, 1.0);
+    float lit = 0.0;
+    for (int k = -2; k <= 2; ++k) {
+        const float uu = fract(u + float(k) * soft / L.info.y);
+        const float2 enc = float2(shadowMap.sample(smp, float2(uu, v)).rg);
+        const float occ = (round(enc.r * 255.0) * 256.0 + round(enc.g * 255.0)) / 65535.0;
+        lit += dist <= occ + 0.004 ? 1.0 : 0.0;
+    }
+    return lit * 0.2;
 }
 
 fragment half4 fs_batch(VSOut in [[stage_in]],
                         array<texture2d<half>, 16> textures [[texture(0)]],
-                        array<sampler, 16>         samplers [[sampler(0)]]) {
-    const ushort slot = in.texIndex;
+                        array<sampler, 16>         samplers [[sampler(0)]],
+                        constant Lighting&         L        [[buffer(0)]]) {
+    const uint slot     = in.texCode & 15u;
+    const int  nslot    = int((in.texCode >> 4) & 31u) - 1;
+    const bool unshaded = (in.texCode & 512u) != 0u;
     const half4 texColor = textures[slot].sample(samplers[slot], in.uv);
+    half4 c = texColor * in.color;
+
+    if (L.ambient.a > 0.5 && !unshaded) {
+        float3 n = float3(0.0, 0.0, 1.0);
+        const bool normalMapped = nslot >= 0;
+        if (normalMapped) {
+            const float3 t = float3(textures[nslot].sample(samplers[nslot], in.uv).rgb) * 2.0 - 1.0;
+            n = normalize(float3(in.axes.xy * t.x + in.axes.zw * t.y, t.z));
+        }
+        float3 light = L.ambient.rgb;
+        const int count = int(L.info.x);
+        for (int i = 0; i < count; ++i) {
+            const float4 pr = L.lights[i * 3];
+            const float4 cf = L.lights[i * 3 + 1];
+            const float4 sh = L.lights[i * 3 + 2];
+            const float2 d = in.worldPos - pr.xy;
+            const float dist = length(d) / pr.z;
+            if (dist >= 1.0) continue;
+            float att = pow(1.0 - dist, cf.w);
+            if (normalMapped) att *= max(dot(n, normalize(float3(-d, pr.w))), 0.0);
+            if (sh.x >= 0.0) att *= shadowFactor(textures[15], samplers[15], L, sh.x, d, dist, sh.y);
+            light += cf.rgb * att;
+        }
+        // Işık 1'i aşabilir: çarpım tam hassasiyette (yarım hassasiyette hata
+        // büyür, GL/Vulkan'dan 1/255'ten fazla ayrılırdı).
+        const float4 lit = float4(texColor) * float4(in.color);
+        c = half4(float4(lit.rgb * light, lit.a));
+    }
     // Ön-çarpılmış çıktı: karışım modları (RHITypes.h, BlendMode) buna göre.
-    const half4 c = texColor * in.color;
     return half4(c.rgb * c.a, c.a);
 }
 
@@ -274,6 +331,7 @@ public:
 
     TextureHandle createTexture(const TextureDesc& desc) override;
     void          destroyTexture(TextureHandle texture) override;
+    void          updateTexture(TextureHandle texture, const void* rgbaPixels) override;
     bool          getTextureSize(TextureHandle texture, int& w, int& h) const override;
 
     RenderTargetHandle createRenderTarget(int width, int height,
@@ -362,7 +420,8 @@ private:
     void drawInstances(id<MTLBuffer> buffer, NSUInteger offset, size_t quadCount,
                        const TextureHandle* textures, size_t textureCount,
                        const SamplerCode* samplers, BlendMode blend,
-                       const glm::mat4& viewProjection);
+                       const glm::mat4& viewProjection,
+                       const LightingUniforms* lighting, std::uint64_t lightingRevision);
     MTLRenderPassDescriptor*  passDescriptorFor(RenderTargetHandle target,
                                                 bool useClear) const;
     // Bu karenin arenasından `bytes` kadar yer ayırır; buffer ve ofseti döner.
@@ -416,6 +475,8 @@ private:
     id<MTLRenderPipelineState> m_boundPipeline = nil;
     id<MTLBuffer>              m_boundInstanceBuffer = nil;
     bool                       m_texturesBound = false;
+    bool                       m_lightingBound = false;
+    std::uint64_t              m_boundLightingKey = 0;
     __unsafe_unretained id<MTLTexture>      m_boundTextures[RHI::kMaxBatchTextures] = {};
     __unsafe_unretained id<MTLSamplerState> m_boundSamplers[RHI::kMaxBatchTextures] = {};
 
@@ -712,6 +773,7 @@ void MetalDevice::resetBindingCache() {
     m_boundPipeline       = nil;
     m_boundInstanceBuffer = nil;
     m_texturesBound       = false;
+    m_lightingBound       = false;
 }
 
 // Hedef değişmeden/kare bitmeden önce bekleyen clear'ı boş bir pass ile uygular.
@@ -867,6 +929,50 @@ TextureHandle MetalDevice::createTexture(const TextureDesc& desc) {
         id<MTLSamplerState> smp = [m_device newSamplerStateWithDescriptor:sd];
 
         return storeTexture(tex, smp, desc.filter, wantMips);
+    }
+}
+
+// Kare içindeyken yükleme karenin komut buffer'ına blit olarak eklenir: GPU'da
+// önceki çizimlerden sonra, sonrakilerden önce uygulanır. Açık render pass
+// kapatılır; sonraki çizim pass'i tembelce LOAD ile yeniden açar.
+void MetalDevice::updateTexture(TextureHandle texture, const void* rgbaPixels) {
+    if (texture == kInvalidTexture || !rgbaPixels) return;
+    const size_t index = texture - 1;
+    if (index >= m_textures.size() || !m_textures[index].inUse) return;
+    @autoreleasepool {
+        id<MTLTexture> tex = m_textures[index].texture;
+        const NSUInteger w = tex.width, h = tex.height;
+        const NSUInteger bytesPerRow = w * 4;
+        const size_t bytes = static_cast<size_t>(bytesPerRow * h);
+        id<MTLBuffer> staging = nil;
+        NSUInteger    offset = 0;
+        id<MTLCommandBuffer> cb = nil;
+        if (m_frameActive) {
+            void* dst = allocInstances(bytes, staging, offset);
+            if (!dst) return;
+            std::memcpy(dst, rgbaPixels, bytes);
+            endEncoder();
+            cb = m_commandBuffer;
+        } else {
+            staging = [m_device newBufferWithBytes:rgbaPixels length:bytes
+                                           options:MTLResourceStorageModeShared];
+            cb = [m_queue commandBuffer];
+        }
+        id<MTLBlitCommandEncoder> blit = [cb blitCommandEncoder];
+        [blit copyFromBuffer:staging
+                sourceOffset:offset
+           sourceBytesPerRow:bytesPerRow
+         sourceBytesPerImage:bytes
+                  sourceSize:MTLSizeMake(w, h, 1)
+                   toTexture:tex
+            destinationSlice:0
+            destinationLevel:0
+           destinationOrigin:MTLOriginMake(0, 0, 0)];
+        [blit endEncoding];
+        if (!m_frameActive) {
+            [cb commit];
+            [cb waitUntilCompleted];
+        }
     }
 }
 
@@ -1170,13 +1276,14 @@ void MetalDevice::submitBatch(const BatchDrawDesc& desc) {
     if (!dst) return;
     std::memcpy(dst, desc.instances, bytes);
     drawInstances(ibuf, ioffset, quadCount, desc.textures, desc.textureCount, desc.samplers,
-                  desc.blend, desc.viewProjection);
+                  desc.blend, desc.viewProjection, desc.lighting, desc.lightingRevision);
 }
 
 void MetalDevice::drawInstances(id<MTLBuffer> ibuf, NSUInteger ioffset, size_t quadCount,
                                 const TextureHandle* textureHandles, size_t textureCount,
                                 const SamplerCode* samplerCodes, BlendMode blend,
-                                const glm::mat4& viewProjection) {
+                                const glm::mat4& viewProjection,
+                                const LightingUniforms* lighting, std::uint64_t lightingRevision) {
     id<MTLRenderPipelineState> pso = pipelineFor(targetPixelFormat(m_currentTarget), blend);
     if (!pso) return;
 
@@ -1197,6 +1304,18 @@ void MetalDevice::drawInstances(id<MTLBuffer> ibuf, NSUInteger ioffset, size_t q
         m_boundInstanceBuffer = ibuf;
     }
     [m_encoder setVertexBytes:&uniforms length:sizeof(uniforms) atIndex:1];
+    // Aydınlatma bloğu: içerik (revizyon) değişince bağlanır. Kapalıyken
+    // yalnız "kapalı" bayraklı başlık yeterlidir (ışık dizisi okunmaz) — ama
+    // shader tam bloğu bildirdiği için boyut yine tam verilir.
+    const std::uint64_t lightingKey = lighting ? lightingRevision : 0;
+    if (!m_lightingBound || m_boundLightingKey != lightingKey) {
+        static const LightingUniforms kUnlit{ { 1.f, 1.f, 1.f, 0.f }, { 0.f, 0.f, 0.f, 0.f }, {} };
+        [m_encoder setFragmentBytes:(lighting ? lighting : &kUnlit)
+                             length:sizeof(LightingUniforms)
+                            atIndex:0];
+        m_boundLightingKey = lightingKey;
+        m_lightingBound = true;
+    }
 
     // Kullanılmayan slot'lar da geçerli bir dokuya bakmalı — slot 0 (beyaz)
     // ile doldurulur; shader statik olarak 16 slot'un tamamını görebilir.
@@ -1367,7 +1486,7 @@ void MetalDevice::submitRetained(const RetainedDrawDesc& desc) {
     const size_t count = std::min(desc.count, rb.count - desc.first);
     drawInstances(rb.buffer, static_cast<NSUInteger>(desc.first * sizeof(QuadInstance)), count,
                   desc.textures, desc.textureCount, desc.samplers, desc.blend,
-                  desc.viewProjection);
+                  desc.viewProjection, desc.lighting, desc.lightingRevision);
 }
 
 // ══════════════════════════════════════════════════════════════════════════════

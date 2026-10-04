@@ -146,6 +146,8 @@ void TilemapRenderer::renderMap(const TransformComponent& t, const TilemapCompon
     const glm::vec2 origin{ t.position.x, t.position.y };   // sol-üst köşe
     Renderer2D::setBlendMode(BlendMode::Mix);
     const SamplerCode sampler = makeSamplerCode(tm.filter, TextureWrap::Clamp);
+    // Not: karolar her zaman ışıktan etkilenir (parça instance'larının doku
+    // kodu 0 = yuva 0, normal map yok, gölgelenir).
 
     // Clamp tek başına yeterli değildir: kamera haritanın tamamen dışında
     // olsa bile en yakın kenar hücresini görünürmüş gibi seçer. Önce dünya

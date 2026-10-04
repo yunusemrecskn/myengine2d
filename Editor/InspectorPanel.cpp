@@ -350,6 +350,14 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
                 Property("Döşeme", "Doku sprite üzerinde kaç kez tekrarlansın (x, y).");
                 EditorUI::DragVec2("##tiling", &s.tiling.x, 0.05f, 0.01f, 1000.f, "%.2f");
             }
+            Property("Normal map", "Işıkların yüzeydeki girinti/çıkıntıları göstermesi için\n"
+                                   "(mor-mavi tonlu normal haritası).");
+            if (EditorUI::AssetField("##nmap", s.normalMapPath, EditorUI::AssetKind::Image,
+                                     "Yok (düz yüzey)"))
+                reloadTexture(s.normalMapPath, s.normalMapID, /*whiteWhenEmpty=*/false);
+            Property("Işıktan etkilenmez", "Ortam ışığı ve 2D ışıklar bu sprite'ı değiştirmez\n"
+                                           "(arayüz, ateş, parlayan nesneler).");
+            ImGui::Checkbox("##unshaded", &s.unshaded);
         });
 
     // ── Metin ───────────────────────────────────────────────────────────
@@ -410,6 +418,70 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
                 Property("En çok (x, y)"); EditorUI::DragVec2("##lmax", &c.limits.z, 4.f);
             }
         });
+
+    // ── Işık 2D ─────────────────────────────────────────────────────────
+    componentCard<Light2DComponent>(reg, e, "light", Icon::Light, "Işık 2D", true,
+        [](Light2DComponent& l) {
+            Property("Açık");     ImGui::Checkbox("##lon", &l.enabled);
+            Property("Renk");     ColorField3("##lcol", l.color);
+            Property("Enerji");   EditorUI::SliderFloat("##len", &l.energy, 0.f, 8.f, "%.2f");
+            Property("Yarıçap", "Işığın ulaştığı uzaklık.");
+            ImGui::DragFloat("##lrad", &l.radius, 2.f, 1.f, 8192.f, "%.0f px");
+            Property("Zayıflama", "1 = doğrusal; büyüdükçe ışık merkezde toplanır.");
+            EditorUI::SliderFloat("##lfall", &l.falloff, 0.25f, 4.f, "%.2f");
+            Property("Yükseklik", "Normal map'li yüzeylerde ışığın açısı:\n"
+                                  "alçak ışık kabartmaları daha çok gösterir.");
+            ImGui::DragFloat("##lh", &l.height, 1.f, 1.f, 2048.f, "%.0f px");
+            Property("Gölge", "Işık Engelleyici'ler ve gölge düşüren tilemap'ler gölge yapar.");
+            ImGui::Checkbox("##lsh", &l.shadows);
+            if (l.shadows) {
+                Property("Gölge yumuşaklığı");
+                EditorUI::SliderFloat("##lsoft", &l.shadowSoftness, 0.f, 8.f, "%.1f");
+            }
+        });
+
+    // ── Işık engelleyici ────────────────────────────────────────────────
+    {
+        const SpriteComponent* sp = reg.try_get<SpriteComponent>(e);
+        componentCard<LightOccluder2DComponent>(reg, e, "occ", Icon::Box, "Işık Engelleyici", true,
+            [sp](LightOccluder2DComponent& o) {
+                Property("Kapalı", "Son nokta ilkine bağlanır (çokgen).");
+                ImGui::Checkbox("##oclosed", &o.closed);
+                Property("Önü aydınlık", "Işığa bakan yüz aydınlık kalır, gölge nesnenin\n"
+                                         "ARKASINDAN başlar (kasa, duvar). Kapalıyken\n"
+                                         "çokgenin içi de gölgede kalır.");
+                ImGui::Checkbox("##ofront", &o.frontLit);
+                if (sp) {
+                    Property("");
+                    if (ImGui::Button("Görsele sığdır", ImVec2(-FLT_MIN, 0.f))) {
+                        const glm::vec2 h = sp->size * 0.5f;
+                        o.points = { { -h.x, -h.y }, { h.x, -h.y }, { h.x, h.y }, { -h.x, h.y } };
+                    }
+                }
+                int removeAt = -1;
+                const float h = ImGui::GetFrameHeight();
+                for (std::size_t i = 0; i < o.points.size(); ++i) {
+                    char label[24];
+                    std::snprintf(label, sizeof(label), "Nokta %zu", i + 1);
+                    Property(label);
+                    ImGui::PushID(static_cast<int>(i));
+                    ImGui::PushItemWidth(ImGui::GetContentRegionAvail().x - h - 4.f);
+                    EditorUI::DragVec2("##pt", &o.points[i].x, 1.f);
+                    ImGui::PopItemWidth();
+                    ImGui::SameLine(0.f, 4.f);
+                    if (EditorUI::ToolButton("##del", Icon::Trash, false, o.points.size() > 2,
+                                             "Noktayı sil", ImVec2(h, h)))
+                        removeAt = static_cast<int>(i);
+                    ImGui::PopID();
+                }
+                if (removeAt >= 0) o.points.erase(o.points.begin() + removeAt);
+                Property("");
+                if (ImGui::Button("+  Nokta ekle", ImVec2(-FLT_MIN, 0.f))) {
+                    const glm::vec2 last = o.points.empty() ? glm::vec2(0.f) : o.points.back();
+                    o.points.push_back(last + glm::vec2(16.f, 0.f));
+                }
+            });
+    }
 
     // ── Fizik gövdesi ───────────────────────────────────────────────────
     componentCard<RigidBodyComponent>(reg, e, "rb", Icon::Box, "Fizik Gövdesi", true,
@@ -516,6 +588,8 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
             Property("Filtre", "Keskin: pixel-art karo setleri (karo kenarından komşu\n"
                                "karonun rengi de sızmaz). Yumuşak: HD karolar.");
             FilterField("##tfilter", tm.filter);
+            Property("Gölge düşürür", "Dolu karoların dış kenarları gölgeli 2D ışıkları keser.");
+            ImGui::Checkbox("##tshadow", &tm.castShadows);
             Property("Çarpışma üret", "Oynarken dolu hücreler az sayıda sabit kutuya dönüşür.");
             ImGui::Checkbox("##gencol", &tm.generateColliders);
         });
@@ -544,6 +618,8 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
                 Property("Katman");     EditorUI::SliderInt("##player", &p.layer, 0, 15);
                 Property("Karışım", "Toplama: ateş, kıvılcım, büyü (üst üste bindikçe parlar).");
                 BlendField("##pblend", p.blend);
+                Property("Işıktan etkilenmez", "Karanlık sahnede de kendi renginde parlar (ateş, büyü).");
+                ImGui::Checkbox("##punshaded", &p.unshaded);
                 Property("Görsel");
                 if (EditorUI::AssetField("##ptex", p.texturePath, EditorUI::AssetKind::Image,
                                          "Düz kare"))
@@ -638,6 +714,17 @@ void InspectorPanel::drawAddComponent(Scene& scene, entt::entity e) {
         { "Fizik", "Daire Çarpıştırıcı", "circle collider çarpışma", Icon::Crosshair,
           [](entt::registry& r, entt::entity x) { return r.all_of<CircleColliderComponent>(x); },
           [](entt::registry& r, entt::entity x) { r.emplace<CircleColliderComponent>(x).radius = 24.f; } },
+        { "Işık", "Işık 2D", "light ışık lamba aydınlatma gölge", Icon::Light,
+          [](entt::registry& r, entt::entity x) { return r.all_of<Light2DComponent>(x); },
+          [](entt::registry& r, entt::entity x) { r.emplace<Light2DComponent>(x); } },
+        { "Işık", "Işık Engelleyici", "occluder gölge engel duvar", Icon::Box,
+          [](entt::registry& r, entt::entity x) { return r.all_of<LightOccluder2DComponent>(x); },
+          [](entt::registry& r, entt::entity x) {
+              auto& o = r.emplace<LightOccluder2DComponent>(x);
+              if (auto* s = r.try_get<SpriteComponent>(x)) {   // görselin kenarlarına
+                  const glm::vec2 h = s->size * 0.5f;
+                  o.points = { { -h.x, -h.y }, { h.x, -h.y }, { h.x, h.y }, { -h.x, h.y } };
+              } } },
         { "Ses", "Ses Kaynağı", "audio sound müzik", Icon::Sound,
           [](entt::registry& r, entt::entity x) { return r.all_of<AudioSourceComponent>(x); },
           [](entt::registry& r, entt::entity x) { r.emplace<AudioSourceComponent>(x); } },
@@ -765,6 +852,9 @@ void InspectorPanel::drawScene(Scene& scene, const SceneInspectorInfo* info) {
         EnvironmentSettings& env = st.environment;
         Property("Arka plan", "Ekranın temizlendiği renk (oyunda ve Oyun panelinde).");
         if (EditorUI::ColorField("##bg", &env.background.x)) env.background.a = 1.f;
+        Property("Ortam ışığı", "Işıksız yerlerin rengi (Godot CanvasModulate).\n"
+                                "Beyaz = sahne olduğu gibi; koyulaştırınca 2D ışıklar öne çıkar.");
+        ColorField3("##ambient", env.ambientLight);
         Property("Parlama", "Parlak yerler çevresine taşar (bloom).\n"
                             "Toplamalı (Add) çizilen ateş, ışık ve büyüler en çok parlar.");
         ImGui::Checkbox("##glow", &env.glow);

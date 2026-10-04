@@ -324,6 +324,32 @@ static json entityToJson(entt::registry& reg, entt::entity e) {
         if (s.filter != SamplerFilter::Default)     js["filter"] = filterName(s.filter);
         if (s.wrap != TextureWrap::Clamp)           js["wrap"]   = wrapName(s.wrap);
         if (s.tiling != glm::vec2(1.f, 1.f))        js["tiling"] = vec2ToJson(s.tiling);
+        if (!s.normalMapPath.empty())               js["normalMap"] = s.normalMapPath;
+        if (s.unshaded)                             js["unshaded"] = true;
+    }
+
+    // Light2D
+    if (reg.all_of<Light2DComponent>(e)) {
+        const auto& l = reg.get<Light2DComponent>(e);
+        ej["Light2D"] = {
+            {"color",   vec3ToJson(l.color)},
+            {"energy",  l.energy},
+            {"radius",  l.radius},
+            {"falloff", l.falloff},
+            {"height",  l.height},
+            {"shadows", l.shadows},
+            {"shadowSoftness", l.shadowSoftness},
+            {"enabled", l.enabled},
+        };
+    }
+
+    // LightOccluder2D
+    if (reg.all_of<LightOccluder2DComponent>(e)) {
+        const auto& o = reg.get<LightOccluder2DComponent>(e);
+        json pts = json::array();
+        for (const glm::vec2& p : o.points) pts.push_back(vec2ToJson(p));
+        ej["LightOccluder2D"] = { {"points", std::move(pts)}, {"closed", o.closed},
+                                  {"frontLit", o.frontLit} };
     }
 
     // Camera
@@ -457,6 +483,8 @@ static json entityToJson(entt::registry& reg, entt::entity e) {
         };
         if (tm.filter != SamplerFilter::Default)
             ej["Tilemap"]["filter"] = filterName(tm.filter);
+        if (tm.castShadows)
+            ej["Tilemap"]["castShadows"] = true;
     }
 
     // ParticleEmitter (v3) — runtime havuzu YAZILMAZ
@@ -483,6 +511,8 @@ static json entityToJson(entt::registry& reg, entt::entity e) {
         };
         if (p.blend != BlendMode::Mix)
             ej["ParticleEmitter"]["blend"] = blendName(p.blend);
+        if (p.unshaded)
+            ej["ParticleEmitter"]["unshaded"] = true;
     }
 
     // Sahne ağacı: çocuklar ebeveynin içinde, sıralarıyla (dönüşümleri yerel).
@@ -575,8 +605,40 @@ static Entity entityFromJson(Scene& scene, const json& ej) {
         s.filter = readFilter(*js, "filter", s.filter, "entity.Sprite");
         s.wrap   = readWrap(*js, "wrap", s.wrap, "entity.Sprite");
         s.tiling = readOptionalVector<2>(*js, "tiling", s.tiling, "entity.Sprite");
+        s.normalMapPath = readString(*js, "normalMap", s.normalMapPath, "entity.Sprite");
+        s.unshaded = readBool(*js, "unshaded", s.unshaded, "entity.Sprite");
         if (!s.texturePath.empty())
             s.textureID = AssetManager::loadTexture(s.texturePath);
+        if (!s.normalMapPath.empty())
+            s.normalMapID = AssetManager::loadTexture(s.normalMapPath);
+    }
+
+    // Light2D
+    if (const auto* jl = optionalObject(ej, "Light2D", "entity")) {
+        auto& l = e.addComponent<Light2DComponent>();
+        const std::string ctx = "entity.Light2D";
+        l.color   = readOptionalVector<3>(*jl, "color", l.color, ctx);
+        l.energy  = std::max(0.f, readFloat(*jl, "energy", l.energy, ctx));
+        l.radius  = std::max(0.f, readFloat(*jl, "radius", l.radius, ctx));
+        l.falloff = std::max(0.01f, readFloat(*jl, "falloff", l.falloff, ctx));
+        l.height  = std::max(0.f, readFloat(*jl, "height", l.height, ctx));
+        l.shadows = readBool(*jl, "shadows", l.shadows, ctx);
+        l.shadowSoftness = std::max(0.f, readFloat(*jl, "shadowSoftness", l.shadowSoftness, ctx));
+        l.enabled = readBool(*jl, "enabled", l.enabled, ctx);
+    }
+
+    // LightOccluder2D
+    if (const auto* jo = optionalObject(ej, "LightOccluder2D", "entity")) {
+        auto& o = e.addComponent<LightOccluder2DComponent>();
+        const std::string ctx = "entity.LightOccluder2D";
+        if (const auto it = jo->find("points"); it != jo->end()) {
+            if (!it->is_array()) schemaError(ctx + ".points", "expected an array");
+            o.points.clear();
+            for (std::size_t i = 0; i < it->size(); ++i)
+                o.points.push_back(readVector<2>((*it)[i], ctx + ".points[" + std::to_string(i) + "]"));
+        }
+        o.closed = readBool(*jo, "closed", o.closed, ctx);
+        o.frontLit = readBool(*jo, "frontLit", o.frontLit, ctx);
     }
 
     // Gruplar
@@ -745,6 +807,7 @@ static Entity entityFromJson(Scene& scene, const json& ej) {
         tm.generateColliders = readBool(*jt, "generateColliders",
                                         tm.generateColliders, "entity.Tilemap");
         tm.filter = readFilter(*jt, "filter", tm.filter, "entity.Tilemap");
+        tm.castShadows = readBool(*jt, "castShadows", tm.castShadows, "entity.Tilemap");
 
         constexpr std::size_t maxTileCount = 16u * 1024u * 1024u;
         if (tm.width < 1 || tm.height < 1 || tm.tilesetColumns < 1
@@ -805,6 +868,7 @@ static Entity entityFromJson(Scene& scene, const json& ej) {
         p.autoDestroy = readBool(*jp, "autoDestroy", p.autoDestroy,
                                  "entity.ParticleEmitter");
         p.blend = readBlend(*jp, "blend", p.blend, "entity.ParticleEmitter");
+        p.unshaded = readBool(*jp, "unshaded", p.unshaded, "entity.ParticleEmitter");
         if (p.maxParticles < 0 || p.maxParticles > 1000000)
             schemaError("entity.ParticleEmitter.maxParticles",
                         "must be between 0 and 1000000");
@@ -833,6 +897,7 @@ static Entity entityFromJson(Scene& scene, const json& ej) {
 static json environmentToJson(const EnvironmentSettings& e) {
     return {
         {"background", vec4ToJson(e.background)},
+        {"ambientLight", vec3ToJson(e.ambientLight)},
         {"glow", {
             {"enabled", e.glow}, {"intensity", e.glowIntensity},
             {"threshold", e.glowThreshold}, {"spread", e.glowSpread},
@@ -853,6 +918,7 @@ static EnvironmentSettings environmentFromJson(const json& in) {
     requireObject(in, ctx);
     EnvironmentSettings e;
     e.background = readOptionalVector<4>(in, "background", e.background, ctx);
+    e.ambientLight = readOptionalVector<3>(in, "ambientLight", e.ambientLight, ctx);
     if (const auto* g = optionalObject(in, "glow", ctx)) {
         e.glow          = readBool(*g, "enabled", e.glow, ctx + ".glow");
         e.glowIntensity = std::clamp(readFloat(*g, "intensity", e.glowIntensity, ctx + ".glow"), 0.f, 10.f);

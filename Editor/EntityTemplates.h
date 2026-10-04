@@ -19,6 +19,7 @@ enum class Kind {
     Empty, Sprite, Text, HudText, Camera,
     PhysicsBox, Platform, Trigger,
     Particles, Tilemap,
+    Light, Occluder,
 };
 
 // Nesne oluşturur ve seçilmesi için döndürür.

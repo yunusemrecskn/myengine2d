@@ -116,6 +116,38 @@ struct SpriteComponent {
     glm::vec2     tiling = { 1.f, 1.f };
 
     SamplerCode samplerCode() const { return makeSamplerCode(filter, wrap); }
+
+    // ── Aydınlatma (Godot: normal_map, unshaded malzeme) ──────────────────
+    std::string  normalMapPath;        // boş = normal map yok (düz yüzey)
+    unsigned int normalMapID = 0;      // runtime
+    bool         unshaded = false;     // ışık ve ortam ışığından etkilenmez
+};
+
+// ─── 2D ışık (Godot PointLight2D) ─────────────────────────────────────────
+//  Çevresini yarıçapı kadar aydınlatır; sahne ayarlarındaki ortam ışığına
+//  eklenir. Gölgeler LightOccluder2D'lerden (ve gölge düşüren tilemap'lerden)
+//  kutupsal bir gölge haritasıyla hesaplanır.
+struct Light2DComponent {
+    glm::vec3 color  = { 1.f, 1.f, 1.f };
+    float     energy = 1.f;
+    float     radius = 256.f;          // px
+    float     falloff = 1.f;           // zayıflama üssü: (1 - uzaklık/yarıçap)^falloff
+    float     height  = 48.f;          // normal map'li yüzeylere göre yükseklik (px)
+    bool      shadows = false;
+    float     shadowSoftness = 2.f;    // gölge kenarı yumuşaklığı (açı adımı)
+    bool      enabled = true;
+};
+
+// ─── Işık engelleyici (Godot LightOccluder2D) ─────────────────────────────
+//  Yerel uzayda bir çokgen; kenarları gölge düşüren ışıkları keser.
+struct LightOccluder2DComponent {
+    std::vector<glm::vec2> points = { { -16.f, -16.f }, { 16.f, -16.f },
+                                      { 16.f, 16.f },   { -16.f, 16.f } };
+    bool closed = true;                // son nokta ilkine bağlanır
+    // Işığa bakan kenarlar gölge düşürmez (Godot cull_mode): nesnenin aydınlık
+    // yüzü görünür, gölge ARKASINDAN başlar (kasa, duvar, sütun). Kapalıyken
+    // çokgenin içi de gölgede kalır. Açık çokgende etkisizdir.
+    bool frontLit = true;
 };
 
 // ─── Text: Dünya içi yazı bileşeni ────────────────────────────────────────
@@ -361,6 +393,8 @@ struct TilemapComponent {
     // Karo dokusunun filtresi. Pixel-art tileset'lerde "keskin" karo
     // kenarlarında komşu karodan renk sızmasını da önler.
     SamplerFilter filter = SamplerFilter::Default;
+    // Dolu hücrelerin dış kenarları ışıkları keser (duvar gölgeleri).
+    bool castShadows = false;
 
     // Çizim önbelleği (çalışma zamanı): karolar 32×32'lik parçalar halinde
     // GPU'da tutulur, yalnız değişen parça yeniden yüklenir.
@@ -419,6 +453,7 @@ struct ParticleEmitterComponent {
     unsigned int textureID = 0;
     int layer = 8;
     BlendMode blend = BlendMode::Mix;  // ateş/kıvılcım için Add parlak görünür
+    bool unshaded = false;             // ışıktan etkilenmez (ateş, büyü efektleri)
 
     // Editör / FX
     bool preview     = true;           // EDIT modunda canlı önizleme

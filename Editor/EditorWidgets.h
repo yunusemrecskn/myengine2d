@@ -34,7 +34,7 @@ enum class Icon {
     // Etkinlik çubuğu (sol dikey gezinme)
     Scene, Terminal, Chart, Gear,
     // Bileşen türleri
-    Text, Sound, Spark,
+    Text, Sound, Spark, Light,
 };
 
 // Araç çubuğu düğmesi. Dönen değer: bu frame tıklandı mı.

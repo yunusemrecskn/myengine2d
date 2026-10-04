@@ -137,6 +137,7 @@ entt::entity create(Scene& scene, Kind kind, const glm::vec2& at) {
             em.colorStart = { 1.f, 0.75f, 0.20f, 0.95f };
             em.colorEnd   = { 0.9f, 0.10f, 0.05f, 0.f };
             em.blend = BlendMode::Add;   // ateş üst üste bindikçe parlar
+            em.unshaded = true;          // karanlıkta da kendi renginde yanar
             return e.getHandle();
         }
         case Kind::Tilemap: {
@@ -145,6 +146,20 @@ entt::entity create(Scene& scene, Kind kind, const glm::vec2& at) {
             tm.width = 16; tm.height = 8;
             tm.cellSize = 32.f;
             tm.ensureSize();
+            return e.getHandle();
+        }
+        case Kind::Light: {
+            Entity e = placed("Işık");
+            auto& l = e.addComponent<Light2DComponent>();
+            l.color = { 1.f, 0.86f, 0.62f };   // sıcak lamba
+            l.radius = 280.f;
+            l.shadows = true;
+            return e.getHandle();
+        }
+        case Kind::Occluder: {
+            Entity e = placed("Işık engelleyici");
+            auto& o = e.addComponent<LightOccluder2DComponent>();
+            o.points = { { -32.f, -32.f }, { 32.f, -32.f }, { 32.f, 32.f }, { -32.f, 32.f } };
             return e.getHandle();
         }
     }
@@ -168,6 +183,11 @@ bool drawMenu(Kind& chosen) {
         { Kind::Particles, "Parçacık yayıcı", Icon::Spark, "Ateş, duman, kıvılcım gibi efektler." },
         { Kind::Tilemap,   "Tilemap",         Icon::Grid,  "Karolarla boyanan harita (Tile Paleti)." },
     };
+    static const Item kLights[] = {
+        { Kind::Light,    "Işık",             Icon::Light, "Çevresini aydınlatan, gölge düşüren 2D ışık.\n"
+                                                           "Karanlık için Sahne → Görüntü → Ortam ışığı." },
+        { Kind::Occluder, "Işık engelleyici", Icon::Box,   "Işığı kesen çokgen (duvar, sütun, kutu)." },
+    };
     bool picked = false;
     auto group = [&](const char* title, const Item* items, int count) {
         ImGui::SeparatorText(title);
@@ -177,6 +197,7 @@ bool drawMenu(Kind& chosen) {
     group("Temel", kBasic, 5);
     group("Fizik", kPhysics, 3);
     group("Efekt ve harita", kEffects, 2);
+    group("Işık", kLights, 2);
     return picked;
 }
 
