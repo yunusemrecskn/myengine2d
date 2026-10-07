@@ -537,10 +537,10 @@ CTest altı başlıksız test hedefini çalıştırır:
 | `game_exporter` | 26 | Proje kökü, varlık paketi (game.pak içeriği), Info.plist, paylaşım zip'i, güvenli dışa aktarma |
 | `gameplay_layer` | 75 | Gameplay yardımcıları, zamanlama, sinyaller ve sorgular |
 | `scene_correctness` | 114 | Sahne yaşam döngüsü, serileştirme, sahne ayarları, sahne geçişleri, GameData, proje ayarları, sahne/nesne şablonları, sahne ağacı, prefab örnekleri ve script hot reload kayıtları, proje şablonları, proje dosyası sürümü ve göç, son projeler, güncelleme yanıtı |
-| `script_builder` | 15 | Script SDK tanımı, kaynak bulma, gerçek derleme: artımlılık, başlık bağımlılığı, hata satırları, Release yapısı |
+| `script_builder` | 17 | Script SDK tanımı, kaynak bulma, gerçek derleme: artımlılık, başlık bağımlılığı, hata satırları, Release yapısı |
 | `demo_game` | 20 | Örnek oyunun gerçek script'lerle uçtan uca akışı: menü, bölüm, para, duraklatma, kazanma/kaybetme |
 
-Toplam 423 kontrolün tamamı CMake/CTest akışıyla çalıştırılabilir:
+Toplam 425 kontrolün tamamı CMake/CTest akışıyla çalıştırılabilir:
 
 ```bash
 cmake -S . -B build/test -DCMAKE_BUILD_TYPE=Debug -DMYENGINE_ENABLE_VULKAN=OFF -DBUILD_TESTING=ON

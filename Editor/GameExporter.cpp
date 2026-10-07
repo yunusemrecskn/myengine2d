@@ -291,7 +291,7 @@ bool GameExporter::run(const ExportOptions& opt, std::string& summary, std::stri
             // Derleyici yok: kaynaklardan yeni hazır modül (şablonla gelen) varsa o.
             const fs::path prebuilt = ScriptBuilder::defaultModulePath(projectRoot,
                                                                        ScriptBuilder::Config::Debug);
-            bool fresh = fs::is_regular_file(prebuilt, ec);
+            bool fresh = ScriptBuilder::moduleCompatible(prebuilt);
             if (fresh) {
                 const auto moduleTime = fs::last_write_time(prebuilt, ec);
                 for (const fs::path& src : ScriptBuilder::findSources(projectRoot))

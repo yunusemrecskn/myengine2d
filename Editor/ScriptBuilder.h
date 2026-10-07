@@ -101,4 +101,11 @@ Result build(const Request& request, const LineSink& sink = {});
 // Hiçbir şey derlemeden: modül güncel mi? (Proje açılırken beklemeden yüklemek için.)
 bool upToDate(const Request& request);
 
+// Modülün derlendiği motor sürümü (modülün yanındaki engine.txt; yoksa boş).
+// Başka bir motor sürümüyle derlenmiş modül yüklenmemelidir (ABI değişmiş olabilir).
+std::string moduleEngineVersion(const std::filesystem::path& module);
+void writeModuleEngineVersion(const std::filesystem::path& module);
+// Modül var ve bu motorla derlenmiş mi?
+bool moduleCompatible(const std::filesystem::path& module);
+
 } // namespace ScriptBuilder

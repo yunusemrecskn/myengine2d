@@ -2221,7 +2221,7 @@ void EditorApp::switchScriptProject(const std::string& root) {
     std::string error;
     std::error_code ec;
     if (!ScriptBuilder::findToolchain(toolchain, error) &&
-        std::filesystem::is_regular_file(m_hotReload.moduleFile(), ec)) {
+        ScriptBuilder::moduleCompatible(m_hotReload.moduleFile())) {
         reloadScripts(/*announce=*/false);
         m_status = "Script'ler hazır derlenmiş haliyle yüklendi. Değiştirmek için derleyici "
                    "gerekir (durum çubuğundaki DERLEYİCİ YOK).";

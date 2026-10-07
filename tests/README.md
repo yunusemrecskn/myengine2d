@@ -10,10 +10,10 @@ Motorun otomatik testleri CMake ve CTest üzerinden derlenip çalıştırılır.
 | `game_exporter` | `MyEngineExporterTests` | 26 | Proje kökü, varlık toplama ve atlama kuralları, game.pak içeriği, açılış bilgisi, Info.plist ve paylaşım zip'i (macOS), yol taşması reddi |
 | `gameplay_layer` | `MyEngineGameplayTests` | 75 | Matematik/rastgele yardımcıları, InputMap, sinyal, timer, tween, gruplar, fizik sorguları ve kamera |
 | `scene_correctness` | `MyEngineSceneCorrectnessTests` | 114 | Script yaşam döngüsü, geç bağlama, ses/parçacık serileştirmesi, geçersiz JSON, atomik kayıt, sahne ayarları ve HUD metni, sahne geçişleri (üste açma, kararma, iptal), GameData, proje ayarları, editörün sahne/nesne şablonları (kaydet-yükle, kamera, yerleşim) ve sahne ağacı (dünya dönüşümü, ebeveyn değiştirme, döngü engeli, iç içe kaydet/yükle, alt ağaçla çoğaltma ve silme) ve prefab örnekleri (referansla kayıt, kaynak değişince güncellenme, örneğe eklenen çocuk, kayıp kaynak, döngü, bağlantıyı koparma, iç içe prefab) ve script hot reload kayıtları (modül etiketleme, bağları bırakma, adıyla yeniden bağlanma) ve projeler (şablondan oluşturma, slug, sürüm karşılaştırma, project.json göçü ve yedeği, yeni sürüm uyarısı, son projeler, güncelleme yanıtı) |
-| `script_builder` | `MyEngineScriptBuilderTests` | 15 | Script SDK tanımı, Scripts/ kaynakları, gerçek derleme (macOS clang / Windows MSVC): artımlı derleme, başlık bağımlılığı, silinen script, hata satırları, Release yapısı |
+| `script_builder` | `MyEngineScriptBuilderTests` | 17 | Script SDK tanımı, Scripts/ kaynakları, gerçek derleme (macOS clang / Windows MSVC): artımlı derleme, başlık bağımlılığı, silinen script, hata satırları, Release yapısı |
 | `demo_game` | `MyEngineDemoGameTests` | 20 | Örnek oyun (`templates/platformer`) script'leriyle derlenir ve proje kökünde pencere açmadan oynanır: menü → bölüm → para → kazanma/kaybetme → sonuç, duraklatma |
 
-Bu sürümde toplam 423 kontrol vardır. Sayılar yeni regresyon testleri eklendikçe artabilir; doğrulamada CTest’in çıkış kodu esas alınır.
+Bu sürümde toplam 425 kontrol vardır. Sayılar yeni regresyon testleri eklendikçe artabilir; doğrulamada CTest’in çıkış kodu esas alınır.
 
 ## macOS preset akışı
 

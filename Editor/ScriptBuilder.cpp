@@ -3,6 +3,7 @@
 #include "Core/PlatformPaths.h"
 #include "Core/Process.h"
 #include "ECS/ScriptModule.h"
+#include "Scene/ProjectSettings.h"
 #include "nlohmann/json.hpp"
 #include <algorithm>
 #include <atomic>
@@ -440,7 +441,9 @@ bool makePlan(const Request& req, Plan& plan, Result& result) {
     plan.buildDir = buildDirectory(req.projectRoot, req.config);
     plan.objDir = plan.buildDir / "obj";
     plan.module = req.output.empty() ? defaultModulePath(req.projectRoot, req.config) : req.output;
-    std::string keyText = plan.tool.compiler + "\n" + plan.tool.version + "\n";
+    // Motor sürümü de anahtarda: güncellemeden sonra her şey yeniden derlenir.
+    std::string keyText = std::string(ProjectSettings::engineVersion()) + "\n" +
+                          plan.tool.compiler + "\n" + plan.tool.version + "\n";
     for (const std::string& s : f) keyText += s + "\n";
     keyText += "--\n";
     for (const std::string& s : l) keyText += s + "\n";
@@ -508,7 +511,24 @@ std::vector<std::string> compileCommand(const Plan& plan, size_t i) {
     return argv;
 }
 
+fs::path engineStamp(const fs::path& module) { return module.parent_path() / "engine.txt"; }
+
 } // namespace
+
+std::string moduleEngineVersion(const fs::path& module) {
+    std::string text;
+    FileUtil::readFile(engineStamp(module), text);
+    return text.substr(0, text.find_first_of("\r\n"));
+}
+
+void writeModuleEngineVersion(const fs::path& module) {
+    FileUtil::writeFileAtomically(engineStamp(module), std::string(ProjectSettings::engineVersion()) + "\n");
+}
+
+bool moduleCompatible(const fs::path& module) {
+    std::error_code ec;
+    return fs::is_regular_file(module, ec) && moduleEngineVersion(module) == ProjectSettings::engineVersion();
+}
 
 bool upToDate(const Request& req) {
     Plan plan;
@@ -516,7 +536,7 @@ bool upToDate(const Request& req) {
     if (!makePlan(req, plan, result) || result.noScripts) return false;
     if (readStamp(plan) != plan.key) return false;
     std::error_code ec;
-    if (!fs::is_regular_file(plan.module, ec)) return false;
+    if (!moduleCompatible(plan.module)) return false;
     const auto moduleTime = fs::last_write_time(plan.module, ec);
     for (size_t i = 0; i < plan.sources.size(); ++i) {
         if (!objectUpToDate(plan.objects[i], plan.depFiles[i], plan.tool.msvc)) return false;
@@ -666,6 +686,7 @@ Result build(const Request& req, const LineSink& sink) {
             return result;
         }
         FileUtil::writeFileAtomically(listFile, objectList);
+        writeModuleEngineVersion(plan.module);
         result.linked = true;
     }
     result.module = plan.module;

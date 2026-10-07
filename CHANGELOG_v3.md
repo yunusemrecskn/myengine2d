@@ -69,10 +69,10 @@ kullanıcı için hazır.
 
 ## 🧪 Testler
 
-Yeni `script_builder` hedefi (15): SDK okuma, kaynaklar, gerçek derleme,
+Yeni `script_builder` hedefi (17): SDK okuma, kaynaklar, gerçek derleme,
 artımlılık, başlık bağımlılığı, hata satırları, Release yapısı.
 `scene_correctness` 100 → 114 (şablonlar, sürüm/göç, son projeler, güncelleme
-yanıtı), `game_exporter` 21 → 26 (paket içeriği, Info.plist, zip). Toplam 423.
+yanıtı), `game_exporter` 21 → 26 (paket içeriği, Info.plist, zip). Toplam 425.
 
 ---
 

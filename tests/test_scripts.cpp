@@ -3,6 +3,7 @@
 // hata satırlarının proje köküne göre yazılması.
 #include "Editor/ScriptBuilder.h"
 #include "Core/FileUtil.h"
+#include "Scene/ProjectSettings.h"
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
@@ -107,6 +108,16 @@ int main() {
                   fs::is_regular_file(first.module),
                   "iki script derlenir ve modül bağlanır");
             CHECK(ScriptBuilder::upToDate(request), "değişiklik yokken modül güncel sayılır");
+            CHECK(ScriptBuilder::moduleCompatible(first.module) &&
+                  ScriptBuilder::moduleEngineVersion(first.module) == ProjectSettings::engineVersion(),
+                  "modül derlendiği motor sürümüyle damgalanır");
+            {
+                // Başka motor sürümünün modülü: yüklenmez, yeniden derlenir.
+                writeFile(first.module.parent_path() / "engine.txt", "0.0.1\n");
+                CHECK(!ScriptBuilder::moduleCompatible(first.module) && !ScriptBuilder::upToDate(request),
+                      "başka motor sürümünün modülü uyumsuz sayılır");
+                ScriptBuilder::writeModuleEngineVersion(first.module);
+            }
 
             const ScriptBuilder::Result second = ScriptBuilder::build(request);
             CHECK(second.ok && second.compiled == 0 && !second.linked,

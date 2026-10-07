@@ -121,6 +121,10 @@ bool create(const Template& tpl, const fs::path& parentDir, const std::string& n
             const fs::path dst = root / ".myengine" / "build" / "debug" / ScriptModule::defaultFileName();
             fs::create_directories(dst.parent_path(), pre);
             fs::copy_file(prebuilt, dst, fs::copy_options::overwrite_existing, pre);
+            const fs::path stamp = prebuilt.parent_path() / "engine.txt";
+            if (fs::is_regular_file(stamp, pre))
+                fs::copy_file(stamp, dst.parent_path() / "engine.txt",
+                              fs::copy_options::overwrite_existing, pre);
         }
     }
 
