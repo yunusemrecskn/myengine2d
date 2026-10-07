@@ -216,7 +216,9 @@ int main() {
             for (const auto& d : bad.diagnostics) {
                 if (!(d.file.lexically_normal() == oyuncu.lexically_normal())) continue;
                 undeclared |= d.line == 5 && d.message.find("tanimsiz") != std::string::npos;
-                missingSemicolon |= d.line == 6 && d.severity == ScriptBuilder::Diagnostic::Severity::Error;
+                // clang eksik ';'i aynı satırda, MSVC sonraki simgenin satırında bildirir.
+                missingSemicolon |= (d.line == 6 || d.line == 7) &&
+                                    d.severity == ScriptBuilder::Diagnostic::Severity::Error;
             }
             if (!missingSemicolon || !undeclared)
                 for (const auto& d : bad.diagnostics)
