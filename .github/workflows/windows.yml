@@ -70,6 +70,14 @@ jobs:
           Get-Content export.log -Tail 15
           if ($p.ExitCode -ne 0) { throw "dışa aktarma çıkış kodu $($p.ExitCode)" }
           if (-not (Test-Path "$work\Çıktı\Deneme\Deneme.exe")) { throw 'dışa aktarılan oyun yok' }
+          # Paylaşım zip'i Windows'un kendi açıcısıyla açılır, oyun içinden çıkar.
+          $zip = "$work\Çıktı\Deneme-Windows.zip"
+          if (-not (Test-Path $zip)) { throw 'paylaşım zip''i yok' }
+          Expand-Archive -LiteralPath $zip -DestinationPath "$work\Zip Açıldı"
+          if (-not (Test-Path "$work\Zip Açıldı\Deneme\Deneme.exe")) { throw 'zip içinde oyun yok' }
+          $a = (Get-ChildItem -Recurse -File "$work\Çıktı\Deneme").Count
+          $b = (Get-ChildItem -Recurse -File "$work\Zip Açıldı\Deneme").Count
+          if ($a -ne $b) { throw "zip'te $b dosya var, klasörde $a" }
           # Kaldırıcı kendini geçici klasöre kopyalayıp oradan sürdüğü için
           # ilk süreç hemen döner; dosyaların silinmesi beklenir.
           $p = Start-Process (Join-Path $dir 'unins000.exe') -Wait -PassThru -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES')
