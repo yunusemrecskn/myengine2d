@@ -257,7 +257,7 @@ Düşmanların ve NPC'lerin engellerin etrafından hedefe gitmesi için A* yol b
 - F1 görünümünde ajanların kalan yolları camgöbeği çizgiyle, ızgaranın kapalı hücreleri soluk kırmızıyla gösterilir.
 
 ```cpp
-navigateTo(find("Sandik").globalPosition());     // ajanı yönlendir
+navigateTo(find("Sandik"));                      // ajanı bir nesneye ya da noktaya yönlendir
 if (navigationFinished()) { /* vardı ya da ulaşılamıyor */ }
 std::vector<glm::vec2> yol = findPath(hedef);    // yalnız yolu hesapla
 refreshNavigation();                             // kapı açıldı: ızgarayı yeniden kur

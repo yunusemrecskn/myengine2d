@@ -278,6 +278,10 @@ struct Script : NativeScriptComponent::ScriptBase {
     void navigateTo(const glm::vec2& target) {
         if (registry) registry->get_or_emplace<NavigationAgentComponent>(entity).navigateTo(target);
     }
+    void navigateTo(Entity other) {
+        if (registry && other.isValid())
+            navigateTo(Hierarchy::world(*registry, other.getHandle()).position);
+    }
     void stopNavigation() {
         if (auto* a = registry->try_get<NavigationAgentComponent>(entity)) a->stop();
     }
