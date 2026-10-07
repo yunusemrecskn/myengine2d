@@ -61,6 +61,11 @@ def dep_tokens(text):
 
 
 def main():
+    # Windows'ta çıktı yönlendirilince konsol kodlaması cp1252 olur; Türkçe
+    # iletiler (başlık, →) yazılamayıp betik düşmesin.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
     ap = argparse.ArgumentParser()
     ap.add_argument("--sdk", required=True)
     ap.add_argument("--out", required=True)

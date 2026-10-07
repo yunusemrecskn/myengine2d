@@ -237,6 +237,7 @@ if (-not (Test-Path (Join-Path $VcpkgRoot 'vcpkg.exe'))) {
 }
 $env:VCPKG_ROOT = $VcpkgRoot
 $env:VCPKG_DISABLE_METRICS = '1'
+$env:PYTHONIOENCODING = 'utf-8'   # script SDK aracının Türkçe çıktısı
 
 # ── 3) CMake yapılandırma ──────────────────────────────────────────────────
 Write-Step 'Proje yapılandırılıyor (ilk seferde bağımlılıklar derlenir, birkaç dakika sürebilir)'
