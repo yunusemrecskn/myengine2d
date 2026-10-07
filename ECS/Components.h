@@ -754,3 +754,6 @@ struct ParticleEmitterComponent {
 
 // Anahtar kareli animasyon (AnimationPlayer)
 #include "ECS/AnimationComponents.h"
+
+// GPU parçacıkları (GPUParticles2D)
+#include "ECS/GPUParticlesComponent.h"

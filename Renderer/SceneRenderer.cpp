@@ -2,6 +2,7 @@
 #include "Systems/Navigation.h"
 #include "Core/Localization.h"
 #include "Renderer/UIRenderer.h"
+#include "Systems/GPUParticles.h"
 #include "Renderer/Renderer2D.h"
 #include "Renderer/DebugDraw.h"
 #include "Renderer/Font.h"
@@ -603,6 +604,7 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
 
         Renderer2D::setShader(nullptr);
         ParticleSystem::renderLayer(reg, L);
+        GPUParticles::renderLayer(reg, L);
     }
     Renderer2D::setShader(nullptr);
     Renderer2D::setBlendMode(BlendMode::Mix);

@@ -19,6 +19,7 @@ C++17 ile geliştirilen, masaüstü odaklı bir 2D oyun motoru ve editörü. Mot
 - Arayüz sistemi: çapalı yerleşim, kapsayıcılar, düğme, kaydırıcı, onay kutusu, ilerleme çubuğu; fare, klavye ve gamepad odağı
 - Anahtar kareli animasyon (AnimationPlayer) ve editörde zaman çizelgesi: geçiş eğrileri, olay izleri, önizleme
 - Mesafe alanlı (SDF) yazı: her boyutta, yakınlaştırmada ve döndürmede keskin; bütün puntolar tek atlası paylaşır
+- GPU parçacıkları: on binlerce parçacık tek çizimle, kare başına CPU işi olmadan (yağmur, kar, ateş, patlama)
 - OpenGL, Apple Metal ve Vulkan RHI arka uçları
 - Son kullanıcıya hazır: indir-aç kurulum (macOS .dmg, Windows zip), açılış ekranında şablondan proje, projeler motordan ayrı (Belgeler/MyEngine Projeleri)
 - Projeye özel C++ script'leri ve anında yeniden yükleme: motorun kaynak kodu ya da CMake gerekmez, yalnız bir C++ derleyicisi (örnek proje hazır derlenmiş gelir)
@@ -293,6 +294,20 @@ void onUpdate(float) override {
 ```
 
 `setUIText`, `hideUI`, `focusUI` de vardır. Olaylar `UIButtonPressed`, `UIValueChanged` ve `UIToggled` olarak da dinlenebilir (`on<UIToggled>(...)`).
+
+## GPU parçacıkları
+
+**Bileşen ekle → GPU Parçacıkları** (ya da **Ekle → GPU ateş / yağmur / patlama**) on binlerce parçacığı tek çizimle gösterir: yağmur, kar, büyü, ateş, patlama. Parçacıklar GPU'da kalıcı bir tampondadır. Her birinin konumu, rengi, boyutu ve açısı köşe shader'ında zamandan hesaplanır, yani kare başına CPU işi yoktur. CPU'daki **Parçacık Yayıcı** ise parçacık parçacık simülasyon yapar; yayıcı hareket ederken arkasında iz bırakan duman için o uygundur.
+
+- **Akış:** adet, ömür, *patlama* (0 sürekli, 1 hepsi aynı anda), *tek tur*, *ön ısıtma* (sahne dolu başlar), hız çarpanı.
+- **Çıkış:** nokta, daire ya da kutu; yön ± yayılım, hız aralığı, yerçekimi, sönüm.
+- **Görünüm:** boyut (başlangıç → bitiş, çeşitlilik), *en-boy* ve *hıza hizala* (yağmur çizgisi, kıvılcım), dönüş, renk geçişi, doku (boşsa yumuşak daire), karışım.
+- **Yerel uzay:** parçacıklar yayıcıyla birlikte hareket eder. *Yay* kapanınca yeni parçacık doğmaz, yaşayanlar ömrünü tamamlar.
+
+```cpp
+setEmitting(false);       // akışı kes (CPU ve GPU yayıcısı)
+restartParticles();       // tek seferlik patlamayı yeniden oynat
+```
 
 ## Animasyon (AnimationPlayer ve zaman çizelgesi)
 

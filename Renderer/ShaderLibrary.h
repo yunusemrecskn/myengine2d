@@ -40,6 +40,10 @@ struct Resolved {
 // pollChanges yeniden dener.
 const Shader* load(const std::string& path);
 
+// Motorun kendi shader'ı (dosyasız): path ile kaydedilir, load(path) bu kaynağı
+// derler. Örn. "builtin:gpu_particles.shader" (Systems/GPUParticles).
+void registerSource(const std::string& path, const std::string& source);
+
 // Materyali çizim durumuna çevirir; sonuç bileşenin önbelleğindedir. Shader
 // yoksa, hiç derlenmediyse ya da cihaz yoksa nullptr (varsayılan çizim).
 const Resolved* resolve(const ShaderMaterialComponent& material);

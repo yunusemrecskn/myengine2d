@@ -671,6 +671,23 @@ static json entityToJson(entt::registry& reg, entt::entity e) {
             {"disabled", cb->disabled},
         };
     }
+    if (const auto* gp = reg.try_get<GPUParticlesComponent>(e)) {
+        static const char* shapes[] = { "point", "circle", "box" };
+        ej["GPUParticles"] = {
+            {"emitting", gp->emitting}, {"amount", gp->amount}, {"lifetime", gp->lifetime},
+            {"explosiveness", gp->explosiveness}, {"oneShot", gp->oneShot},
+            {"preprocess", gp->preprocess}, {"speedScale", gp->speedScale}, {"seed", gp->seed},
+            {"shape", shapes[static_cast<int>(gp->shape)]}, {"extents", vec2ToJson(gp->extents)},
+            {"direction", gp->direction}, {"spread", gp->spread},
+            {"speedMin", gp->speedMin}, {"speedMax", gp->speedMax},
+            {"gravity", vec2ToJson(gp->gravity)}, {"damping", gp->damping},
+            {"spinMin", gp->spinMin}, {"spinMax", gp->spinMax}, {"alignToVelocity", gp->alignToVelocity},
+            {"sizeStart", gp->sizeStart}, {"sizeEnd", gp->sizeEnd}, {"sizeRandom", gp->sizeRandom}, {"aspect", gp->aspect},
+            {"colorStart", vec4ToJson(gp->colorStart)}, {"colorEnd", vec4ToJson(gp->colorEnd)},
+            {"texturePath", gp->texturePath}, {"layer", gp->layer}, {"blend", blendName(gp->blend)},
+            {"unshaded", gp->unshaded}, {"preview", gp->preview},
+        };
+    }
     if (const auto* ap = reg.try_get<AnimationPlayerComponent>(e)) {
         json anims = json::array();
         for (const AnimationClip& clip : ap->animations) {
@@ -1246,6 +1263,45 @@ static Entity entityFromJson(Scene& scene, const json& ej) {
         cb.checkColor = readOptionalVector<4>(*jc, "checkColor", cb.checkColor, ctx);
         cb.checked = readBool(*jc, "checked", cb.checked, ctx);
         cb.disabled = readBool(*jc, "disabled", cb.disabled, ctx);
+    }
+    if (const auto* jg = optionalObject(ej, "GPUParticles", "entity")) {
+        auto& gp = e.addComponent<GPUParticlesComponent>();
+        const std::string ctx = "entity.GPUParticles";
+        gp.emitting = readBool(*jg, "emitting", gp.emitting, ctx);
+        gp.amount = std::clamp(readInt(*jg, "amount", gp.amount, ctx), 1, 200000);
+        gp.lifetime = std::max(0.01f, readFloat(*jg, "lifetime", gp.lifetime, ctx));
+        gp.explosiveness = std::clamp(readFloat(*jg, "explosiveness", gp.explosiveness, ctx), 0.f, 1.f);
+        gp.oneShot = readBool(*jg, "oneShot", gp.oneShot, ctx);
+        gp.preprocess = std::max(0.f, readFloat(*jg, "preprocess", gp.preprocess, ctx));
+        gp.speedScale = readFloat(*jg, "speedScale", gp.speedScale, ctx);
+        gp.seed = readInt(*jg, "seed", gp.seed, ctx);
+        const std::string shape = readString(*jg, "shape", "point", ctx);
+        if (shape == "point") gp.shape = GPUParticlesComponent::Shape::Point;
+        else if (shape == "circle") gp.shape = GPUParticlesComponent::Shape::Circle;
+        else if (shape == "box") gp.shape = GPUParticlesComponent::Shape::Box;
+        else schemaError(ctx + ".shape", "unknown shape '" + shape + "'");
+        gp.extents = readOptionalVector<2>(*jg, "extents", gp.extents, ctx);
+        gp.direction = readFloat(*jg, "direction", gp.direction, ctx);
+        gp.spread = readFloat(*jg, "spread", gp.spread, ctx);
+        gp.speedMin = readFloat(*jg, "speedMin", gp.speedMin, ctx);
+        gp.speedMax = readFloat(*jg, "speedMax", gp.speedMax, ctx);
+        gp.gravity = readOptionalVector<2>(*jg, "gravity", gp.gravity, ctx);
+        gp.damping = std::max(0.f, readFloat(*jg, "damping", gp.damping, ctx));
+        gp.spinMin = readFloat(*jg, "spinMin", gp.spinMin, ctx);
+        gp.spinMax = readFloat(*jg, "spinMax", gp.spinMax, ctx);
+        gp.alignToVelocity = readBool(*jg, "alignToVelocity", gp.alignToVelocity, ctx);
+        gp.sizeStart = readFloat(*jg, "sizeStart", gp.sizeStart, ctx);
+        gp.sizeEnd = readFloat(*jg, "sizeEnd", gp.sizeEnd, ctx);
+        gp.sizeRandom = std::clamp(readFloat(*jg, "sizeRandom", gp.sizeRandom, ctx), 0.f, 1.f);
+        gp.aspect = std::clamp(readFloat(*jg, "aspect", gp.aspect, ctx), 0.01f, 100.f);
+        gp.colorStart = readOptionalVector<4>(*jg, "colorStart", gp.colorStart, ctx);
+        gp.colorEnd = readOptionalVector<4>(*jg, "colorEnd", gp.colorEnd, ctx);
+        gp.texturePath = readString(*jg, "texturePath", gp.texturePath, ctx);
+        gp.layer = std::clamp(readInt(*jg, "layer", gp.layer, ctx), 0, 15);
+        gp.blend = readBlend(*jg, "blend", gp.blend, ctx);
+        gp.unshaded = readBool(*jg, "unshaded", gp.unshaded, ctx);
+        gp.preview = readBool(*jg, "preview", gp.preview, ctx);
+        if (!gp.texturePath.empty()) gp.textureID = AssetManager::loadTexture(gp.texturePath);
     }
     if (const auto* ja = optionalObject(ej, "AnimationPlayer", "entity")) {
         auto& ap = e.addComponent<AnimationPlayerComponent>();

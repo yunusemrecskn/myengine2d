@@ -38,7 +38,15 @@ std::uint64_t g_generation = 1;
 // Doku parametresi atanmamışken kullanılan 1×1 dokular (renk → doku).
 std::unordered_map<std::uint32_t, TextureHandle> g_fallbackTextures;
 
+// Motorun dosyasız shader'ları (registerSource).
+std::unordered_map<std::string, std::string>& builtinSources() {
+    static std::unordered_map<std::string, std::string> sources;
+    return sources;
+}
+
 bool readFile(const std::string& path, std::string& out) {
+    const auto it = builtinSources().find(path);
+    if (it != builtinSources().end()) { out = it->second; return true; }
     return VirtualFS::readFile(path, out);   // paket (dışa aktarılan oyun) ya da disk
 }
 
@@ -157,6 +165,15 @@ const ShaderLibrary::Shader* ShaderLibrary::load(const std::string& path) {
     Entry* raw = entry.get();
     g_shaders.emplace(path, std::move(entry));
     return &raw->shader;
+}
+
+void ShaderLibrary::registerSource(const std::string& path, const std::string& source) {
+    std::string& slot = builtinSources()[path];
+    if (slot == source) return;
+    slot = source;
+    // Önceden yüklendiyse yeni kaynakla yeniden derlenir.
+    if (auto it = g_shaders.find(path); it != g_shaders.end() && !rebuild(*it->second))
+        LOG_ERROR("Shader derlenemedi: " << path << "\n" << it->second->shader.error);
 }
 
 const ShaderLibrary::Resolved* ShaderLibrary::resolve(const ShaderMaterialComponent& m) {

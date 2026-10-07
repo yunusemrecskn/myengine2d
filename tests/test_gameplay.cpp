@@ -24,6 +24,8 @@
 #include "Systems/Navigation.h"
 #include "Systems/UISystem.h"
 #include "Systems/AnimationSystem.h"
+#include "Systems/GPUParticles.h"
+#include "Systems/ParticleSystem.h"
 #include "Scene/Hierarchy.h"
 
 #include <SDL2/SDL.h>
@@ -1202,6 +1204,51 @@ int main() {
                    nearly(clip.tracks[1].keys[1].value.g, 0.f);
         });
         CHECK(same, "animasyonlar kaydedilip yuklenir");
+    }
+
+    printf("\n[16] GPU parcaciklari\n");
+    {
+        Scene scene("GPU");
+        Entity em = scene.createEntity("Yayici");
+        auto& g = em.addComponent<GPUParticlesComponent>();
+        g.lifetime = 2.f;
+        g.preprocess = 1.5f;
+        advance(scene, 0.25f, 1);
+        CHECK(g.started && nearly(g.time, 1.75f), "on isitma saati ileri sarar");
+        g.emitting = false;
+        advance(scene, 0.25f, 1);
+        CHECK(nearly(g.stopTime, 1.75f) && nearly(g.time, 2.f), "durdurulunca an kaydedilir, saat surer");
+        g.emitting = true;
+        advance(scene, 0.25f, 1);
+        CHECK(g.stopTime < 0.f && nearly(g.time, 0.25f), "yeniden acilinca akis bastan");
+        g.speedScale = 2.f;
+        advance(scene, 0.25f, 1);
+        CHECK(nearly(g.time, 0.75f), "hiz carpani saati hizlandirir");
+        g.restart();
+        CHECK(nearly(g.time, 0.f) && g.emitting, "bastan");
+        g.speedMin = g.speedMax = 100.f;
+        g.gravity = { 0.f, 0.f };
+        g.sizeStart = g.sizeEnd = 4.f;
+        CHECK(nearly(GPUParticles::reach(g), 204.f), "gorunurluk siniri: hiz * omur + boyut");
+        g.damping = 2.f;
+        CHECK(GPUParticles::reach(g) < 204.f, "sonum menzili kisaltir");
+
+        g.shape = GPUParticlesComponent::Shape::Box;
+        g.extents = { 300.f, 8.f };
+        g.alignToVelocity = true;
+        g.blend = BlendMode::Mix;
+        g.amount = 12345;
+        std::string text;
+        SceneSerializer::serializeToString(scene, text);
+        Scene copy("GPU2");
+        SceneSerializer::deserializeFromString(copy, text);
+        bool same = false;
+        copy.getRegistry().view<GPUParticlesComponent>().each([&](const GPUParticlesComponent& c) {
+            same = c.amount == 12345 && c.shape == GPUParticlesComponent::Shape::Box &&
+                   nearly(c.extents.x, 300.f) && c.alignToVelocity && c.blend == BlendMode::Mix &&
+                   nearly(c.damping, 2.f) && nearly(c.preprocess, 1.5f) && !c.runtime;
+        });
+        CHECK(same, "GPU parcaciklari kaydedilip yuklenir (calisma zamani tasinmaz)");
     }
 
     printf("\n=== SONUC: %d PASS / %d FAIL ===\n", g_pass, g_fail);

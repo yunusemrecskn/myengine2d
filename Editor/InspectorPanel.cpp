@@ -1375,6 +1375,71 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
             });
     }
 
+    // ── GPU parçacıkları ────────────────────────────────────────────────
+    componentCard<GPUParticlesComponent>(reg, e, "gpup", Icon::Spark, "GPU Parçacıkları", true,
+        [](GPUParticlesComponent& p) {
+            Property("Yay", "Kapanınca yeni parçacık doğmaz, yaşayanlar ömrünü tamamlar.");
+            ImGui::Checkbox("##gemit", &p.emitting);
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Baştan")) p.restart();
+            Property("Düzenlerken göster");  ImGui::Checkbox("##gprev", &p.preview);
+            Property("Adet", "Aynı anda en çok parçacık (GPU'da; on binler sorun değil).");
+            ImGui::DragInt("##gamount", &p.amount, 10.f, 1, 200000);
+            Property("Ömür");      ImGui::DragFloat("##glife", &p.lifetime, 0.02f, 0.05f, 60.f, "%.2f sn");
+            Property("Patlama", "0: sürekli akış · 1: hepsi aynı anda doğar.");
+            ImGui::SliderFloat("##gexpl", &p.explosiveness, 0.f, 1.f, "%.2f");
+            Property("Tek tur", "Bir kez yayar ve durur (patlama, toz bulutu).");
+            ImGui::Checkbox("##goneshot", &p.oneShot);
+            Property("Ön ısıtma", "Açılışta bu kadar saniye ileri sarılır: dolu başlar (yağmur, kar).");
+            ImGui::DragFloat("##gpre", &p.preprocess, 0.05f, 0.f, 60.f, "%.2f sn");
+            static const char* kShapes[] = { "Nokta", "Daire", "Kutu" };
+            Property("Çıkış şekli");
+            if (EditorUI::BeginCombo("##gshape", kShapes[static_cast<int>(p.shape)])) {
+                for (int i = 0; i < 3; ++i)
+                    if (ImGui::Selectable(kShapes[i], static_cast<int>(p.shape) == i))
+                        p.shape = static_cast<GPUParticlesComponent::Shape>(i);
+                ImGui::EndCombo();
+            }
+            if (p.shape == GPUParticlesComponent::Shape::Circle) {
+                Property("Yarıçap"); ImGui::DragFloat("##grad", &p.extents.x, 0.5f, 0.f, 4096.f);
+            } else if (p.shape == GPUParticlesComponent::Shape::Box) {
+                Property("Yarı boyut"); EditorUI::DragVec2("##gext", &p.extents.x, 0.5f);
+            }
+            Property("Yön", "Derece: 0 sağ, 90 yukarı.");
+            ImGui::DragFloat("##gdir", &p.direction, 0.5f, -360.f, 360.f, "%.0f°");
+            Property("Yayılım", "Yönün iki yanına ± derece (180: her yöne).");
+            ImGui::DragFloat("##gspread", &p.spread, 0.5f, 0.f, 180.f, "± %.0f°");
+            Property("Hız");
+            ImGui::DragFloatRange2("##gspeed", &p.speedMin, &p.speedMax, 1.f, 0.f, 10000.f,
+                                   "en az %.0f", "en çok %.0f");
+            Property("Yerçekimi"); EditorUI::DragVec2("##ggrav", &p.gravity.x, 2.f);
+            Property("Sönüm", "Hız zamanla azalır (duman, toz).");
+            ImGui::DragFloat("##gdamp", &p.damping, 0.02f, 0.f, 50.f, "%.2f");
+            Property("Dönüş");
+            ImGui::DragFloatRange2("##gspin", &p.spinMin, &p.spinMax, 2.f, -3600.f, 3600.f,
+                                   "%.0f°/sn", "%.0f°/sn");
+            Property("Hıza hizala", "Doku gidiş yönüne döner (kıvılcım, yağmur damlası).");
+            ImGui::Checkbox("##galign", &p.alignToVelocity);
+            Property("Boyut");
+            ImGui::DragFloatRange2("##gsize", &p.sizeStart, &p.sizeEnd, 0.2f, 0.f, 1024.f,
+                                   "baş %.1f", "son %.1f");
+            Property("Boyut çeşitliliği"); ImGui::SliderFloat("##gsrand", &p.sizeRandom, 0.f, 1.f, "%.2f");
+            Property("En-boy", "Genişlik / yükseklik. Hıza hizalıyken gidiş yönünde uzar\n"
+                               "(yağmur çizgisi, kıvılcım izi).");
+            ImGui::DragFloat("##gaspect", &p.aspect, 0.05f, 0.05f, 50.f, "%.2f");
+            Property("Renk (baş)"); EditorUI::ColorField("##gc0", &p.colorStart.x);
+            Property("Renk (son)"); EditorUI::ColorField("##gc1", &p.colorEnd.x);
+            Property("Görsel");
+            if (EditorUI::AssetField("##gtex", p.texturePath, EditorUI::AssetKind::Image, "Yumuşak daire"))
+                p.textureID = 0;
+            Property("Katman");  EditorUI::SliderInt("##glayer", &p.layer, 0, 15);
+            Property("Karışım"); BlendField("##gblend", p.blend);
+            Property("Işıktan etkilenmez"); ImGui::Checkbox("##gunshaded", &p.unshaded);
+            Property("Hız çarpanı"); ImGui::DragFloat("##gscale", &p.speedScale, 0.01f, 0.f, 10.f, "%.2f");
+            Property("Tohum", "Aynı ayarlarla farklı bir rastgele desen.");
+            ImGui::DragInt("##gseed", &p.seed, 1.f, 0, 1000000);
+        });
+
     // ── Script ──────────────────────────────────────────────────────────
     componentCard<NativeScriptComponent>(reg, e, "script", Icon::Code, "Script", true,
         [&reg, e](NativeScriptComponent& ns) {
@@ -1452,6 +1517,9 @@ void InspectorPanel::drawAddComponent(Scene& scene, entt::entity e) {
               AnimationClip clip;
               clip.name = "animasyon";
               ap.animations.push_back(clip); } },
+        { "Görünüm", "GPU Parçacıkları", "gpu particles parçacık yağmur kar ateş patlama binlerce", Icon::Spark,
+          [](entt::registry& r, entt::entity x) { return r.all_of<GPUParticlesComponent>(x); },
+          [](entt::registry& r, entt::entity x) { r.emplace<GPUParticlesComponent>(x); } },
         { "Görünüm", "Kamera", "camera", Icon::Camera,
           [](entt::registry& r, entt::entity x) { return r.all_of<CameraComponent>(x); },
           [](entt::registry& r, entt::entity x) { r.emplace<CameraComponent>(x); } },

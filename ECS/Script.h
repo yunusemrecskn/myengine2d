@@ -295,6 +295,19 @@ struct Script : NativeScriptComponent::ScriptBase {
     // Engeller değişti (kapı açıldı, duvar yıkıldı): ızgara yeniden kurulsun.
     void refreshNavigation() { if (scene) scene->invalidateNavigation(); }
 
+    // ── Parçacıklar ─────────────────────────────────────────────────────
+    // Bu nesnenin yayıcısını (CPU ya da GPU) açar/kapatır. Kapanınca yeni
+    // parçacık doğmaz, yaşayanlar ömrünü tamamlar.
+    void setEmitting(bool on) {
+        if (!registry) return;
+        if (auto* g = registry->try_get<GPUParticlesComponent>(entity)) g->emitting = on;
+        if (auto* p = registry->try_get<ParticleEmitterComponent>(entity)) p->emitting = on;
+    }
+    // GPU yayıcısını baştan başlatır (tek seferlik patlamayı yeniden oynatır).
+    void restartParticles() {
+        if (auto* g = registry ? registry->try_get<GPUParticlesComponent>(entity) : nullptr) g->restart();
+    }
+
     // ── Animasyon (AnimationPlayer) ─────────────────────────────────────
     // Bu nesnenin oynatıcısında animasyon başlatır; zaten çalıyorsa baştan
     // almaz (restart = true ile alır). Yoksa false.

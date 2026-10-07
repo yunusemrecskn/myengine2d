@@ -96,6 +96,20 @@ kullanıcı için hazır.
   yazılır. Editör tabloları değişince yeniden yükler; Inspector çeviriyi gösterir.
 - Script: `tr(anahtar)`, `tr(anahtar, {değerler})`, `setLanguage`, `language`.
 
+## ✨ GPU parçacıkları
+
+- `GPUParticlesComponent`: adet (≤200 000), ömür, patlama, tek tur, ön ısıtma,
+  çıkış şekli (nokta/daire/kutu), yön ± yayılım, hız, yerçekimi, sönüm
+  (analitik), dönüş, hıza hizalama, en-boy, boyut/renk geçişi, doku, karışım.
+- `Systems/GPUParticles`: kalıcı instance tamponu (parçacık sırası köşe
+  renklerinde), yerleşik `builtin:gpu_particles.shader` (vertex() ile zamandan
+  konum/renk/boyut/açı; tur başına karışım fonksiyonuyla rastgele), görünürlük
+  sınırı, varsayılan yumuşak daire. `ShaderLibrary::registerSource` (dosyasız shader).
+- Editör: Inspector kartı (Baştan düğmesi), Ekle → GPU ateş / yağmur / patlama,
+  düzenlerken canlı önizleme. Script: `setEmitting`, `restartParticles`.
+- Testler: shader üç backend'de derlenir, saat (ön ısıtma, durdurma, yeniden
+  başlatma, hız çarpanı), menzil, kayıt; `rhi_parity` "shader" sahnesinde GPU yayıcısı.
+
 ## 🔤 Keskin yazı (mesafe alanı / SDF)
 
 - Font atlası her dosya için bir kez, 40 piksellik taban boyutta mesafe alanı

@@ -1,4 +1,5 @@
 #include "Systems/ParticleSystem.h"
+#include "Systems/GPUParticles.h"
 #include "Scene/Scene.h"
 #include "Scene/Hierarchy.h"
 #include "ECS/Components.h"
@@ -39,6 +40,7 @@ namespace {
 
 // ════════════════════════════════════════════════════════════════════════════
 void ParticleSystem::update(Scene& scene, float dt, bool onlyPreview) {
+    GPUParticles::update(scene, dt, onlyPreview);   // GPU yayıcılarının saati
     auto& reg = scene.getRegistry();
     std::vector<entt::entity> toDestroy;   // autoDestroy: iterasyon SONRASI sil
 

@@ -208,6 +208,59 @@ entt::entity create(Scene& scene, Kind kind, const glm::vec2& at) {
             em.unshaded = true;          // karanlıkta da kendi renginde yanar
             return e.getHandle();
         }
+        case Kind::GPUFire: {
+            Entity e = placed("GPU Ateş");
+            auto& g = e.addComponent<GPUParticlesComponent>();
+            g.amount = 3000;
+            g.lifetime = 1.1f;
+            g.shape = GPUParticlesComponent::Shape::Circle;
+            g.extents = { 18.f, 18.f };
+            g.spread = 12.f;
+            g.speedMin = 60.f; g.speedMax = 140.f;
+            g.gravity = { 0.f, 60.f };
+            g.damping = 0.6f;
+            g.sizeStart = 22.f; g.sizeEnd = 4.f; g.sizeRandom = 0.4f;
+            g.colorStart = { 1.f, 0.72f, 0.25f, 0.9f };
+            g.colorEnd = { 0.9f, 0.12f, 0.04f, 0.f };
+            return e.getHandle();
+        }
+        case Kind::GPURain: {
+            // Ekranın üstünde geniş kutu: binlerce damla, hıza hizalı çizgi, dolu başlar.
+            Entity e = placed("GPU Yağmur");
+            e.getComponent<TransformComponent>().position.y += 360.f;
+            auto& g = e.addComponent<GPUParticlesComponent>();
+            g.amount = 6000;
+            g.lifetime = 1.4f;
+            g.preprocess = 1.4f;
+            g.shape = GPUParticlesComponent::Shape::Box;
+            g.extents = { 900.f, 10.f };
+            g.direction = -100.f; g.spread = 3.f;
+            g.speedMin = 520.f; g.speedMax = 700.f;
+            g.gravity = { 0.f, -200.f };
+            g.alignToVelocity = true;
+            g.sizeStart = g.sizeEnd = 2.5f;
+            g.aspect = 9.f;   // 22 piksellik ince çizgi
+            g.colorStart = { 0.7f, 0.82f, 1.f, 0.55f };
+            g.colorEnd = { 0.7f, 0.82f, 1.f, 0.35f };
+            g.blend = BlendMode::Mix;
+            return e.getHandle();
+        }
+        case Kind::GPUBurst: {
+            Entity e = placed("GPU Patlama");
+            auto& g = e.addComponent<GPUParticlesComponent>();
+            g.amount = 1500;
+            g.lifetime = 0.9f;
+            g.explosiveness = 1.f;
+            g.oneShot = true;
+            g.spread = 180.f;
+            g.speedMin = 120.f; g.speedMax = 420.f;
+            g.gravity = { 0.f, -300.f };
+            g.damping = 1.2f;
+            g.sizeStart = 10.f; g.sizeEnd = 1.f; g.sizeRandom = 0.5f;
+            g.colorStart = { 1.f, 0.95f, 0.6f, 1.f };
+            g.colorEnd = { 1.f, 0.35f, 0.1f, 0.f };
+            return e.getHandle();
+        }
         case Kind::Tilemap: {
             Entity e = placed("Tilemap");
             auto& tm = e.addComponent<TilemapComponent>();
@@ -348,6 +401,9 @@ bool drawMenu(Kind& chosen) {
     };
     static const Item kEffects[] = {
         { Kind::Particles, "Parçacık yayıcı", Icon::Spark, "Ateş, duman, kıvılcım gibi efektler." },
+        { Kind::GPUFire,   "GPU ateş",        Icon::Spark, "GPU parçacıkları: binlerce parçacıklı ateş." },
+        { Kind::GPURain,   "GPU yağmur",      Icon::Spark, "Ekran boyu yağmur (6000 damla, dolu başlar)." },
+        { Kind::GPUBurst,  "GPU patlama",     Icon::Spark, "Tek seferlik patlama; Inspector'da Baştan ile yeniden." },
         { Kind::Tilemap,   "Tilemap",         Icon::Grid,  "Karolarla boyanan harita (Tile Paleti)." },
     };
     static const Item kUI[] = {
@@ -376,7 +432,7 @@ bool drawMenu(Kind& chosen) {
     };
     group("Temel", kBasic, 7);
     group("Fizik", kPhysics, 5);
-    group("Efekt ve harita", kEffects, 2);
+    group("Efekt ve harita", kEffects, 5);
     group("Işık", kLights, 2);
     group("Arayüz", kUI, 10);
     return picked;

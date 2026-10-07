@@ -25,6 +25,7 @@
 #include "Renderer/ShaderCompiler.h"
 #include "Renderer/ShaderLibrary.h"
 #include "Core/Localization.h"
+#include "Systems/GPUParticles.h"
 #include "Core/VirtualFS.h"
 #include <filesystem>
 #include <box2d/box2d.h>
@@ -1090,6 +1091,18 @@ int main() {
                              cs.mslVertex[0].find("[[buffer(2)]]") != std::string::npos;
                 CHECK(output, (std::string("vertex() derlenir: ") + RHI::backendName(b) +
                                (e.empty() ? "" : " — " + e)).c_str());
+            }
+            // GPU parçacıklarının yerleşik shader'ı (vertex() + uint karışım fonksiyonu)
+            for (RenderBackend b : { RenderBackend::OpenGL, RenderBackend::Metal, RenderBackend::Vulkan }) {
+#if !defined(__APPLE__)
+                if (b == RenderBackend::Metal) continue;
+#endif
+                CompiledShader ps;
+                std::string pe;
+                const bool ok = ShaderCompiler::compile(GPUParticles::shaderSource(), b, ps, pe);
+                CHECK(ok && ps.info.hasVertex && ps.info.params.size() == 8,
+                      (std::string("GPU parcacik shader'i derlenir: ") + RHI::backendName(b) +
+                       (pe.empty() ? "" : " — " + pe)).c_str());
             }
             CompiledShader cs;
             std::string e;

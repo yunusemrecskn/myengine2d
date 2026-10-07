@@ -493,6 +493,25 @@ void drawShaders() {
     pg.points = { { -60, -40 }, { 60, -40 }, { 80, 20 }, { 0, 50 }, { -80, 20 } };
     pg.color = { 0.9f, 0.5f, 0.3f, 1.f };
     poly.addComponent<ShaderMaterialComponent>().setShader(stripesPath);
+    // GPU parçacıkları: yerleşik shader'ın vertex()'i, sabit saatte (0.8 sn).
+    Entity gpu = scene.createEntity("GPU");
+    gpu.getComponent<TransformComponent>().position = { 214.f, 296.f, 0.f };
+    auto& gp = gpu.addComponent<GPUParticlesComponent>();
+    gp.amount = 400;
+    gp.lifetime = 1.f;
+    gp.shape = GPUParticlesComponent::Shape::Circle;
+    gp.extents = { 6.f, 6.f };
+    gp.spread = 180.f;
+    gp.speedMin = 20.f; gp.speedMax = 45.f;
+    gp.gravity = { 0.f, -30.f };
+    gp.damping = 0.5f;
+    gp.spinMin = 30.f; gp.spinMax = 90.f;
+    gp.sizeStart = 7.f; gp.sizeEnd = 2.f;
+    gp.colorStart = { 1.f, 0.8f, 0.3f, 1.f };
+    gp.colorEnd = { 0.3f, 0.6f, 1.f, 0.2f };
+    gp.started = true;
+    gp.time = 0.8f;
+
     // Köşe aşaması: quad yolu (döndürülmüş) ve mesh yolu (çokgen; VERTEX dünya konumu).
     Entity sway = sprite("Salinim", { 214.f, 196.f, 0.f }, { 36.f, 48.f }, texA, 10.f);
     sway.addComponent<ShaderMaterialComponent>().setShader(swayPath);
