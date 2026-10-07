@@ -66,4 +66,10 @@ public:
     static std::string selfExePath();
     // Motorla gelen oyun çalıştırıcısı (macOS: MyEnginePlayer.app). Yoksa boş.
     static std::filesystem::path playerTemplate();
+
+    // Klasörü içindekilerle birlikte zip'e yazar ("<klasör>/..." adlarıyla;
+    // adlar UTF-8). Windows'un tar.exe'si sistem kod sayfası dışındaki
+    // (Türkçe karakterli) yolları açamadığı için dış araç kullanılmaz.
+    static bool writeZip(const std::filesystem::path& zip, const std::filesystem::path& folder,
+                         std::string& error);
 };

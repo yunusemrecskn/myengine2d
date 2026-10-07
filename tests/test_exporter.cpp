@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <fstream>
 #include <cstdio>
+#include <cstdlib>
 #if defined(_WIN32)
 #include <windows.h>
 #pragma comment(lib, "version.lib")
@@ -155,6 +156,30 @@ int main(){
     CK(!err.empty(), "proje disi sahne icin acik hata doner");
     CK(!fs::exists(project/outside.outDir),
        "gecersiz sahne cikti klasoru olusturmaz");
+
+    // Zip yazıcısı: Türkçe karakterli klasör ve dosya adları, sıkışan ve
+    // sıkışmayan içerik; sistemin zip açıcısı doğrular.
+    {
+        const fs::path zdir = sandbox / u8"Çıktı Klasörü" / u8"Uzay Macerası";
+        writeFile(zdir / u8"oyun.txt", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+        writeFile(zdir / u8"alt" / u8"şarkı.bin", "\x01\x7f");
+        writeFile(zdir / u8"boş.dat", "");
+        const fs::path zip = sandbox / u8"Çıktı Klasörü" / u8"Uzay Macerası-Windows.zip";
+        std::string zerr;
+        const bool wrote = GameExporter::writeZip(zip, zdir, zerr);
+        CK(wrote && fs::file_size(zip) > 100, "zip yazilir (Turkce karakterli yol)");
+        // Sistem aracı ASCII yolla çağrılır (Windows tar.exe Unicode yolu açamaz).
+        const fs::path ascii = fs::temp_directory_path() / "myengine_zip_check.zip";
+        std::error_code cec;
+        fs::copy_file(zip, ascii, fs::copy_options::overwrite_existing, cec);
+#if defined(_WIN32)
+        const std::string cmd = "tar.exe -tf \"" + ascii.string() + "\" > NUL 2>&1";
+#else
+        const std::string cmd = "unzip -tqq '" + ascii.string() + "' > /dev/null 2>&1";
+#endif
+        CK(!cec && std::system(cmd.c_str()) == 0, "sistemin zip aracı arsivi gecerli sayar (CRC dahil)");
+        fs::remove(ascii, cec);
+    }
 
     fs::current_path(originalCwd);
     std::error_code ec;

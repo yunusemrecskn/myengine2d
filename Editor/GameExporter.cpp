@@ -16,6 +16,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
+#include <ctime>
 #include <set>
 #include <sstream>
 
@@ -373,6 +375,112 @@ bool setExeVersionInfo(const fs::path& exe, const std::string& title, const std:
 
 } // namespace
 
+// stb_image_write'ın zlib sıkıştırıcısı (Renderer/ScreenCapture.cpp'de derlenir).
+extern "C" unsigned char* stbi_zlib_compress(unsigned char* data, int data_len, int* out_len, int quality);
+
+// ════════════════════════════════════════════════════════════════════════════
+bool GameExporter::writeZip(const fs::path& zipPath, const fs::path& folder, std::string& error) {
+    std::error_code ec;
+    if (!fs::is_directory(folder, ec)) { error = "Klasör yok: " + folder.u8string(); return false; }
+    static std::uint32_t table[256];
+    static const bool tableReady = [] {
+        for (std::uint32_t i = 0; i < 256; ++i) {
+            std::uint32_t c = i;
+            for (int k = 0; k < 8; ++k) c = (c & 1u) ? 0xEDB88320u ^ (c >> 1) : c >> 1;
+            table[i] = c;
+        }
+        return true;
+    }();
+    (void)tableReady;
+    auto crc32 = [](const unsigned char* p, size_t n) {
+        std::uint32_t c = 0xFFFFFFFFu;
+        for (size_t i = 0; i < n; ++i) c = table[(c ^ p[i]) & 0xFFu] ^ (c >> 8);
+        return c ^ 0xFFFFFFFFu;
+    };
+    std::vector<fs::path> files;
+    for (auto it = fs::recursive_directory_iterator(folder, ec);
+         !ec && it != fs::recursive_directory_iterator(); it.increment(ec))
+        if (it->is_regular_file()) files.push_back(it->path());
+    if (ec) { error = "Klasör okunamadı: " + ec.message(); return false; }
+    std::sort(files.begin(), files.end());
+    if (files.size() >= 0xFFFF) { error = "Zip için çok fazla dosya"; return false; }
+
+    // MS-DOS saati (yerel saat yerine sabit UTC'ye yakın: yalnız bilgi amaçlı).
+    const std::time_t now = std::time(nullptr);
+    std::tm t{};
+#if defined(_WIN32)
+    localtime_s(&t, &now);
+#else
+    localtime_r(&now, &t);
+#endif
+    const std::uint16_t dosTime = static_cast<std::uint16_t>((t.tm_hour << 11) | (t.tm_min << 5) | (t.tm_sec / 2));
+    const std::uint16_t dosDate = static_cast<std::uint16_t>(((t.tm_year - 80) << 9) | ((t.tm_mon + 1) << 5) | t.tm_mday);
+
+    std::vector<unsigned char> central;
+    std::ofstream out(zipPath, std::ios::binary | std::ios::trunc);
+    if (!out) { error = "Zip yazılamadı: " + zipPath.u8string(); return false; }
+    std::uint64_t offset = 0;
+    auto put16 = [](std::vector<unsigned char>& b, std::uint16_t v) {
+        b.push_back(static_cast<unsigned char>(v & 0xFF)); b.push_back(static_cast<unsigned char>(v >> 8));
+    };
+    auto put32 = [](std::vector<unsigned char>& b, std::uint32_t v) {
+        for (int i = 0; i < 4; ++i) b.push_back(static_cast<unsigned char>((v >> (8 * i)) & 0xFF));
+    };
+    for (const fs::path& file : files) {
+        const std::string name = (folder.filename() / file.lexically_relative(folder)).generic_u8string();
+        std::string data;
+        if (!FileUtil::readFile(file, data)) { error = "Okunamadı: " + file.u8string(); return false; }
+        if (data.size() > 0x7FFFFFFFu) { error = "Zip için çok büyük dosya: " + name; return false; }
+        auto* raw = reinterpret_cast<unsigned char*>(data.data());
+        const std::uint32_t crc = crc32(raw, data.size());
+        std::uint16_t method = 0;
+        const unsigned char* payload = raw;
+        std::uint32_t payloadSize = static_cast<std::uint32_t>(data.size());
+        int compressedLength = 0;
+        unsigned char* compressed = data.empty() ? nullptr
+            : stbi_zlib_compress(raw, static_cast<int>(data.size()), &compressedLength, 8);
+        // zlib akışı = 2 bayt başlık + ham deflate + 4 bayt adler32; zip ham deflate ister.
+        if (compressed && compressedLength > 6 &&
+            static_cast<std::uint32_t>(compressedLength - 6) < payloadSize) {
+            method = 8;
+            payload = compressed + 2;
+            payloadSize = static_cast<std::uint32_t>(compressedLength - 6);
+        }
+        std::vector<unsigned char> header;
+        put32(header, 0x04034b50u);
+        put16(header, 20); put16(header, 0x0800);   // sürüm 2.0, adlar UTF-8
+        put16(header, method); put16(header, dosTime); put16(header, dosDate);
+        put32(header, crc); put32(header, payloadSize); put32(header, static_cast<std::uint32_t>(data.size()));
+        put16(header, static_cast<std::uint16_t>(name.size())); put16(header, 0);
+        header.insert(header.end(), name.begin(), name.end());
+        out.write(reinterpret_cast<const char*>(header.data()), static_cast<std::streamsize>(header.size()));
+        out.write(reinterpret_cast<const char*>(payload), payloadSize);
+        std::free(compressed);
+
+        put32(central, 0x02014b50u);
+        put16(central, 20); put16(central, 20); put16(central, 0x0800);
+        put16(central, method); put16(central, dosTime); put16(central, dosDate);
+        put32(central, crc); put32(central, payloadSize); put32(central, static_cast<std::uint32_t>(data.size()));
+        put16(central, static_cast<std::uint16_t>(name.size()));
+        put16(central, 0); put16(central, 0); put16(central, 0); put16(central, 0);
+        put32(central, 0);
+        put32(central, static_cast<std::uint32_t>(offset));
+        central.insert(central.end(), name.begin(), name.end());
+        offset += header.size() + payloadSize;
+        if (offset > 0xFFFFFFF0u) { error = "Zip 4 GB sınırını aşıyor"; return false; }
+    }
+    std::vector<unsigned char> end;
+    put32(end, 0x06054b50u);
+    put16(end, 0); put16(end, 0);
+    put16(end, static_cast<std::uint16_t>(files.size())); put16(end, static_cast<std::uint16_t>(files.size()));
+    put32(end, static_cast<std::uint32_t>(central.size())); put32(end, static_cast<std::uint32_t>(offset));
+    put16(end, 0);
+    out.write(reinterpret_cast<const char*>(central.data()), static_cast<std::streamsize>(central.size()));
+    out.write(reinterpret_cast<const char*>(end.data()), static_cast<std::streamsize>(end.size()));
+    if (!out) { error = "Zip yazılamadı: " + zipPath.u8string(); return false; }
+    return true;
+}
+
 // ════════════════════════════════════════════════════════════════════════════
 std::vector<std::pair<std::string, fs::path>>
 GameExporter::collectAssets(const fs::path& projectRoot, const fs::path& excludeDir) {
@@ -664,10 +772,9 @@ bool GameExporter::run(const ExportOptions& opt, std::string& summary, std::stri
         progress(opt, "Paylaşım dosyası (.zip) hazırlanıyor...");
         const fs::path zip = out / fs::u8path(appName + "-Windows.zip");
         fs::remove(zip, ec);
-        std::string zipOut;
-        if (Process::capture({ "tar.exe", "-a", "-c", "-f", zip.string(), "-C", out.string(),
-                               appName }, zipOut) != 0) {
-            err = "Zip oluşturulamadı: " + zipOut;
+        std::string zipError;
+        if (!writeZip(zip, gameDir, zipError)) {
+            err = "Zip oluşturulamadı: " + zipError;
             return false;
         }
         rep.zip = zip;
