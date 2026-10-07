@@ -3,6 +3,7 @@
 #include "Scene/Hierarchy.h"
 #include "Scene/SceneManager.h"
 #include "Scene/GameData.h"
+#include "Physics/CharacterBody.h"
 #include "Physics/PhysicsHelpers.h"
 #include "Physics/PhysicsQuery.h"
 #include "Audio/AudioEngine.h"
@@ -208,15 +209,30 @@ struct Script : NativeScriptComponent::ScriptBase {
 
     // ── Fizik ───────────────────────────────────────────────────────────
     RigidBodyComponent* body() { return registry->try_get<RigidBodyComponent>(entity); }
+    CharacterBodyComponent* character() { return registry->try_get<CharacterBodyComponent>(entity); }
 
+    // Karakter gövdesinde karakterin hızı, değilse fizik gövdesinin hızı (px/sn).
     glm::vec2 velocity() {
+        if (auto* cb = character()) return cb->velocity;
         auto* rb = body();
         return (rb && Physics::isValid(*rb)) ? Physics::getLinearVelocity(*rb)
                                              : glm::vec2{0.f, 0.f};
     }
     void setVelocity(const glm::vec2& v) {
+        if (auto* cb = character()) { cb->velocity = v; return; }
         if (auto* rb = body(); rb && Physics::isValid(*rb))
             Physics::setLinearVelocity(*rb, v);
+    }
+
+    // Karakteri hızıyla bir kare yürütür: duvarda durur, zeminde ve
+    // yokuşta kayar, yerçekimini uygular (Godot move_and_slide). Bir şeye
+    // çarptıysa true. Nesnede Karakter Gövdesi olmalı.
+    bool moveAndSlide(float dt) {
+        return scene && Physics::moveAndSlide(*scene, entity, dt);
+    }
+    bool isOnCeiling() const {
+        const auto* cb = registry->try_get<CharacterBodyComponent>(entity);
+        return cb && cb->onCeiling;
     }
     void setVelocityX(float x) { const glm::vec2 v = velocity(); setVelocity({x, v.y}); }
     void setVelocityY(float y) { const glm::vec2 v = velocity(); setVelocity({v.x, y}); }
@@ -227,10 +243,15 @@ struct Script : NativeScriptComponent::ScriptBase {
 
     // Ayakların altında zemin var mı? (Box2D uzamsal sorgusu — tüm entity'leri
     // elle dolaşmaz.) Yükselirken false döner: zıplama tepesinde çift zıplama yok.
+    // Karakter gövdesinde son moveAndSlide'ın sonucu.
     bool isOnFloor(float probe = 4.f) const {
+        if (const auto* cb = registry->try_get<CharacterBodyComponent>(entity)) return cb->onFloor;
         return scene && Physics::isOnFloor(*scene, entity, probe);
     }
+    // direction: -1 sol, +1 sağ (karakterde 0 = herhangi bir yan).
     bool isOnWall(float direction, float probe = 3.f) const {
+        if (const auto* cb = registry->try_get<CharacterBodyComponent>(entity))
+            return cb->onWall && (direction == 0.f || cb->wallNormal.x * direction < 0.f);
         return scene && Physics::isOnWall(*scene, entity, direction, probe);
     }
     Physics::RayHit raycast(const glm::vec2& direction, float length,

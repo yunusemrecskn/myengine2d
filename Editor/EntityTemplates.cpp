@@ -119,6 +119,28 @@ entt::entity create(Scene& scene, Kind kind, const glm::vec2& at) {
             addBody(e, RigidBodyComponent::BodyType::Static, { 320.f, 32.f });
             return e.getHandle();
         }
+        case Kind::Character: {
+            // Kodla yürütülen karakter: kapsül + kinematik gövde + Karakter
+            // Gövdesi. Script'te setVelocityX(...) ve moveAndSlide(dt).
+            Entity e = placed("Karakter");
+            addSprite(e, { 32.f, 48.f }, { 0.36f, 0.78f, 0.95f, 1.f }, 3);
+            auto& rb = e.addComponent<RigidBodyComponent>();
+            rb.type = RigidBodyComponent::BodyType::Kinematic;
+            rb.fixedRotation = true;
+            auto& c = e.addComponent<CapsuleColliderComponent>();
+            c.radius = 15.f;
+            c.height = 48.f;
+            c.categoryBits = CollisionLayer::Player;
+            e.addComponent<CharacterBodyComponent>();
+            return e.getHandle();
+        }
+        case Kind::OneWayPlatform: {
+            Entity e = placed("Tek yönlü platform");
+            addSprite(e, { 160.f, 16.f }, { 0.55f, 0.48f, 0.36f, 1.f });
+            addBody(e, RigidBodyComponent::BodyType::Static, { 160.f, 16.f });
+            e.getComponent<BoxColliderComponent>().oneWay = true;
+            return e.getHandle();
+        }
         case Kind::Trigger: {
             // Görünmez alan: oyuncu girince script'te overlaps(...) ile yakalanır.
             Entity e = placed("Tetik Alanı");
@@ -193,6 +215,9 @@ bool drawMenu(Kind& chosen) {
     static const Item kPhysics[] = {
         { Kind::PhysicsBox, "Fizik kutusu",   Icon::Box,       "Yerçekimiyle düşen, çarpışan kutu." },
         { Kind::Platform,   "Zemin / platform", Icon::Grid,    "Hareket etmeyen, üstünde durulabilen yüzey." },
+        { Kind::OneWayPlatform, "Tek yönlü platform", Icon::Line, "Alttan zıplanınca geçilen, üstünde durulan platform." },
+        { Kind::Character,  "Karakter",       Icon::Capsule,   "Kodla yürütülen oyuncu/düşman: duvarda durur,\n"
+                                                               "yokuş çıkar (script'te moveAndSlide)." },
         { Kind::Trigger,    "Tetik alanı",    Icon::Crosshair, "Görünmez alan: içine girildiğini script yakalar." },
     };
     static const Item kEffects[] = {
@@ -211,7 +236,7 @@ bool drawMenu(Kind& chosen) {
             if (iconItem(items[i])) { chosen = items[i].kind; picked = true; }
     };
     group("Temel", kBasic, 7);
-    group("Fizik", kPhysics, 3);
+    group("Fizik", kPhysics, 5);
     group("Efekt ve harita", kEffects, 2);
     group("Işık", kLights, 2);
     return picked;

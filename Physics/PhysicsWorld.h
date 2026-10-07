@@ -50,6 +50,9 @@ public:
     // Runtime'da yeni entity için gövde oluştur (editör Play / dinamik spawn)
     void createBodyForEntity(entt::entity e);
 
+    // Şekil tek yönlü platform mu (Box/Polygon/ChainCollider::oneWay)?
+    static bool isOneWayShape(b2ShapeId shape);
+
     // Gövdeleri hazır olan ama henüz kurulmamış eklemleri kurar (JointComponent).
     void createPendingJoints();
 

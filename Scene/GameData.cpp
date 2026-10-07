@@ -157,7 +157,9 @@ bool GameData::load(const std::string& slot) {
     std::unordered_map<std::string, Value> loaded;
     for (const auto& [key, entry] : doc["values"].items()) {
         if (!entry.is_object() || entry.size() != 1) continue;
-        const auto& [type, v] = *entry.items().begin();
+        const auto it = entry.begin();          // tek alan: tür etiketi → değer
+        const std::string& type = it.key();
+        const nlohmann::json& v = it.value();
         if (type == "i" && v.is_number_integer()) loaded[key] = v.get<int>();
         else if (type == "f" && v.is_number()) loaded[key] = v.get<float>();
         else if (type == "b" && v.is_boolean()) loaded[key] = v.get<bool>();

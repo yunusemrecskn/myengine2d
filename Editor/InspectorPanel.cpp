@@ -907,6 +907,22 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
             [](ChainColliderComponent& c) { drawCollisionLayers(c.categoryBits, c.maskBits); });
     }
 
+    // ── Karakter gövdesi ────────────────────────────────────────────────
+    componentCard<CharacterBodyComponent>(reg, e, "character", Icon::Capsule, "Karakter Gövdesi", true,
+        [](CharacterBodyComponent& c) {
+            Property("Yerçekimi çarpanı", "Havadayken sahnenin yerçekimi × bu değer.\n0 = yerçekimi yok (kuşbakışı oyun).");
+            ImGui::DragFloat("##cgrav", &c.gravityScale, 0.05f, -10.f, 10.f, "%.2f");
+            Property("En dik zemin", "Bu açıdan dik yüzey duvar sayılır.");
+            ImGui::DragFloat("##cfloor", &c.floorMaxAngle, 0.5f, 0.f, 89.f, "%.0f°");
+            Property("Zemine yapışma", "Yokuş aşağı inerken zeminden kopmama payı.");
+            ImGui::DragFloat("##csnap", &c.floorSnap, 0.5f, 0.f, 64.f, "%.0f px");
+            Property("Eğimde kayma", "Kapalıyken eğimde duran karakter aşağı kaymaz.");
+            bool slide = !c.stopOnSlope;
+            if (ImGui::Checkbox("##cslide", &slide)) c.stopOnSlope = !slide;
+            Property("İtme gücü", "Çarptığı dinamik nesneleri iter (0 = itemez).");
+            ImGui::DragFloat("##cpush", &c.pushForce, 0.05f, 0.f, 20.f, "%.2f");
+        });
+
     // ── Eklem ───────────────────────────────────────────────────────────
     componentCard<JointComponent>(reg, e, "joint", Icon::Joint, "Eklem", true,
         [](JointComponent& j) {
@@ -1164,6 +1180,21 @@ void InspectorPanel::drawAddComponent(Scene& scene, entt::entity e) {
               auto& c = r.emplace<ChainColliderComponent>(x);
               if (const auto* l = r.try_get<Line2DComponent>(x)) { c.points = l->points; c.closed = l->closed; }
           } },
+        { "Fizik", "Karakter Gövdesi", "character karakter oyuncu move slide yürüme platform", Icon::Capsule,
+          [](entt::registry& r, entt::entity x) { return r.all_of<CharacterBodyComponent>(x); },
+          [](entt::registry& r, entt::entity x) {
+              r.emplace<CharacterBodyComponent>(x);
+              // Karakter kinematik bir gövde ve bir şekil ister: yoksa eklenir.
+              auto& rb = r.get_or_emplace<RigidBodyComponent>(x);
+              rb.type = RigidBodyComponent::BodyType::Kinematic;
+              rb.fixedRotation = true;
+              if (!r.any_of<CapsuleColliderComponent, BoxColliderComponent, CircleColliderComponent>(x)) {
+                  auto& c = r.emplace<CapsuleColliderComponent>(x);
+                  if (const auto* s = r.try_get<SpriteComponent>(x)) {
+                      c.radius = std::max(1.f, std::abs(s->size.x) * 0.4f);
+                      c.height = std::max(c.radius * 2.f, std::abs(s->size.y) * 0.95f);
+                  }
+              } } },
         { "Fizik", "Eklem", "joint eklem menteşe yay ip ray tekerlek kaynak", Icon::Joint,
           [](entt::registry& r, entt::entity x) { return r.all_of<JointComponent>(x); },
           [](entt::registry& r, entt::entity x) { r.emplace<JointComponent>(x); } },

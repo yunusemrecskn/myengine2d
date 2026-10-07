@@ -11,6 +11,7 @@
 #include "Core/Random.h"
 #include "Core/Signal.h"
 #include "ECS/Components.h"
+#include "Physics/CharacterBody.h"
 #include "Physics/PhysicsHelpers.h"
 #include "Physics/PhysicsQuery.h"
 #include "Physics/PhysicsWorld.h"
@@ -577,8 +578,130 @@ int main() {
               "kapsul, cokgen, kenar, eklem ve tek yonlu ayar kaydedilip okunur");
     }
 
-    // ── 11) Kayıt / yükleme ─────────────────────────────────────────────
-    printf("\n[11] Kayit / yukleme\n");
+    // ── 11) Karakter gövdesi (moveAndSlide) ─────────────────────────────
+    printf("\n[11] Karakter govdesi\n");
+    {
+        struct World {
+            Scene scene{ "Karakter" };
+            Entity solid(const char* name, glm::vec2 center, glm::vec2 size, bool oneWay = false) {
+                Entity e = scene.createEntity(name);
+                e.getComponent<TransformComponent>().position = { center.x, center.y, 0.f };
+                e.addComponent<RigidBodyComponent>().type = RigidBodyComponent::BodyType::Static;
+                auto& b = e.addComponent<BoxColliderComponent>();
+                b.size = size;
+                b.oneWay = oneWay;
+                return e;
+            }
+            Entity character(glm::vec2 at) {
+                Entity e = scene.createEntity("Oyuncu");
+                e.getComponent<TransformComponent>().position = { at.x, at.y, 0.f };
+                auto& rb = e.addComponent<RigidBodyComponent>();
+                rb.type = RigidBodyComponent::BodyType::Kinematic;
+                rb.fixedRotation = true;
+                auto& c = e.addComponent<CapsuleColliderComponent>();
+                c.radius = 10.f;
+                c.height = 40.f;
+                e.addComponent<CharacterBodyComponent>();
+                return e;
+            }
+            void run(Entity e, int frames, float vx = 0.f) {
+                for (int i = 0; i < frames; ++i) {
+                    scene.onUpdate(1.f / 60.f);
+                    auto& cb = e.getComponent<CharacterBodyComponent>();
+                    cb.velocity.x = vx;
+                    Physics::moveAndSlide(scene, e.getHandle(), 1.f / 60.f);
+                }
+            }
+        };
+        auto pos = [](Entity e) {
+            const auto& t = e.getComponent<TransformComponent>().position;
+            return glm::vec2{ t.x, t.y };
+        };
+
+        {   // Düşüp zemine oturur; duvarda durur; tavana çarpar.
+            World w;
+            w.solid("Zemin", { 0.f, -20.f }, { 2000.f, 40.f });        // üst yüzey y = 0
+            w.solid("Duvar", { 220.f, 100.f }, { 40.f, 200.f });       // sol yüzü x = 200
+            w.solid("Tavan", { -300.f, 120.f }, { 200.f, 20.f });      // alt yüzü y = 110
+            Entity p = w.character({ 0.f, 120.f });
+            w.scene.enablePhysics({ 0.f, -800.f });
+            w.run(p, 90);
+            auto& cb = p.getComponent<CharacterBodyComponent>();
+            CHECK(cb.onFloor && std::abs(pos(p).y - 20.f) < 1.5f && std::abs(cb.velocity.y) < 0.01f,
+                  "karakter duser, zemine oturur, dusme hizi sifirlanir");
+            w.run(p, 90, 240.f);
+            CHECK(cb.onWall && std::abs(pos(p).x - 190.f) < 1.5f && cb.onFloor,
+                  "duvara yururken durur (duvar + zemin temasi)");
+            CHECK(std::abs(cb.velocity.x) < 0.01f, "duvara dogru hiz kirpilir");
+            // Tavanın altına git ve zıpla.
+            p.getComponent<TransformComponent>().position = { -300.f, 20.f, 0.f };
+            w.run(p, 2);
+            cb.velocity.y = 700.f;
+            bool hitCeiling = false;
+            float topY = 0.f;
+            for (int i = 0; i < 40; ++i) {
+                w.scene.onUpdate(1.f / 60.f);
+                Physics::moveAndSlide(w.scene, p.getHandle(), 1.f / 60.f);
+                hitCeiling |= cb.onCeiling;
+                topY = std::max(topY, pos(p).y);
+            }
+            CHECK(hitCeiling && topY < 91.f, "ziplayan karakter tavana carpar, gecmez");
+        }
+
+        {   // Eğim: durunca kaymaz, yürüyünce çıkar.
+            World w;
+            w.solid("Zemin", { 0.f, -20.f }, { 2000.f, 40.f });
+            Entity ramp = w.scene.createEntity("Rampa");
+            ramp.addComponent<RigidBodyComponent>().type = RigidBodyComponent::BodyType::Static;
+            ramp.addComponent<PolygonColliderComponent>().points = {
+                { 100.f, 0.f }, { 400.f, 0.f }, { 400.f, 150.f } };   // ~26.6°
+            Entity p = w.character({ 300.f, 140.f });
+            w.scene.enablePhysics({ 0.f, -800.f });
+            w.run(p, 60);
+            const glm::vec2 rest = pos(p);
+            w.run(p, 60);
+            auto& cb = p.getComponent<CharacterBodyComponent>();
+            CHECK(cb.onFloor && glm::distance(rest, pos(p)) < 0.5f && cb.floorNormal.x < -0.3f,
+                  "egimde duran karakter kaymaz (zemin normali egik)");
+            w.run(p, 30, 120.f);
+            CHECK(pos(p).x > rest.x + 40.f && pos(p).y > rest.y + 15.f && cb.onFloor,
+                  "yokus yukari yurur, zeminde kalir");
+            w.run(p, 120, -150.f);
+            CHECK(cb.onFloor && pos(p).x < 120.f, "yokus asagi inerken zeminden kopmaz");
+        }
+
+        {   // Tek yönlü platform: alttan zıplayıp üstüne konar.
+            World w;
+            w.solid("Zemin", { 0.f, -20.f }, { 2000.f, 40.f });
+            w.solid("Platform", { 0.f, 80.f }, { 200.f, 10.f }, true);   // üst yüzey y = 85
+            Entity p = w.character({ 0.f, 20.f });
+            w.scene.enablePhysics({ 0.f, -800.f });
+            w.run(p, 10);
+            auto& cb = p.getComponent<CharacterBodyComponent>();
+            cb.velocity.y = 600.f;
+            w.run(p, 120);
+            CHECK(cb.onFloor && std::abs(pos(p).y - 105.f) < 2.f,
+                  "alttan zipladigi tek yonlu platformun ustune konar");
+        }
+
+        {   // Dinamik kutuyu iter.
+            World w;
+            w.solid("Zemin", { 0.f, -20.f }, { 2000.f, 40.f });
+            Entity box = w.scene.createEntity("Kutu");
+            box.getComponent<TransformComponent>().position = { 80.f, 15.f, 0.f };
+            box.addComponent<RigidBodyComponent>();
+            box.addComponent<BoxColliderComponent>().size = { 30.f, 30.f };
+            Entity p = w.character({ 0.f, 20.f });
+            w.scene.enablePhysics({ 0.f, -800.f });
+            w.run(p, 10);
+            const float boxStart = pos(box).x;
+            w.run(p, 90, 150.f);
+            CHECK(pos(box).x > boxStart + 40.f, "karakter dinamik kutuyu iter");
+        }
+    }
+
+    // ── 12) Kayıt / yükleme ─────────────────────────────────────────────
+    printf("\n[12] Kayit / yukleme\n");
     {
         namespace fs = std::filesystem;
         const fs::path dir = fs::temp_directory_path() / "myengine_saves_test";

@@ -467,6 +467,36 @@ struct ChainColliderComponent {
     void* runtimeShapes = nullptr;    // std::vector<b2ShapeId>* (fizik sistemi)
 };
 
+// ─── Karakter gövdesi (Godot CharacterBody2D) ────────────────────────────
+//  Kodla yürütülen karakter: script velocity'yi ayarlar ve moveAndSlide(dt)
+//  çağırır; karakter duvara, zemine ve tavana çarpınca durur ya da yüzey
+//  boyunca kayar, yokuş çıkar, yokuş inerken zeminden kopmaz, hareketli
+//  platformla birlikte gider. Fizik gövdesi kinematik olur (dinamik nesneler
+//  ona çarpar, ışınlar onu görür). Şekil aynı nesnedeki kapsül (önerilen),
+//  kutu ya da daire çarpıştırıcısıdır; çarpışma katmanları onunkilerdir.
+//
+//      void onUpdate(float dt) override {
+//          setVelocityX(axis("sol", "sag") * 220.f);
+//          if (isOnFloor() && action("zipla").pressed()) setVelocityY(520.f);
+//          moveAndSlide(dt);              // yerçekimi kendiliğinden uygulanır
+//      }
+struct CharacterBodyComponent {
+    glm::vec2 velocity = { 0.f, 0.f };   // px/sn; çarpışmada kırpılır
+    float gravityScale = 1.f;            // havadayken sahne yerçekimi × bu (0 = kapalı)
+    float floorMaxAngle = 46.f;          // derece; daha dik yüzey duvar sayılır
+    float floorSnap = 8.f;               // px; yokuş aşağı inerken zeminde kalma payı
+    bool  stopOnSlope = true;            // eğimde duran karakter aşağı kaymaz
+    float pushForce = 1.f;               // dinamik nesneleri itme gücü (0 = itemez)
+
+    // ── Durum (moveAndSlide yazar; serileştirilmez) ─────────────────────
+    bool      onFloor = false;
+    bool      onWall = false;
+    bool      onCeiling = false;
+    glm::vec2 floorNormal = { 0.f, 1.f };
+    glm::vec2 wallNormal = { 0.f, 0.f };
+    glm::vec2 platformVelocity = { 0.f, 0.f };   // üstünde durduğu gövdenin hızı
+};
+
 // ─── Eklem (Godot PinJoint2D, DampedSpringJoint2D, GrooveJoint2D...) ──────
 //  Bu nesnenin fizik gövdesini başka bir gövdeye (connectedTo: adı ya da
 //  grubu) ya da boşsa dünyaya bağlar. Her iki nesnede de Fizik Gövdesi olmalı.

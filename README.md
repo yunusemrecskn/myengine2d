@@ -235,6 +235,17 @@ Fizik Box2D v3 ile çalışır (1 metre = 32 piksel; editörde ve script'lerde h
 
 Sınırlar ve motor, bu nesnenin bağlı olduğu gövdeye göre hareketini anlatır: tekerlek araca göre döner, asansör dünyaya göre kayar. Eklemler F1 görünümünde pembe çizgiyle gösterilir.
 
+**Karakter gövdesi (Godot CharacterBody2D):** oyuncu ve düşmanlar gibi kodla yürütülen nesneler için. *Ekle > Karakter* hazır bir karakter (kapsül, kinematik gövde, Karakter Gövdesi) oluşturur. Script hızı ayarlar ve `moveAndSlide(dt)` çağırır; karakter duvarda durur, yokuş çıkar, yokuş inerken zeminden kopmaz, eğimde durunca kaymaz, tavana çarpınca zıplaması kesilir, tek yönlü platformlara alttan zıplayıp üstüne konar, hareketli platformla birlikte gider ve dinamik nesneleri iter. Yerçekimi havadayken kendiliğinden uygulanır (*Yerçekimi çarpanı* 0 ise kuşbakışı oyun).
+
+```cpp
+void onUpdate(float dt) override {
+    setVelocityX(axis("sol", "sag") * 220.f);
+    if (isOnFloor() && action("zipla").pressed()) setVelocityY(520.f);
+    moveAndSlide(dt);
+    if (isOnWall(+1)) { /* sağdaki duvara değiyor */ }
+}
+```
+
 **Sorgular:** script'ten `raycast(yön, uzunluk)`, `overlapCircle(yarıçap)`, `isOnFloor()`, `isOnWall(yön)` ve `velocity()` / `setVelocity()` / `applyImpulse()` kullanılır.
 
 ## Görüntü: malzeme ve ekran efektleri

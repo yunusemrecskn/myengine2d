@@ -69,6 +69,10 @@ static bool isConvex(const std::vector<b2Vec2>& p) {
     return sign != 0;
 }
 
+bool PhysicsWorld::isOneWayShape(b2ShapeId shape) {
+    return b2Shape_IsValid(shape) && b2Shape_GetUserData(shape) == oneWayTag();
+}
+
 // ──────────────────────────────────────────────────────────────────────────────
 
 int PhysicsWorld::s_parallelBodyThreshold = 128;
@@ -215,6 +219,8 @@ void PhysicsWorld::createBodyForEntity(entt::entity e) {
     case RigidBodyComponent::BodyType::Dynamic:   bd.type = b2_dynamicBody;   break;
     case RigidBodyComponent::BodyType::Kinematic: bd.type = b2_kinematicBody; break;
     }
+    // Karakter gövdesini kod yürütür (moveAndSlide): her zaman kinematik.
+    if (reg.all_of<CharacterBodyComponent>(e)) bd.type = b2_kinematicBody;
     // Gövde dünya uzayındadır: ağaçtaki bir nesne ebeveyninin konumu, açısı
     // ve ölçeğiyle birlikte yerleşir. Kök nesnelerde dünya = yerel.
     const bool inTree = Hierarchy::hasParent(reg, e);

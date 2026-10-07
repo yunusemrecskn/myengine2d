@@ -612,6 +612,14 @@ static json entityToJson(entt::registry& reg, entt::entity e) {
         };
     }
 
+    // CharacterBody
+    if (const auto* c = reg.try_get<CharacterBodyComponent>(e)) {
+        ej["CharacterBody"] = {
+            {"gravityScale", c->gravityScale}, {"floorMaxAngle", c->floorMaxAngle},
+            {"floorSnap", c->floorSnap}, {"stopOnSlope", c->stopOnSlope}, {"pushForce", c->pushForce},
+        };
+    }
+
     // Joint
     if (const auto* j = reg.try_get<JointComponent>(e)) {
         ej["Joint"] = {
@@ -1067,6 +1075,17 @@ static Entity entityFromJson(Scene& scene, const json& ej) {
         c.oneWay = readBool(*jp, "oneWay", c.oneWay, ctx);
         c.categoryBits = static_cast<std::uint16_t>(readInt(*jp, "category", c.categoryBits, ctx));
         c.maskBits = static_cast<std::uint16_t>(readInt(*jp, "mask", c.maskBits, ctx));
+    }
+
+    // CharacterBody
+    if (const auto* jc = optionalObject(ej, "CharacterBody", "entity")) {
+        auto& c = e.addComponent<CharacterBodyComponent>();
+        const std::string ctx = "entity.CharacterBody";
+        c.gravityScale = readFloat(*jc, "gravityScale", c.gravityScale, ctx);
+        c.floorMaxAngle = readFloat(*jc, "floorMaxAngle", c.floorMaxAngle, ctx);
+        c.floorSnap = readFloat(*jc, "floorSnap", c.floorSnap, ctx);
+        c.stopOnSlope = readBool(*jc, "stopOnSlope", c.stopOnSlope, ctx);
+        c.pushForce = readFloat(*jc, "pushForce", c.pushForce, ctx);
     }
 
     // Joint
