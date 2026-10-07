@@ -8,6 +8,8 @@
 #include "Editor/ScriptBuilder.h"
 #include "Scene/ProjectSettings.h"
 #include "nlohmann/json.hpp"
+#include "stb_image.h"
+#include "stb_image_write.h"
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
@@ -15,6 +17,14 @@
 #include <filesystem>
 #include <set>
 #include <sstream>
+
+#if defined(_WIN32)
+  #ifndef NOMINMAX
+    #define NOMINMAX
+  #endif
+  #define WIN32_LEAN_AND_MEAN
+  #include <windows.h>
+#endif
 
 namespace fs = std::filesystem;
 using json = nlohmann::json;
@@ -186,6 +196,98 @@ bool makeIcns(const fs::path& png, const fs::path& icns, std::string& error) {
     fs::remove_all(work, ec);
     if (code != 0) {
         error = "ikon dosyası oluşturulamadı: " + out;
+        return false;
+    }
+    return true;
+}
+#endif
+
+#if defined(_WIN32)
+// Projenin PNG ikonunu çalıştırıcıya gömer: 256×256 PNG tek bir RT_ICON olur,
+// RT_GROUP_ICON 1 onu gösterir (cmake/app.rc'deki "1 ICON" yerine). Paket
+// .exe'nin sonuna eklenmeden ÖNCE yapılmalı: kaynak güncellemesi ek veriyi atar.
+bool setExeIcon(const fs::path& exe, const fs::path& png, std::string& error) {
+    int w = 0, h = 0, n = 0;
+    stbi_set_flip_vertically_on_load(false);
+    unsigned char* pixels = stbi_load(png.string().c_str(), &w, &h, &n, 4);
+    if (!pixels) { error = "ikon okunamadı (PNG mi?): " + png.filename().string(); return false; }
+    // Kutu süzgeciyle 256×256'ya (oran korunmaz; ikonlar kare olmalı).
+    const int S = 256;
+    std::vector<unsigned char> scaled(static_cast<size_t>(S) * S * 4);
+    for (int y = 0; y < S; ++y) {
+        const int y0 = y * h / S, y1 = std::max(y0 + 1, (y + 1) * h / S);
+        for (int x = 0; x < S; ++x) {
+            const int x0 = x * w / S, x1 = std::max(x0 + 1, (x + 1) * w / S);
+            unsigned sum[4] = { 0, 0, 0, 0 }, count = 0;
+            for (int sy = y0; sy < y1 && sy < h; ++sy)
+                for (int sx = x0; sx < x1 && sx < w; ++sx) {
+                    const unsigned char* p = pixels + (static_cast<size_t>(sy) * w + sx) * 4;
+                    for (int c = 0; c < 4; ++c) sum[c] += p[c];
+                    ++count;
+                }
+            for (int c = 0; c < 4; ++c)
+                scaled[(static_cast<size_t>(y) * S + x) * 4 + c] =
+                    static_cast<unsigned char>(count ? sum[c] / count : 0);
+        }
+    }
+    stbi_image_free(pixels);
+    std::vector<unsigned char> encoded;
+    stbi_write_png_to_func([](void* ctx, void* data, int size) {
+        auto* out = static_cast<std::vector<unsigned char>*>(ctx);
+        const auto* bytes = static_cast<const unsigned char*>(data);
+        out->insert(out->end(), bytes, bytes + size);
+    }, &encoded, S, S, 4, scaled.data(), S * 4);
+    if (encoded.empty()) { error = "ikon kodlanamadı"; return false; }
+
+    // Var olan ikon grubunun dili ve ikon numaraları (silmek için).
+    std::vector<WORD> langs;
+    std::vector<WORD> oldIcons;
+    if (HMODULE module = LoadLibraryExW(exe.wstring().c_str(), nullptr, LOAD_LIBRARY_AS_DATAFILE)) {
+        EnumResourceLanguagesW(module, MAKEINTRESOURCEW(14) /*RT_GROUP_ICON*/, MAKEINTRESOURCEW(1),
+            [](HMODULE, LPCWSTR, LPCWSTR, WORD lang, LONG_PTR param) -> BOOL {
+                reinterpret_cast<std::vector<WORD>*>(param)->push_back(lang);
+                return TRUE;
+            }, reinterpret_cast<LONG_PTR>(&langs));
+        if (!langs.empty()) {
+            if (HRSRC res = FindResourceExW(module, MAKEINTRESOURCEW(14), MAKEINTRESOURCEW(1), langs[0])) {
+                if (HGLOBAL data = LoadResource(module, res)) {
+                    const auto* bytes = static_cast<const unsigned char*>(LockResource(data));
+                    const DWORD size = SizeofResource(module, res);
+                    if (bytes && size >= 6) {
+                        const WORD count = static_cast<WORD>(bytes[4] | (bytes[5] << 8));
+                        for (WORD i = 0; i < count && 6u + 14u * (i + 1u) <= size; ++i) {
+                            const unsigned char* e = bytes + 6 + 14 * i;
+                            oldIcons.push_back(static_cast<WORD>(e[12] | (e[13] << 8)));
+                        }
+                    }
+                }
+            }
+        }
+        FreeLibrary(module);
+    }
+    if (langs.empty()) langs.push_back(MAKELANGID(LANG_NEUTRAL, SUBLANG_NEUTRAL));
+
+    HANDLE update = BeginUpdateResourceW(exe.wstring().c_str(), FALSE);
+    if (!update) { error = "ikon yazılamadı (kaynak güncellenemedi)"; return false; }
+    // GRPICONDIR (6 bayt) + tek GRPICONDIRENTRY (14 bayt).
+    std::vector<unsigned char> group = { 0, 0, 1, 0, 1, 0,
+                                         0, 0, 0, 0, 1, 0, 32, 0, 0, 0, 0, 0, 1, 0 };
+    const auto size = static_cast<std::uint32_t>(encoded.size());
+    group[14] = static_cast<unsigned char>(size & 0xFF);
+    group[15] = static_cast<unsigned char>((size >> 8) & 0xFF);
+    group[16] = static_cast<unsigned char>((size >> 16) & 0xFF);
+    group[17] = static_cast<unsigned char>((size >> 24) & 0xFF);
+    bool ok = true;
+    for (WORD lang : langs) {
+        for (WORD id : oldIcons)
+            UpdateResourceW(update, MAKEINTRESOURCEW(3) /*RT_ICON*/, MAKEINTRESOURCEW(id), lang, nullptr, 0);
+        ok &= UpdateResourceW(update, MAKEINTRESOURCEW(3), MAKEINTRESOURCEW(1), lang,
+                              encoded.data(), static_cast<DWORD>(encoded.size())) != FALSE;
+        ok &= UpdateResourceW(update, MAKEINTRESOURCEW(14), MAKEINTRESOURCEW(1), lang,
+                              group.data(), static_cast<DWORD>(group.size())) != FALSE;
+    }
+    if (!EndUpdateResourceW(update, ok ? FALSE : TRUE) || !ok) {
+        error = "ikon yazılamadı";
         return false;
     }
     return true;
@@ -437,6 +539,13 @@ bool GameExporter::run(const ExportOptions& opt, std::string& summary, std::stri
 #if !defined(_WIN32)
     fs::permissions(exeDst, fs::perms::owner_exec | fs::perms::group_exec | fs::perms::others_exec,
                     fs::perm_options::add, ec);
+#else
+    if (!iconPng.empty()) {
+        progress(opt, "İkon hazırlanıyor...");
+        std::string iconError;
+        if (!setExeIcon(exeDst, iconPng, iconError))
+            progress(opt, "Uyarı: " + iconError + " (motorun ikonu kullanılacak)");
+    }
 #endif
     // Çalıştırıcının yanındaki DLL'ler: motor (MyEngineCore.dll), SDL2, Box2D...
     int dlls = 0;
