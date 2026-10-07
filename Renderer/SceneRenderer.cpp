@@ -1,5 +1,6 @@
 #include "Renderer/SceneRenderer.h"
 #include "Systems/Navigation.h"
+#include "Core/Localization.h"
 #include "Renderer/Renderer2D.h"
 #include "Renderer/DebugDraw.h"
 #include "Renderer/Font.h"
@@ -609,13 +610,15 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
     Renderer2D::setUnshaded(false);
 
     // Metin: "position" ortalanmışsa metnin merkezi, değilse sol üst köşesi.
+    // Yazı bir çeviri anahtarıysa etkin dildeki karşılığı (Core/Localization).
     auto drawTextAt = [](const TextComponent& txt, glm::vec2 pos, float scaleMul = 1.f) {
         const float scale = txt.scale * scaleMul;
+        const std::string& shown = Localization::translate(txt.text);
         if (txt.centered) {
-            pos.x -= txt.font->measureWidth(txt.text) * scale * 0.5f;
+            pos.x -= txt.font->measureWidth(shown) * scale * 0.5f;
             pos.y += txt.font->getAscent() * scale * 0.5f;
         }
-        Renderer2D::drawText(*txt.font, txt.text, pos, txt.color, scale);
+        Renderer2D::drawText(*txt.font, shown, pos, txt.color, scale);
     };
 
     auto textView = reg.view<TransformComponent, TextComponent>();

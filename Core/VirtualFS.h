@@ -26,6 +26,8 @@
 //  Konumlar paketin başına göredir; paket başka bir dosyanın (ör. .exe)
 //  sonuna eklenebilir — sondaki dizin konumu ile başlangıç bulunur.
 // ══════════════════════════════════════════════════════════════════════════════
+#include <vector>
+
 namespace VirtualFS {
 
 // Paketi bağlar (dosyanın kendisi ya da sonuna paket eklenmiş bir dosya).
@@ -40,6 +42,9 @@ bool readFile(const std::string& path, std::string& out);
 bool exists(const std::string& path);
 // Yalnız pakette mi? (Diske düşmeden.)
 bool inPack(const std::string& path);
+// Klasördeki dosyalar (göreli yollar, sıralı; alt klasörler dahil): paketteki
+// girdiler ve diskteki dosyalar birlikte. extension boş değilse ona göre süzer.
+std::vector<std::string> list(const std::string& directory, const std::string& extension = {});
 
 // "./a\\b/../c.png" → "a/c.png" (göreli yollar için; mutlak yol olduğu gibi).
 std::string normalize(const std::string& path);

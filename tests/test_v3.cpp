@@ -24,6 +24,9 @@
 #include "Renderer/Parallax.h"
 #include "Renderer/ShaderCompiler.h"
 #include "Renderer/ShaderLibrary.h"
+#include "Core/Localization.h"
+#include "Core/VirtualFS.h"
+#include <filesystem>
 #include <box2d/box2d.h>
 #include <SDL2/SDL.h>
 #include <atomic>
@@ -1074,6 +1077,77 @@ int main() {
         ShaderMaterialComponent copy = mat;
         CHECK(!copy.runtime.ptr, "kopya calisma zamani onbellegini paylasmaz");
         CHECK(ShaderLibrary::resolve(mat) == nullptr, "cihazsiz/dosyasiz materyal varsayilan cizilir");
+    }
+
+    printf("\n[Ceviri] CSV tablolari, dil secimi, yedek dil\n");
+    {
+        namespace fs = std::filesystem;
+        Localization::clear();
+        Localization::setLanguage("tr");
+        CHECK(Localization::translate("MENU_START") == "MENU_START", "tablo yokken anahtar oldugu gibi");
+        std::string err;
+        const bool ok = Localization::loadCsvText(
+            "\xEF\xBB\xBF" "anahtar,tr,en,pt-BR\n"
+            "MENU_START,Başla,Start,Começar\n"
+            "# yorum satiri,yok,none,\n"
+            "GOLD,\"{0} altın, {1} elmas\",\"{0} gold, {1} gems\",\n"
+            "QUOTE,\"\"\"Merhaba\"\" dedi\",\"\"\"Hi\"\" he said\",\n"
+            "MULTI,\"iki\nsatır\",\"two\r\nlines\",\n"
+            "ONLY_EN,,English only,\n", &err);
+        CHECK(ok, "CSV yuklenir (BOM, tirnak, yorum)");
+        const auto langs = Localization::languages();
+        CHECK(langs.size() == 3 && langs[0] == "tr" && langs[2] == "pt_br", "dil kodlari sirali, kucuk harf, '-' -> '_'");
+        CHECK(Localization::translate("MENU_START") == "Başla", "Turkce ceviri");
+        CHECK(!Localization::has("# yorum satiri"), "yorum satiri atlanir");
+        CHECK(Localization::format("GOLD", { "5", "2" }) == "5 altın, 2 elmas", "{0} {1} yer tutuculari");
+        CHECK(Localization::translate("QUOTE") == "\"Merhaba\" dedi", "cift tirnak kacisi");
+        CHECK(Localization::translate("MULTI") == "iki\nsatır", "alan icinde satir sonu");
+        CHECK(Localization::translate("ONLY_EN") == "English only", "bu dilde yoksa ilk bulunan dile duser");
+        Localization::setLanguage("EN");
+        CHECK(Localization::language() == "en" && Localization::translate("MENU_START") == "Start",
+              "setLanguage buyuk/kucuk harf duyarsiz");
+        CHECK(Localization::translate("MULTI") == "two\nlines", "hucre icindeki CRLF -> LF");
+        Localization::setLanguage("pt");
+        CHECK(Localization::translate("MENU_START") == "MENU_START" ||
+              Localization::translate("MENU_START") == "Başla", "bilinmeyen dil ilk dile duser");
+        Localization::setLanguage("pt_BR");
+        CHECK(Localization::translate("MENU_START") == "Começar", "bolgesel dil kodu");
+        Localization::setLanguage("en_GB");
+        CHECK(Localization::language() == "en" && Localization::translate("MENU_START") == "Start",
+              "en_GB yoksa ana dil en");
+        const std::uint64_t rev = Localization::revision();
+        Localization::setLanguage("tr");
+        CHECK(Localization::revision() > rev, "dil degisince revizyon artar");
+        Localization::loadCsvText("key,tr\nMENU_START,Oyna\n");
+        CHECK(Localization::translate("MENU_START") == "Oyna", "sonraki tablo ayni anahtari ezer");
+        CHECK(!Localization::loadCsvText("", &err) && !err.empty(), "bos tablo hata verir");
+        Localization::setLanguage("auto");
+        CHECK(!Localization::language().empty(), "auto: sistem dili ya da ilk dil");
+
+        // Proje klasöründen yükleme: translations.csv + translations/*.csv
+        const fs::path dir = fs::temp_directory_path() / "myengine_l10n_test";
+        std::error_code ec;
+        fs::remove_all(dir, ec);
+        fs::create_directories(dir / "translations" / "alt");
+        { std::ofstream(dir / "translations.csv") << "key,tr,en\nA,a-tr,a-en\n"; }
+        { std::ofstream(dir / "translations" / "menu.CSV") << "key,tr,en\nB,b-tr,b-en\n"; }
+        { std::ofstream(dir / "translations" / "alt" / "x.csv") << "key,de\nC,c-de\n"; }
+        { std::ofstream(dir / "translations" / "notlar.txt") << "csv degil"; }
+        const fs::path cwd = fs::current_path();
+        fs::current_path(dir);
+        Localization::clear();
+        const int files = Localization::loadProject();
+        const auto listed = VirtualFS::list("translations", ".csv");
+        fs::current_path(cwd);
+        Localization::setLanguage("en");
+        CHECK(files == 3, "translations.csv ve translations/ altindaki .csv'ler (alt klasor dahil)");
+        CHECK(Localization::translate("A") == "a-en" && Localization::translate("B") == "b-en" &&
+              Localization::translate("C") == "c-de", "proje tablolari birlikte");
+        CHECK(listed.size() == 2 && listed[0] == "translations/alt/x.csv" &&
+              listed[1] == "translations/menu.CSV", "VirtualFS::list: alt klasorler, uzanti buyuk/kucuk harf");
+        fs::remove_all(dir, ec);
+        Localization::clear();
+        Localization::setLanguage("auto");
     }
 
     printf("\n=== SONUC: %d PASS / %d FAIL ===\n", g_pass, g_fail);

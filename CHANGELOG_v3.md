@@ -86,6 +86,16 @@ kullanıcı için hazır.
 - Komut satırı: `--export`, `--build-scripts`.
 - Oyun açılamazsa oynayana pencereyle söyler; günlük dosyası.
 
+## 🌐 Çeviri
+
+- `Core/Localization`: `translations.csv` ve `translations/*.csv` tabloları
+  (RFC 4180: tırnak, hücre içi satır sonu, BOM). Metin bileşenindeki anahtar
+  seçili dilde çizilir; yedek sırası bölgesel kod → ana dil → ilk dil.
+- Dil `project.json` → `game.language` ("auto" = oyuncunun sistem dili);
+  Oynat ▾ > Oyun dili ve dışa aktarma penceresinde seçilir, `game_boot.json`'a
+  yazılır. Editör tabloları değişince yeniden yükler; Inspector çeviriyi gösterir.
+- Script: `tr(anahtar)`, `tr(anahtar, {değerler})`, `setLanguage`, `language`.
+
 ## 🛟 Dayanıklılık ve güncelleme
 
 - Otomatik kayıt (dakikada bir) ve çökme sonrası Geri yükle önerisi; oturum

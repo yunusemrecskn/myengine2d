@@ -25,6 +25,7 @@
 #include "Assets/AssetManager.h"
 #include "Core/PlatformPaths.h"
 #include "Core/FileUtil.h"
+#include "Core/Localization.h"
 #include "Core/Process.h"
 #include "Systems/ParticleSystem.h"
 #include "Editor/EditorWidgets.h"
@@ -892,13 +893,15 @@ void EditorApp::onUpdate(float) {
             m_code.setFileDiagnostics(path, diagnosticsForFile(m_hotReload.diagnostics(), file));
         }
     }
-    // .shader dosyaları (dış editörde de değişebilir): yarım saniyede bir.
+    // .shader dosyaları (dış editörde de değişebilir): yarım saniyede bir;
+    // çeviri tabloları da.
     {
         static auto lastShaderPoll = std::chrono::steady_clock::now();
         const auto now = std::chrono::steady_clock::now();
         if (now - lastShaderPoll > std::chrono::milliseconds(500)) {
             lastShaderPoll = now;
             ShaderLibrary::pollChanges();
+            refreshTranslations();
         }
     }
     // Görsel/otomatik doğrulama: belirli bir karede derlemeyi zorla.
@@ -1003,12 +1006,13 @@ struct VisualBounds {
 // merkezdir (SceneRenderer ile aynı kural).
 bool textBox(const TextComponent& txt, glm::vec2 pos, VisualBounds& out, float scaleMul = 1.f) {
     if (!txt.font || txt.text.empty()) return false;
+    const std::string& shown = Localization::translate(txt.text);   // çizilen metin
     float widest = 0.f;
     int lines = 0;
     for (std::size_t start = 0;;) {
-        const std::size_t end = txt.text.find('\n', start);
+        const std::size_t end = shown.find('\n', start);
         widest = std::max(widest, txt.font->measureWidth(
-            txt.text.substr(start, end == std::string::npos ? std::string::npos : end - start)));
+            shown.substr(start, end == std::string::npos ? std::string::npos : end - start)));
         ++lines;
         if (end == std::string::npos) break;
         start = end + 1;
@@ -2420,7 +2424,109 @@ void EditorApp::stopPlay() {
     m_playing = false;
     m_selected = entt::null;
     m_status = "Düzenleme";
+    Localization::setLanguage(m_gameLanguage);   // oyun setLanguage dediyse
     LOG_INFO("Editor: STOP");
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+//  Çeviri tabloları
+// ════════════════════════════════════════════════════════════════════════════
+namespace {
+// Menülerde dilin adı ("en" → "İngilizce (en)"); bilinmeyen kod olduğu gibi.
+std::string languageLabel(const std::string& code) {
+    static const std::unordered_map<std::string, const char*> names = {
+        { "tr", "Türkçe" }, { "en", "İngilizce" }, { "de", "Almanca" }, { "fr", "Fransızca" },
+        { "es", "İspanyolca" }, { "it", "İtalyanca" }, { "pt", "Portekizce" }, { "ru", "Rusça" },
+        { "ja", "Japonca" }, { "zh", "Çince" }, { "ko", "Korece" }, { "ar", "Arapça" },
+        { "pl", "Lehçe" }, { "nl", "Felemenkçe" }, { "az", "Azerbaycanca" }, { "uk", "Ukraynaca" },
+    };
+    const auto it = names.find(code.substr(0, code.find('_')));
+    return it == names.end() ? code : std::string(it->second) + " (" + code + ")";
+}
+} // namespace
+
+void EditorApp::refreshTranslations(bool force) {
+    namespace fs = std::filesystem;
+    std::vector<fs::path> files;
+    std::string sig = m_hasProject ? m_projectRoot : std::string();
+    if (m_hasProject) {
+        std::error_code ec;
+        const fs::path root = fs::u8path(m_projectRoot);
+        if (fs::is_regular_file(root / "translations.csv", ec)) files.push_back(root / "translations.csv");
+        if (fs::is_directory(root / "translations", ec)) {
+            for (auto it = fs::recursive_directory_iterator(root / "translations", ec);
+                 !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
+                std::string ext = it->path().extension().string();
+                std::transform(ext.begin(), ext.end(), ext.begin(),
+                               [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                if (it->is_regular_file(ec) && ext == ".csv") files.push_back(it->path());
+            }
+        }
+        std::sort(files.begin(), files.end());
+        for (const fs::path& f : files) {
+            const long long stamp = static_cast<long long>(fs::last_write_time(f, ec).time_since_epoch().count());
+            sig += "|" + f.generic_u8string() + ":" + std::to_string(stamp) + ":" +
+                   std::to_string(static_cast<unsigned long long>(fs::file_size(f, ec)));
+        }
+    }
+    if (!force && sig == m_translationSig) return;
+    const bool first = m_translationSig.empty();
+    m_translationSig = sig;
+    Localization::clear();
+    if (!m_hasProject) return;
+    ProjectInfo info;
+    ProjectSettings::load(m_projectRoot, info);
+    m_gameLanguage = info.game.language.empty() ? "auto" : info.game.language;
+    int loaded = 0;
+    for (const fs::path& f : files) {
+        std::string error;
+        if (Localization::loadCsv(f.u8string(), &error)) ++loaded;
+        else LOG_WARN(error);
+    }
+    if (!m_playing) Localization::setLanguage(m_gameLanguage);
+    if (loaded > 0 && !first)
+        m_status = "Çeviriler yenilendi: " + std::to_string(Localization::languages().size()) + " dil";
+}
+
+void EditorApp::setGameLanguage(const std::string& code) {
+    m_gameLanguage = code.empty() ? "auto" : code;
+    Localization::setLanguage(m_gameLanguage);
+    ProjectInfo info;
+    ProjectSettings::load(m_projectRoot, info);
+    info.game.language = m_gameLanguage;
+    if (info.formatVersion == 0) info.formatVersion = ProjectSettings::kFormatVersion;
+    if (ProjectSettings::save(m_projectRoot, info))
+        m_status = "Oyun dili: " + (m_gameLanguage == "auto" ? std::string("otomatik (sistem dili)")
+                                                             : languageLabel(m_gameLanguage));
+    else
+        m_status = "project.json yazılamadı";
+}
+
+void EditorApp::drawLanguageMenu() {
+    if (!ImGui::BeginMenu("Oyun dili", m_hasProject)) {
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+            ImGui::SetTooltip("Metinler translations.csv tablosundan bu dilde gösterilir;\n"
+                              "dışa aktarılan oyun da bu dille açılır.");
+        return;
+    }
+    const std::string system = Localization::systemLanguage();
+    const std::string autoLabel = "Otomatik (oyuncunun dili" +
+        (system.empty() ? std::string(")") : ": " + system + ")");
+    if (ImGui::MenuItem(autoLabel.c_str(), nullptr, m_gameLanguage == "auto"))
+        setGameLanguage("auto");
+    const std::vector<std::string> langs = Localization::languages();
+    if (!langs.empty()) ImGui::Separator();
+    for (const std::string& code : langs)
+        if (ImGui::MenuItem(languageLabel(code).c_str(), nullptr, m_gameLanguage == code))
+            setGameLanguage(code);
+    if (langs.empty()) {
+        ImGui::Separator();
+        ImGui::TextDisabled("Projede çeviri tablosu yok.\n"
+                            "Proje köküne translations.csv ekleyin:\n"
+                            "  anahtar,tr,en\n"
+                            "  MENU_START,Başla,Start");
+    }
+    ImGui::EndMenu();
 }
 
 // ════════════════════════════════════════════════════════════════════════════
@@ -3789,6 +3895,7 @@ void EditorApp::drawToolbar() {
                                   : "Oyun kayıtları silindi; oyun sıfırdan başlar.";
                 }
             }
+            drawLanguageMenu();
             if (ImGui::MenuItem("Sahne ayarları", nullptr, false, edit)) showSceneSettings();
             ImGui::TextDisabled("Yerçekimi ve müzik sahnenin ayarlarıdır;\n"
                                 "dışa aktarılan oyunda da aynen geçerlidir.");
@@ -4061,6 +4168,7 @@ void EditorApp::drawExportPopup() {
                       (info.game.title.empty() ? info.name : info.game.title).c_str());
         std::snprintf(m_expVersion, sizeof(m_expVersion), "%s", info.game.version.c_str());
         std::snprintf(m_expIcon, sizeof(m_expIcon), "%s", info.game.icon.c_str());
+        m_expLanguage = info.game.language.empty() ? "auto" : info.game.language;
         m_expW = info.game.width;
         m_expH = info.game.height;
         m_expFull = info.game.fullscreen;
@@ -4227,6 +4335,19 @@ void EditorApp::drawExportPopup() {
         ImGui::Checkbox("##exp_full", &m_expFull);
         label("İkon (PNG)");
         browseRow("##exp_icon", m_expIcon, sizeof(m_expIcon), false);
+        if (const std::vector<std::string> langs = Localization::languages(); !langs.empty()) {
+            label("Dil");
+            const std::string current = m_expLanguage == "auto"
+                ? std::string("Otomatik (oyuncunun sistem dili)") : languageLabel(m_expLanguage);
+            if (EditorUI::BeginCombo("##exp_lang", current.c_str())) {
+                if (ImGui::Selectable("Otomatik (oyuncunun sistem dili)", m_expLanguage == "auto"))
+                    m_expLanguage = "auto";
+                for (const std::string& code : langs)
+                    if (ImGui::Selectable(languageLabel(code).c_str(), m_expLanguage == code))
+                        m_expLanguage = code;
+                ImGui::EndCombo();
+            }
+        }
         label("Hedef klasör");
         browseRow("##exp_dir", m_expDir, sizeof(m_expDir), true);
 #if defined(__APPLE__)
@@ -4291,8 +4412,13 @@ void EditorApp::startExport() {
     info.game.height = m_expH;
     info.game.fullscreen = m_expFull;
     info.game.icon = m_expIcon;
+    info.game.language = m_expLanguage;
     if (info.formatVersion == 0) info.formatVersion = ProjectSettings::kFormatVersion;
     ProjectSettings::save(m_projectRoot, info);
+    if (m_gameLanguage != m_expLanguage) {
+        m_gameLanguage = m_expLanguage;
+        if (!m_playing) Localization::setLanguage(m_gameLanguage);
+    }
 
     ExportOptions o;
     o.projectRoot = m_projectRoot;
@@ -4306,6 +4432,7 @@ void EditorApp::startExport() {
     o.version  = info.game.version;
     o.bundleId = info.game.bundleId;
     o.icon     = m_expIcon;
+    o.language = m_expLanguage;
     o.zip      = m_expZip;
 
     m_exportJob = std::make_unique<ExportJob>();

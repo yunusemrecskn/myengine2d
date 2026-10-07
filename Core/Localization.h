@@ -1,0 +1,49 @@
+#pragma once
+#include <cstdint>
+#include <string>
+#include <vector>
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  Localization — çok dilli oyun (Godot TranslationServer karşılığı)
+//
+//  Çeviriler CSV tablolarındadır; ilk satır dil kodlarıdır, ilk sütun anahtar:
+//
+//      anahtar,tr,en,de
+//      MENU_START,Başla,Start,Starten
+//      GOLD,"{0} altın","{0} gold","{0} Gold"
+//
+//  Projede translations.csv ya da translations/ klasöründeki .csv dosyaları
+//  açılışta kendiliğinden yüklenir. Metin bileşenindeki yazı bir anahtarsa
+//  ekranda çevirisi görünür (anahtar değilse yazı olduğu gibi kalır).
+//  Script'ten:  tr("MENU_START")  ·  tr("GOLD", { std::to_string(n) })
+//               setLanguage("en")  ·  language()
+//  Dil "auto" ise sistem dili kullanılır (tablolarda yoksa ilk dil).
+// ══════════════════════════════════════════════════════════════════════════════
+namespace Localization {
+
+// CSV metnini tablolara ekler (aynı anahtar ezilir). Hata varsa false.
+bool loadCsvText(const std::string& text, std::string* error = nullptr);
+// Dosyadan (oyun paketinden ya da diskten).
+bool loadCsv(const std::string& path, std::string* error = nullptr);
+// Projenin tabloları: translations.csv ve translations/*.csv. Yüklenen dosya sayısı.
+int  loadProject();
+void clear();
+
+std::vector<std::string> languages();             // tablolardaki diller (ilk görülme sırası)
+// "tr", "en", "pt_BR"... ya da "auto" (sistem dili). Bilinmeyen dil seçilebilir:
+// çevirisi olmayan anahtarlar ilk dile düşer.
+void setLanguage(const std::string& code);
+const std::string& language();                     // etkin dil ("auto" çözülmüş)
+std::string systemLanguage();                      // "tr", "en_US"... (bilinmiyorsa boş)
+
+bool has(const std::string& key);
+// Çeviri; bu dilde yoksa ana dile ("pt_BR" → "pt"), sonra ilk dile düşer;
+// anahtar hiç yoksa metnin kendisi döner.
+const std::string& translate(const std::string& key);
+// {0}, {1}... yerine args.
+std::string format(const std::string& key, const std::vector<std::string>& args);
+
+// Dil ya da tablolar değişince artar (çeviriyi önbelleğe alanlar için).
+std::uint64_t revision();
+
+} // namespace Localization

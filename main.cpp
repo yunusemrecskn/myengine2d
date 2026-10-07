@@ -27,6 +27,7 @@
 #include "nlohmann/json.hpp"
 #include "Core/PlatformPaths.h"
 #include "Core/VirtualFS.h"
+#include "Core/Localization.h"
 
 // ── Scriptler ────────────────────────────────────────────────────────────
 // Buraya script include'u EKLENMEZ. Scripts/ altındaki her .cpp otomatik
@@ -105,6 +106,7 @@ public:
     using Application::Application;
 
     std::string startScene;   // boşsa project.json ya da projedeki ilk sahne
+    std::string language = "auto";   // çeviri dili (project.json → game.language)
     fs::path    scriptModule; // boşsa script modülü yok (script'ler gömülü ya da hiç yok)
 
     void onInit() override {
@@ -120,6 +122,11 @@ public:
             }
         }
         registerContent();
+        // Çeviri tabloları (translations.csv, translations/*.csv) sahneden önce.
+        if (Localization::loadProject() > 0) {
+            Localization::setLanguage(language);
+            LOG_INFO("Oyun dili: " << Localization::language() << " (ayar: " << language << ")");
+        }
         if (startScene.empty()) startScene = ProjectSettings::resolveStartScene(".");
         if (startScene.empty()) {
             LOG_ERROR("Oynatılacak sahne yok: project.json'da \"startScene\" "
@@ -168,6 +175,7 @@ struct GameBoot {
     std::string title = "Oyun";
     int  width = 1600, height = 900;
     bool fullscreen = false;
+    std::string language = "auto";
 };
 
 static bool loadGameBoot(GameBoot& out) {
@@ -180,6 +188,7 @@ static bool loadGameBoot(GameBoot& out) {
         out.width      = j.value("width", out.width);
         out.height     = j.value("height", out.height);
         out.fullscreen = j.value("fullscreen", out.fullscreen);
+        out.language   = j.value("language", out.language);
         out.width      = std::clamp(out.width, 320, 16384);
         out.height     = std::clamp(out.height, 240, 16384);
         if (out.title.empty()) out.title = "Oyun";
@@ -249,6 +258,7 @@ static int exportFromCommandLine(int argc, char** argv) {
     o.version = info.game.version;
     o.bundleId = info.game.bundleId;
     o.icon = info.game.icon;
+    o.language = info.game.language;
     o.zip = zip;
     o.onLine = [](const std::string& line) { std::printf("%s\n", line.c_str()); };
     std::string summary, error;
@@ -352,6 +362,7 @@ int main(int argc, char** argv) {
         Log::openFile((PlatformPaths::logDirectory() / "play.log").string());
         GameData::setSaveDirectory(root / ".myengine" / "saves");
         GameRuntime game(cfg);
+        game.language = info.game.language;
         const fs::path module = root / ".myengine" / "build" / "debug" / ScriptModule::defaultFileName();
         if (fs::is_regular_file(module, ec)) game.scriptModule = module;
         game.run();
@@ -372,6 +383,7 @@ int main(int argc, char** argv) {
             GameData::setSaveDirectory(data / "saves");
         GameRuntime game(cfg);
         game.startScene = boot.scene;
+        game.language = boot.language;
         game.scriptModule = bundledScriptModule();
         game.run();
         return 0;
@@ -397,6 +409,11 @@ int main(int argc, char** argv) {
     cfg.title = "MyEngine 2D — Oyun";
     GameData::setSaveDirectory(fs::current_path() / ".myengine" / "saves");
     GameRuntime app(cfg);
+    {
+        ProjectInfo info;
+        ProjectSettings::load(".", info);
+        app.language = info.game.language;
+    }
 #endif
     app.run();
     return 0;

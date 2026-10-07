@@ -611,6 +611,7 @@ bool GameExporter::run(const ExportOptions& opt, std::string& summary, std::stri
         boot["height"]     = opt.height;
         boot["fullscreen"] = opt.fullscreen;
         boot["version"]    = opt.version;
+        boot["language"]   = opt.language.empty() ? std::string("auto") : opt.language;
         entries.push_back(PakWriter::Entry{ "game_boot.json", {}, boot.dump(2) });
     }
 

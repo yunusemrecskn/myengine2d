@@ -15,6 +15,7 @@ C++17 ile geliştirilen, masaüstü odaklı bir 2D oyun motoru ve editörü. Mot
 - Tilemap'ler GPU'da kalıcı parçalar halinde (Godot quadrant'ları gibi)
 - Godot 4 ile aynı makinede, aynı görüntüyle kıyas paketi (`tools/compare_godot.sh`)
 - Tilemap, parçacık, ses, animasyon ve bağlı prefab'lar (iç içe sahneler)
+- Çok dilli oyunlar: CSV çeviri tabloları, oyuncunun sistem diline göre açılış
 - OpenGL, Apple Metal ve Vulkan RHI arka uçları
 - Son kullanıcıya hazır: indir-aç kurulum (macOS .dmg, Windows zip), açılış ekranında şablondan proje, projeler motordan ayrı (Belgeler/MyEngine Projeleri)
 - Projeye özel C++ script'leri ve anında yeniden yükleme: motorun kaynak kodu ya da CMake gerekmez, yalnız bir C++ derleyicisi (örnek proje hazır derlenmiş gelir)
@@ -264,6 +265,28 @@ refreshNavigation();                             // kapı açıldı: ızgarayı 
 ```
 
 Elle kurulan nokta ağları (yol ağı, duraklar, kilitli kapılar) için `Navigation::Graph`: `addPoint`, `connect`, `setDisabled`, `findPath`.
+
+## Çeviri (çok dilli oyun)
+
+Metinler proje kökündeki `translations.csv` dosyasından (ya da `translations/` klasöründeki `.csv` dosyalarından) gelir. İlk satır dil kodlarıdır, ilk sütun anahtar. Excel, Numbers ya da Google E-Tablolar'dan CSV olarak kaydedilebilir:
+
+```csv
+anahtar,tr,en,de
+MENU_START,Başlamak için ENTER'a bas,Press ENTER to start,Drücke ENTER
+GOLD,"{0} altın","{0} gold","{0} Gold"
+```
+
+- Metin bileşenine anahtar yazılırsa (`MENU_START`) ekranda seçili dildeki karşılığı görünür. Inspector'da *Çeviri* satırı da bunu gösterir. Anahtar olmayan yazı olduğu gibi kalır.
+- Dil **Oynat ▾ → Oyun dili** menüsünden seçilir: *Otomatik* oyuncunun sistem dilini kullanır. Dışa aktarılan oyun bu dille açılır; ayar dışa aktarma penceresinde de değişebilir.
+- Bir dilde çevirisi olmayan anahtar önce ana dile (`pt_BR` → `pt`), sonra tablonun ilk diline düşer. `#` ile başlayan anahtarlar yorumdur.
+- CSV kaydedilince editör tabloları kendiliğinden yeniden yükler.
+
+```cpp
+yazi.getComponent<TextComponent>().text = tr("GOLD", { std::to_string(altin) });
+setLanguage("en");                        // ayarlar menüsü: metinler hemen değişir
+GameData::setString("dil", language()); GameData::save("ayarlar");   // seçim saklansın
+if (GameData::load("ayarlar")) setLanguage(GameData::getString("dil", "auto"));   // açılışta
+```
 
 ## Görüntü: malzeme ve ekran efektleri
 

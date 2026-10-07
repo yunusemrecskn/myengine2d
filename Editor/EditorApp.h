@@ -123,6 +123,15 @@ private:
     void checkAutosave();
     void drawRecoverPopup();
 
+    // ── Çeviri ───────────────────────────────────────────────────────────
+    // translations.csv ve translations/*.csv: proje açılınca ve dosyalar
+    // değişince (dış editörde de) yeniden yüklenir; dil project.json'dan.
+    void refreshTranslations(bool force = false);
+    void setGameLanguage(const std::string& code);   // project.json'a yazar
+    void drawLanguageMenu();
+    std::string m_translationSig;
+    std::string m_gameLanguage = "auto";
+
     // ── Play / Stop ──────────────────────────────────────────────────────
     void startPlay();
     void stopPlay();
@@ -294,6 +303,7 @@ private:
     char m_expScene[260] = "";
     char m_expVersion[32] = "1.0.0";
     char m_expIcon[260] = "";
+    std::string m_expLanguage = "auto";
     int  m_expW = 1280, m_expH = 720;
     bool m_expFull = false;
     bool m_expZip = true;

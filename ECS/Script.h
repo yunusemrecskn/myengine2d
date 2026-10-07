@@ -9,6 +9,7 @@
 #include "Audio/AudioEngine.h"
 #include "Systems/Navigation.h"
 #include "Core/Input.h"
+#include "Core/Localization.h"
 #include "Core/MathUtils.h"
 #include "Core/Random.h"
 
@@ -291,6 +292,20 @@ struct Script : NativeScriptComponent::ScriptBase {
     }
     // Engeller değişti (kapı açıldı, duvar yıkıldı): ızgara yeniden kurulsun.
     void refreshNavigation() { if (scene) scene->invalidateNavigation(); }
+
+    // ── Çeviri (translations.csv) ───────────────────────────────────────
+    // Anahtarın etkin dildeki metni; anahtar yoksa kendisi döner.
+    // Metin bileşenine anahtarın kendisi yazılırsa çevirisi kendiliğinden görünür;
+    // sayı gibi değişen parçalar için:  yazi.text = tr("GOLD", { std::to_string(altin) });
+    std::string tr(const std::string& key) const { return Localization::translate(key); }
+    std::string tr(const std::string& key, const std::vector<std::string>& args) const {
+        return Localization::format(key, args);
+    }
+    // "tr", "en"... ya da "auto" (sistem dili). Metin bileşenleri hemen değişir;
+    // oyuncunun seçimini saklamak için GameData::save kullanın.
+    void setLanguage(const std::string& code) { Localization::setLanguage(code); }
+    std::string language() const { return Localization::language(); }
+    std::vector<std::string> languages() const { return Localization::languages(); }
 
     // ── Zaman ───────────────────────────────────────────────────────────
     // Zamanlayıcılar bu entity'ye bağlıdır: entity yok edilirse iptal olur.

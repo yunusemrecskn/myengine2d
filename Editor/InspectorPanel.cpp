@@ -6,6 +6,7 @@
 #include "ECS/Components.h"
 #include "ECS/ScriptRegistry.h"
 #include "Assets/AssetManager.h"
+#include "Core/Localization.h"
 #include "Renderer/Renderer2D.h"
 #include "Renderer/Font.h"
 #include "Renderer/ShaderLibrary.h"
@@ -540,7 +541,16 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
     // ── Metin ───────────────────────────────────────────────────────────
     componentCard<TextComponent>(reg, e, "tx", Icon::Text, "Metin", true,
         [](TextComponent& tx) {
-            Property("Yazı");   InputTextStd("##text", tx.text, 512);
+            Property("Yazı", "Çeviri tablosundaki (translations.csv) bir anahtar\n"
+                             "yazılırsa oyunda seçili dildeki karşılığı görünür.");
+            InputTextStd("##text", tx.text, 512);
+            if (Localization::has(tx.text)) {
+                Property("Çeviri", "Etkin dildeki karşılık (Oynat > Oyun dili).");
+                ImGui::PushTextWrapPos(0.f);
+                ImGui::TextDisabled("%s: %s", Localization::language().c_str(),
+                                    Localization::translate(tx.text).c_str());
+                ImGui::PopTextWrapPos();
+            }
             Property("Font");
             if (EditorUI::AssetField("##font", tx.fontPath, EditorUI::AssetKind::Font,
                                      "Font seç"))

@@ -101,6 +101,7 @@ void fromJson(const nlohmann::json& j, const std::string& projectRoot, ProjectIn
         info.game.version    = str(*game, "version", info.game.version);
         info.game.bundleId   = str(*game, "bundleId", "");
         info.game.icon       = str(*game, "icon", "");
+        info.game.language   = str(*game, "language", "auto");
     }
     if (info.name.empty()) info.name = folderName(projectRoot);
 }
@@ -119,6 +120,7 @@ void toJson(const ProjectInfo& info, nlohmann::json& j) {
     game["version"]    = info.game.version;
     game["bundleId"]   = info.game.bundleId;
     game["icon"]       = info.game.icon;
+    game["language"]   = info.game.language;
 }
 
 std::string timestamp() {

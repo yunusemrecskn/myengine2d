@@ -38,6 +38,7 @@ struct ExportOptions {
     std::string version  = "1.0.0";          // oyunun sürümü
     std::string bundleId;                    // boşsa com.myengine.<ad>
     std::string icon;                        // proje içi PNG (boşsa motorun ikonu)
+    std::string language = "auto";           // çeviri dili ("auto" = oyuncunun sistem dili)
     bool zip = true;                         // macOS: paylaşım için .zip de üret
     // İlerleme ve derleme çıktısı (arka plan iş parçacığından çağrılabilir).
     std::function<void(const std::string&)> onLine;

@@ -30,6 +30,7 @@ struct GameSettings {
     std::string version  = "1.0.0";    // oyunun sürümü (macOS Info.plist)
     std::string bundleId;              // com.myengine.<ad> (boşsa addan türetilir)
     std::string icon;                  // proje içi PNG (boşsa motorun ikonu)
+    std::string language = "auto";     // çeviri dili: "auto" (sistem dili), "tr", "en"...
 };
 
 struct ProjectInfo {

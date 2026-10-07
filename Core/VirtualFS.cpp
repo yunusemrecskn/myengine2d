@@ -1,4 +1,5 @@
 #include "Core/VirtualFS.h"
+#include <cctype>
 #include "Core/FileUtil.h"
 #include <algorithm>
 #include <cstring>
@@ -169,6 +170,44 @@ bool exists(const std::string& path) {
     if (inPack(path)) return true;
     std::error_code ec;
     return fs::is_regular_file(fs::u8path(path), ec);
+}
+
+} // namespace VirtualFS
+
+namespace VirtualFS {
+
+std::vector<std::string> list(const std::string& directory, const std::string& extension) {
+    std::string prefix = normalize(directory);
+    if (prefix == "." ) prefix.clear();
+    if (!prefix.empty() && prefix.back() != '/') prefix += '/';
+    auto matches = [&](const std::string& path) {
+        if (path.compare(0, prefix.size(), prefix) != 0) return false;
+        if (extension.empty()) return true;
+        if (path.size() < extension.size()) return false;
+        std::string tail = path.substr(path.size() - extension.size());
+        std::transform(tail.begin(), tail.end(), tail.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        return tail == extension;
+    };
+    std::vector<std::string> out;
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        for (const auto& [path, entry] : g_entries)
+            if (matches(path)) out.push_back(path);
+    }
+    std::error_code ec;
+    const fs::path dir = prefix.empty() ? fs::path(".") : fs::u8path(prefix);
+    if (fs::is_directory(dir, ec)) {
+        for (auto it = fs::recursive_directory_iterator(dir, ec);
+             !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
+            if (!it->is_regular_file(ec)) continue;
+            const std::string path = normalize(it->path().generic_u8string());
+            if (matches(path)) out.push_back(path);
+        }
+    }
+    std::sort(out.begin(), out.end());
+    out.erase(std::unique(out.begin(), out.end()), out.end());
+    return out;
 }
 
 } // namespace VirtualFS
