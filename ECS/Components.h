@@ -751,3 +751,6 @@ struct ParticleEmitterComponent {
 
 // Arayüz bileşenleri (UIRect, UIButton, UILabel...)
 #include "ECS/UIComponents.h"
+
+// Anahtar kareli animasyon (AnimationPlayer)
+#include "ECS/AnimationComponents.h"

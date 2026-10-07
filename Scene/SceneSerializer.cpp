@@ -338,6 +338,30 @@ bool writeJsonAtomically(const json& value, const std::string& path,
 }
 
 
+
+// ── Animasyon adları ───────────────────────────────────────────────────────
+const char* easeName(AnimEase e) {
+    switch (e) {
+    case AnimEase::In:     return "in";
+    case AnimEase::Out:    return "out";
+    case AnimEase::InOut:  return "inout";
+    case AnimEase::Step:   return "step";
+    case AnimEase::Back:   return "back";
+    case AnimEase::Bounce: return "bounce";
+    default:               return "linear";
+    }
+}
+AnimEase readEase(const json& object, const std::string& ctx) {
+    const std::string v = readString(object, "ease", "linear", ctx);
+    for (AnimEase e : { AnimEase::Linear, AnimEase::In, AnimEase::Out, AnimEase::InOut,
+                        AnimEase::Step, AnimEase::Back, AnimEase::Bounce })
+        if (v == easeName(e)) return e;
+    schemaError(ctx + ".ease", "unknown ease '" + v + "'");
+}
+const char* loopName(AnimLoop l) {
+    return l == AnimLoop::Loop ? "loop" : (l == AnimLoop::PingPong ? "pingpong" : "none");
+}
+
 // ── Arayüz (UI) adları ve stil ─────────────────────────────────────────────
 const char* alignName(UIAlign a) {
     return a == UIAlign::Center ? "center" : (a == UIAlign::End ? "end" : "begin");
@@ -646,6 +670,33 @@ static json entityToJson(entt::registry& reg, entt::entity e) {
             {"checkColor", vec4ToJson(cb->checkColor)}, {"checked", cb->checked},
             {"disabled", cb->disabled},
         };
+    }
+    if (const auto* ap = reg.try_get<AnimationPlayerComponent>(e)) {
+        json anims = json::array();
+        for (const AnimationClip& clip : ap->animations) {
+            json tracks = json::array();
+            for (const AnimTrack& track : clip.tracks) {
+                json keys = json::array();
+                for (const AnimKey& key : track.keys) {
+                    json jk = { {"t", key.time} };
+                    if (track.events) jk["name"] = key.name;
+                    else {
+                        jk["v"] = vec4ToJson(key.value);
+                        if (key.ease != AnimEase::Linear) jk["ease"] = easeName(key.ease);
+                    }
+                    keys.push_back(std::move(jk));
+                }
+                json jt = { {"target", track.target}, {"keys", std::move(keys)} };
+                if (track.events) jt["events"] = true;
+                else jt["property"] = track.property;
+                if (!track.enabled) jt["enabled"] = false;
+                tracks.push_back(std::move(jt));
+            }
+            anims.push_back({ {"name", clip.name}, {"length", clip.length},
+                              {"loop", loopName(clip.loop)}, {"tracks", std::move(tracks)} });
+        }
+        ej["AnimationPlayer"] = { {"autoplay", ap->autoplay}, {"speed", ap->speed},
+                                  {"animations", std::move(anims)} };
     }
     if (const auto* c = reg.try_get<UIContainerComponent>(e)) {
         ej["UIContainer"] = {
@@ -1195,6 +1246,55 @@ static Entity entityFromJson(Scene& scene, const json& ej) {
         cb.checkColor = readOptionalVector<4>(*jc, "checkColor", cb.checkColor, ctx);
         cb.checked = readBool(*jc, "checked", cb.checked, ctx);
         cb.disabled = readBool(*jc, "disabled", cb.disabled, ctx);
+    }
+    if (const auto* ja = optionalObject(ej, "AnimationPlayer", "entity")) {
+        auto& ap = e.addComponent<AnimationPlayerComponent>();
+        const std::string ctx = "entity.AnimationPlayer";
+        ap.autoplay = readString(*ja, "autoplay", ap.autoplay, ctx);
+        ap.speed = readFloat(*ja, "speed", ap.speed, ctx);
+        if (const auto it = ja->find("animations"); it != ja->end()) {
+            if (!it->is_array()) schemaError(ctx + ".animations", "expected an array");
+            for (size_t i = 0; i < it->size(); ++i) {
+                const std::string actx = ctx + ".animations[" + std::to_string(i) + "]";
+                const json& jclip = requireObject((*it)[i], actx);
+                AnimationClip clip;
+                clip.name = readString(jclip, "name", clip.name, actx);
+                clip.length = std::max(0.01f, readFloat(jclip, "length", clip.length, actx));
+                const std::string loop = readString(jclip, "loop", "none", actx);
+                if (loop == "loop") clip.loop = AnimLoop::Loop;
+                else if (loop == "pingpong") clip.loop = AnimLoop::PingPong;
+                else if (loop == "none") clip.loop = AnimLoop::None;
+                else schemaError(actx + ".loop", "unknown loop mode '" + loop + "'");
+                if (const auto jt = jclip.find("tracks"); jt != jclip.end()) {
+                    if (!jt->is_array()) schemaError(actx + ".tracks", "expected an array");
+                    for (size_t k = 0; k < jt->size(); ++k) {
+                        const std::string tctx = actx + ".tracks[" + std::to_string(k) + "]";
+                        const json& jtrack = requireObject((*jt)[k], tctx);
+                        AnimTrack track;
+                        track.target = readString(jtrack, "target", "", tctx);
+                        track.events = readBool(jtrack, "events", false, tctx);
+                        track.property = readString(jtrack, "property", "", tctx);
+                        track.enabled = readBool(jtrack, "enabled", true, tctx);
+                        if (const auto jk = jtrack.find("keys"); jk != jtrack.end()) {
+                            if (!jk->is_array()) schemaError(tctx + ".keys", "expected an array");
+                            for (size_t n = 0; n < jk->size(); ++n) {
+                                const std::string kctx = tctx + ".keys[" + std::to_string(n) + "]";
+                                const json& jkey = requireObject((*jk)[n], kctx);
+                                AnimKey key;
+                                key.time = std::max(0.f, readFloat(jkey, "t", 0.f, kctx));
+                                key.value = readOptionalVector<4>(jkey, "v", key.value, kctx);
+                                key.ease = readEase(jkey, kctx);
+                                key.name = readString(jkey, "name", "", kctx);
+                                track.keys.push_back(std::move(key));
+                            }
+                        }
+                        track.sortKeys();
+                        clip.tracks.push_back(std::move(track));
+                    }
+                }
+                ap.animations.push_back(std::move(clip));
+            }
+        }
     }
     if (const auto* jc = optionalObject(ej, "UIContainer", "entity")) {
         auto& c = e.addComponent<UIContainerComponent>();

@@ -23,6 +23,7 @@
 #include "Scene/TweenManager.h"
 #include "Systems/Navigation.h"
 #include "Systems/UISystem.h"
+#include "Systems/AnimationSystem.h"
 #include "Scene/Hierarchy.h"
 
 #include <SDL2/SDL.h>
@@ -1075,6 +1076,132 @@ int main() {
             hiddenCount += !rr.visible; });
         CHECK(ok && labels == 1 && grids >= 1 && sliders == 1 && hiddenCount == 2,
               "arayuz bilesenleri kaydedilip yuklenir");
+    }
+
+    printf("\n[15] Animasyon (AnimationPlayer)\n");
+    {
+        using Animation::ValueType;
+        AnimTrack tr;
+        tr.property = "position";
+        tr.keys = { { 0.f, { 0.f, 0.f, 0.f, 0.f } }, { 1.f, { 100.f, 50.f, 0.f, 0.f } },
+                    { 2.f, { 100.f, 50.f, 0.f, 0.f } } };
+        glm::vec4 v;
+        CHECK(Animation::sample(tr, 0.5f, ValueType::Vec2, v) && nearly(v.x, 50.f) && nearly(v.y, 25.f),
+              "dogrusal ara deger");
+        CHECK(Animation::sample(tr, -1.f, ValueType::Vec2, v) && nearly(v.x, 0.f) &&
+              Animation::sample(tr, 9.f, ValueType::Vec2, v) && nearly(v.x, 100.f), "uclarda sabit");
+        tr.keys[0].ease = AnimEase::In;
+        Animation::sample(tr, 0.5f, ValueType::Vec2, v);
+        CHECK(v.x < 50.f && v.x > 0.f, "yavas baslayan egri");
+        tr.keys[0].ease = AnimEase::Step;
+        Animation::sample(tr, 0.99f, ValueType::Vec2, v);
+        CHECK(nearly(v.x, 0.f), "adim egrisi bir sonraki anahtara kadar sabit");
+        AnimTrack frames;
+        frames.property = "sprite.frame";
+        frames.keys = { { 0.f, { 0.f, 0, 0, 0 } }, { 1.f, { 8.f, 0, 0, 0 } } };
+        Animation::sample(frames, 0.49f, ValueType::Int, v);
+        CHECK(nearly(v.x, 3.f), "tamsayi iz asagi yuvarlanir (kare 3)");
+        AnimTrack flag;
+        flag.keys = { { 0.f, { 0.f, 0, 0, 0 } }, { 1.f, { 1.f, 0, 0, 0 } } };
+        Animation::sample(flag, 0.9f, ValueType::Bool, v);
+        CHECK(nearly(v.x, 0.f), "bool iz atlar");
+
+        Scene scene("Anim");
+        auto& reg = scene.getRegistry();
+        Entity hero = scene.createEntity("Kahraman");
+        Entity arm = scene.createEntity("Kol");
+        Entity hand = scene.createEntity("El");
+        Hierarchy::setParent(reg, arm.getHandle(), hero.getHandle());
+        Hierarchy::setParent(reg, hand.getHandle(), arm.getHandle());
+        hand.addComponent<SpriteComponent>();
+        CHECK(Animation::resolve(reg, hero.getHandle(), "Kol/El") == hand.getHandle() &&
+              Animation::resolve(reg, hand.getHandle(), "../..") == hero.getHandle() &&
+              Animation::resolve(reg, hero.getHandle(), "Kol/Yok") == entt::null,
+              "hedef yolu cozulur");
+        CHECK(Animation::pathTo(reg, hero.getHandle(), hand.getHandle()) == "Kol/El" &&
+              Animation::pathTo(reg, hero.getHandle(), hero.getHandle()).empty(), "yolun tersi");
+
+        auto& ap = hero.addComponent<AnimationPlayerComponent>();
+        AnimationClip walk;
+        walk.name = "yuru";
+        walk.length = 1.f;
+        walk.loop = AnimLoop::None;
+        AnimTrack move;
+        move.property = "position";
+        move.keys = { { 0.f, { 0.f, 0.f, 0, 0 } }, { 1.f, { 100.f, 0.f, 0, 0 } } };
+        AnimTrack tint;
+        tint.target = "Kol/El";
+        tint.property = "sprite.color";
+        tint.keys = { { 0.f, { 1.f, 1.f, 1.f, 1.f } }, { 1.f, { 1.f, 0.f, 0.f, 1.f } } };
+        AnimTrack ev;
+        ev.events = true;
+        ev.keys.push_back({ 0.f, {}, AnimEase::Linear, "basla" });
+        ev.keys.push_back({ 0.5f, {}, AnimEase::Linear, "adim" });
+        walk.tracks = { move, tint, ev };
+        ap.animations.push_back(walk);
+        ap.autoplay = "yuru";
+        int steps = 0, starts = 0, finishedCount = 0;
+        std::string finishedName;
+        scene.events().on<AnimationEvent>([&](const AnimationEvent& e) {
+            if (e.name == "adim") ++steps;
+            if (e.name == "basla") ++starts;
+        });
+        scene.events().on<AnimationFinished>([&](const AnimationFinished& e) {
+            ++finishedCount; finishedName = e.animation; });
+        advance(scene, 0.25f, 1);
+        CHECK(ap.playing && nearly(hero.getComponent<TransformComponent>().position.x, 25.f) && starts == 1,
+              "autoplay baslar, konum ilerler, 0. saniye olayi yayilir");
+        CHECK(nearly(hand.getComponent<SpriteComponent>().color.g, 0.75f), "cocugun rengi de degisir");
+        advance(scene, 0.25f, 1);
+        CHECK(steps == 1, "olay anahtari gecilince bir kez");
+        advance(scene, 0.25f, 3);
+        CHECK(!ap.playing && finishedCount == 1 && finishedName == "yuru" &&
+              nearly(hero.getComponent<TransformComponent>().position.x, 100.f),
+              "dongusuz animasyon biter, son deger uygulanir");
+
+        ap.animations[0].loop = AnimLoop::Loop;
+        Animation::play(ap, "yuru", true);
+        steps = 0;
+        advance(scene, 0.2f, 15);   // 3 saniye
+        CHECK(ap.playing && steps == 3, "dongude olay her turda bir kez");
+        ap.animations[0].loop = AnimLoop::PingPong;
+        Animation::play(ap, "yuru", true);
+        advance(scene, 0.25f, 6);   // 1.5 sn: ileri gidip geri döner → t = 0.5
+        CHECK(ap.backwards && nearly(ap.time, 0.5f, 0.01f) &&
+              nearly(hero.getComponent<TransformComponent>().position.x, 50.f, 0.5f), "ileri-geri doner");
+        CHECK(!Animation::play(ap, "yok"), "olmayan animasyon calmaz");
+
+        // Özellikler: arayüz konumu, shader parametresi, ışık
+        Entity panel = scene.createEntity("Panel");
+        auto& pr = panel.addComponent<UIRectComponent>();
+        pr.offsetMin = { 0.f, 0.f };
+        pr.offsetMax = { 100.f, 40.f };
+        CHECK(Animation::setProperty(reg, panel.getHandle(), "ui.position", { 10.f, 20.f, 0, 0 }) &&
+              nearly(pr.offsetMax.x, 110.f) && nearly(pr.offsetMax.y, 60.f), "ui.position boyutu korur");
+        CHECK(!Animation::hasProperty(reg, panel.getHandle(), "position"), "arayuzde donusum ozelligi yok");
+        auto& mat = hand.addComponent<ShaderMaterialComponent>();
+        Animation::setProperty(reg, hand.getHandle(), "shader:parlaklik", { 0.7f, 0, 0, 0 });
+        CHECK(nearly(mat.params["parlaklik"].x, 0.7f) && Animation::hasProperty(reg, hand.getHandle(), "shader:parlaklik"),
+              "shader parametresi canlandirilir");
+        Animation::ValueType type;
+        CHECK(Animation::propertyType("light.energy", type) && type == ValueType::Float &&
+              !Animation::propertyType("bilinmeyen", type), "ozellik tipleri");
+
+        // Kayıt gidiş-dönüşü
+        ap.animations[0].tracks[0].keys[0].ease = AnimEase::Bounce;
+        std::string text;
+        SceneSerializer::serializeToString(scene, text);
+        Scene copy("Anim2");
+        SceneSerializer::deserializeFromString(copy, text);
+        bool same = false;
+        copy.getRegistry().view<AnimationPlayerComponent>().each([&](const AnimationPlayerComponent& c) {
+            const AnimationClip& clip = c.animations.at(0);
+            same = c.autoplay == "yuru" && clip.loop == AnimLoop::PingPong && clip.tracks.size() == 3 &&
+                   clip.tracks[0].keys[0].ease == AnimEase::Bounce && clip.tracks[1].target == "Kol/El" &&
+                   clip.tracks[2].events && clip.tracks[2].keys[1].name == "adim" &&
+                   nearly(clip.tracks[1].keys[1].value.g, 0.f);
+        });
+        CHECK(same, "animasyonlar kaydedilip yuklenir");
     }
 
     printf("\n=== SONUC: %d PASS / %d FAIL ===\n", g_pass, g_fail);

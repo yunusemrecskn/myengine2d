@@ -6,6 +6,7 @@
 #include "Systems/Navigation.h"
 #include "Systems/ParticleSystem.h"
 #include "Systems/UISystem.h"
+#include "Systems/AnimationSystem.h"
 #include "Core/MathUtils.h"
 #include "Core/Random.h"
 #include "Core/Types.h"
@@ -282,6 +283,8 @@ void Scene::onUpdate(float dt) {
     //    kurulan bir zamanlayıcı/tween hemen bir kare ilerlemiş olmasın.
     m_timers.update(dt, &m_registry);
     m_tweens.update(dt, m_registry);
+    // Animasyonlar script'lerden sonra: aynı özelliği ikisi de değiştirirse animasyon kazanır.
+    Animation::update(*this, dt);
 
     // 6) Kamera takibi/sınırları/sarsıntısı
     updateCameras(dt);

@@ -37,6 +37,7 @@ public:
     std::function<void(entt::entity)>       onUnpackPrefab;
     // Metin dosyasını (ör. .shader) editörün kod panelinde aç.
     std::function<void(const std::string&)> onOpenText;
+    std::function<void()> onOpenAnimation;   // Animasyon panelini aç
 
 private:
     void drawScene(Scene& scene, const SceneInspectorInfo* info);

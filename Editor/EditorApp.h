@@ -1,6 +1,7 @@
 #pragma once
 #include "Application.h"
 #include "Renderer/Framebuffer.h"
+#include "Editor/AnimationPanel.h"
 #include "Editor/SceneHierarchyPanel.h"
 #include "Editor/InspectorPanel.h"
 #include "Editor/AssetPanel.h"
@@ -280,6 +281,9 @@ private:
     bool  m_showCamPreview   = true;    // primary kameranın çerçevesi
     bool  m_showConsole      = true;    // alt çalışma alanının varsayılan sekmesi
     bool  m_showProfiler     = false;   // ikincil paneller gerektiğinde açılır
+    bool  m_showAnimation    = false;   // zaman çizelgesi (Animasyon Oynatıcı kartından açılır)
+    bool  m_focusAnimationPanel = false;
+    AnimationPanel m_animation;
     bool  m_showTiles        = false;
     bool  m_showCode         = false;
     bool  m_openImportPopup  = false;

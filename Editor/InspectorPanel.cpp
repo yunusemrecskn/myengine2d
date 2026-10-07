@@ -669,6 +669,29 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
             }
         });
 
+    componentCard<AnimationPlayerComponent>(reg, e, "animp", Icon::Play, "Animasyon Oynatıcı", true,
+        [](AnimationPlayerComponent& ap) {
+            Property("Animasyonlar", "Zaman çizelgesinde (Animasyon paneli) düzenlenir.");
+            std::string names;
+            for (const AnimationClip& c : ap.animations) names += (names.empty() ? "" : ", ") + c.name;
+            ImGui::PushTextWrapPos(0.f);
+            ImGui::TextDisabled("%s", names.empty() ? "yok" : names.c_str());
+            ImGui::PopTextWrapPos();
+            Property("Açılışta çal", "Sahne açılınca kendiliğinden başlayan animasyon.");
+            if (EditorUI::BeginCombo("##autoplay", ap.autoplay.empty() ? "Yok" : ap.autoplay.c_str())) {
+                if (ImGui::Selectable("Yok", ap.autoplay.empty())) ap.autoplay.clear();
+                for (const AnimationClip& c : ap.animations)
+                    if (ImGui::Selectable(c.name.c_str(), ap.autoplay == c.name)) ap.autoplay = c.name;
+                ImGui::EndCombo();
+            }
+            Property("Hız", "1 = normal, 2 = iki kat hızlı, -1 = geriye.");
+            ImGui::DragFloat("##aspeed", &ap.speed, 0.01f, -10.f, 10.f, "%.2f");
+        },
+        [this](AnimationPlayerComponent&) {
+            if (ImGui::Button("Zaman çizelgesini aç", ImVec2(-FLT_MIN, 0.f)) && onOpenAnimation)
+                onOpenAnimation();
+        });
+
     // ── Arayüz (UI) ─────────────────────────────────────────────────────
     componentCard<UIRectComponent>(reg, e, "uir", Icon::UIPanel, "Arayüz Yerleşimi", true,
         [&](UIRectComponent& r) {
@@ -1422,6 +1445,13 @@ void InspectorPanel::drawAddComponent(Scene& scene, entt::entity e) {
         { "Görünüm", "Animasyon", "animation sprite sheet kare", Icon::Play,
           [](entt::registry& r, entt::entity x) { return r.all_of<SpriteAnimationComponent>(x); },
           [](entt::registry& r, entt::entity x) { r.emplace<SpriteAnimationComponent>(x); } },
+        { "Görünüm", "Animasyon Oynatıcı", "animation player zaman çizelgesi timeline anahtar kare keyframe", Icon::Play,
+          [](entt::registry& r, entt::entity x) { return r.all_of<AnimationPlayerComponent>(x); },
+          [](entt::registry& r, entt::entity x) {
+              auto& ap = r.emplace<AnimationPlayerComponent>(x);
+              AnimationClip clip;
+              clip.name = "animasyon";
+              ap.animations.push_back(clip); } },
         { "Görünüm", "Kamera", "camera", Icon::Camera,
           [](entt::registry& r, entt::entity x) { return r.all_of<CameraComponent>(x); },
           [](entt::registry& r, entt::entity x) { r.emplace<CameraComponent>(x); } },

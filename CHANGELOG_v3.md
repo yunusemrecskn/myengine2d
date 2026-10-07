@@ -96,6 +96,21 @@ kullanıcı için hazır.
   yazılır. Editör tabloları değişince yeniden yükler; Inspector çeviriyi gösterir.
 - Script: `tr(anahtar)`, `tr(anahtar, {değerler})`, `setLanguage`, `language`.
 
+## 🎞️ Animasyon (AnimationPlayer)
+
+- `ECS/AnimationComponents.h`: animasyonlar (süre, döngü/ileri-geri), iz'ler
+  (hedef yolu + özellik ya da olay), anahtarlar (değer, geçiş eğrisi).
+- `Systems/AnimationSystem`: 23 özellik + `shader:<uniform>`, ikili aramayla
+  örnekleme, eğriler (Core/Tween), olay iz'i (AnimationEvent, `ses:` önekli
+  olay sesi çalar), AnimationFinished, açılışta çal, hız (eksi = geri).
+- Editör: Animasyon paneli (zaman çizelgesi): animasyon ekle/adlandır/sil, iz
+  ekleme (hedef ağacı + nesnedeki özellikler + shader parametreleri), anahtar
+  ekle/sürükle/sil, sağ tık eğri, cetvel ve önizleme. Önizleme değerleri geçmişe
+  ve kayda girmez (Suspend), bitince geri döner. Inspector kartı.
+- Script: `playAnimation`, `stopAnimation`, `isAnimationPlaying`,
+  `currentAnimation`, `onAnimationEvent`, `onAnimationFinished`.
+- Testler: `gameplay_layer` +20.
+
 ## 🖱️ Arayüz (UI)
 
 - `ECS/UIComponents.h`: UIRect (çapa + kayma, en küçük boyut, genişle,

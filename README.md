@@ -17,6 +17,7 @@ C++17 ile geliştirilen, masaüstü odaklı bir 2D oyun motoru ve editörü. Mot
 - Tilemap, parçacık, ses, animasyon ve bağlı prefab'lar (iç içe sahneler)
 - Çok dilli oyunlar: CSV çeviri tabloları, oyuncunun sistem diline göre açılış
 - Arayüz sistemi: çapalı yerleşim, kapsayıcılar, düğme, kaydırıcı, onay kutusu, ilerleme çubuğu; fare, klavye ve gamepad odağı
+- Anahtar kareli animasyon (AnimationPlayer) ve editörde zaman çizelgesi: geçiş eğrileri, olay izleri, önizleme
 - OpenGL, Apple Metal ve Vulkan RHI arka uçları
 - Son kullanıcıya hazır: indir-aç kurulum (macOS .dmg, Windows zip), açılış ekranında şablondan proje, projeler motordan ayrı (Belgeler/MyEngine Projeleri)
 - Projeye özel C++ script'leri ve anında yeniden yükleme: motorun kaynak kodu ya da CMake gerekmez, yalnız bir C++ derleyicisi (örnek proje hazır derlenmiş gelir)
@@ -291,6 +292,22 @@ void onUpdate(float) override {
 ```
 
 `setUIText`, `hideUI`, `focusUI` de vardır. Olaylar `UIButtonPressed`, `UIValueChanged` ve `UIToggled` olarak da dinlenebilir (`on<UIToggled>(...)`).
+
+## Animasyon (AnimationPlayer ve zaman çizelgesi)
+
+Bir nesneye **Bileşen ekle → Animasyon Oynatıcı** eklenince **Animasyon** paneli (Görünüm menüsünde de) zaman çizelgesini açar. Bir nesnede birden çok animasyon olabilir ("yuru", "zipla", "kapi_acil"); her birinin süresi ve döngüsü (yok, döngü, ileri-geri) vardır.
+
+- **İz:** bir özelliği zamanla değiştirir. Hedef nesnenin kendisi ya da altındaki bir çocuktur (ör. `Kol/El`). Konum, açı, ölçek, sprite rengi/karesi/çevirme, metin, ışık, çokgen/çizgi, arayüz (konum, boyut, görünürlük, renk, değer), shader parametreleri, ses düzeyi ve kamera yakınlığı canlandırılabilir.
+- **Anahtar:** çift tık o zamana anahtar ekler (değer, nesnenin o anki değeridir). Anahtar sürüklenerek taşınır; sağ tıkla bir sonrakine geçiş eğrisi seçilir (doğrusal, yavaş başla/bitir, yumuşak, atlama, aşıp dön, sekme). Satırdaki **+** çizginin olduğu yere anahtar koyar.
+- **Önizleme:** cetvelde sürükleyerek ya da ▶ ile animasyon sahnede oynatılır. Durgunken Inspector'da yapılan değişiklik korunur; + ile anahtara yazılır. Önizleme bitince değerler eski hallerine döner; kaydetme ve geri alma önizlemeyi görmez.
+- **Olay izi:** zamanı gelince script'e haber verir (adım sesi, vuruş anı). `ses:dosya.wav` adlı olay sesi kendiliğinden çalar.
+- Animasyon, script'lerden sonra uygulanır: aynı özelliği ikisi de değiştirirse animasyon kazanır.
+
+```cpp
+playAnimation("zipla");                                  // isAnimationPlaying(), stopAnimation()
+onAnimationEvent("vurus", [this] { hasarVer(); });
+onAnimationFinished([this](const std::string& ad) { if (ad == "zipla") playAnimation("yuru"); });
+```
 
 ## Çeviri (çok dilli oyun)
 

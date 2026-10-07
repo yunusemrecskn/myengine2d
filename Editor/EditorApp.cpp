@@ -783,6 +783,8 @@ void EditorApp::onInit() {
         else if (target == "profiler") {
             m_showProfiler = true;
             m_focusProfilerPanel = true;
+        } else if (target == "animation") {
+            m_focusAnimationPanel = true;
         } else if (target == "code") {
             m_showCode = true;
             m_focusCodePanel = true;
@@ -920,6 +922,12 @@ void EditorApp::onUpdate(float) {
         return (file && file[0]) || (focus && std::string(focus) == "code");
     }();
     if (envCodeFocus && ImGui::GetFrameCount() == 10) m_focusCodePanel = true;
+    // Görsel doğrulama: zaman çizelgesi yerleşim oturduktan sonra da öne gelsin.
+    static const bool envAnimFocus = [] {
+        const char* focus = std::getenv("MYENGINE_EDITOR_FOCUS");
+        return focus && std::string(focus) == "animation";
+    }();
+    if (envAnimFocus && ImGui::GetFrameCount() == 10) m_focusAnimationPanel = true;
 
     // F5 → Play/Stop
     if (Input::isKeyPressed(SDLK_F5)) {
@@ -1451,6 +1459,7 @@ void EditorApp::onRender() {
     m_hierarchy.spawnPosition = m_camPos;        // yeni nesne görünen alanın ortasında
     m_hierarchy.onOpenPrefab = [this](const std::string& source) { openPrefab(source); };
     m_inspector.onOpenPrefab = [this](const std::string& source) { openPrefab(source); };
+    m_inspector.onOpenAnimation = [this] { m_focusAnimationPanel = true; };
     m_inspector.onOpenText = [this](const std::string& p) {
         m_code.openFile(p);
         m_showCode = true;
@@ -1502,6 +1511,16 @@ void EditorApp::onRender() {
         m_focusCodePanel = false;
     }
     if (m_showConsole) m_console.draw(&m_showConsole);
+    if (m_focusAnimationPanel) m_showAnimation = true;
+    m_animation.onChanged = [this] { if (!m_playing) pushHistory(/*force=*/true); };
+    if (m_showAnimation) {
+        m_animation.draw(uiScene, m_selected, m_playing, &m_showAnimation);
+        if (!m_showAnimation) m_animation.endPreview(m_editScene.get());   // panel kapandı
+    }
+    if (m_focusAnimationPanel) {
+        ImGui::SetWindowFocus("Animasyon");
+        m_focusAnimationPanel = false;
+    }
     m_profiler.stressActionsEnabled = !m_playing;
     if (m_showProfiler) m_profiler.draw(&m_showProfiler);
     if (m_focusProfilerPanel) {
@@ -2317,6 +2336,7 @@ void EditorApp::setupDockLayout(unsigned int dockspaceId) {
     ImGui::DockBuilderDockWindow("Proje", bottom);
     ImGui::DockBuilderDockWindow("Konsol", bottom);
     ImGui::DockBuilderDockWindow("Profiler", bottom);
+    ImGui::DockBuilderDockWindow("Animasyon", bottom);
     ImGui::DockBuilderDockWindow("Sahne###Viewport", center);
     ImGui::DockBuilderDockWindow(kGameViewWindow, center);
     ImGui::DockBuilderDockWindow("Kod Editörü", center);
@@ -2436,6 +2456,7 @@ void EditorApp::reloadScripts(bool announce) {
 void EditorApp::startPlay() {
     m_paused = false; m_stepOnce = false;
     if (m_playing || !m_editScene) return;
+    m_animation.endPreview(m_editScene.get());   // oyun önizlemesiz sahneyle başlar
     namespace fs = std::filesystem;
     // Düzenlenen sahne (kaydedilmemiş değişiklikler dahil) gizli bir klasöre
     // AYNI dosya adıyla yazılır ve oyundaki gibi RuntimeScene olarak açılır.
@@ -2759,13 +2780,17 @@ bool EditorApp::pushHistory(bool force) {
             return false;
         }
     }
+    // Önizlemenin geçici değerleri geçmişe girmesin.
+    AnimationPanel::Suspend noPreview(m_animation, m_editScene.get());
     if (m_history.push(*m_editScene)) { markDirty(true); return true; }
     return false;
 }
 
 void EditorApp::doUndo() {
     if (m_playing) return;
+    m_animation.endPreview(m_editScene.get());
     if (m_history.undo(m_editScene)) {
+        m_animation.reset();
         m_selected = entt::null;      // handle'lar yeniden kuruldu
         markDirty(true);
         m_status = "Geri alındı";
@@ -2774,7 +2799,9 @@ void EditorApp::doUndo() {
 
 void EditorApp::doRedo() {
     if (m_playing) return;
+    m_animation.endPreview(m_editScene.get());
     if (m_history.redo(m_editScene)) {
+        m_animation.reset();
         m_selected = entt::null;
         markDirty(true);
         m_status = "Yinelendi";
@@ -2812,6 +2839,7 @@ void EditorApp::focusSelected() {
 
 void EditorApp::saveScene() {
     if (m_playing || !m_editScene) return;
+    AnimationPanel::Suspend noPreview(m_animation, m_editScene.get());   // önizlemesiz kaydet
     if (SceneSerializer::serialize(*m_editScene, m_scenePath)) {
         clearAutosave();
         markDirty(false);
@@ -2829,6 +2857,7 @@ void EditorApp::openScene(const std::string& path, bool force) {
     }
     auto sc = std::make_shared<Scene>("Editor");
     if (SceneSerializer::deserialize(*sc, path)) {
+        m_animation.reset();   // eski sahnenin önizlemesi sahneyle birlikte gider
         m_editScene = sc;
         m_selected  = entt::null;
         m_scenePath = path;
@@ -2861,6 +2890,7 @@ void EditorApp::newScene(bool force) {
 }
 
 void EditorApp::loadBlankScene() {
+    m_animation.reset();
     m_editScene = std::make_shared<Scene>("Editor");
     // Her sahnenin bir kamerası olmalı; yoksa Oynat'ta hiçbir şey görünmez.
     EntityTemplates::buildScene(*m_editScene, EntityTemplates::SceneKind::Empty);
@@ -3292,6 +3322,7 @@ void EditorApp::autosaveTick() {
     m_lastAutosave = Clock::now();
     const std::filesystem::path path = autosavePath(m_scenePath);
     std::string text;
+    AnimationPanel::Suspend noPreview(m_animation, m_editScene.get());
     if (path.empty() || !SceneSerializer::serializeToString(*m_editScene, text)) return;
     std::error_code ec;
     std::filesystem::create_directories(path.parent_path(), ec);
@@ -3801,6 +3832,8 @@ void EditorApp::drawToolbar() {
             changed |= ImGui::MenuItem("Kod Editörü", nullptr, &m_showCode);
             changed |= ImGui::MenuItem("Konsol", nullptr, &m_showConsole);
             changed |= ImGui::MenuItem("Profiler", nullptr, &m_showProfiler);
+            if (ImGui::MenuItem("Animasyon", nullptr, &m_showAnimation) && m_showAnimation)
+                m_focusAnimationPanel = true;
             changed |= ImGui::MenuItem("Tile Paleti", nullptr, &m_showTiles);
             if (changed) m_prefsDirty = true;
             ImGui::Separator();

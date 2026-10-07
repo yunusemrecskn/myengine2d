@@ -9,6 +9,7 @@
 #include "Audio/AudioEngine.h"
 #include "Systems/Navigation.h"
 #include "Systems/UISystem.h"
+#include "Systems/AnimationSystem.h"
 #include "Core/Input.h"
 #include "Core/Localization.h"
 #include "Core/MathUtils.h"
@@ -293,6 +294,47 @@ struct Script : NativeScriptComponent::ScriptBase {
     }
     // Engeller değişti (kapı açıldı, duvar yıkıldı): ızgara yeniden kurulsun.
     void refreshNavigation() { if (scene) scene->invalidateNavigation(); }
+
+    // ── Animasyon (AnimationPlayer) ─────────────────────────────────────
+    // Bu nesnenin oynatıcısında animasyon başlatır; zaten çalıyorsa baştan
+    // almaz (restart = true ile alır). Yoksa false.
+    bool playAnimation(const std::string& name, bool restart = false) {
+        auto* ap = registry ? registry->try_get<AnimationPlayerComponent>(entity) : nullptr;
+        return ap && Animation::play(*ap, name, restart);
+    }
+    bool playAnimation(Entity other, const std::string& name, bool restart = false) {
+        auto* ap = registry && other ? registry->try_get<AnimationPlayerComponent>(other.getHandle()) : nullptr;
+        return ap && Animation::play(*ap, name, restart);
+    }
+    void stopAnimation(bool resetToStart = false) {
+        if (auto* ap = registry ? registry->try_get<AnimationPlayerComponent>(entity) : nullptr)
+            Animation::stop(*ap, resetToStart);
+    }
+    bool isAnimationPlaying(const std::string& name = {}) const {
+        const auto* ap = registry ? registry->try_get<AnimationPlayerComponent>(entity) : nullptr;
+        if (!ap || !ap->playing) return false;
+        return name.empty() || (ap->currentClip() && ap->currentClip()->name == name);
+    }
+    std::string currentAnimation() const {
+        const auto* ap = registry ? registry->try_get<AnimationPlayerComponent>(entity) : nullptr;
+        return ap && ap->currentClip() ? ap->currentClip()->name : std::string();
+    }
+    // Olay iz'indeki anahtar (ör. "adim", "vurus") bu nesnenin animasyonunda gelince.
+    void onAnimationEvent(const std::string& name, std::function<void()> fn) {
+        if (!scene) return;
+        const entt::entity self = entity;
+        scene->events().on<AnimationEvent>([self, name, fn = std::move(fn)](const AnimationEvent& ev) {
+            if (ev.player == self && ev.name == name) fn();
+        });
+    }
+    // Döngüsüz animasyon bitince (adıyla).
+    void onAnimationFinished(std::function<void(const std::string&)> fn) {
+        if (!scene) return;
+        const entt::entity self = entity;
+        scene->events().on<AnimationFinished>([self, fn = std::move(fn)](const AnimationFinished& ev) {
+            if (ev.player == self) fn(ev.animation);
+        });
+    }
 
     // ── Arayüz (UI) ─────────────────────────────────────────────────────
     // Düğme bu karede basıldı mı (fareyle ya da odaktayken Enter/gamepad A)?
