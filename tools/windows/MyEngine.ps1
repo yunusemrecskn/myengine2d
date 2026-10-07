@@ -252,7 +252,10 @@ if ($generator -and (Test-Path $cache)) {
 }
 
 $withTests = if ($Mode -eq 'test') { 'ON' } else { 'OFF' }
+# --no-warn-unused-cli: var olan derleme klasörü yeniden yapılandırılırken
+# CMAKE_TOOLCHAIN_FILE kullanılmaz; CMake bunun için uyarı yazmasın.
 $configureArgs = @(
+    '--no-warn-unused-cli',
     '-S', $ProjectDir, '-B', $BuildDir, '-A', 'x64',
     "-DCMAKE_TOOLCHAIN_FILE=$toolchain",
     '-DVCPKG_TARGET_TRIPLET=x64-windows',

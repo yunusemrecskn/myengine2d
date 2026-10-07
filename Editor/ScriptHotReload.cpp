@@ -173,6 +173,11 @@ void ScriptHotReload::finishBuild() {
         }
     }
     m_hasScripts = !result.noScripts;
+    if (!result.toolchainMissing) {
+        m_diagnostics = ScriptBuilder::parseDiagnostics(lines, m_root);
+        m_compiledSources = result.compiledSources;
+        ++m_diagnosticsSerial;
+    }
 
     if (result.ok) {
         m_state = State::Idle;

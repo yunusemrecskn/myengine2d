@@ -193,6 +193,7 @@ private:
     EditorHistory       m_history;
     Gizmo               m_gizmo;
     ScriptHotReload     m_hotReload;
+    std::uint64_t       m_seenDiagnosticsSerial = 0;   // kod editörüne aktarılan son derleme
     ProjectManagerPanel m_projectManager;
     UpdateChecker       m_updates;
     bool                m_checkUpdates = true;

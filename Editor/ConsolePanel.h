@@ -1,6 +1,7 @@
 #pragma once
 #include "Core/Log.h"
 #include <deque>
+#include <functional>
 #include <mutex>
 #include <utility>
 #include <vector>
@@ -19,6 +20,10 @@ public:
     void detach();                      // sink'i çöz (onShutdown)
     void draw(bool* open = nullptr);
     void clear();
+
+    // Satır bir dosya konumu mu ("Scripts/Oyuncu.cpp:12:5: error: ...")?
+    // open=true ise orayı açar. Konumlu satırlar tıklanabilir olur.
+    std::function<bool(const std::string& message, bool open)> onLocation;
 
 public:
     // Diğer iş parçacıklarından biriken satırları panele aktarır (her kare).

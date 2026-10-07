@@ -404,7 +404,10 @@ if(MYENGINE_ENABLE_SANITIZERS AND CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
 endif()
 
 check_ipo_supported(RESULT MYENGINE_IPO_SUPPORTED OUTPUT MYENGINE_IPO_ERROR)
-if(MYENGINE_IPO_SUPPORTED)
+# Windows'ta motor DLL'i IPO'suz: /GL nesneleri LTCG ara biçimindedir ve
+# WINDOWS_EXPORT_ALL_SYMBOLS'un sembol tarayıcısı onları okuyamaz
+# ("unrecognized file format"). Editör ve oyun çalıştırıcısı IPO ile derlenir.
+if(MYENGINE_IPO_SUPPORTED AND NOT MYENGINE_CORE_SHARED)
     set_property(TARGET MyEngineRuntime PROPERTY INTERPROCEDURAL_OPTIMIZATION_RELEASE TRUE)
 endif()
 

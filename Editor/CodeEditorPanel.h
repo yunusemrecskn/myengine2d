@@ -1,9 +1,12 @@
 #pragma once
 #include "Editor/CodeTheme.h"
+#include <atomic>
 #include <cstdint>
 #include <string>
 #include <vector>
 #include <functional>
+#include <mutex>
+#include <thread>
 
 struct ImGuiInputTextCallbackData;
 
@@ -14,13 +17,40 @@ struct ImGuiInputTextCallbackData;
 //  • Kaydedince onAfterSave(path) tetiklenir (editör sahneyi tazeleyebilir).
 //  • anyDirty() → kaydedilmemiş değişiklik var mı (çıkış onayı için).
 //
-//  Panel script'i DERLEYİP çalıştırmaz; C++ derlemesi ayrı bir adımdır.
-//  Akış: editörde yaz → kaydet → motoru MyEngine.command ile yeniden başlat
-//  (başlatıcı derlemeyi kendisi yapar). Gerçek motorların akışı da budur.
+//  • Hata işaretleri: C++ dosyası yazılırken (kısa bir duraklamadan sonra)
+//    arka planda derleyiciyle denetlenir; kaydetmek gerekmez. Hatalı satır
+//    boyanır, hatalı yerin altı dalgalı çizilir, ileti satır sonunda ve fare
+//    üzerine gelince görünür; alt şeritteki sayaç hatadan hataya götürür (F8).
+//    Kaydedince yapılan derlemenin sonuçları da aynı işaretlere yansır.
+//
+//  Script'i derleyip yeniden yükleyen ScriptHotReload'dur (kaydedince).
 // ══════════════════════════════════════════════════════════════════════════════
+struct CodeDiagnostic {
+    int  line = 0;          // 1 tabanlı
+    int  column = 0;        // 1 tabanlı; 0: satırın tamamı
+    bool error = true;      // false: uyarı
+    std::string message;
+};
+
 class CodeEditorPanel {
 public:
+    ~CodeEditorPanel();
+
     void openFile(const std::string& path);
+    // Dosyayı açar ve imleci satıra/sütuna götürür (Konsol, hata listesi).
+    void openFileAt(const std::string& path, int line, int column = 0);
+
+    // Kaydedilmemiş metni denetleyen işlev; arka plan iş parçacığında çağrılır.
+    // false: denetlenemedi (derleyici yok vb.), işaretler değişmez. Proje
+    // değişince yeniden verilir; açık C++ dosyaları yeniden denetlenir.
+    using SyntaxChecker = std::function<bool(const std::string& path, const std::string& text,
+                                             std::vector<CodeDiagnostic>& out)>;
+    void setSyntaxChecker(SyntaxChecker checker);
+    // Derlemenin bulduğu hatalar (kaydedilmiş metin): yalnız kaydedilmemiş
+    // değişikliği olmayan açık dosyaya uygulanır.
+    void setFileDiagnostics(const std::string& path, std::vector<CodeDiagnostic> diagnostics);
+    bool isOpen(const std::string& path) const { return findDocNormalized(path) >= 0; }
+    std::vector<std::string> openPaths() const;
     // open verilirse pencere başlığında kapatma çarpısı çıkar ve kapatınca
     // *open false olur (Konsol/Profiler panelleriyle aynı davranış).
     void draw(bool* open = nullptr);
@@ -94,13 +124,29 @@ private:
         bool syntaxDirty = true;
         bool rejectedEdit = false;
         std::string editError;
+
+        // Hata işaretleri
+        std::vector<CodeDiagnostic> diagnostics;
+        bool          diagnosticsStale = false;   // metin denetimden sonra değişti
+        bool          checked = false;            // en az bir kez denetlendi
+        bool          checkUnavailable = false;   // denetleyici çalışamadı
+        bool          checkWanted = false;
+        double        lastEdit = 0.0;             // ImGui::GetTime()
+        std::uint64_t textVersion = 0;
+        int           jumpLine = 0, jumpColumn = 0, jumpFrames = 0;
+        int           diagnosticCursor = -1;      // F8 / sayaç: son gidilen hata
     };
 
     int findDoc(const std::string& path) const;
+    int findDocNormalized(const std::string& path) const;
+    static bool checkable(const Doc& d);
+    void pumpChecks();
+    void jumpToDiagnostic(Doc& d, int direction);
     int findDocByUid(std::uint64_t uid) const;
     void eraseDoc(int index);
     bool saveDoc(Doc& d);
-    void drawDocument(Doc& d);
+    void drawDocument(Doc& d, float reserveBottom);
+    void drawDiagnosticsBar(Doc& d);
     void drawAppearanceMenu();
     void reportError(const std::string& message);
 
@@ -116,8 +162,24 @@ private:
     std::uint64_t m_nextDocUid = 1;
     std::uint64_t m_pendingCloseUid = 0;
     bool m_openCloseConfirmation = false;
+    std::uint64_t m_selectTabUid = 0;   // bir sonraki karede seçilecek sekme
     bool m_focused = false;
     std::string m_error;
     CodeTheme::Id m_theme = CodeTheme::Id::OneDark;
     std::string   m_fontName;
+
+    // Yazarken denetim: aynı anda tek iş (önce etkin belge).
+    struct CheckJob {
+        std::uint64_t uid = 0, version = 0, generation = 0;
+        bool ok = false;
+        std::vector<CodeDiagnostic> diagnostics;
+    };
+    SyntaxChecker     m_checker;
+    std::uint64_t     m_checkerGeneration = 0;   // proje değişince eski sonuçlar atılır
+    std::thread       m_checkThread;
+    std::atomic<bool> m_checkDone{ false };
+    bool              m_checkRunning = false;
+    std::uint64_t     m_checkingUid = 0;
+    std::mutex        m_checkMutex;
+    CheckJob          m_checkResult;
 };

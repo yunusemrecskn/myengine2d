@@ -1,4 +1,3 @@
-#define _CRT_SECURE_NO_WARNINGS
 #include "Editor/InspectorPanel.h"
 #include "Editor/EditorWidgets.h"
 #include "Editor/EditorTheme.h"

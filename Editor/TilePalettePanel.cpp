@@ -1,4 +1,3 @@
-#define _CRT_SECURE_NO_WARNINGS
 #include "Editor/TilePalettePanel.h"
 #include "Editor/EditorWidgets.h"
 #include "Renderer/RHI/GraphicsDevice.h"

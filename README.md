@@ -93,6 +93,17 @@ Dahili kod editörü şu dosya aileleri için sözdizimi renklendirmesi sağlar:
 
 Kod, eşit genişlikli (monospace) bir yüzle çizilir; anahtar sözcükler ve önişlemci satırları kalın gösterilir.
 
+### Hata işaretleri
+
+C++ script'i yazarken hatalar kaydetmeden görünür: yazmayı bıraktıktan kısa süre sonra dosya arka planda projenin derleyicisiyle denetlenir (yalnız sözdizimi ve anlam denetimi; modül üretilmez, diskteki dosyaya dokunulmaz).
+
+- Hatalı satır kırmızı, uyarılı satır sarı boyanır; satır numarasının yanında işaret çıkar.
+- Hatalı yerin (tanımsız ad, eksik `;` …) altı dalgalı çizilir, ileti satırın sonunda soluk yazılır. Fareyle üzerine gelince iletinin tamamı ve notları görünür.
+- Alt şeritte hata ve uyarı sayısı, imlecin satırındaki ileti ve imleç konumu yer alır. Sayaca tıklamak ya da **F8** sonraki hataya götürür (**Shift**: önceki).
+- Script'in kendi başlığındaki hata, o başlığı içeren `#include` satırında gösterilir.
+- Kaydedince yapılan derlemenin sonuçları da aynı işaretlere yansır. **Konsol**'daki derleyici hatasına tıklamak dosyayı o satırda açar.
+- Denetim için derleyici gerekir (macOS'ta Xcode Komut Satırı Araçları, Windows'ta Visual Studio Build Tools); yoksa alt şerit bunu söyler.
+
 ### Görünüm: renk şeması ve font
 
 Kod Editörü araç çubuğundaki **Görünüm** düğmesi renk şemasını, fontu ve puntoyu değiştirir. Seçim kullanıcı ayarlarına yazılır ve sonraki açılışta korunur.

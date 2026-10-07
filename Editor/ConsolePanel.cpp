@@ -1,4 +1,3 @@
-#define _CRT_SECURE_NO_WARNINGS
 #include "Editor/ConsolePanel.h"
 #include "Editor/EditorWidgets.h"
 #include <imgui.h>
@@ -123,6 +122,15 @@ void ConsolePanel::draw(bool* open) {
         ImGui::PushStyleColor(ImGuiCol_Text, kCol[(int)it.lvl]);
         ImGui::TextWrapped("%s", it.msg.c_str());
         ImGui::PopStyleColor();
+        // Derleyici hatası: tıklayınca kod editöründe o satır açılır.
+        if (onLocation && ImGui::IsItemHovered() && onLocation(it.msg, false)) {
+            ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+            const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+            ImGui::GetWindowDrawList()->AddLine(ImVec2(a.x, b.y), ImVec2(b.x, b.y),
+                                                ImGui::GetColorU32(kCol[(int)it.lvl]), 1.0f);
+            ImGui::SetTooltip("Tıkla: dosyada bu satıra git");
+            if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) onLocation(it.msg, true);
+        }
     }
 
     if (m_autoScroll && ImGui::GetScrollY() >= ImGui::GetScrollMaxY() - 4.f)

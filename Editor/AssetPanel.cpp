@@ -1,4 +1,3 @@
-#define _CRT_SECURE_NO_WARNINGS
 #include "Editor/AssetPanel.h"
 #include "Renderer/ShaderCompiler.h"
 #include "Editor/EditorTheme.h"

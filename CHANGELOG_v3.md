@@ -51,6 +51,19 @@ kullanıcı için hazır.
 
 ## 🧩 C++ script'leri
 
+- **Kod editöründe hata işaretleri:** C++ dosyası yazılırken (kaydetmeden)
+  arka planda derleyiciyle denetlenir (`ScriptBuilder::checkSyntax`: kaydedilmemiş
+  metin `#line` ile asıl dosyanın adı ve satırlarıyla raporlanır, yalnız
+  sözdizimi/anlam denetimi). Hatalı satır boyanır, hatalı yer dalgalı çizgiyle
+  işaretlenir, ileti satır sonunda ve ipucunda; olukta işaret, alt şeritte
+  sayaç (tıkla / F8: sonraki hata) ve imleç konumu. Başlıktaki hata `#include`
+  satırına, şablon hatası "requested here" satırına bağlanır. Kaydetme
+  derlemesinin sonuçları da işaretlere yansır; Konsol'daki hata satırına
+  tıklamak dosyayı o satırda açar.
+- Derleyici yokken editör onu arka planda arar; kurulum bitince script'ler
+  kendiliğinden derlenir. Windows'ta "Script derleyicisini kur" Build Tools'u
+  winget ile kurar.
+
 - **ScriptBuilder:** projenin `Scripts/**/*.cpp` dosyaları derleyiciyle
   doğrudan derlenir (macOS clang++, Windows MSVC cl/link — Build Tools vswhere
   ile bulunur); CMake ve motorun kaynak kodu gerekmez. Artımlı, paralel; hata

@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <string>
 #include <thread>
 #include <vector>
@@ -80,7 +81,44 @@ int main() {
         fs::remove_all(root);
     }
 
-    std::puts("\n[3] Derleme");
+    std::puts("\n[3] Hata konumları");
+    {
+        const fs::path proje = fs::temp_directory_path() / "proje";
+        ScriptBuilder::Diagnostic d;
+        CHECK(ScriptBuilder::parseDiagnostic("Scripts/Oyuncu.cpp:12:5: error: use of undeclared identifier 'x'",
+                                             proje, d) &&
+              d.file == (proje / "Scripts" / "Oyuncu.cpp").lexically_normal() && d.line == 12 &&
+              d.column == 5 && d.severity == ScriptBuilder::Diagnostic::Severity::Error &&
+              d.message == "use of undeclared identifier 'x'",
+              "clang satırı: dosya, satır, sütun, ileti");
+        CHECK(ScriptBuilder::parseDiagnostic("Scripts/Oyuncu.cpp:7:1: error C2065: 'x': undeclared identifier",
+                                             proje, d) &&
+              d.line == 7 && d.column == 1 && d.message == "'x': undeclared identifier (C2065)",
+              "MSVC satırı (ortak biçime çevrilmiş): kod iletinin sonunda");
+        CHECK(ScriptBuilder::parseDiagnostic("C:/Oyunlar/Proje/Scripts/A.cpp:3:9: warning: unused variable 'y' [-Wunused-variable]",
+                                             proje, d) &&
+              d.line == 3 && d.column == 9 && d.severity == ScriptBuilder::Diagnostic::Severity::Warning &&
+              d.file.generic_string().find("Scripts/A.cpp") != std::string::npos,
+              "sürücü harfli Windows yolu ve uyarı");
+        CHECK(ScriptBuilder::parseDiagnostic("Scripts/B.cpp:4: error: expected ';' after expression", proje, d) &&
+              d.line == 4 && d.column == 0, "sütunsuz konum");
+        CHECK(!ScriptBuilder::parseDiagnostic("ld: symbol(s) not found for architecture arm64", proje, d) &&
+              !ScriptBuilder::parseDiagnostic("GameScripts.dll : fatal error LNK1120: 1 unresolved externals", proje, d) &&
+              !ScriptBuilder::parseDiagnostic("2 errors generated.", proje, d),
+              "konumsuz bağlayıcı/özet satırları konum sayılmaz");
+        const auto list = ScriptBuilder::parseDiagnostics({
+            "In file included from Scripts/Oyuncu.cpp:2:",
+            "Scripts/Yardimci.h:5:12: error: unknown type name 'Vektor'",
+            "Scripts/Dusman.cpp:9:3: error: no matching function for call to 'f'",
+            "Scripts/Dusman.cpp:4:6: note: candidate function not viable",
+        }, proje);
+        CHECK(list.size() == 2 && list[0].originFile == (proje / "Scripts" / "Oyuncu.cpp").lexically_normal() &&
+              list[0].originLine == 2 && list[1].originFile.empty() &&
+              list[1].message.find("candidate function not viable") != std::string::npos,
+              "başlıktaki hata #include satırına bağlanır, notlar iletiye eklenir");
+    }
+
+    std::puts("\n[4] Derleme");
     if (!ScriptBuilder::supported()) {
         std::puts("  (bu platformda script modülü yok — atlandı)");
     } else {
@@ -163,6 +201,46 @@ int main() {
             const ScriptBuilder::Result rel = ScriptBuilder::build(release);
             CHECK(rel.ok && rel.module.parent_path().filename() == "release",
                   "Release yapısı ayrı klasörde derlenir");
+
+            // Yazarken denetim: kaydedilmemiş metin, diskteki dosyaya dokunmadan.
+            const fs::path oyuncu = root / "Scripts" / "Oyuncu.cpp";
+            std::string onDisk;
+            {
+                std::ifstream in(oyuncu, std::ios::binary);
+                onDisk.assign(std::istreambuf_iterator<char>(in), {});
+            }
+            const ScriptBuilder::CheckResult bad = ScriptBuilder::checkSyntax(root, oyuncu,
+                "#include <Engine.h>\n#include \"Yardimci.h\"\nstruct Oyuncu : Script {\n"
+                "    void onUpdate(float) override {\n        tanimsiz = 1;\n        int a = carp(2)\n    }\n};\n");
+            bool missingSemicolon = false, undeclared = false;
+            for (const auto& d : bad.diagnostics) {
+                if (!(d.file.lexically_normal() == oyuncu.lexically_normal())) continue;
+                undeclared |= d.line == 5 && d.message.find("tanimsiz") != std::string::npos;
+                missingSemicolon |= d.line == 6 && d.severity == ScriptBuilder::Diagnostic::Severity::Error;
+            }
+            if (!missingSemicolon || !undeclared)
+                for (const auto& d : bad.diagnostics)
+                    std::printf("    | %s:%d:%d %s\n", d.file.string().c_str(), d.line, d.column, d.message.c_str());
+            CHECK(bad.ran && missingSemicolon && undeclared,
+                  "kaydedilmemiş metindeki hatalar asıl dosyanın satırlarıyla bulunur");
+            std::string afterCheck;
+            {
+                std::ifstream in(oyuncu, std::ios::binary);
+                afterCheck.assign(std::istreambuf_iterator<char>(in), {});
+            }
+            CHECK(afterCheck == onDisk, "denetim diskteki dosyayı değiştirmez");
+            const ScriptBuilder::CheckResult good = ScriptBuilder::checkSyntax(root, oyuncu,
+                "#include <Engine.h>\n#include \"Yardimci.h\"\nstruct Oyuncu : Script {\n"
+                "    int deger = carp(3);\n};\n");
+            CHECK(good.ran && good.diagnostics.empty(), "hatasız metinde işaret yok");
+            writeFile(root / "Scripts" / "Bozuk.h", "#pragma once\ninline Vektor yap() { return {}; }\n");
+            const ScriptBuilder::CheckResult viaHeader = ScriptBuilder::checkSyntax(root, oyuncu,
+                "#include <Engine.h>\n\n#include \"Bozuk.h\"\nstruct Oyuncu : Script {};\n");
+            bool mapped = false;
+            for (const auto& d : viaHeader.diagnostics)
+                mapped |= d.file.filename() == "Bozuk.h" &&
+                          (d.originLine == 3 || d.originFile.empty());   // MSVC zincir yazmaz
+            CHECK(viaHeader.ran && mapped, "başlıktaki hata bulunur (#include satırına bağlanır)");
         }
     }
     fs::remove_all(root);

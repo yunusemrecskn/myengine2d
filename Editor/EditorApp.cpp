@@ -1,4 +1,3 @@
-#define _CRT_SECURE_NO_WARNINGS
 #include "Editor/EditorApp.h"
 #include "Renderer/ShaderLibrary.h"
 #include <chrono>
@@ -55,6 +54,45 @@
 #include <vector>
 
 namespace {
+
+bool sameFile(const std::filesystem::path& a, const std::filesystem::path& b) {
+    if (a.lexically_normal() == b.lexically_normal()) return true;
+    std::error_code ec;
+    return std::filesystem::equivalent(a, b, ec);
+}
+
+bool isScriptSourceFile(const std::filesystem::path& p) {
+    std::string ext = p.extension().string();
+    std::transform(ext.begin(), ext.end(), ext.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return ext == ".cpp" || ext == ".cc" || ext == ".cxx";
+}
+
+// Derleyicinin hataları → bir dosyanın satır işaretleri. Başka bir dosyadaki
+// hata (script'in kendi başlığı, yanlış kullanılan motor şablonu) onu bu
+// dosyaya bağlayan satıra (#include, "requested here") konur.
+std::vector<CodeDiagnostic> diagnosticsForFile(const std::vector<ScriptBuilder::Diagnostic>& all,
+                                               const std::filesystem::path& file) {
+    std::vector<CodeDiagnostic> out;
+    for (const ScriptBuilder::Diagnostic& d : all) {
+        if (d.severity == ScriptBuilder::Diagnostic::Severity::Note) continue;
+        CodeDiagnostic c;
+        c.error = d.severity == ScriptBuilder::Diagnostic::Severity::Error;
+        if (sameFile(d.file, file)) {
+            c.line = d.line;
+            c.column = d.column;
+            c.message = d.message;
+        } else if (!d.originFile.empty() && sameFile(d.originFile, file)) {
+            c.line = d.originLine;
+            c.column = d.originColumn;
+            c.message = d.file.filename().u8string() + ":" + std::to_string(d.line) + ": " + d.message;
+        } else {
+            continue;
+        }
+        if (c.line > 0) out.push_back(std::move(c));
+    }
+    return out;
+}
 
 // Varsayılan dock yerleşimi değiştiğinde artırılır. Kayıtlı sürüm daha eskiyse
 // kullanıcının eski imgui.ini düzeni bir kez yeni varsayılanla değiştirilir;
@@ -672,6 +710,20 @@ void EditorApp::onInit() {
             reloadScripts();
     };
     m_hotReload.onNoScripts = [this] { unloadScripts(); };
+    // Konsoldaki derleyici hatasına tıklayınca dosya o satırda açılır.
+    m_console.onLocation = [this](const std::string& message, bool open) {
+        const std::filesystem::path root = m_hotReload.project();
+        ScriptBuilder::Diagnostic d;
+        if (root.empty() || !ScriptBuilder::parseDiagnostic(message, root, d)) return false;
+        std::error_code ec;
+        if (!std::filesystem::is_regular_file(d.file, ec)) return false;
+        if (open) {
+            m_code.openFileAt(d.file.u8string(), d.line, d.column);
+            m_showCode = true;
+            m_focusCodePanel = true;
+        }
+        return true;
+    };
     m_code.onFontSelected = [this](int index) { m_pendingCodeFont = index; };
     m_code.onFontSizeSelected = [this](float size) {
         // Punto değişimi atlasın YAPISINI değiştirmez (ImGui 1.92 glifi istenen
@@ -826,6 +878,20 @@ void EditorApp::onUpdate(float) {
     autosaveTick();
     // Script değişti mi? Derleme arka planda; bitince reloadScripts.
     m_hotReload.update();
+    // Derlemenin hata konumları açık dosyalara (kaydedilmiş metin). Bu
+    // derlemede derlenmeyen .cpp'lerin önceki işaretleri geçerli kalır.
+    if (m_hotReload.diagnosticsSerial() != m_seenDiagnosticsSerial) {
+        m_seenDiagnosticsSerial = m_hotReload.diagnosticsSerial();
+        const auto& compiled = m_hotReload.compiledSources();
+        for (const std::string& path : m_code.openPaths()) {
+            const std::filesystem::path file = std::filesystem::u8path(path);
+            if (isScriptSourceFile(file) &&
+                std::none_of(compiled.begin(), compiled.end(),
+                             [&](const std::filesystem::path& c) { return sameFile(c, file); }))
+                continue;
+            m_code.setFileDiagnostics(path, diagnosticsForFile(m_hotReload.diagnostics(), file));
+        }
+    }
     // .shader dosyaları (dış editörde de değişebilir): yarım saniyede bir.
     {
         static auto lastShaderPoll = std::chrono::steady_clock::now();
@@ -841,6 +907,15 @@ void EditorApp::onUpdate(float) {
         return v ? std::atoi(v) : -1;
     }();
     if (reloadAtFrame > 0 && ImGui::GetFrameCount() == reloadAtFrame) m_hotReload.requestBuild();
+    // Açılışta istenen kod editörü odağı (MYENGINE_EDITOR_OPEN_FILE /
+    // _FOCUS=code): ilk karelerde dock yerleşimi sekmeleri yeniden seçer;
+    // istek yerleşim oturduktan sonra bir kez daha verilir.
+    static const bool envCodeFocus = [] {
+        const char* file = std::getenv("MYENGINE_EDITOR_OPEN_FILE");
+        const char* focus = std::getenv("MYENGINE_EDITOR_FOCUS");
+        return (file && file[0]) || (focus && std::string(focus) == "code");
+    }();
+    if (envCodeFocus && ImGui::GetFrameCount() == 10) m_focusCodePanel = true;
 
     // F5 → Play/Stop
     if (Input::isKeyPressed(SDLK_F5)) {
@@ -2179,9 +2254,10 @@ void EditorApp::setupDockLayout(unsigned int dockspaceId) {
     ImGui::DockBuilderDockWindow("Kod Editörü", center);
     ImGui::DockBuilderFinish(dockspaceId);
 
-    // Açılışta seçili sekmeler: ortada Sahne, altta Proje.
+    // Açılışta seçili sekmeler: ortada Sahne, altta Proje. Aynı karede kod
+    // editörüne odak istendiyse (dosya açıldı) ortada o kalır.
     m_focusProjectPanel = true;
-    m_focusViewportPanel = true;
+    if (!m_focusCodePanel) m_focusViewportPanel = true;
 }
 
 // ════════════════════════════════════════════════════════════════════════════
@@ -2207,6 +2283,21 @@ void EditorApp::switchScriptProject(const std::string& root) {
     if (!m_hotReload.enabled()) return;
     unloadScripts();
     m_hotReload.setProject(root.empty() ? std::filesystem::path{} : std::filesystem::path(root));
+    // Kod editörü: yazarken denetim bu projenin derleme ayarlarıyla.
+    if (root.empty()) {
+        m_code.setSyntaxChecker({});
+    } else {
+        m_code.setSyntaxChecker([projectRoot = std::filesystem::path(root)](
+                                    const std::string& path, const std::string& text,
+                                    std::vector<CodeDiagnostic>& out) {
+            const std::filesystem::path file = std::filesystem::u8path(path);
+            if (!FileUtil::isInside(file, projectRoot)) return false;   // başka projenin dosyası
+            const ScriptBuilder::CheckResult result = ScriptBuilder::checkSyntax(projectRoot, file, text);
+            if (!result.ran) return false;
+            out = diagnosticsForFile(result.diagnostics, file);
+            return true;
+        });
+    }
     if (root.empty()) return;
     // Güncel modül varsa beklemeden yüklenir; arka plandaki derleme yine doğrular.
     ScriptBuilder::Request request;

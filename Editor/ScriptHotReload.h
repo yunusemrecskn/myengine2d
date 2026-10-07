@@ -1,6 +1,7 @@
 #pragma once
 #include "Editor/ScriptBuilder.h"
 #include <atomic>
+#include <cstdint>
 #include <chrono>
 #include <filesystem>
 #include <functional>
@@ -48,6 +49,12 @@ public:
     // Projenin (editör yapısı) modül dosyası.
     std::filesystem::path moduleFile() const;
 
+    // Son derlemenin konumlu hata/uyarıları (kod editöründe satır işaretleri)
+    // ve bu derlemede derlenen kaynaklar; her derleme sonunda sayaç artar.
+    const std::vector<ScriptBuilder::Diagnostic>& diagnostics() const { return m_diagnostics; }
+    const std::vector<std::filesystem::path>& compiledSources() const { return m_compiledSources; }
+    std::uint64_t diagnosticsSerial() const { return m_diagnosticsSerial; }
+
     // relinked: modül dosyası bu derlemede yeniden yazıldı.
     std::function<void(bool relinked)> onBuildSucceeded;
     // Projede script yok: yüklü modül bırakılmalı.
@@ -80,6 +87,9 @@ private:
     Clock::time_point m_buildStart{};
     float             m_lastSeconds = 0.f;
     std::string       m_lastError;
+    std::vector<ScriptBuilder::Diagnostic> m_diagnostics;
+    std::vector<std::filesystem::path>     m_compiledSources;
+    std::uint64_t     m_diagnosticsSerial = 0;
 
     std::thread       m_probe;
     std::atomic<bool> m_probeDone{ false };

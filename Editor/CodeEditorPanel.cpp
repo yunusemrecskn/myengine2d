@@ -1,4 +1,3 @@
-#define _CRT_SECURE_NO_WARNINGS
 #include "Editor/CodeEditorPanel.h"
 #include "Editor/EditorWidgets.h"
 #include "Core/Log.h"
@@ -228,10 +227,180 @@ bool endsWithEscapedNewline(const std::string& text, std::size_t begin,
 
 } // namespace
 
+namespace {
+
+// Aynı dosyanın farklı yazımları (./, .., ters bölü; Windows'ta büyük/küçük
+// harf) tek belgeye denk gelsin.
+std::string normalizedPath(const std::string& path) {
+    std::string out = fs::u8path(path).lexically_normal().generic_u8string();
+#if defined(_WIN32)
+    out = lowerAscii(out);
+#endif
+    return out;
+}
+
+ImU32 withAlpha(ImU32 color, float alpha) {
+    const float a = std::clamp(alpha, 0.0f, 1.0f) *
+                    static_cast<float>((color >> IM_COL32_A_SHIFT) & 0xFF);
+    return (color & ~IM_COL32_A_MASK) | (static_cast<ImU32>(a) << IM_COL32_A_SHIFT);
+}
+
+constexpr ImU32 kErrorColor   = IM_COL32(244, 86, 76, 255);
+constexpr ImU32 kWarningColor = IM_COL32(232, 184, 62, 255);
+constexpr ImU32 kOkColor      = IM_COL32(96, 200, 140, 255);
+constexpr double kCheckDelay  = 0.7;    // yazmayı bıraktıktan sonra denetime kadar (sn)
+
+std::string firstLine(const std::string& text) {
+    return text.substr(0, text.find('\n'));
+}
+
+} // namespace
+
+CodeEditorPanel::~CodeEditorPanel() {
+    if (m_checkThread.joinable()) m_checkThread.join();
+}
+
 int CodeEditorPanel::findDoc(const std::string& path) const {
     for (int i = 0; i < static_cast<int>(m_docs.size()); ++i)
         if (m_docs[i].path == path) return i;
+    return findDocNormalized(path);
+}
+
+int CodeEditorPanel::findDocNormalized(const std::string& path) const {
+    const std::string wanted = normalizedPath(path);
+    for (int i = 0; i < static_cast<int>(m_docs.size()); ++i)
+        if (normalizedPath(m_docs[i].path) == wanted) return i;
     return -1;
+}
+
+bool CodeEditorPanel::checkable(const Doc& d) {
+    if (d.language != Language::Cpp) return false;
+    const std::string ext = lowerAscii(fs::path(d.path).extension().string());
+    return ext == ".cpp" || ext == ".cc" || ext == ".cxx";
+}
+
+std::vector<std::string> CodeEditorPanel::openPaths() const {
+    std::vector<std::string> out;
+    for (const Doc& d : m_docs) out.push_back(d.path);
+    return out;
+}
+
+void CodeEditorPanel::openFileAt(const std::string& path, int line, int column) {
+    openFile(path);
+    const int index = findDoc(path);
+    if (index < 0) return;
+    m_active = index;
+    Doc& d = m_docs[index];
+    m_selectTabUid = d.uid;
+    d.jumpLine = std::max(1, line);
+    d.jumpColumn = std::max(0, column);
+    d.jumpFrames = 4;
+}
+
+void CodeEditorPanel::setSyntaxChecker(SyntaxChecker checker) {
+    m_checker = std::move(checker);
+    ++m_checkerGeneration;
+    for (Doc& d : m_docs) {
+        d.diagnostics.clear();
+        d.diagnosticsStale = false;
+        d.checked = false;
+        d.checkUnavailable = false;
+        d.checkWanted = m_checker && checkable(d);
+        d.lastEdit = 0.0;
+    }
+}
+
+void CodeEditorPanel::setFileDiagnostics(const std::string& path,
+                                         std::vector<CodeDiagnostic> diagnostics) {
+    const int index = findDocNormalized(path);
+    if (index < 0) return;
+    Doc& d = m_docs[index];
+    if (d.dirty) return;   // yazılan metin derlenenden farklı; yazarken denetim günceller
+    d.diagnostics = std::move(diagnostics);
+    d.diagnosticsStale = false;
+    d.checked = true;
+    d.checkUnavailable = false;
+    d.diagnosticCursor = -1;
+}
+
+// Biten denetimi uygular, sıradakini başlatır (etkin belge önce). Aynı anda
+// tek derleyici süreci: yazarken denetim makineyi yormamalı.
+void CodeEditorPanel::pumpChecks() {
+    if (m_checkRunning && m_checkDone.load()) {
+        m_checkThread.join();
+        m_checkRunning = false;
+        CheckJob job;
+        {
+            std::lock_guard<std::mutex> lock(m_checkMutex);
+            job = std::move(m_checkResult);
+        }
+        const int index = findDocByUid(job.uid);
+        if (index >= 0 && job.generation == m_checkerGeneration) {
+            Doc& d = m_docs[index];
+            if (!job.ok) {
+                d.checkUnavailable = true;
+            } else if (d.textVersion == job.version) {
+                d.diagnostics = std::move(job.diagnostics);
+                d.diagnosticsStale = false;
+                d.checked = true;
+                d.checkUnavailable = false;
+                d.diagnosticCursor = -1;
+            }
+        }
+    }
+    if (m_checkRunning || !m_checker) return;
+
+    const double now = ImGui::GetTime();
+    auto ready = [&](const Doc& d) {
+        return d.checkWanted && checkable(d) && now - d.lastEdit >= kCheckDelay;
+    };
+    Doc* next = nullptr;
+    if (m_active >= 0 && m_active < static_cast<int>(m_docs.size()) && ready(m_docs[m_active]))
+        next = &m_docs[m_active];
+    for (Doc& d : m_docs)
+        if (!next && ready(d)) next = &d;
+    if (!next) return;
+
+    next->checkWanted = false;
+    m_checkRunning = true;
+    m_checkDone = false;
+    m_checkingUid = next->uid;
+    m_checkThread = std::thread([this, checker = m_checker, path = next->path, text = next->text,
+                                 uid = next->uid, version = next->textVersion,
+                                 generation = m_checkerGeneration] {
+        CheckJob job;
+        job.uid = uid;
+        job.version = version;
+        job.generation = generation;
+        job.ok = checker(path, text, job.diagnostics);
+        {
+            std::lock_guard<std::mutex> lock(m_checkMutex);
+            m_checkResult = std::move(job);
+        }
+        m_checkDone = true;
+    });
+}
+
+void CodeEditorPanel::jumpToDiagnostic(Doc& d, int direction) {
+    if (d.diagnostics.empty()) return;
+    // Satır sırasıyla; hatalar uyarılardan önce değil, dosyadaki sırayla.
+    std::vector<int> order(d.diagnostics.size());
+    for (int i = 0; i < static_cast<int>(order.size()); ++i) order[i] = i;
+    std::stable_sort(order.begin(), order.end(), [&](int a, int b) {
+        const CodeDiagnostic& x = d.diagnostics[a];
+        const CodeDiagnostic& y = d.diagnostics[b];
+        return x.line != y.line ? x.line < y.line : x.column < y.column;
+    });
+    const int n = static_cast<int>(order.size());
+    int position = 0;
+    for (int i = 0; i < n; ++i) if (order[i] == d.diagnosticCursor) position = i;
+    if (d.diagnosticCursor >= 0) position = ((position + direction) % n + n) % n;
+    else if (direction < 0) position = n - 1;
+    d.diagnosticCursor = order[position];
+    const CodeDiagnostic& target = d.diagnostics[d.diagnosticCursor];
+    d.jumpLine = target.line;
+    d.jumpColumn = target.column;
+    d.jumpFrames = 4;
 }
 
 int CodeEditorPanel::findDocByUid(std::uint64_t uid) const {
@@ -323,6 +492,7 @@ void CodeEditorPanel::openFile(const std::string& path) {
     const int existing = findDoc(path);
     if (existing >= 0) {
         m_active = existing;
+        m_selectTabUid = m_docs[existing].uid;
         return;
     }
 
@@ -372,6 +542,7 @@ void CodeEditorPanel::openFile(const std::string& path) {
     d.dirty = false;
     d.language = languageForPath(path);
     d.syntaxDirty = true;
+    d.checkWanted = m_checker && checkable(d);
 
     m_docs.push_back(std::move(d));
     m_active = static_cast<int>(m_docs.size()) - 1;
@@ -841,10 +1012,11 @@ struct ScopedFont {
 };
 }
 
-void CodeEditorPanel::drawDocument(Doc& d) {
+void CodeEditorPanel::drawDocument(Doc& d, float reserveBottom) {
     if (d.syntaxDirty) rebuildSyntax(d);
 
     ImVec2 avail = ImGui::GetContentRegionAvail();
+    avail.y -= reserveBottom;
     if (avail.x < 24.0f || avail.y < ImGui::GetTextLineHeightWithSpacing()) return;
 
     // Kod eşit genişlikli yüzle çizilir: hem InputText'in kendi yerleşimi hem
@@ -855,7 +1027,8 @@ void CodeEditorPanel::drawDocument(Doc& d) {
     const int digits = std::max(2, static_cast<int>(
         std::to_string(std::max<std::size_t>(1, d.lines.size())).size()));
     const std::string digitSample(static_cast<std::size_t>(digits), '8');
-    const float gutterWidth = ImGui::CalcTextSize(digitSample.c_str()).x + 18.0f;
+    // Solda hata işareti (nokta/üçgen) için yer, sağda satır numarası.
+    const float gutterWidth = ImGui::CalcTextSize(digitSample.c_str()).x + 28.0f;
     const ImVec2 gutterMin = ImGui::GetCursorScreenPos();
     const ImVec2 gutterMax(gutterMin.x + gutterWidth, gutterMin.y + avail.y);
     ImDrawList* parentDrawList = ImGui::GetWindowDrawList();
@@ -884,6 +1057,10 @@ void CodeEditorPanel::drawDocument(Doc& d) {
                           ImGui::ColorConvertU32ToFloat4(frameScheme.background));
     ImGui::PushStyleColor(ImGuiCol_TextSelectedBg,
                           ImGui::ColorConvertU32ToFloat4(frameScheme.selection));
+    // Satıra gitme (hata listesi, F8, Konsol): girdi etkin değilse önce
+    // klavye odağı verilir; durum nesnesi oluşunca imleç yerleştirilir.
+    if (d.jumpLine > 0 && !(GImGui && GImGui->ActiveId == inputId))
+        ImGui::SetKeyboardFocusHere();
     const bool changed = ImGui::InputTextMultiline(
         inputLabel.c_str(), d.text.data(), d.text.capacity() + 1,
         ImVec2(-FLT_MIN, avail.y), flags, inputCallback, &d);
@@ -895,13 +1072,40 @@ void CodeEditorPanel::drawDocument(Doc& d) {
     if (changed && !d.rejectedEdit) {
         d.dirty = true;
         d.syntaxDirty = true;
+        ++d.textVersion;
+        if (!d.diagnostics.empty()) d.diagnosticsStale = true;
+        if (checkable(d)) {
+            d.checkWanted = true;
+            d.lastEdit = ImGui::GetTime();
+        }
+    }
+
+    if (d.syntaxDirty) rebuildSyntax(d);
+
+    if (d.jumpLine > 0) {
+        if (ImGuiInputTextState* state = ImGui::GetInputTextState(inputId)) {
+            const std::size_t lineIndex = std::min<std::size_t>(
+                static_cast<std::size_t>(d.jumpLine - 1), d.lines.empty() ? 0 : d.lines.size() - 1);
+            std::size_t byte = 0;
+            if (!d.lines.empty()) {
+                const Line& line = d.lines[lineIndex];
+                byte = std::min(line.begin + static_cast<std::size_t>(std::max(0, d.jumpColumn - 1)),
+                                line.end);
+            }
+            state->SetSelection(static_cast<int>(byte), static_cast<int>(byte));
+            state->CursorFollow = true;
+            state->CursorCenterY = true;
+            state->CursorAnimReset();
+            d.cursorByte = byte;
+            d.jumpLine = 0;
+        } else if (--d.jumpFrames <= 0) {
+            d.jumpLine = 0;
+        }
     }
 
     if (ImGuiInputTextState* state = ImGui::GetInputTextState(inputId))
         d.cursorByte = static_cast<std::size_t>(std::max(0, state->GetCursorPos()));
     d.cursorByte = std::min(d.cursorByte, d.text.size());
-
-    if (d.syntaxDirty) rebuildSyntax(d);
 
     // InputTextMultiline dahili bir child window açar. Child pencerenin kendi
     // Window::ID'si item ID değildir; eşleşme ChildId üzerinden yapılır.
@@ -975,6 +1179,28 @@ void CodeEditorPanel::drawDocument(Doc& d) {
                                     ImVec2(clip.Min.x + 2.0f, currentY + lineHeight), bar);
     }
 
+    // Görünen satırlardaki hata/uyarılar (satır başına; hata uyarıdan önce).
+    const int visibleCount = std::max(0, lastVisible - firstVisible);
+    std::vector<std::vector<int>> rowDiagnostics(static_cast<std::size_t>(visibleCount));
+    for (int k = 0; k < static_cast<int>(d.diagnostics.size()); ++k) {
+        const int row = d.diagnostics[k].line - 1 - firstVisible;
+        if (row >= 0 && row < visibleCount) rowDiagnostics[static_cast<std::size_t>(row)].push_back(k);
+    }
+    for (std::vector<int>& list : rowDiagnostics)
+        std::stable_sort(list.begin(), list.end(), [&](int a, int b) {
+            return d.diagnostics[a].error && !d.diagnostics[b].error;
+        });
+    const float staleFade = d.diagnosticsStale ? 0.5f : 1.0f;
+    for (int row = 0; row < visibleCount; ++row) {
+        const std::vector<int>& list = rowDiagnostics[static_cast<std::size_t>(row)];
+        if (list.empty()) continue;
+        const bool isError = d.diagnostics[list.front()].error;
+        const float y = textOrigin.y + static_cast<float>(firstVisible + row) * lineHeight;
+        codeDrawList->AddRectFilled(ImVec2(clip.Min.x, y), ImVec2(clip.Max.x, y + lineHeight),
+                                    withAlpha(isError ? kErrorColor : kWarningColor,
+                                              (isError ? 0.13f : 0.10f) * staleFade));
+    }
+
     ImFont* font = ImGui::GetFont();
     ImFont* boldFont = EditorUI::CodeFontBold();
     const float fontSize = ImGui::GetFontSize();
@@ -1029,6 +1255,68 @@ void CodeEditorPanel::drawDocument(Doc& d) {
                         x, y, defaultColor);
     }
 
+    // Hatalı yerin altı dalgalı çizilir; satırın sonunda ileti (soluk).
+    const float charWidth = font->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, "M").x;
+    const ImVec2 mouse = ImGui::GetIO().MousePos;
+    const bool mouseFree = !ImGui::IsMouseDown(ImGuiMouseButton_Left) &&
+                           ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows |
+                                                  ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
+    int hoveredRow = -1;
+    auto textWidth = [&](std::size_t from, std::size_t to) {
+        return font->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, d.text.data() + from, d.text.data() + to).x;
+    };
+    for (int row = 0; row < visibleCount; ++row) {
+        const std::vector<int>& list = rowDiagnostics[static_cast<std::size_t>(row)];
+        if (list.empty()) continue;
+        const int lineIndex = firstVisible + row;
+        const Line& line = d.lines[static_cast<std::size_t>(lineIndex)];
+        const float y = textOrigin.y + static_cast<float>(lineIndex) * lineHeight;
+        const float lineEndX = textOrigin.x + textWidth(line.begin, line.end);
+        for (int k : list) {
+            const CodeDiagnostic& diag = d.diagnostics[k];
+            std::size_t b0 = line.begin, b1 = line.end;
+            if (diag.column > 0) {
+                b0 = std::min(line.begin + static_cast<std::size_t>(diag.column - 1), line.end);
+                b1 = b0;
+                const unsigned char c = b0 < line.end ? static_cast<unsigned char>(d.text[b0]) : 0;
+                if (c && isIdentifierContinue(c)) {
+                    while (b1 < line.end && isIdentifierContinue(static_cast<unsigned char>(d.text[b1]))) ++b1;
+                } else if (c) {
+                    ++b1;
+                    while (b1 < line.end && (static_cast<unsigned char>(d.text[b1]) & 0xC0) == 0x80) ++b1;
+                }
+            } else {
+                while (b0 < b1 && isHorizontalSpace(d.text[b0])) ++b0;
+                while (b1 > b0 && (isHorizontalSpace(d.text[b1 - 1]) || d.text[b1 - 1] == '\r')) --b1;
+            }
+            const float x0 = textOrigin.x + textWidth(line.begin, b0);
+            const float x1 = std::max(x0 + charWidth, textOrigin.x + textWidth(line.begin, b1));
+            const ImU32 color = withAlpha(diag.error ? kErrorColor : kWarningColor, 0.95f * staleFade);
+            const float base = y + lineHeight - 2.0f, amp = 1.4f, step = 2.6f;
+            bool up = true;
+            for (float x = x0; x < x1; x += step, up = !up)
+                codeDrawList->PathLineTo(ImVec2(x, base + (up ? -amp : amp)));
+            codeDrawList->PathLineTo(ImVec2(x1, base + (up ? -amp : amp)));
+            codeDrawList->PathStroke(color, ImDrawFlags_None, 1.2f);
+            if (mouseFree && mouse.y >= y && mouse.y < y + lineHeight &&
+                mouse.x >= x0 - 2.0f && mouse.x <= x1 + 2.0f)
+                hoveredRow = row;
+        }
+        const CodeDiagnostic& first = d.diagnostics[list.front()];
+        std::string label = firstLine(first.message);
+        if (list.size() > 1) label += "  (+" + std::to_string(list.size() - 1) + ")";
+        const float messageX = lineEndX + charWidth * 3.0f;
+        codeDrawList->AddCircleFilled(ImVec2(messageX - charWidth * 1.2f, y + lineHeight * 0.5f),
+                                      lineHeight * 0.14f,
+                                      withAlpha(first.error ? kErrorColor : kWarningColor, 0.8f * staleFade));
+        codeDrawList->AddText(font, fontSize, ImVec2(messageX, y),
+                              withAlpha(first.error ? kErrorColor : kWarningColor, 0.78f * staleFade),
+                              label.c_str());
+        if (mouseFree && mouse.y >= y && mouse.y < y + lineHeight && mouse.x >= messageX - charWidth * 2.0f &&
+            mouse.x <= clip.Max.x && mouse.x >= clip.Min.x)
+            hoveredRow = row;
+    }
+
     // Renklendirme komutları InputText'in kendi imlecinden sonra geldiği için
     // aktif imleci en üste bir kez daha çiziyoruz.
     if (inputActive && currentLine < d.lines.size()) {
@@ -1063,13 +1351,159 @@ void CodeEditorPanel::drawDocument(Doc& d) {
                 ImVec2(gutterMin.x, y), ImVec2(gutterMax.x, y + lineHeight),
                 scheme.currentLine);
         }
+        const std::vector<int>* marks = nullptr;
+        if (lineIndex - firstVisible >= 0 && lineIndex - firstVisible < visibleCount &&
+            !rowDiagnostics[static_cast<std::size_t>(lineIndex - firstVisible)].empty())
+            marks = &rowDiagnostics[static_cast<std::size_t>(lineIndex - firstVisible)];
+        const bool markError = marks && d.diagnostics[marks->front()].error;
         const std::string number = std::to_string(lineIndex + 1);
         const float width = ImGui::CalcTextSize(number.c_str()).x;
-        const ImU32 color = activeRow ? scheme.gutterActive : scheme.gutterText;
+        ImU32 color = activeRow ? scheme.gutterActive : scheme.gutterText;
+        if (marks) color = withAlpha(markError ? kErrorColor : kWarningColor, staleFade);
         parentDrawList->AddText(ImVec2(gutterMax.x - 9.0f - width, y), color,
                                 number.c_str());
+        if (marks) {
+            const ImVec2 c(gutterMin.x + 9.0f, y + lineHeight * 0.5f);
+            const float r = std::max(3.0f, lineHeight * 0.2f);
+            const ImU32 markColor = withAlpha(markError ? kErrorColor : kWarningColor, staleFade);
+            if (markError)
+                parentDrawList->AddCircleFilled(c, r, markColor);
+            else
+                parentDrawList->AddTriangleFilled(ImVec2(c.x, c.y - r * 1.1f), ImVec2(c.x + r * 1.1f, c.y + r * 0.9f),
+                                                  ImVec2(c.x - r * 1.1f, c.y + r * 0.9f), markColor);
+            if (mouseFree && mouse.x >= gutterMin.x && mouse.x < gutterMax.x &&
+                mouse.y >= y && mouse.y < y + lineHeight)
+                hoveredRow = lineIndex - firstVisible;
+        }
     }
     parentDrawList->PopClipRect();
+
+    // Üzerine gelinen satırın bütün iletileri (uzun iletiler satır sonunda kesilir).
+    if (hoveredRow >= 0) {
+        ImGui::BeginTooltip();
+        ImGui::PushTextWrapPos(ImGui::GetFontSize() * 40.0f);
+        bool firstItem = true;
+        for (int k : rowDiagnostics[static_cast<std::size_t>(hoveredRow)]) {
+            const CodeDiagnostic& diag = d.diagnostics[k];
+            if (!firstItem) ImGui::Separator();
+            firstItem = false;
+            ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(diag.error ? kErrorColor : kWarningColor),
+                               "%s · satır %d%s", diag.error ? "Hata" : "Uyarı", diag.line,
+                               diag.column > 0 ? (", sütun " + std::to_string(diag.column)).c_str() : "");
+            ImGui::TextUnformatted(diag.message.c_str());
+        }
+        if (d.diagnosticsStale)
+            ImGui::TextDisabled("(metin değişti; yeniden denetleniyor)");
+        ImGui::PopTextWrapPos();
+        ImGui::EndTooltip();
+    }
+}
+
+// Alt şerit: hata/uyarı sayısı (tıkla: sonrakine git), imlecin satırındaki
+// ileti, denetim durumu ve imleç konumu.
+void CodeEditorPanel::drawDiagnosticsBar(Doc& d) {
+    int errors = 0, warnings = 0;
+    for (const CodeDiagnostic& diag : d.diagnostics) (diag.error ? errors : warnings)++;
+    const bool checking = (m_checkRunning && m_checkingUid == d.uid) || d.checkWanted;
+
+    // İmlecin satırı/sütunu.
+    std::size_t lineIndex = 0;
+    for (std::size_t i = 0; i < d.lines.size(); ++i) {
+        if (d.lines[i].begin > d.cursorByte) break;
+        lineIndex = i;
+    }
+    const std::size_t lineBegin = d.lines.empty() ? 0 : d.lines[lineIndex].begin;
+    int column = 1;
+    for (std::size_t b = lineBegin; b < d.cursorByte && b < d.text.size(); ++b)
+        if ((static_cast<unsigned char>(d.text[b]) & 0xC0) != 0x80) ++column;
+
+    const CodeTheme::Palette scheme = CodeTheme::palette(m_theme);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const float height = ImGui::GetFrameHeight();
+    const ImVec2 start = ImGui::GetCursorScreenPos();
+    const float width = ImGui::GetContentRegionAvail().x;
+    dl->AddRectFilled(start, ImVec2(start.x + width, start.y + height), scheme.gutter);
+    const float textY = start.y + (height - ImGui::GetFontSize()) * 0.5f;
+    const float r = ImGui::GetFontSize() * 0.22f;
+    float x = start.x + 10.0f;
+
+    // Sayaç (tıklanabilir).
+    std::string summary;
+    ImU32 summaryColor = scheme.gutterText;
+    if (errors || warnings) {
+        summary = std::to_string(errors) + " hata  " + std::to_string(warnings) + " uyarı";
+    } else if (d.checkUnavailable) {
+        summary = "Derleyici yok: yazarken denetim kapalı";
+    } else if (d.checked && !checking) {
+        summary = "Hata yok";
+        summaryColor = kOkColor;
+    } else if (!m_checker) {
+        summary = "Denetim kapalı";
+    } else {
+        summary = "Denetleniyor…";
+    }
+    const float iconSpace = (errors || warnings || (d.checked && !checking)) ? r * 2.0f + 6.0f : 0.0f;
+    const float summaryWidth = iconSpace + ImGui::CalcTextSize(summary.c_str()).x + (warnings ? r * 2.0f + 6.0f : 0.0f);
+    ImGui::SetCursorScreenPos(ImVec2(x - 6.0f, start.y));
+    ImGui::InvisibleButton("##diagnostics", ImVec2(summaryWidth + 12.0f, height));
+    const bool hovered = ImGui::IsItemHovered();
+    if (ImGui::IsItemClicked() && (errors || warnings))
+        jumpToDiagnostic(d, ImGui::GetIO().KeyShift ? -1 : +1);
+    if (hovered && (errors || warnings))
+        ImGui::SetTooltip("Sonraki hataya git (F8)\nÖnceki: Shift+tık / Shift+F8");
+    if (hovered && (errors || warnings))
+        dl->AddRectFilled(ImVec2(x - 6.0f, start.y + 2.0f),
+                          ImVec2(x + summaryWidth + 6.0f, start.y + height - 2.0f),
+                          scheme.currentLine, 4.0f);
+    const float cy = start.y + height * 0.5f;
+    if (errors || warnings) {
+        dl->AddCircleFilled(ImVec2(x + r, cy), r, errors ? kErrorColor : withAlpha(kErrorColor, 0.35f));
+        x += r * 2.0f + 6.0f;
+        const std::string e = std::to_string(errors) + " hata";
+        dl->AddText(ImVec2(x, textY), errors ? kErrorColor : scheme.gutterText, e.c_str());
+        x += ImGui::CalcTextSize((e + "  ").c_str()).x;
+        dl->AddTriangleFilled(ImVec2(x + r, cy - r * 1.1f), ImVec2(x + r * 2.1f, cy + r * 0.9f),
+                              ImVec2(x - r * 0.1f, cy + r * 0.9f),
+                              warnings ? kWarningColor : withAlpha(kWarningColor, 0.35f));
+        x += r * 2.0f + 6.0f;
+        const std::string w = std::to_string(warnings) + " uyarı";
+        dl->AddText(ImVec2(x, textY), warnings ? kWarningColor : scheme.gutterText, w.c_str());
+        x += ImGui::CalcTextSize(w.c_str()).x;
+        if (checking || d.diagnosticsStale) {
+            const char* note = "  · denetleniyor…";
+            dl->AddText(ImVec2(x, textY), scheme.gutterText, note);
+            x += ImGui::CalcTextSize(note).x;
+        }
+    } else {
+        if (d.checked && !checking) {
+            // Onay işareti
+            dl->AddLine(ImVec2(x, cy), ImVec2(x + r * 0.8f, cy + r * 0.8f), kOkColor, 2.0f);
+            dl->AddLine(ImVec2(x + r * 0.8f, cy + r * 0.8f), ImVec2(x + r * 2.0f, cy - r), kOkColor, 2.0f);
+            x += r * 2.0f + 6.0f;
+        }
+        dl->AddText(ImVec2(x, textY), summaryColor, summary.c_str());
+        x += ImGui::CalcTextSize(summary.c_str()).x;
+    }
+
+    // Sağda imleç konumu; ortada imlecin satırındaki ilk ileti.
+    char position[64];
+    std::snprintf(position, sizeof(position), "Satır %zu, Sütun %d", lineIndex + 1, column);
+    const float positionWidth = ImGui::CalcTextSize(position).x;
+    const float right = start.x + width - 10.0f;
+    dl->AddText(ImVec2(right - positionWidth, textY), scheme.gutterText, position);
+    for (const CodeDiagnostic& diag : d.diagnostics) {
+        if (diag.line != static_cast<int>(lineIndex) + 1) continue;
+        const float left = x + 18.0f, maxRight = right - positionWidth - 18.0f;
+        if (maxRight - left > 40.0f) {
+            dl->PushClipRect(ImVec2(left, start.y), ImVec2(maxRight, start.y + height), true);
+            dl->AddText(ImVec2(left, textY), diag.error ? kErrorColor : kWarningColor,
+                        firstLine(diag.message).c_str());
+            dl->PopClipRect();
+        }
+        break;
+    }
+    ImGui::SetCursorScreenPos(ImVec2(start.x, start.y + height));
+    ImGui::Dummy(ImVec2(0.0f, 0.0f));
 }
 
 void CodeEditorPanel::drawAppearanceMenu() {
@@ -1148,8 +1582,12 @@ void CodeEditorPanel::drawAppearanceMenu() {
 
 void CodeEditorPanel::draw(bool* open) {
     if (open && !*open) return;
+    pumpChecks();
     EditorUI::BeginPanel("Kod Editörü", open);
     m_focused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
+    if (m_focused && m_active >= 0 && m_active < static_cast<int>(m_docs.size()) &&
+        ImGui::IsKeyPressed(ImGuiKey_F8, false))
+        jumpToDiagnostic(m_docs[m_active], ImGui::GetIO().KeyShift ? -1 : +1);
 
     if (!m_error.empty()) {
         ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.00f, 0.48f, 0.42f, 1.0f));
@@ -1178,11 +1616,27 @@ void CodeEditorPanel::draw(bool* open) {
         ImGui::SameLine();
         drawAppearanceMenu();
         ImGui::SameLine();
-        ImGui::TextDisabled("  %s", active.path.c_str());
 
+        // Yol sığmazsa baştan kısaltılır ("…/Scripts/Oyuncu.cpp"): dosya adı
+        // en anlamlı kısımdır; dil etiketi sağda kalır.
         const char* language = languageName(active.language);
         const float languageWidth = ImGui::CalcTextSize(language).x + 16.0f;
         const float right = ImGui::GetWindowContentRegionMax().x;
+        const float pathRoom = right - languageWidth - ImGui::GetCursorPosX() - 12.0f;
+        std::string shownPath = "  " + active.path;
+        if (ImGui::CalcTextSize(shownPath.c_str()).x > pathRoom) {
+            std::string tail = active.path;
+            while (!tail.empty() && ImGui::CalcTextSize(("  …" + tail).c_str()).x > pathRoom) {
+                tail.erase(0, 1);
+                while (!tail.empty() && (static_cast<unsigned char>(tail[0]) & 0xC0) == 0x80) tail.erase(0, 1);
+            }
+            shownPath = "  …" + tail;
+        }
+        if (pathRoom > 20.0f) {
+            ImGui::TextDisabled("%s", shownPath.c_str());
+            if (ImGui::IsItemHovered() && shownPath.size() != active.path.size() + 2)
+                ImGui::SetTooltip("%s", active.path.c_str());
+        }
         if (ImGui::GetCursorPosX() + languageWidth < right) {
             ImGui::SameLine(right - languageWidth);
             ImGui::TextColored(ImVec4(0.35f, 0.80f, 0.76f, 0.90f), "%s", language);
@@ -1201,10 +1655,13 @@ void CodeEditorPanel::draw(bool* open) {
             const std::string label = (d.dirty ? d.title + " •" : d.title) +
                                       "###doc_" + std::to_string(d.uid);
             bool tabOpen = true;
-            if (ImGui::BeginTabItem(label.c_str(), &tabOpen,
-                                    ImGuiTabItemFlags_None)) {
+            const ImGuiTabItemFlags tabFlags =
+                d.uid == m_selectTabUid ? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None;
+            if (ImGui::BeginTabItem(label.c_str(), &tabOpen, tabFlags)) {
                 m_active = i;
-                drawDocument(d);
+                const bool bar = checkable(d);
+                drawDocument(d, bar ? ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.y : 0.0f);
+                if (bar) drawDiagnosticsBar(d);
                 ImGui::EndTabItem();
             }
             if (!tabOpen) {
@@ -1219,6 +1676,7 @@ void CodeEditorPanel::draw(bool* open) {
         }
         ImGui::EndTabBar();
     }
+    m_selectTabUid = 0;
 
     auto erasePending = [&] {
         const int index = findDocByUid(m_pendingCloseUid);

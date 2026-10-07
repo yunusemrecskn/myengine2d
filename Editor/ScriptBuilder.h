@@ -87,6 +87,7 @@ struct Result {
     bool toolchainMissing = false;
     int  sourceCount = 0;
     int  compiled = 0;             // bu derlemede derlenen dosya sayısı
+    std::vector<std::filesystem::path> compiledSources;   // derlenmeye çalışılan kaynaklar
     bool linked = false;
     std::filesystem::path module;
     std::string error;             // kısa özet (ilk hata satırı)
@@ -100,6 +101,40 @@ Result build(const Request& request, const LineSink& sink = {});
 
 // Hiçbir şey derlemeden: modül güncel mi? (Proje açılırken beklemeden yüklemek için.)
 bool upToDate(const Request& request);
+
+// ── Hata konumları (kod editöründe satır işaretleri) ────────────────────────
+struct Diagnostic {
+    enum class Severity { Error, Warning, Note };
+    std::filesystem::path file;    // mutlak (proje köküne göre çözülmüş) ya da boş
+    int line = 0;                  // 1 tabanlı; 0: konumsuz (bağlayıcı)
+    int column = 0;                // 1 tabanlı; 0: bilinmiyor
+    Severity severity = Severity::Error;
+    std::string message;           // "use of undeclared identifier 'x'"
+    // Hata başka bir dosyadaysa (script'in başlığı, motor başlığı): onu
+    // içeren proje dosyasındaki konum ("In file included from", "requested here").
+    std::filesystem::path originFile;
+    int originLine = 0, originColumn = 0;
+};
+
+// Derleyici satırı → konum: "Scripts/Oyuncu.cpp:12:5: error: ..." (clang ve
+// ortak biçime çevrilmiş MSVC "error C2065: ..."). Göreli yol projectRoot'a
+// göre çözülür. Not satırları Severity::Note olur. Konum yoksa false.
+bool parseDiagnostic(const std::string& line, const std::filesystem::path& projectRoot,
+                     Diagnostic& out);
+// Satır listesinden konumlu hatalar; notlar bir önceki hatanın iletisine eklenir.
+std::vector<Diagnostic> parseDiagnostics(const std::vector<std::string>& lines,
+                                         const std::filesystem::path& projectRoot);
+
+// Kaydedilmemiş metni derlemeden denetler: derleyici yalnız sözdizimi ve
+// anlam denetimi yapar (nesne/modül üretmez). Bloklar (arka planda çağrılır).
+struct CheckResult {
+    bool ran = false;              // derleyici çalıştı (sonuç geçerli)
+    bool toolchainMissing = false;
+    std::vector<Diagnostic> diagnostics;   // source dosyasındakiler ve diğerleri
+    std::string error;
+};
+CheckResult checkSyntax(const std::filesystem::path& projectRoot,
+                        const std::filesystem::path& source, const std::string& text);
 
 // Modülün derlendiği motor sürümü (modülün yanındaki engine.txt; yoksa boş).
 // Başka bir motor sürümüyle derlenmiş modül yüklenmemelidir (ABI değişmiş olabilir).

@@ -1,4 +1,3 @@
-#define _CRT_SECURE_NO_WARNINGS
 #include "Editor/SceneHierarchyPanel.h"
 #include "Editor/EditorWidgets.h"
 #include "Editor/EditorTheme.h"

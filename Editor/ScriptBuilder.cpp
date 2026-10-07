@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <mutex>
 #include <sstream>
 #include <thread>
@@ -640,6 +641,7 @@ Result build(const Request& req, const LineSink& sink) {
             emit(line);
             if (result.error.empty() && isErrorLine(line)) result.error = clean(line);
         }
+        result.compiledSources.push_back(plan.sources[todo[j]]);
         if (codes[j] != 0) failed = true;
         else ++result.compiled;
     }
@@ -726,6 +728,203 @@ Result build(const Request& req, const LineSink& sink) {
     result.module = plan.module;
     result.ok = true;
     return result;
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+//  Hata konumları ve yazarken denetim
+// ════════════════════════════════════════════════════════════════════════════
+namespace {
+
+std::string trim(const std::string& s) {
+    const size_t b = s.find_first_not_of(" \t\r");
+    if (b == std::string::npos) return {};
+    return s.substr(b, s.find_last_not_of(" \t\r") - b + 1);
+}
+
+bool allDigits(const std::string& s) {
+    return !s.empty() && std::all_of(s.begin(), s.end(), [](unsigned char c) { return std::isdigit(c); });
+}
+
+} // namespace
+
+bool parseDiagnostic(const std::string& line, const fs::path& projectRoot, Diagnostic& out) {
+    struct Kind { const char* token; Diagnostic::Severity severity; };
+    static const Kind kinds[] = {
+        { ": fatal error", Diagnostic::Severity::Error },
+        { ": error",       Diagnostic::Severity::Error },
+        { ": warning",     Diagnostic::Severity::Warning },
+        { ": note",        Diagnostic::Severity::Note },
+    };
+    // İletinin içinde de "error" geçebilir: konum ön ekine en yakın (ilk) eşleşme.
+    size_t at = std::string::npos, tokenLength = 0;
+    Diagnostic::Severity severity = Diagnostic::Severity::Error;
+    for (const Kind& kind : kinds) {
+        const size_t pos = line.find(kind.token);
+        if (pos == std::string::npos || pos >= at) continue;
+        const size_t after = pos + std::strlen(kind.token);
+        if (after < line.size() && line[after] != ':' && line[after] != ' ') continue;
+        at = pos;
+        tokenLength = std::strlen(kind.token);
+        severity = kind.severity;
+    }
+    if (at == std::string::npos) return false;
+
+    // Ön ek: "dosya:satır[:sütun]" (sağdan; Windows sürücü harfi dosyada kalır).
+    const std::string prefix = line.substr(0, at);
+    const size_t c1 = prefix.rfind(':');
+    if (c1 == std::string::npos) return false;
+    std::string file;
+    int lineNo = 0, column = 0;
+    const std::string last = prefix.substr(c1 + 1);
+    if (!allDigits(last)) return false;
+    const size_t c2 = c1 == 0 ? std::string::npos : prefix.rfind(':', c1 - 1);
+    if (c2 != std::string::npos && allDigits(prefix.substr(c2 + 1, c1 - c2 - 1))) {
+        lineNo = std::atoi(prefix.substr(c2 + 1, c1 - c2 - 1).c_str());
+        column = std::atoi(last.c_str());
+        file = prefix.substr(0, c2);
+    } else {
+        lineNo = std::atoi(last.c_str());
+        file = prefix.substr(0, c1);
+    }
+    file = trim(file);
+    if (file.empty() || lineNo <= 0) return false;
+
+    // İleti: clang "error: ileti"; MSVC "error C2065: ileti" → "ileti (C2065)".
+    std::string rest = line.substr(at + tokenLength);
+    std::string code;
+    if (!rest.empty() && rest[0] == ' ') {
+        const size_t colon = rest.find(':');
+        const std::string candidate = colon == std::string::npos ? std::string{} : trim(rest.substr(0, colon));
+        if (!candidate.empty() && std::isalpha(static_cast<unsigned char>(candidate[0])) &&
+            candidate.find(' ') == std::string::npos && std::isdigit(static_cast<unsigned char>(candidate.back()))) {
+            code = candidate;
+            rest = rest.substr(colon + 1);
+        }
+    } else if (!rest.empty() && rest[0] == ':') {
+        rest = rest.substr(1);
+    }
+    out = Diagnostic{};
+    fs::path path = fs::u8path(file);
+    if (path.is_relative() && !projectRoot.empty()) path = projectRoot / path;
+    out.file = path.lexically_normal();
+    out.line = lineNo;
+    out.column = column;
+    out.severity = severity;
+    out.message = trim(rest);
+    if (!code.empty()) out.message += " (" + code + ")";
+    return true;
+}
+
+std::vector<Diagnostic> parseDiagnostics(const std::vector<std::string>& lines, const fs::path& projectRoot) {
+    std::vector<Diagnostic> out;
+    fs::path includeFile;          // "In file included from Scripts/Oyuncu.cpp:3:" (en dıştaki)
+    int includeLine = 0;
+    bool inIncludeChain = false;
+    auto inProject = [&](const fs::path& p) { return !projectRoot.empty() && FileUtil::isInside(p, projectRoot); };
+    for (const std::string& line : lines) {
+        const char* kIncluded = "In file included from ";
+        const size_t inc = line.find(kIncluded);
+        const size_t from = inc != std::string::npos ? inc + std::strlen(kIncluded)
+                          : (line.find_first_not_of(' ') != std::string::npos &&
+                             line.compare(line.find_first_not_of(' '), 5, "from ") == 0 && inIncludeChain)
+                                ? line.find_first_not_of(' ') + 5 : std::string::npos;
+        if (from != std::string::npos) {
+            // "yol:satır:" ya da "yol:satır," (GCC zinciri)
+            std::string where = trim(line.substr(from));
+            while (!where.empty() && (where.back() == ':' || where.back() == ',')) where.pop_back();
+            const size_t colon = where.rfind(':');
+            if (!inIncludeChain && colon != std::string::npos && allDigits(where.substr(colon + 1))) {
+                fs::path file = fs::u8path(where.substr(0, colon));
+                if (file.is_relative() && !projectRoot.empty()) file = projectRoot / file;
+                includeFile = file.lexically_normal();
+                includeLine = std::atoi(where.substr(colon + 1).c_str());
+            }
+            inIncludeChain = true;
+            continue;
+        }
+        Diagnostic d;
+        if (!parseDiagnostic(line, projectRoot, d)) continue;
+        if (d.severity == Diagnostic::Severity::Note) {
+            if (out.empty()) continue;
+            Diagnostic& prev = out.back();
+            prev.message += "\n  not: " + d.message;
+            if (prev.originFile.empty() && !inProject(prev.file) && inProject(d.file)) {
+                prev.originFile = d.file;
+                prev.originLine = d.line;
+                prev.originColumn = d.column;
+            }
+            continue;
+        }
+        if (inIncludeChain && !includeFile.empty()) {
+            d.originFile = includeFile;
+            d.originLine = includeLine;
+        }
+        inIncludeChain = false;
+        includeFile.clear();
+        out.push_back(std::move(d));
+    }
+    return out;
+}
+
+CheckResult checkSyntax(const fs::path& projectRoot, const fs::path& source, const std::string& text) {
+    CheckResult out;
+    Request req;
+    req.projectRoot = projectRoot;
+    req.config = Config::Debug;
+    Plan plan;
+    Result planResult;
+    if (!makePlan(req, plan, planResult)) {
+        out.toolchainMissing = planResult.toolchainMissing;
+        out.error = planResult.error;
+        return out;
+    }
+    if (planResult.noScripts) { out.error = "Projede script yok"; return out; }
+
+    // Kaydedilmemiş metin ayrı bir dosyaya; #line ile hatalar asıl dosyanın
+    // adı ve satırlarıyla raporlanır. Göreli #include'lar için asıl klasör de
+    // arama yolunda.
+    std::error_code ec;
+    const fs::path checkDir = plan.buildDir / "check";
+    fs::create_directories(checkDir, ec);
+    std::string ext = source.extension().string();
+    if (ext.empty()) ext = ".cpp";
+    const fs::path temp = checkDir / ("denetim_" + fnv1a(source.string()) + ext);
+    std::string quoted;
+    for (char c : source.string()) {
+        if (c == '\\' || c == '"') quoted += '\\';
+        quoted += c;
+    }
+    if (!FileUtil::writeFileAtomically(temp, "#line 1 \"" + quoted + "\"\n" + text)) {
+        out.error = "Denetim dosyası yazılamadı: " + temp.string();
+        return out;
+    }
+
+    std::vector<std::string> argv{ plan.tool.compiler };
+    argv.insert(argv.end(), plan.compileFlags.begin(), plan.compileFlags.end());
+    if (plan.tool.msvc) {
+        argv.insert(argv.end(), { "/Zs", "/I" + source.parent_path().string(), temp.string() });
+    } else {
+        argv.insert(argv.end(), { "-fsyntax-only", "-fno-caret-diagnostics", "-fno-color-diagnostics",
+                                  "-ferror-limit=50", "-iquote", source.parent_path().string(), temp.string() });
+    }
+    std::vector<std::string> lines;
+    const std::string rootPrefix = (projectRoot / "").string();
+    Process::Options options;
+    options.environment = plan.tool.environment;
+    options.onLine = [&](const std::string& line) {
+        const std::string shortLine = shorten(line, rootPrefix);
+        lines.push_back(plan.tool.msvc ? normalizeDiagnostic(shortLine) : shortLine);
+    };
+    std::string spawnError;
+    Process::run(argv, options, &spawnError);
+    fs::remove(temp, ec);
+    if (!spawnError.empty()) { out.error = spawnError; return out; }
+    out.ran = true;
+    out.diagnostics = parseDiagnostics(lines, projectRoot);
+    // #line'ı görmeyen bir derleyici geçici dosyanın adını yazabilir.
+    for (Diagnostic& d : out.diagnostics)
+        if (d.file.filename() == temp.filename()) d.file = source;
+    return out;
 }
 
 } // namespace ScriptBuilder
