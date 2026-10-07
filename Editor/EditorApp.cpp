@@ -24,6 +24,7 @@
 #include "Renderer/SceneRenderer.h"
 #include "Assets/TiledImporter.h"
 #include "Assets/AssetManager.h"
+#include "Core/PlatformPaths.h"
 #include "Systems/ParticleSystem.h"
 #include "Editor/EditorWidgets.h"
 #include "ECS/ScriptModule.h"
@@ -330,17 +331,18 @@ void EditorApp::onInit() {
         cfg.OversampleV = 1;
         cfg.PixelSnapH  = false;  // metin ölçekli arayüzde titremesin
 
-        const char* candidates[] = {
+        // Arayüz fontu motorun kendi verisindedir (proje klasöründe değil).
+        const std::string engineFonts =
+            (PlatformPaths::engineDataDirectory() / "Assets" / "fonts").string();
+        const std::string candidates[] = {
+            engineFonts + "/Inter.ttf",
             "Assets/fonts/Inter.ttf",
-            "assets/fonts/Inter.ttf",
-            "Inter.ttf",
-            "arial.ttf",                    // eski projeler için yedek
-            "assets/arial.ttf",
             "/System/Library/Fonts/SFNS.ttf",
             "C:/Windows/Fonts/segoeui.ttf",
         };
         ImFont* loaded = nullptr;
-        for (const char* path : candidates) {
+        for (const std::string& candidate : candidates) {
+            const char* path = candidate.c_str();
             loaded = tryLoadFont(io.Fonts, path, kUiFontSize, &cfg, ranges);
             if (loaded) {
                 // Mutlak yol: proje değişince çalışma dizini değişse de kod
@@ -383,17 +385,18 @@ void EditorApp::onInit() {
     //  Günlük, kod editöründe seçilen yüzden bağımsız olarak ekran için
     //  tasarlanmış okunaklı bir eşit genişlikli fontla çizilir.
     {
-        const char* candidates[] = {
-            "Assets/fonts/JetBrainsMono-Regular.ttf",
-            "assets/fonts/JetBrainsMono-Regular.ttf",
-            "Assets/fonts/CascadiaCode-Regular.ttf",
-            "Assets/fonts/SourceCodePro-Regular.ttf",
+        const std::string engineFonts =
+            (PlatformPaths::engineDataDirectory() / "Assets" / "fonts").string();
+        const std::string candidates[] = {
+            engineFonts + "/JetBrainsMono-Regular.ttf",
+            engineFonts + "/CascadiaCode-Regular.ttf",
             "/System/Library/Fonts/SFNSMono.ttf",
             "/System/Library/Fonts/Menlo.ttc",
             "C:/Windows/Fonts/consola.ttf",
         };
         ImFont* consoleFont = nullptr;
-        for (const char* path : candidates) {
+        for (const std::string& candidate : candidates) {
+            const char* path = candidate.c_str();
             consoleFont = loadCachedFont(io.Fonts, path, 0, 14.f);
             if (consoleFont) { LOG_INFO("Konsol fontu: " << path); break; }
         }

@@ -211,6 +211,8 @@ endif()
 file(GLOB_RECURSE MYENGINE_ALL_CPP CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/*.cpp")
 list(FILTER MYENGINE_ALL_CPP EXCLUDE REGEX "/vendor/")
 list(FILTER MYENGINE_ALL_CPP EXCLUDE REGEX "/Scripts/")
+# templates/: proje şablonları (örnek oyunun script'leri dahil) motora girmez.
+list(FILTER MYENGINE_ALL_CPP EXCLUDE REGEX "/templates/")
 # tools/ geliştirme araçlarıdır ve kendi main() fonksiyonlarını taşır;
 # motor kütüphanesine girerlerse bağlayıcı çakışır.
 list(FILTER MYENGINE_ALL_CPP EXCLUDE REGEX "/tools/")
@@ -238,6 +240,14 @@ if(MYENGINE_ENABLE_METAL)
 endif()
 
 add_library(MyEngineRuntime STATIC ${MYENGINE_ALL_CPP} ${MYENGINE_BACKEND_SOURCES})
+
+# Dağıtım derlemesi (paketlenmiş uygulama): motor verileri yalnız uygulamanın
+# içinden okunur; geliştiricinin kaynak ağacına giden yol ikili dosyaya girmez.
+option(MYENGINE_DIST "Dağıtım derlemesi (kaynak ağacı yolu gömülmez)" OFF)
+if(NOT MYENGINE_DIST)
+    set_property(SOURCE Core/PlatformPaths.cpp APPEND PROPERTY COMPILE_DEFINITIONS
+        MYENGINE_DEV_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+endif()
 target_include_directories(MyEngineRuntime
     PUBLIC
         ${CMAKE_SOURCE_DIR}
@@ -353,15 +363,19 @@ endif()
 
 # ---- Editor / runtime executable -------------------------------------------
 # ---- Oyun scriptleri --------------------------------------------------------
+# Örnek oyun (templates/platformer) motordan ayrı bir projedir; script'leri
+# yalnız Windows derlemesine ve uçtan uca teste gömülür. Kullanıcı projelerinin
+# script'lerini editör kendisi derler (Editor/ScriptBuilder).
 # Scripts/ klasörüne konan her .cpp otomatik derlenir; kullanıcı CMake'e
 # dokunmaz. Bu dosyalar bilerek statik kütüphaneye DEĞİL doğrudan çalıştırılabilir
 # hedefe eklenir: MYENGINE_REGISTER_SCRIPT yalnız bir global nesne yarattığından,
 # statik kütüphanede kalsalardı bağlayıcı "kimse kullanmıyor" deyip obje
 # dosyasını atar ve script hiç kaydolmazdı.
-file(GLOB MYENGINE_GAME_SCRIPTS CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/Scripts/*.cpp")
+set(MYENGINE_DEMO_PROJECT_DIR "${CMAKE_SOURCE_DIR}/templates/platformer")
+file(GLOB MYENGINE_GAME_SCRIPTS CONFIGURE_DEPENDS "${MYENGINE_DEMO_PROJECT_DIR}/Scripts/*.cpp")
 if(MYENGINE_GAME_SCRIPTS)
     list(LENGTH MYENGINE_GAME_SCRIPTS MYENGINE_GAME_SCRIPT_COUNT)
-    message(STATUS "Oyun scriptleri: ${MYENGINE_GAME_SCRIPT_COUNT} dosya (Scripts/)")
+    message(STATUS "Örnek oyun scriptleri: ${MYENGINE_GAME_SCRIPT_COUNT} dosya")
 endif()
 
 # ---- Script hot reload (C++ Live Coding) --------------------------------------
@@ -403,7 +417,7 @@ if(MYENGINE_HOT_RELOAD)
     target_compile_definitions(MyEngineRuntime PUBLIC
         MYENGINE_HOT_RELOAD=1
         MYENGINE_SCRIPTS_MODULE_NAME="$<TARGET_FILE_NAME:GameScripts>"
-        MYENGINE_SCRIPTS_DIR="${CMAKE_SOURCE_DIR}/Scripts"
+        MYENGINE_SCRIPTS_DIR="${MYENGINE_DEMO_PROJECT_DIR}/Scripts"
         MYENGINE_BUILD_DIR="${CMAKE_BINARY_DIR}"
         MYENGINE_CMAKE_COMMAND="${CMAKE_COMMAND}")
 else()
@@ -418,31 +432,16 @@ if(MYENGINE_IPO_SUPPORTED)
     set_property(TARGET MyEngine PROPERTY INTERPROCEDURAL_OPTIMIZATION_RELEASE TRUE)
 endif()
 
-# ---- Proje içeriği (paketlere giren oyun/editör varlıkları) -------------------
-# Kök klasördeki sahneler, görseller, sesler ve fontlar. Motor kaynakları,
-# derleme/paket çıktıları, gizli klasörler ve geliştirme dosyaları girmez.
-set(MYENGINE_CONTENT_FILES)
-foreach(pattern IN ITEMS
-        "*.json" "*.tmj" "*.tsj" "*.png" "*.jpg" "*.jpeg"
-        "*.bmp" "*.wav" "*.mp3" "*.ogg" "*.ttf" "*.otf" "*.glsl" "*.shader")
-    file(GLOB_RECURSE pattern_assets CONFIGURE_DEPENDS
-        "${CMAKE_SOURCE_DIR}/${pattern}")
-    list(APPEND MYENGINE_CONTENT_FILES ${pattern_assets})
-endforeach()
-list(FILTER MYENGINE_CONTENT_FILES EXCLUDE REGEX "/vendor/")
-list(FILTER MYENGINE_CONTENT_FILES EXCLUDE REGEX "/tests/")
-list(FILTER MYENGINE_CONTENT_FILES EXCLUDE REGEX "/x64/")
-list(FILTER MYENGINE_CONTENT_FILES EXCLUDE REGEX "/export/")
-list(FILTER MYENGINE_CONTENT_FILES EXCLUDE REGEX "/dist/")
-list(FILTER MYENGINE_CONTENT_FILES EXCLUDE REGEX "/build[^/]*/")
-list(FILTER MYENGINE_CONTENT_FILES EXCLUDE REGEX "/\\.[^/]+/")
+# ---- Motor verileri (uygulamanın içine giren salt-okunur dosyalar) ------------
+# Editör fontları ve proje şablonları. Paketlenmiş uygulamada
+# Resources/engine/ altına aynı göreli yollarla girer (PlatformPaths::
+# engineDataDirectory); geliştirmede kaynak ağacından okunur.
+# Örnek oyunun varlıkları (Windows paketi örnek oyunla açılır).
+file(GLOB_RECURSE MYENGINE_CONTENT_FILES CONFIGURE_DEPENDS "${MYENGINE_DEMO_PROJECT_DIR}/*")
 list(FILTER MYENGINE_CONTENT_FILES EXCLUDE REGEX "/\\.[^/]+$")
+list(FILTER MYENGINE_CONTENT_FILES EXCLUDE REGEX "/\\.myengine/")
 list(FILTER MYENGINE_CONTENT_FILES EXCLUDE REGEX "/imgui\\.ini$")
-list(FILTER MYENGINE_CONTENT_FILES EXCLUDE REGEX "/game_boot\\.json$")
-list(FILTER MYENGINE_CONTENT_FILES EXCLUDE REGEX "/CMakePresets\\.json$")
-list(FILTER MYENGINE_CONTENT_FILES EXCLUDE REGEX "/vcpkg(-configuration)?\\.json$")
-list(FILTER MYENGINE_CONTENT_FILES EXCLUDE REGEX "/compile_commands\\.json$")
-list(REMOVE_DUPLICATES MYENGINE_CONTENT_FILES)
+list(FILTER MYENGINE_CONTENT_FILES EXCLUDE REGEX "/Scripts/")
 
 if(APPLE)
     set_target_properties(MyEngine PROPERTIES
@@ -456,21 +455,17 @@ if(APPLE)
         INSTALL_RPATH "@executable_path/../Frameworks"
     )
 
-    # Preserve asset subdirectories in MyEngine.app/Contents/Resources.
-    foreach(asset IN LISTS MYENGINE_CONTENT_FILES)
-        file(RELATIVE_PATH asset_rel "${CMAKE_SOURCE_DIR}" "${asset}")
-        get_filename_component(asset_dir "${asset_rel}" DIRECTORY)
-        if(asset_dir)
-            set(asset_location "Resources/${asset_dir}")
-        else()
-            set(asset_location "Resources")
-        endif()
-        set_source_files_properties("${asset}" PROPERTIES
-            HEADER_FILE_ONLY TRUE
-            MACOSX_PACKAGE_LOCATION "${asset_location}"
-        )
-    endforeach()
-    target_sources(MyEngine PRIVATE ${MYENGINE_CONTENT_FILES})
+    # Motor verileri MyEngine.app/Contents/Resources/engine/ altına, göreli
+    # klasör yapısı korunarak. (Kaynak dosya özelliği yerine kopyalama:
+    # şablondaki .cpp'ler örnek oyunun derlenen script'leriyle aynı dosyalar.)
+    add_custom_command(TARGET MyEngine POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E rm -rf
+                "$<TARGET_BUNDLE_CONTENT_DIR:MyEngine>/Resources/engine"
+        COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/Assets/fonts"
+                "$<TARGET_BUNDLE_CONTENT_DIR:MyEngine>/Resources/engine/Assets/fonts"
+        COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/templates"
+                "$<TARGET_BUNDLE_CONTENT_DIR:MyEngine>/Resources/engine/templates"
+        VERBATIM)
 
     install(TARGETS MyEngine BUNDLE DESTINATION .)
     install(CODE [[
@@ -505,16 +500,17 @@ elseif(WIN32)
     set(CMAKE_INSTALL_SYSTEM_RUNTIME_DESTINATION .)
     include(InstallRequiredSystemLibraries)
     foreach(asset IN LISTS MYENGINE_CONTENT_FILES)
-        file(RELATIVE_PATH asset_rel "${CMAKE_SOURCE_DIR}" "${asset}")
+        file(RELATIVE_PATH asset_rel "${MYENGINE_DEMO_PROJECT_DIR}" "${asset}")
         get_filename_component(asset_dir "${asset_rel}" DIRECTORY)
         if(NOT asset_dir)
             set(asset_dir ".")
         endif()
         install(FILES "${asset}" DESTINATION "${asset_dir}")
     endforeach()
+    install(DIRECTORY Assets/fonts/ DESTINATION Assets/fonts)
     # Script kaynakları okunmak için pakette; değişiklikleri derlemek için
     # kaynak kod ve MyEngine.bat gerekir.
-    install(DIRECTORY Scripts/ DESTINATION Scripts
+    install(DIRECTORY "${MYENGINE_DEMO_PROJECT_DIR}/Scripts/" DESTINATION Scripts
             FILES_MATCHING PATTERN "*.cpp" PATTERN "*.h")
     install(FILES tools/windows/BENIOKU.txt DESTINATION .)
 else()
@@ -551,7 +547,7 @@ if(BUILD_TESTING)
     add_executable(MyEngineDemoGameTests tests/test_demo_game.cpp ${MYENGINE_GAME_SCRIPTS})
     target_link_libraries(MyEngineDemoGameTests PRIVATE MyEngineRuntime)
     add_test(NAME demo_game COMMAND MyEngineDemoGameTests)
-    set_tests_properties(demo_game PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+    set_tests_properties(demo_game PROPERTIES WORKING_DIRECTORY "${MYENGINE_DEMO_PROJECT_DIR}")
 
     set_tests_properties(engine_core game_exporter gameplay_layer scene_correctness demo_game PROPERTIES
         TIMEOUT 30

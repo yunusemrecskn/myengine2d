@@ -1,7 +1,7 @@
 # Geliştirme araçları
 
 Bu klasör motorun kendisinin parçası değildir; derlemeye dahil edilmez.
-Oyun scriptleri `Scripts/` klasöründedir.
+Örnek oyunun scriptleri `templates/platformer/Scripts/` klasöründedir.
 
 | Araç | Ne yapar |
 |---|---|

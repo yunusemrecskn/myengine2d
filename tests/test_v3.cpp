@@ -436,7 +436,7 @@ int main() {
               "UTF-8: bozuk bayt sonraki harfi yutmaz");
 
         Font font;
-        const std::string path = std::string(MYENGINE_TEST_SOURCE_DIR) + "/arial.ttf";
+        const std::string path = std::string(MYENGINE_TEST_SOURCE_DIR) + "/templates/platformer/arial.ttf";
         CHECK(font.buildFromFile(path, 32.f), "font atlasi GPU'suz kurulur");
         bool turkish = true;
         for (uint32_t cp : { 0x15Fu, 0x15Eu, 0x11Fu, 0x11Eu, 0x131u, 0x130u,

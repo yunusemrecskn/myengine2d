@@ -53,8 +53,7 @@ static void selectContentRoot() {
         std::error_code checkEc;
         if (!fs::is_directory(root, checkEc)) return false;
         return fs::exists(root / "game_boot.json", checkEc) ||
-               fs::exists(root / "project.json", checkEc) ||
-               fs::exists(root / "assets", checkEc);
+               fs::exists(root / "project.json", checkEc);
     };
 
     std::vector<fs::path> candidates;
@@ -65,9 +64,9 @@ static void selectContentRoot() {
     if (!bundledResources.empty() &&
         fs::exists(bundledResources / "game_boot.json", ec))
         candidates.push_back(bundledResources);
-#ifdef MYENGINE_SOURCE_DIR
-    candidates.emplace_back(MYENGINE_SOURCE_DIR);
-#endif
+    // Proje seçilmemişse örnek oyun şablonu (geliştirme ve Windows paketi).
+    if (const fs::path engineData = PlatformPaths::engineDataDirectory(); !engineData.empty())
+        candidates.push_back(engineData / "templates" / "platformer");
     candidates.push_back(bundledResources);
     candidates.push_back(PlatformPaths::executableDirectory());
 

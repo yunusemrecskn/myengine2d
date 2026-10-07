@@ -3,9 +3,12 @@
 #include <system_error>
 #include <vector>
 
+#include <cstdlib>
+
 #if defined(_WIN32)
   #define WIN32_LEAN_AND_MEAN
   #include <windows.h>
+  #include <shlobj.h>
 #elif defined(__APPLE__)
   #include <mach-o/dyld.h>
   #include <cstdlib>
@@ -82,6 +85,114 @@ fs::path resourceDirectory() {
 #endif
 
     return executableDir;
+}
+
+fs::path engineDataDirectory() {
+    std::error_code ec;
+    if (const char* overridden = std::getenv("MYENGINE_DATA_DIR");
+        overridden && overridden[0] && fs::is_directory(overridden, ec))
+        return normalized(overridden);
+#ifdef MYENGINE_DEV_SOURCE_DIR
+    // Geliştirmede kaynak ağacı önce gelir: derleme klasöründeki kopya ancak
+    // uygulama yeniden bağlanınca tazelenir.
+    if (fs::is_directory(MYENGINE_DEV_SOURCE_DIR "/templates", ec))
+        return normalized(MYENGINE_DEV_SOURCE_DIR);
+#endif
+    const fs::path resources = resourceDirectory();
+    if (!resources.empty() && fs::is_directory(resources / "engine", ec))
+        return normalized(resources / "engine");
+    return {};
+}
+
+namespace {
+
+fs::path homeDirectory() {
+#if defined(_WIN32)
+    if (const char* profile = std::getenv("USERPROFILE"); profile && profile[0]) return profile;
+#else
+    if (const char* home = std::getenv("HOME"); home && home[0]) return home;
+#endif
+    return {};
+}
+
+#if defined(_WIN32)
+fs::path knownFolder(REFKNOWNFOLDERID id) {
+    PWSTR raw = nullptr;
+    fs::path result;
+    if (SUCCEEDED(SHGetKnownFolderPath(id, KF_FLAG_CREATE, nullptr, &raw)) && raw)
+        result = fs::path(raw);
+    if (raw) CoTaskMemFree(raw);
+    return result;
+}
+#endif
+
+fs::path ensured(const fs::path& dir) {
+    if (dir.empty()) return {};
+    std::error_code ec;
+    fs::create_directories(dir, ec);
+    return fs::is_directory(dir, ec) ? dir : fs::path{};
+}
+
+std::string appOrDefault(const std::string& appName) {
+    return appName.empty() ? std::string("MyEngine2D") : appName;
+}
+
+} // namespace
+
+fs::path userDataDirectory(const std::string& appName) {
+    const std::string app = appOrDefault(appName);
+#if defined(_WIN32)
+    const fs::path base = knownFolder(FOLDERID_RoamingAppData);
+    return ensured(base.empty() ? fs::path{} : base / "MyEngine" / app);
+#elif defined(__APPLE__)
+    const fs::path home = homeDirectory();
+    return ensured(home.empty() ? fs::path{}
+                                : home / "Library" / "Application Support" / "MyEngine" / app);
+#else
+    const char* xdg = std::getenv("XDG_DATA_HOME");
+    const fs::path base = (xdg && xdg[0]) ? fs::path(xdg) : homeDirectory() / ".local" / "share";
+    return ensured(base / "MyEngine" / app);
+#endif
+}
+
+fs::path cacheDirectory(const std::string& appName) {
+    const std::string app = appOrDefault(appName);
+#if defined(_WIN32)
+    const fs::path base = knownFolder(FOLDERID_LocalAppData);
+    return ensured(base.empty() ? fs::path{} : base / "MyEngine" / app / "Cache");
+#elif defined(__APPLE__)
+    const fs::path home = homeDirectory();
+    return ensured(home.empty() ? fs::path{} : home / "Library" / "Caches" / app);
+#else
+    const char* xdg = std::getenv("XDG_CACHE_HOME");
+    const fs::path base = (xdg && xdg[0]) ? fs::path(xdg) : homeDirectory() / ".cache";
+    return ensured(base / app);
+#endif
+}
+
+fs::path logDirectory(const std::string& appName) {
+    const std::string app = appOrDefault(appName);
+#if defined(_WIN32)
+    const fs::path base = knownFolder(FOLDERID_LocalAppData);
+    return ensured(base.empty() ? fs::path{} : base / "MyEngine" / app / "Logs");
+#elif defined(__APPLE__)
+    const fs::path home = homeDirectory();
+    return ensured(home.empty() ? fs::path{} : home / "Library" / "Logs" / app);
+#else
+    return ensured(cacheDirectory(app) / "logs");
+#endif
+}
+
+fs::path documentsDirectory() {
+#if defined(_WIN32)
+    fs::path docs = knownFolder(FOLDERID_Documents);
+    if (!docs.empty()) return docs;
+#endif
+    const fs::path home = homeDirectory();
+    if (home.empty()) return {};
+    std::error_code ec;
+    if (fs::is_directory(home / "Documents", ec)) return home / "Documents";
+    return home;
 }
 
 } // namespace PlatformPaths

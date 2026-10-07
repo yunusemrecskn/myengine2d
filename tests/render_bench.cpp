@@ -744,7 +744,8 @@ int main(int argc, char** argv) {
             static_cast<unsigned char>(220 - i * 5), static_cast<unsigned char>(40 + i * 8)));
     tex.tileset = makeTilesetTexture();
     Font font;
-    if (font.loadFromFile("arial.ttf", 32.f)) tex.font = &font;
+    if (font.loadFromFile("templates/platformer/arial.ttf", 32.f) ||
+        font.loadFromFile("arial.ttf", 32.f)) tex.font = &font;
     else std::fprintf(stderr, "arial.ttf yuklenemedi (proje kokunden calistirin); "
                               "'text' senaryosu atlanacak\n");
 

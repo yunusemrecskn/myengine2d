@@ -2,6 +2,7 @@
 #include "Editor/EditorAnim.h"
 #include "Editor/EditorTheme.h"
 #include "Assets/AssetManager.h"
+#include "Core/PlatformPaths.h"
 #include "Renderer/RHI/GraphicsDevice.h"
 #include <imgui_internal.h>
 #include <cfloat>
@@ -655,7 +656,10 @@ bool fileExists(const std::string& path) {
 // Fontların aranacağı klasörler. Proje klasörü bilerek EN BAŞTA: kullanıcı
 // kendi fontunu koyduysa sistem fontlarının önüne geçsin.
 std::vector<std::string> fontSearchDirectories() {
+    // Önce projenin fontları, sonra motorla gelen fontlar, sonra sistem.
     std::vector<std::string> dirs = { "Assets/fonts", "assets/fonts" };
+    if (const std::filesystem::path engine = PlatformPaths::engineDataDirectory(); !engine.empty())
+        dirs.push_back((engine / "Assets" / "fonts").string());
 #if defined(__APPLE__)
     dirs.insert(dirs.end(), {
         "/System/Library/Fonts", "/System/Library/Fonts/Supplemental",
@@ -773,7 +777,10 @@ void BuildCodeFontCatalog() {
     // Assets/fonts/ altındaki HER font: kullanıcı yeni bir font istiyorsa
     // dosyayı buraya atması yeter. "X-Regular.ttf" ile "X-Bold.ttf" eşlenir.
     std::error_code ec;
-    for (const char* projectDir : { "Assets/fonts", "assets/fonts" }) {
+    std::vector<std::string> fontDirs = { "Assets/fonts", "assets/fonts" };
+    if (const std::filesystem::path engine = PlatformPaths::engineDataDirectory(); !engine.empty())
+        fontDirs.push_back((engine / "Assets" / "fonts").string());
+    for (const std::string& projectDir : fontDirs) {
         if (!std::filesystem::is_directory(projectDir, ec)) { ec.clear(); continue; }
         std::vector<std::filesystem::path> files;
         for (const std::filesystem::directory_entry& item :
