@@ -401,12 +401,24 @@ endif()
 
 if(MYENGINE_SCRIPT_HOST)
     message(STATUS "Script'ler: proje modülü (macOS script host)")
+    # Script'ler Box2D ve SDL fonksiyonlarını doğrudan çağırabilir. Bu
+    # kütüphaneler statikse (dağıtım derlemesi) motorun kullanmadığı
+    # fonksiyonları da uygulamada kalmalı; paylaşımlıysa (Homebrew) zaten var.
+    set(MYENGINE_SCRIPT_HOST_FORCE_LOAD)
+    foreach(_lib IN ITEMS box2d::box2d SDL2::SDL2-static SDL2::SDL2)
+        if(TARGET ${_lib})
+            get_target_property(_type ${_lib} TYPE)
+            if(_type STREQUAL "STATIC_LIBRARY")
+                list(APPEND MYENGINE_SCRIPT_HOST_FORCE_LOAD "LINKER:-force_load,$<TARGET_FILE:${_lib}>")
+            endif()
+        endif()
+    endforeach()
     add_executable(MyEngine main.cpp)
     # WHOLE_ARCHIVE: kullanılmayan motor nesneleri de girer (script'ler
     # çağırabilir). export_dynamic: IPO/LTO dışa açık sembolleri silmesin.
     target_link_libraries(MyEngine PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,MyEngineRuntime>")
     set_target_properties(MyEngine PROPERTIES ENABLE_EXPORTS ON)
-    target_link_options(MyEngine PRIVATE "LINKER:-export_dynamic")
+    target_link_options(MyEngine PRIVATE "LINKER:-export_dynamic" ${MYENGINE_SCRIPT_HOST_FORCE_LOAD})
     target_compile_definitions(MyEngineRuntime PUBLIC MYENGINE_SCRIPT_HOST=1)
 
     # Script SDK tanımı (geliştirme): başlık klasörleri, tanımlar ve bayraklar
@@ -434,7 +446,7 @@ link $<JOIN:$<TARGET_PROPERTY:MyEngineRuntime,INTERFACE_LINK_OPTIONS>,\nlink >
 
     # Oyun çalıştırıcısı: editörsüz main (EDITOR_BUILD=0), aynı motor. Dışa
     # aktarma bunu kopyalayıp projenin paketini, script'lerini ve ikonunu ekler.
-    add_executable(MyEnginePlayer main.cpp)
+    add_executable(MyEnginePlayer main.cpp "${CMAKE_SOURCE_DIR}/cmake/AppIcon.icns")
     target_link_libraries(MyEnginePlayer PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,MyEngineRuntime>")
     set_target_properties(MyEnginePlayer PROPERTIES
         ENABLE_EXPORTS ON
@@ -446,7 +458,7 @@ link $<JOIN:$<TARGET_PROPERTY:MyEngineRuntime,INTERFACE_LINK_OPTIONS>,\nlink >
         MACOSX_BUNDLE_INFO_PLIST "${CMAKE_SOURCE_DIR}/cmake/Info.plist.in"
         BUILD_RPATH "/opt/homebrew/lib"
         INSTALL_RPATH "@executable_path/../Frameworks")
-    target_link_options(MyEnginePlayer PRIVATE "LINKER:-export_dynamic")
+    target_link_options(MyEnginePlayer PRIVATE "LINKER:-export_dynamic" ${MYENGINE_SCRIPT_HOST_FORCE_LOAD})
     target_compile_definitions(MyEnginePlayer PRIVATE EDITOR_BUILD=0)
     if(MYENGINE_IPO_SUPPORTED)
         set_property(TARGET MyEnginePlayer PROPERTY INTERPROCEDURAL_OPTIMIZATION_RELEASE TRUE)
@@ -480,6 +492,10 @@ list(FILTER MYENGINE_CONTENT_FILES EXCLUDE REGEX "/imgui\\.ini$")
 list(FILTER MYENGINE_CONTENT_FILES EXCLUDE REGEX "/Scripts/")
 
 if(APPLE)
+    # Uygulama ikonu (tools/make_icon.cpp çizer): editör ve oyun çalıştırıcısı.
+    set_source_files_properties("${CMAKE_SOURCE_DIR}/cmake/AppIcon.icns" PROPERTIES
+        MACOSX_PACKAGE_LOCATION "Resources")
+    target_sources(MyEngine PRIVATE "${CMAKE_SOURCE_DIR}/cmake/AppIcon.icns")
     set_target_properties(MyEngine PROPERTIES
         MACOSX_BUNDLE TRUE
         MACOSX_BUNDLE_BUNDLE_NAME "MyEngine 2D"

@@ -1,0 +1,27 @@
+MyEngine 2D — üçüncü taraf bileşenler
+=====================================
+
+MyEngine 2D ve onunla dışa aktarılan oyunlar aşağıdaki açık kaynak
+bileşenleri içerir. Lisans metinlerinin tamamı bu klasördedir ya da
+bileşenin kendi dosyasının başındadır.
+
+Bileşen            Lisans                       Kaynak
+-----------------  ---------------------------  ------------------------------------------
+SDL 2              zlib                         https://libsdl.org
+Box2D v3           MIT                          https://box2d.org
+GLM                MIT                          https://github.com/g-truc/glm
+glslang            BSD-3-Clause ve diğerleri    https://github.com/KhronosGroup/glslang
+SPIRV-Cross        Apache-2.0                   https://github.com/KhronosGroup/SPIRV-Cross
+Dear ImGui         MIT                          https://github.com/ocornut/imgui
+EnTT               MIT                          https://github.com/skypjack/entt
+nlohmann/json      MIT                          https://github.com/nlohmann/json
+stb_image,
+stb_image_write,
+stb_truetype       Kamu malı / MIT              https://github.com/nothings/stb
+miniaudio          Kamu malı / MIT-0            https://miniaud.io
+
+Editör fontları (yalnız editörde; oyunlara girmez):
+Inter, JetBrains Mono, Cascadia Code, Fira Code, IBM Plex Mono,
+Source Code Pro, VT323 — SIL Open Font License 1.1
+Fixedsys Excelsior, PxPlus IBM VGA8 — kendi lisans dosyalarına bakın
+(Assets/fonts altındaki *-OFL.txt / *-LICENSE.txt).
