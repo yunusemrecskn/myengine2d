@@ -13,6 +13,10 @@
 #  5. Sürükle-bırak kurulumlu .dmg (Uygulamalar kısayolu ile)
 #
 #  Kullanım:  ./tools/package_mac.sh            (SKIP_SMOKE=1 doğrulamayı atlar)
+#  Apple imzası (isteğe bağlı):
+#      MYENGINE_SIGN_ID="Developer ID Application: Ad (TAKIM)" \
+#      MYENGINE_NOTARY_PROFILE=notary ./tools/package_mac.sh
+#  (notary profili bir kez: xcrun notarytool store-credentials notary ...)
 # ══════════════════════════════════════════════════════════════════════════════
 set -euo pipefail
 
@@ -59,8 +63,21 @@ cp "$SRC/glm/copying.txt" "$ENGINE/LICENSES/GLM-LICENSE.txt"
 cp "$SRC/glslang/LICENSE.txt" "$ENGINE/LICENSES/glslang-LICENSE.txt"
 cp "$SRC/spirv-cross/LICENSE" "$ENGINE/LICENSES/SPIRV-Cross-LICENSE.txt"
 
-step "İmzalanıyor (ad-hoc)"
-codesign --force --deep --sign - --timestamp=none "$APP"
+# İmza: Apple Developer ID varsa (MYENGINE_SIGN_ID="Developer ID Application: ...")
+# hardened runtime ile imzalanır ve MYENGINE_NOTARY_PROFILE verilmişse notarize
+# edilir — indiren kişi hiçbir uyarı görmez. Yoksa ad-hoc imza (ilk açılışta
+# "Yine de Aç" gerekir).
+if [[ -n "${MYENGINE_SIGN_ID:-}" ]]; then
+    step "İmzalanıyor (Developer ID)"
+    PLAYER="$ENGINE/player/MyEnginePlayer.app"
+    codesign --force --options runtime --timestamp --sign "$MYENGINE_SIGN_ID" \
+        --entitlements cmake/MyEngine.entitlements "$PLAYER"
+    codesign --force --options runtime --timestamp --sign "$MYENGINE_SIGN_ID" \
+        --entitlements cmake/MyEngine.entitlements "$APP"
+else
+    step "İmzalanıyor (ad-hoc)"
+    codesign --force --deep --sign - --timestamp=none "$APP"
+fi
 codesign --verify --deep --strict "$APP"
 
 if [[ -z "${SKIP_SMOKE:-}" ]]; then
@@ -127,5 +144,13 @@ EOF
 rm -f "$DMG"
 hdiutil create -volname "MyEngine 2D $VERSION" -srcfolder "$STAGE" -ov -format UDZO "$DMG" > /dev/null
 rm -rf "$STAGE"
+if [[ -n "${MYENGINE_SIGN_ID:-}" ]]; then
+    codesign --force --timestamp --sign "$MYENGINE_SIGN_ID" "$DMG"
+    if [[ -n "${MYENGINE_NOTARY_PROFILE:-}" ]]; then
+        step "Notarize ediliyor (Apple)"
+        xcrun notarytool submit "$DMG" --keychain-profile "$MYENGINE_NOTARY_PROFILE" --wait
+        xcrun stapler staple "$DMG"
+    fi
+fi
 print ""
 print "Hazır: $DMG ($(du -h "$DMG" | cut -f1))"
