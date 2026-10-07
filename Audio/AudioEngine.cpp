@@ -62,7 +62,7 @@ ma_result vfsClose(ma_vfs* vfs, ma_vfs_file file) {
 ma_result vfsRead(ma_vfs* vfs, ma_vfs_file file, void* dst, size_t size, size_t* read) {
     auto* f = static_cast<VfsFile*>(file);
     if (!f->memory) return ma_vfs_read(&self(vfs)->disk, f->inner, dst, size, read);
-    const size_t n = std::min(size, f->data.size() - std::min(f->pos, f->data.size()));
+    const size_t n = (std::min)(size, f->data.size() - (std::min)(f->pos, f->data.size()));   // windows.h min makrosu
     if (n) std::memcpy(dst, f->data.data() + f->pos, n);
     f->pos += n;
     if (read) *read = n;
