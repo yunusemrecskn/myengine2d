@@ -907,6 +907,22 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
             [](ChainColliderComponent& c) { drawCollisionLayers(c.categoryBits, c.maskBits); });
     }
 
+    // ── Yol bulma ajanı ─────────────────────────────────────────────────
+    componentCard<NavigationAgentComponent>(reg, e, "navagent", Icon::Move, "Yol Bulma Ajanı", true,
+        [](NavigationAgentComponent& a) {
+            Property("Hız"); ImGui::DragFloat("##nspeed", &a.speed, 1.f, 0.f, 10000.f, "%.0f px/sn");
+            Property("Takip et", "Bu adlı ya da gruptaki nesneyi engellerin etrafından\n"
+                                 "kovalar. Boşsa script navigateTo(hedef) ile yönlendirir.");
+            InputTextStd("##nfollow", a.followTarget);
+            Property("Varış payı", "Hedefe bu kadar yaklaşınca varılmış sayılır.");
+            ImGui::DragFloat("##narrive", &a.arriveDistance, 0.5f, 0.f, 512.f, "%.0f px");
+            Property("Yol tazeleme", "Takip ederken yolun yeniden hesaplanma aralığı.");
+            ImGui::DragFloat("##nrepath", &a.repathInterval, 0.05f, 0.05f, 10.f, "%.2f sn");
+            Property("Kendisi yürüsün", "Açıkken ajan nesneyi kendisi yürütür (Karakter Gövdesi\n"
+                                        "varsa moveAndSlide ile). Kapalıyken script nextPoint'e yürür.");
+            ImGui::Checkbox("##nauto", &a.autoMove);
+        });
+
     // ── Karakter gövdesi ────────────────────────────────────────────────
     componentCard<CharacterBodyComponent>(reg, e, "character", Icon::Capsule, "Karakter Gövdesi", true,
         [](CharacterBodyComponent& c) {
@@ -1195,6 +1211,9 @@ void InspectorPanel::drawAddComponent(Scene& scene, entt::entity e) {
                       c.height = std::max(c.radius * 2.f, std::abs(s->size.y) * 0.95f);
                   }
               } } },
+        { "Davranış", "Yol Bulma Ajanı", "navigation yol bulma pathfinding ajan kovala takip a*", Icon::Move,
+          [](entt::registry& r, entt::entity x) { return r.all_of<NavigationAgentComponent>(x); },
+          [](entt::registry& r, entt::entity x) { r.emplace<NavigationAgentComponent>(x); } },
         { "Fizik", "Eklem", "joint eklem menteşe yay ip ray tekerlek kaynak", Icon::Joint,
           [](entt::registry& r, entt::entity x) { return r.all_of<JointComponent>(x); },
           [](entt::registry& r, entt::entity x) { r.emplace<JointComponent>(x); } },
@@ -1334,6 +1353,18 @@ void InspectorPanel::drawScene(Scene& scene, const SceneInspectorInfo* info) {
         if (const int picked = EditorUI::Segmented("##grav_presets", kPresetNames, 3, current);
             picked >= 0)
             st.gravity = { 0.f, kPresetY[picked] };
+        EditorUI::EndProperties();
+    }
+    ImGui::Spacing();
+    if (EditorUI::ComponentHeader("scene_nav", Icon::Move, "Yol bulma") &&
+        EditorUI::BeginProperties("##snav")) {
+        NavigationSettings& nav = st.navigation;
+        Property("Hücre boyu", "Yol bulma ızgarasının hücresi. Küçük hücre dar\n"
+                               "geçitleri bulur ama hesaplama yavaşlar.");
+        ImGui::DragFloat("##ncell", &nav.cellSize, 0.5f, 4.f, 256.f, "%.0f px");
+        Property("Ajan yarıçapı", "Yollar engellerden en az bu kadar uzak geçer.");
+        ImGui::DragFloat("##nrad", &nav.agentRadius, 0.5f, 0.f, 512.f, "%.0f px");
+        Property("Çapraz yürüyüş"); ImGui::Checkbox("##ndiag", &nav.diagonal);
         EditorUI::EndProperties();
     }
     ImGui::Spacing();

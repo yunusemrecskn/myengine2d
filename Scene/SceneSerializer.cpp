@@ -612,6 +612,15 @@ static json entityToJson(entt::registry& reg, entt::entity e) {
         };
     }
 
+    // NavigationAgent
+    if (const auto* a = reg.try_get<NavigationAgentComponent>(e)) {
+        ej["NavigationAgent"] = {
+            {"speed", a->speed}, {"arriveDistance", a->arriveDistance},
+            {"repathInterval", a->repathInterval}, {"autoMove", a->autoMove},
+            {"followTarget", a->followTarget},
+        };
+    }
+
     // CharacterBody
     if (const auto* c = reg.try_get<CharacterBodyComponent>(e)) {
         ej["CharacterBody"] = {
@@ -1077,6 +1086,17 @@ static Entity entityFromJson(Scene& scene, const json& ej) {
         c.maskBits = static_cast<std::uint16_t>(readInt(*jp, "mask", c.maskBits, ctx));
     }
 
+    // NavigationAgent
+    if (const auto* ja = optionalObject(ej, "NavigationAgent", "entity")) {
+        auto& a = e.addComponent<NavigationAgentComponent>();
+        const std::string ctx = "entity.NavigationAgent";
+        a.speed = readFloat(*ja, "speed", a.speed, ctx);
+        a.arriveDistance = readFloat(*ja, "arriveDistance", a.arriveDistance, ctx);
+        a.repathInterval = readFloat(*ja, "repathInterval", a.repathInterval, ctx);
+        a.autoMove = readBool(*ja, "autoMove", a.autoMove, ctx);
+        a.followTarget = readString(*ja, "followTarget", a.followTarget, ctx);
+    }
+
     // CharacterBody
     if (const auto* jc = optionalObject(ej, "CharacterBody", "entity")) {
         auto& c = e.addComponent<CharacterBodyComponent>();
@@ -1300,6 +1320,10 @@ static json settingsToJson(const SceneSettings& s) {
     // Varsayılan ortam yazılmaz: eski sahne dosyaları kaydedilince değişmez.
     if (s.environment != EnvironmentSettings{})
         out["environment"] = environmentToJson(s.environment);
+    if (s.navigation != NavigationSettings{})
+        out["navigation"] = { {"cellSize", s.navigation.cellSize},
+                              {"agentRadius", s.navigation.agentRadius},
+                              {"diagonal", s.navigation.diagonal} };
     return out;
 }
 
@@ -1312,6 +1336,12 @@ static SceneSettings settingsFromJson(const json& in) {
                                          "scene.settings"), 0.f, 1.f);
     if (in.contains("environment"))
         s.environment = environmentFromJson(in["environment"]);
+    if (const auto* jn = optionalObject(in, "navigation", "scene.settings")) {
+        const std::string ctx = "scene.settings.navigation";
+        s.navigation.cellSize = std::clamp(readFloat(*jn, "cellSize", s.navigation.cellSize, ctx), 2.f, 1024.f);
+        s.navigation.agentRadius = std::max(0.f, readFloat(*jn, "agentRadius", s.navigation.agentRadius, ctx));
+        s.navigation.diagonal = readBool(*jn, "diagonal", s.navigation.diagonal, ctx);
+    }
     return s;
 }
 

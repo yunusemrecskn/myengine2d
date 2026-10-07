@@ -21,6 +21,7 @@
 #include "Scene/SceneSerializer.h"
 #include "Scene/Timers.h"
 #include "Scene/TweenManager.h"
+#include "Systems/Navigation.h"
 
 #include <SDL2/SDL.h>
 #include <cmath>
@@ -28,6 +29,7 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <vector>
 
 static int g_pass = 0, g_fail = 0;
 #define CHECK(cond, name) do { \
@@ -700,8 +702,107 @@ int main() {
         }
     }
 
-    // ── 12) Kayıt / yükleme ─────────────────────────────────────────────
-    printf("\n[12] Kayit / yukleme\n");
+    // ── 12) Yol bulma ───────────────────────────────────────────────────
+    printf("\n[12] Yol bulma\n");
+    {
+        using Navigation::Grid;
+        // 10×10 ızgara, x = 5 sütununda y = 0..8 duvar (yalnız en üstte geçit).
+        Grid g({ 0.f, 0.f }, 10.f, 10, 10);
+        for (int y = 0; y < 9; ++y) g.setWalkable({ 5, y }, false);
+        const auto cells = g.findCellPath({ 0, 0 }, { 9, 0 });
+        bool allOpen = !cells.empty(), noCornerCut = true, viaGap = false;
+        for (size_t i = 0; i < cells.size(); ++i) {
+            allOpen &= g.walkable(cells[i]);
+            viaGap |= cells[i] == glm::ivec2(5, 9);
+            if (i > 0) {
+                const glm::ivec2 d = cells[i] - cells[i - 1];
+                if (d.x != 0 && d.y != 0)
+                    noCornerCut &= g.walkable({ cells[i].x, cells[i - 1].y }) &&
+                                   g.walkable({ cells[i - 1].x, cells[i].y });
+            }
+        }
+        CHECK(allOpen && viaGap && noCornerCut && cells.front() == glm::ivec2(0, 0) &&
+              cells.back() == glm::ivec2(9, 0), "A* duvarin etrafindan gecitten dolasir, kose kesmez");
+        g.setWalkable({ 5, 9 }, false);
+        CHECK(g.findCellPath({ 0, 0 }, { 9, 0 }).empty(), "gecit kapaninca yol yok");
+        g.setWalkable({ 5, 9 }, true);
+
+        Grid open({ 0.f, 0.f }, 10.f, 10, 10);
+        const auto straight = open.findPath({ 5.f, 5.f }, { 95.f, 95.f });
+        CHECK(straight.size() == 2, "acik alanda duzlestirilmis yol tek dogru parcasi");
+        open.diagonal = false;
+        const auto manhattan = open.findCellPath({ 0, 0 }, { 3, 3 });
+        CHECK(manhattan.size() == 7, "capraz kapaliyken yalniz dik adimlar (6 adim)");
+        CHECK(!g.lineOfSight({ 15.f, 45.f }, { 85.f, 45.f }) && open.lineOfSight({ 15.f, 45.f }, { 85.f, 45.f }),
+              "gorus hatti duvarda kesilir, acikta gecer");
+
+        Grid mud({ 0.f, 0.f }, 10.f, 7, 3);
+        mud.diagonal = false;
+        for (int x = 1; x < 6; ++x) mud.setCost({ x, 1 }, 10.f);   // orta sıra çamur
+        const auto around = mud.findCellPath({ 0, 1 }, { 6, 1 });
+        bool avoided = true;
+        for (const auto& c : around) if (c.y == 1 && c.x > 0 && c.x < 6) avoided = false;
+        CHECK(!around.empty() && avoided, "pahali hucrelerden kacinir");
+
+        const auto toWall = g.findPath({ 5.f, 5.f }, { 55.f, 45.f });   // hedef duvarın içinde
+        CHECK(!toWall.empty() && g.walkable(g.cellAt(toWall.back())),
+              "hedef engelin icindeyse en yakin gecilebilir yere gider");
+
+        Navigation::Graph graph;
+        graph.addPoint(1, { 0.f, 0.f });
+        graph.addPoint(2, { 100.f, 0.f });
+        graph.addPoint(3, { 100.f, 100.f });
+        graph.addPoint(4, { 0.f, 100.f });
+        graph.connect(1, 2); graph.connect(2, 3); graph.connect(3, 4); graph.connect(1, 3);
+        CHECK(graph.findPathIds(1, 3) == std::vector<int>({ 1, 3 }), "grafikte kisa yol (kosegen baglanti)");
+        graph.setDisabled(3, true);
+        CHECK(graph.findPathIds(1, 4).empty() && graph.closestPoint({ 90.f, 90.f }) != 3,
+              "kapali nokta yolda ve en yakin aramasinda kullanilmaz");
+        graph.setDisabled(3, false);
+        graph.disconnect(1, 3);
+        CHECK(graph.findPathIds(1, 3) == std::vector<int>({ 1, 2, 3 }), "baglanti kesilince dolasir");
+
+        // Sahne: ajan ile hedef arasında statik duvar; ajan etrafından gider.
+        Scene scene("YolBulma");
+        Entity wall = scene.createEntity("Duvar");
+        wall.getComponent<TransformComponent>().position = { 0.f, 0.f, 0.f };
+        wall.addComponent<RigidBodyComponent>().type = RigidBodyComponent::BodyType::Static;
+        wall.addComponent<BoxColliderComponent>().size = { 40.f, 300.f };
+        Entity target = scene.createEntity("Hedef");
+        target.getComponent<TransformComponent>().position = { 150.f, 0.f, 0.f };
+        Entity hunter = scene.createEntity("Avci");
+        hunter.getComponent<TransformComponent>().position = { -150.f, 0.f, 0.f };
+        auto& hrb = hunter.addComponent<RigidBodyComponent>();
+        hrb.type = RigidBodyComponent::BodyType::Kinematic;
+        hrb.fixedRotation = true;
+        hunter.addComponent<CircleColliderComponent>().radius = 10.f;
+        hunter.addComponent<CharacterBodyComponent>().gravityScale = 0.f;
+        auto& agent = hunter.addComponent<NavigationAgentComponent>();
+        agent.speed = 300.f;
+        agent.followTarget = "Hedef";
+        scene.enablePhysics({ 0.f, 0.f });
+        float maxAbsY = 0.f;
+        bool touchedWall = false;
+        for (int i = 0; i < 240; ++i) {
+            scene.onUpdate(1.f / 60.f);
+            const auto& t = hunter.getComponent<TransformComponent>().position;
+            maxAbsY = std::max(maxAbsY, std::abs(t.y));
+            touchedWall |= std::abs(t.x) < 30.f && std::abs(t.y) < 150.f;
+        }
+        const auto& hp = hunter.getComponent<TransformComponent>().position;
+        const Navigation::Grid& nav = scene.navigation();
+        CHECK(!nav.empty() && !nav.walkable(nav.cellAt({ 0.f, 0.f })) && nav.walkable(nav.cellAt({ -150.f, 0.f })),
+              "izgara statik duvardan kurulur (ajan yaricapi kadar sisirilir)");
+        if (!(glm::distance(glm::vec2(hp.x, hp.y), glm::vec2(150.f, 0.f)) < 12.f && maxAbsY > 150.f && !touchedWall))
+            printf("    avci: (%.1f, %.1f) maxY %.1f duvar %d yol %zu idx %zu aktif %d bitti %d izgara %dx%d\n",
+                   hp.x, hp.y, maxAbsY, (int)touchedWall, agent.path.size(), agent.index,
+                   (int)agent.active, (int)agent.finished, nav.width(), nav.height());
+        CHECK(glm::distance(glm::vec2(hp.x, hp.y), glm::vec2(150.f, 0.f)) < 12.f && maxAbsY > 150.f && !touchedWall,
+              "ajan hedefi duvarin etrafindan dolasarak bulur");
+    }
+
+    // ── 13) Kayıt / yükleme ─────────────────────────────────────────────
+    printf("\n[13] Kayit / yukleme\n");
     {
         namespace fs = std::filesystem;
         const fs::path dir = fs::temp_directory_path() / "myengine_saves_test";

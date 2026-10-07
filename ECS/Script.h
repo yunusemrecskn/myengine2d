@@ -7,6 +7,7 @@
 #include "Physics/PhysicsHelpers.h"
 #include "Physics/PhysicsQuery.h"
 #include "Audio/AudioEngine.h"
+#include "Systems/Navigation.h"
 #include "Core/Input.h"
 #include "Core/MathUtils.h"
 #include "Core/Random.h"
@@ -266,6 +267,26 @@ struct Script : NativeScriptComponent::ScriptBase {
         return scene ? Physics::overlapCircle(*scene, globalPosition(), radius, mask)
                      : std::vector<entt::entity>{};
     }
+
+    // ── Yol bulma ───────────────────────────────────────────────────────
+    // Bu nesneden hedefe engellerin etrafından geçen yol (dünya noktaları;
+    // ilki bu nesnenin konumu). Ulaşılamazsa boş.
+    std::vector<glm::vec2> findPath(const glm::vec2& target) const {
+        return scene ? scene->navigation().findPath(globalPosition(), target) : std::vector<glm::vec2>{};
+    }
+    // Yol Bulma Ajanı varsa hedefe yürütür (ajan yoksa eklenir).
+    void navigateTo(const glm::vec2& target) {
+        if (registry) registry->get_or_emplace<NavigationAgentComponent>(entity).navigateTo(target);
+    }
+    void stopNavigation() {
+        if (auto* a = registry->try_get<NavigationAgentComponent>(entity)) a->stop();
+    }
+    bool navigationFinished() const {
+        const auto* a = registry->try_get<NavigationAgentComponent>(entity);
+        return !a || a->finished || !a->active;
+    }
+    // Engeller değişti (kapı açıldı, duvar yıkıldı): ızgara yeniden kurulsun.
+    void refreshNavigation() { if (scene) scene->invalidateNavigation(); }
 
     // ── Zaman ───────────────────────────────────────────────────────────
     // Zamanlayıcılar bu entity'ye bağlıdır: entity yok edilirse iptal olur.

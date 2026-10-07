@@ -3,6 +3,7 @@
 #include "ECS/ScriptRegistry.h"
 #include "Physics/PhysicsWorld.h"
 #include <cmath>
+#include "Systems/Navigation.h"
 #include "Systems/ParticleSystem.h"
 #include "Core/MathUtils.h"
 #include "Core/Random.h"
@@ -29,6 +30,14 @@ Scene::Scene(std::string name) : m_name(std::move(name)) {
     // sarkık handle kalmaz: ebeveynin listesinden çıkar, çocuklar köke geçer.
     m_registry.on_destroy<RelationshipComponent>()
         .connect<&Hierarchy::onRelationshipDestroyed>();
+}
+
+const Navigation::Grid& Scene::navigation() {
+    if (!m_navigation || m_navigationDirty) {
+        m_navigation = std::make_unique<Navigation::Grid>(Navigation::buildGrid(*this, m_settings.navigation));
+        m_navigationDirty = false;
+    }
+    return *m_navigation;
 }
 
 Scene::~Scene() {
@@ -100,6 +109,7 @@ void Scene::enablePhysics(const glm::vec2& gravity) {
     m_physicsWorld = std::make_unique<PhysicsWorld>();
     m_physicsWorld->setGravity(gravity);
     m_physicsWorld->bindScene(this);
+    m_navigationDirty = true;   // engeller artık fizik şekillerinden okunur
 
     // Kayıtlı collision handler'ları physics world'e bağla
     if (m_onBegin) {
@@ -221,6 +231,9 @@ void Scene::onUpdate(float dt) {
             }
         }
         });
+
+    // 2b) Yol bulma ajanları (script'lerin verdiği hedeflere)
+    Navigation::updateAgents(*this, dt);
 
     // 3) Sprite animation
     m_registry.view<SpriteAnimationComponent, SpriteComponent>().each(

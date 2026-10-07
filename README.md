@@ -248,6 +248,23 @@ void onUpdate(float dt) override {
 
 **Sorgular:** script'ten `raycast(yön, uzunluk)`, `overlapCircle(yarıçap)`, `isOnFloor()`, `isOnWall(yön)` ve `velocity()` / `setVelocity()` / `applyImpulse()` kullanılır.
 
+## Yol bulma
+
+Düşmanların ve NPC'lerin engellerin etrafından hedefe gitmesi için A* yol bulma (Godot AStarGrid2D / NavigationAgent2D karşılığı):
+
+- **Izgara kendiliğinden kurulur:** statik fizik şekilleri (tetikler ve tek yönlü platformlar hariç) ve dolu tilemap hücreleri engeldir. Ayarlar **Sahne → Yol bulma**'dadır: hücre boyu, ajan yarıçapı (yollar engellerden en az bu kadar uzak geçer) ve çapraz yürüyüş (köşe kesmeden). Bulunan yol, görüş hattı açık ara noktalar atlanarak düzleştirilir.
+- **Yol Bulma Ajanı** bileşeni nesneyi hedefe kendisi yürütür. *Takip et* alanına bir nesnenin adı yazılırsa (ör. `Oyuncu`) onu kovalar; yol aralıklarla tazelenir. Nesnede Karakter Gövdesi varsa ajan onu `moveAndSlide` ile yürütür (platform karakterinde yalnız yatay; kuşbakışında her yöne).
+- F1 görünümünde ajanların kalan yolları camgöbeği çizgiyle, ızgaranın kapalı hücreleri soluk kırmızıyla gösterilir.
+
+```cpp
+navigateTo(find("Sandik").globalPosition());     // ajanı yönlendir
+if (navigationFinished()) { /* vardı ya da ulaşılamıyor */ }
+std::vector<glm::vec2> yol = findPath(hedef);    // yalnız yolu hesapla
+refreshNavigation();                             // kapı açıldı: ızgarayı yeniden kur
+```
+
+Elle kurulan nokta ağları (yol ağı, duraklar, kilitli kapılar) için `Navigation::Graph`: `addPoint`, `connect`, `setDisabled`, `findPath`.
+
 ## Görüntü: malzeme ve ekran efektleri
 
 ### Sprite malzemesi

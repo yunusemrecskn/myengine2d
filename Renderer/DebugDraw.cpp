@@ -206,6 +206,19 @@ void DebugDraw::drawPhysics(entt::registry& reg, bool drawVelocities) {
             if (b != a) drawCircle(b, 5.f, kJoint, 2.f);
         });
 
+    // ── Yol bulma ajanlarının kalan yolları (camgöbeği) ───────────────────
+    reg.view<TransformComponent, NavigationAgentComponent>().each(
+        [&](entt::entity e, const TransformComponent&, const NavigationAgentComponent& a) {
+            if (!a.active || a.path.empty()) return;
+            const glm::vec4 kPath = { 0.30f, 0.90f, 1.00f, 0.9f };
+            glm::vec2 from = Hierarchy::world(reg, e).position;
+            for (size_t i = std::min(a.index, a.path.size() - 1); i < a.path.size(); ++i) {
+                drawLine(from, a.path[i], kPath, 2.f);
+                drawCircle(a.path[i], 3.f, kPath, 1.5f);
+                from = a.path[i];
+            }
+        });
+
     // ── Gövde merkezleri + hız vektörleri ─────────────────────────────────
     auto rbView = reg.view<TransformComponent, RigidBodyComponent>();
     for (auto e : rbView) {

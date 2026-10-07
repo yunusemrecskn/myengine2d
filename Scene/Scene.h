@@ -11,6 +11,7 @@
 
 class Entity;
 class PhysicsWorld;
+namespace Navigation { class Grid; }
 struct CollisionInfo;
 
 // ══════════════════════════════════════════════════════════════════════════════
@@ -65,15 +66,27 @@ struct EnvironmentSettings {
     bool operator!=(const EnvironmentSettings& o) const { return !(*this == o); }
 };
 
+// ── Yol bulma ızgarası (Systems/Navigation) ──────────────────────────────
+struct NavigationSettings {
+    float cellSize = 16.f;      // px; küçük hücre daha hassas ama daha yavaş
+    float agentRadius = 12.f;   // px; engellerden bu kadar uzak durulur
+    bool  diagonal = true;      // çapraz yürüyüş (köşe kesmeden)
+    bool operator==(const NavigationSettings& o) const {
+        return cellSize == o.cellSize && agentRadius == o.agentRadius && diagonal == o.diagonal;
+    }
+    bool operator!=(const NavigationSettings& o) const { return !(*this == o); }
+};
+
 struct SceneSettings {
     glm::vec2   gravity = { 0.f, -800.f };  // px/s² (25 m/s² × 32 px/m)
     std::string music;                     // boş → sahne açılınca müzik susar
     float       musicVolume = 0.5f;        // 0..1
     EnvironmentSettings environment;
+    NavigationSettings  navigation;
 
     bool operator==(const SceneSettings& o) const {
         return gravity == o.gravity && music == o.music && musicVolume == o.musicVolume &&
-               environment == o.environment;
+               environment == o.environment && navigation == o.navigation;
     }
 };
 
@@ -170,6 +183,15 @@ public:
     // ── Fizik ──────────────────────────────────────────────────────────
     void enablePhysics(const glm::vec2& gravity = { 0.f, -600.f });
     PhysicsWorld* getPhysicsWorld() { return m_physicsWorld.get(); }
+
+    // Yol bulma ızgarası: ilk istekte sahnenin engellerinden kurulur. Engeller
+    // değişince (kapı açıldı, duvar yıkıldı) invalidateNavigation() çağrılır.
+    const Navigation::Grid& navigation();
+    void invalidateNavigation() { m_navigationDirty = true; }
+    // Kurulmuş ve güncel ızgara (F1 görünümü için; kurmaz). Yoksa nullptr.
+    const Navigation::Grid* builtNavigation() const {
+        return m_navigationDirty ? nullptr : m_navigation.get();
+    }
     bool hasPhysics() const { return m_physicsWorld != nullptr; }
 
     // ── Collision handler (rebind edilebilir) ──────────────────────────
@@ -192,6 +214,8 @@ protected:
     std::string    m_name;
     entt::registry m_registry;
     std::unique_ptr<PhysicsWorld> m_physicsWorld;
+    std::unique_ptr<Navigation::Grid> m_navigation;
+    bool m_navigationDirty = true;
 
     TimerManager m_timers;
     TweenManager m_tweens;

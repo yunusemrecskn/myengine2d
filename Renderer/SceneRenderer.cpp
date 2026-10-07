@@ -1,4 +1,5 @@
 #include "Renderer/SceneRenderer.h"
+#include "Systems/Navigation.h"
 #include "Renderer/Renderer2D.h"
 #include "Renderer/DebugDraw.h"
 #include "Renderer/Font.h"
@@ -633,6 +634,19 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
     // ── Debug pass (F1) — ışıktan etkilenmez ─────────────────────────────
     if (options.drawColliders) {
         Renderer2D::setUnshaded(true);
+        // Yol bulma ızgarasının kapalı hücreleri (kurulmuşsa): soluk kırmızı.
+        if (const Navigation::Grid* nav = scene.builtNavigation(); nav && !nav->empty()) {
+            const glm::vec4 kBlocked{ 1.f, 0.25f, 0.2f, 0.16f };
+            const float cell = nav->cellSize();
+            int drawn = 0;
+            for (int y = 0; y < nav->height() && drawn < 20000; ++y)
+                for (int x = 0; x < nav->width() && drawn < 20000; ++x)
+                    if (!nav->walkable({ x, y })) {
+                        const glm::vec2 c = nav->cellCenter({ x, y });
+                        Renderer2D::drawQuad({ c.x, c.y, 0.f }, { cell, cell }, kBlocked);
+                        ++drawn;
+                    }
+        }
         DebugDraw::drawPhysics(reg, /*drawVelocities=*/true);
         Renderer2D::setUnshaded(false);
     }
