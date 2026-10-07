@@ -2,6 +2,80 @@
 
 ---
 
+# v4.0 — SON KULLANICI SÜRÜMÜ: KURULUM, PROJELER, SCRIPT'LER, TEK DOSYA OYUN
+
+MyEngine artık kaynak kodu olmadan indirilip kullanılabilir: proje oluşturma,
+C++ script yazma, oyunu tek dosya olarak dışa aktarma ve güncelleme son
+kullanıcı için hazır.
+
+## 📦 Dağıtım
+
+- **macOS:** `tools/package_mac.sh` → `MyEngine2D-<sürüm>-macOS.dmg` (sürükle-bırak).
+  Evrensel (Apple Silicon + Intel), macOS 12+, yalnız sistem framework'leri:
+  SDL2, Box2D, GLM, glslang, SPIRV-Cross statik ve kaynaktan
+  (`tools/build_deps_mac.sh`). Uygulama ikonu. Ad-hoc imza; Developer ID ve
+  notarizasyon isteğe bağlı (`MYENGINE_SIGN_ID`, `MYENGINE_NOTARY_PROFILE`).
+  Paketleme kendini dener: editör açılır, şablondan proje (derleyiciyle ve
+  derleyicisiz) dışa aktarılır, oyun çalışır, script modülünün beklediği her
+  sembolün çalıştırıcıda olduğu doğrulanır.
+- **Windows:** motor `MyEngineCore.dll`; paket `MyEngine.exe` + DLL'ler +
+  `engine\` (şablonlar, fontlar, oyun çalıştırıcısı, script SDK'sı, lisanslar).
+  UTF-8 kod sayfası manifesti (Türkçe karakterli yollar), uygulama ikonu.
+- Motor verileri uygulamanın içinde (`Resources/engine`, `engine\`); kullanıcı
+  verisi dışarıda: ayarlar, önbellek, günlükler kendi klasörlerinde.
+
+## 🗂️ Projeler
+
+- **Proje Yöneticisi** (açılış ekranı): şablondan yeni proje (Platform oyunu
+  örneği, Boş proje), son projeler, klasörden aç. Projeler varsayılan olarak
+  Belgeler/MyEngine Projeleri altında; şablonlar salt okunur.
+- Örnek oyun motordan ayrıldı: `templates/platformer` (sahneler, varlıklar,
+  script'ler, shader örnekleri).
+- `project.json`: ad, `formatVersion`, `engineVersion`, başlangıç sahnesi,
+  oyun ayarları (başlık, çözünürlük, sürüm, kimlik, ikon). Bilinmeyen alanlar
+  korunur; eski biçim yedeklenip taşınır; daha yeni motorun projesi uyarılır.
+
+## 🧩 C++ script'leri
+
+- **ScriptBuilder:** projenin `Scripts/**/*.cpp` dosyaları derleyiciyle
+  doğrudan derlenir (macOS clang++, Windows MSVC cl/link — Build Tools vswhere
+  ile bulunur); CMake ve motorun kaynak kodu gerekmez. Artımlı, paralel; hata
+  satırları proje köküne göre. Başlıklar ve bayraklar uygulamayla gelen script
+  SDK'sından (`tools/make_script_sdk.py`).
+- Anında yeniden yükleme her projede; derleyici yoksa DERLEYİCİ YOK rozeti ve
+  kurulum yönlendirmesi. Örnek proje hazır derlenmiş script'lerle gelir:
+  derleyicisiz de açılır, oynanır, dışa aktarılır.
+
+## 🎮 Dışa aktarma
+
+- Editörsüz **oyun çalıştırıcısı** (MyEnginePlayer). macOS: tek `Oyun.app`
+  (`game.pak`, Release script modülü, Info.plist, PNG'den ikon, imza) +
+  `Oyun-macOS.zip`. Windows: `Oyun\Oyun.exe` (paket .exe'nin sonunda) +
+  DLL'ler + `Oyun-Windows.zip`.
+- **game.pak / VirtualFS:** sahne, prefab, doku, font, shader, girdi haritası
+  ve ses (akan müzik dahil) paketten okunur.
+- Dışa aktarma penceresi ayarları projeye kaydeder, arka planda ilerleme
+  gösterir; sonunda Klasörde göster / Oyunu aç. Oynat ▾ > Ayrı pencerede oyna.
+- Komut satırı: `--export`, `--build-scripts`.
+- Oyun açılamazsa oynayana pencereyle söyler; günlük dosyası.
+
+## 🛟 Dayanıklılık ve güncelleme
+
+- Otomatik kayıt (dakikada bir) ve çökme sonrası Geri yükle önerisi; oturum
+  kilidiyle çökme tespiti.
+- Günlük dosyaları (editör, oyun; önceki oturum `.1`).
+- Yeni sürüm bildirimi (GitHub releases/latest, günde en çok bir kez, sessiz).
+- Konsol paneli diğer iş parçacıklarından gelen satırları güvenle alır.
+
+## 🧪 Testler
+
+Yeni `script_builder` hedefi (15): SDK okuma, kaynaklar, gerçek derleme,
+artımlılık, başlık bağımlılığı, hata satırları, Release yapısı.
+`scene_correctness` 100 → 114 (şablonlar, sürüm/göç, son projeler, güncelleme
+yanıtı), `game_exporter` 21 → 26 (paket içeriği, Info.plist, zip). Toplam 423.
+
+---
+
 # v3.13 — ÖZEL SHADER'LAR (Godot canvas_item)
 
 ## 🎨 .shader dosyaları

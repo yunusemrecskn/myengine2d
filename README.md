@@ -1,4 +1,4 @@
-# MyEngine 2D v3.13
+# MyEngine 2D v4.0
 
 C++17 ile geliştirilen, masaüstü odaklı bir 2D oyun motoru ve editörü. Motor; OpenGL, Metal ve Vulkan arka uçlarını ortak bir RHI katmanı üzerinden kullanır. Kullanılabilir arka uçlar derleme seçeneklerine ve işletim sistemine bağlıdır.
 
@@ -16,9 +16,56 @@ C++17 ile geliştirilen, masaüstü odaklı bir 2D oyun motoru ve editörü. Mot
 - Godot 4 ile aynı makinede, aynı görüntüyle kıyas paketi (`tools/compare_godot.sh`)
 - Tilemap, parçacık, ses, animasyon ve bağlı prefab'lar (iç içe sahneler)
 - OpenGL, Apple Metal ve Vulkan RHI arka uçları
+- Son kullanıcıya hazır: indir-aç kurulum (macOS .dmg, Windows zip), açılış ekranında şablondan proje, projeler motordan ayrı (Belgeler/MyEngine Projeleri)
+- Projeye özel C++ script'leri ve anında yeniden yükleme: motorun kaynak kodu ya da CMake gerekmez, yalnız bir C++ derleyicisi (örnek proje hazır derlenmiş gelir)
+- Tek dosya dışa aktarma: macOS'ta tek `.app` + paylaşım `.zip`; Windows'ta oyun klasörü + `.zip`. Varlıklar tek pakette, oynayan kişi hiçbir şey kurmaz
+- Otomatik kayıt ve çökme sonrası kurtarma, proje dosyası sürümü ve göç, güncelleme bildirimi
 - Modern editör: tek satırlık başlık (menüler, sahne listesi, Oynat, Kaydet), sol etkinlik çubuğu, sahnede araç kutusu ve sağ tıkla nesne ekleme, şablonlu Yeni Sahne penceresi, yedi canlı tema
 - CMake ile Windows, macOS ve Linux derleme akışı; Windows'ta çift tıklamayla derleyip açan `MyEngine.bat` ve taşınabilir paket üreten `Paketle-Windows.bat`
 - Başlıksız mantık ve dışa aktarma testleri
+
+## İndir ve kur
+
+| Platform | Dosya | Kurulum |
+|---|---|---|
+| macOS 12+ (Apple Silicon ve Intel) | `MyEngine2D-<sürüm>-macOS.dmg` | `.dmg`'yi açıp **MyEngine.app**'i **Uygulamalar**'a sürükleyin. |
+| Windows 10 (1903+) / 11, 64 bit | `MyEngine2D-Windows-x64.zip` | Zip'e sağ tıklayıp **Tümünü ayıkla**, sonra `MyEngine2D\MyEngine.exe`. |
+
+**İlk açılış uyarısı:** Uygulama Apple'a kayıtlı (notarize) ve Windows'ta dijital olarak imzalı olmadığı için işletim sistemi ilk seferde uyarır. macOS'ta uygulamaya sağ tıklayıp **Aç**'ı seçin (ya da **Sistem Ayarları > Gizlilik ve Güvenlik > Yine de Aç**). Windows'ta **Ek bilgi > Yine de çalıştır** deyin. Bu yalnız bir kez gerekir.
+
+**C++ derleyicisi (isteğe bağlı):** Örnek projenin script'leri hazır derlenmiş gelir; motoru denemek ve oyun dışa aktarmak için derleyici gerekmez. Kendi script'lerinizi yazmak için bir kez kurun:
+
+- **macOS:** Xcode Komut Satırı Araçları (`xcode-select --install`). Editör gerektiğinde kurulumu kendisi önerir.
+- **Windows:** [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/), iş yükü **C++ ile masaüstü geliştirme**.
+
+Derleyici yoksa durum çubuğunda **DERLEYİCİ YOK** rozeti görünür; tıklamak kurulumu başlatır.
+
+## İlk proje
+
+MyEngine açıldığında **Proje Yöneticisi** gelir:
+
+- **Yeni proje:** bir şablon seçin, ad ve konum verin. *Platform oyunu (örnek)* menüsü, bölümü, para toplama ve kazanma/kaybetme ekranları olan oynanabilir bir oyundur; motoru tanımanın en hızlı yolu. *Boş proje* ilk sahneyi hazır bir sahne şablonundan oluşturur.
+- **Son projeler:** tıklayınca açılır; bulunamayan projeler soluk görünür, listeden kaldırmak dosyalara dokunmaz.
+- **Klasörden aç:** `project.json` içeren bir proje klasörü seçin. Sahneleri olan ama `project.json`'u olmayan eski bir klasör projeye çevrilir.
+
+Projeler varsayılan olarak **Belgeler/MyEngine Projeleri** altında oluşturulur. Proje klasörü tamamen sizindir: motoru silmek, taşımak ya da güncellemek projelerinize dokunmaz. Klasörü olduğu gibi kopyalayıp başka bir bilgisayarda açabilir, sürüm kontrolüne koyabilirsiniz (`.myengine/` klasörü derleme çıktısı ve yedeklerdir; dışarıda bırakılabilir).
+
+Editör son açılan projeyle başlar; başka bir projeye geçmek için **Dosya > Proje Yöneticisi** ya da **Dosya > Proje aç**.
+
+`project.json` projenin kimliğidir:
+
+```json
+{
+  "name": "Uzay Macerası",
+  "formatVersion": 1,
+  "engineVersion": "4.0.0",
+  "startScene": "Menu.json",
+  "game": { "title": "Uzay Macerası", "width": 1280, "height": 720, "fullscreen": false,
+            "version": "1.0.0", "bundleId": "com.myengine.uzay-macerasi", "icon": "ikon.png" }
+}
+```
+
+`game` bölümü dışa aktarma penceresinden düzenlenir. Bilinmeyen alanlar korunur.
 
 ## Proje paneli ve içerik akışı
 
@@ -26,7 +73,7 @@ Editördeki **Proje** paneli yalnızca etkin oyun projesinin içeriğini göster
 
 Panelin üst satırında gezinme, konum, arama ve eylem ikonları (**Yeni**, **Dosya Ekle**, **Proje Aç**) yer alır; ipuçları her ikonun ne yaptığını söyler.
 
-- **Proje Aç** ile oyun projesinin kök klasörünü seçin. Seçilen klasör; sahne açma, Play ve dışa aktarma işlemlerinin proje bağlamı olur.
+- **Proje Aç** başka bir proje açar (Proje Yöneticisi'nin **Klasörden aç**'ıyla aynı). Açık proje; sahne açma, Play ve dışa aktarma işlemlerinin bağlamıdır.
 - **Yeni** menüsünden klasör, metin dosyası, C++ dosyası, shader veya sahne oluşturun.
 - **Dosya Ekle** ile diskteki bir dosyayı panelde açık olan klasöre kopyalayın. Mevcut bir hedef varsa editör onay ister.
 - Geri, ileri ve üst klasör düğmeleriyle gezinin; arama alanıyla etkin klasörü filtreleyin.
@@ -63,7 +110,7 @@ Kaydetme işlemi önce aynı dizinde geçici bir dosya oluşturur ve ardından h
 
 ## Oyun scripti yazma
 
-Oyun davranışları `Scripts/` klasöründeki C++ dosyalarında yaşar. **Bir script eklemek için tek yapmanız gereken bu klasöre bir `.cpp` koymaktır** — CMake'e dosya eklemek, `main.cpp`'yi düzenlemek veya scripti bir kayıt listesine yazmak gerekmez.
+Oyun davranışları projenin `Scripts/` klasöründeki C++ dosyalarında yaşar. **Bir script eklemek için tek yapmanız gereken bu klasöre bir `.cpp` koymaktır**: CMake'e dosya eklemek, motoru derlemek veya scripti bir kayıt listesine yazmak gerekmez. Editör script'leri projenin kendi modülüne (`.myengine/build/`) derler; motorun başlıkları uygulamayla gelir. Alt klasörler ve birbirini `#include` eden dosyalar desteklenir.
 
 En kolay yol editörden geçer: proje panelinde **Yeni ▸ Oyun scripti...** deyip bir ad yazın. Dosya `Scripts/` altında hazır bir şablonla oluşur ve kod editöründe açılır.
 
@@ -91,14 +138,15 @@ Son satırdaki ikinci değer scriptin **editörde görünen adıdır**. Sahne do
 
 ### Anında yeniden yükleme (hot reload)
 
-Geliştirme derlemesinde (`MyEngine.command`'ın varsayılanı olan `mac-debug` ya da Linux Debug) editörü kapatmanız gerekmez. Bir script dosyasını kaydettiğinizde, ister editörün kod editöründe ister VS Code gibi harici bir editörde, motor yalnız script'leri birkaç saniyede yeniden derler ve çalışan editöre yükler (Unreal'daki Live Coding gibi):
+Editörü kapatmanız gerekmez. Bir script dosyasını kaydettiğinizde, ister editörün kod editöründe ister VS Code gibi harici bir editörde, editör yalnız değişen dosyaları birkaç saniyede derler ve çalışan editöre yükler (Unreal'daki Live Coding gibi):
 
-- Durum çubuğunda **SCRIPT DERLENİYOR** rozeti görünür; bitince "Script'ler güncellendi" yazar. Yeni eklenen script Inspector'daki listeye kendiliğinden gelir.
+- Durum çubuğunda **SCRIPT DERLENİYOR** rozeti görünür; bitince yeni kod yüklenir. Yeni eklenen script Inspector'daki listeye kendiliğinden gelir.
 - Oyun oynanırken kaydederseniz oyun yeni kodla baştan başlar.
-- Derleme hatası olursa eski kod çalışmaya devam eder. Hatalar Konsol'a düşer; durum çubuğundaki **SCRIPT HATASI** rozetine tıklayınca Konsol açılır.
+- Derleme hatası olursa eski kod çalışmaya devam eder. Hatalar proje köküne göre yazılır (`Scripts/Dusman.cpp:12:5: error: ...`) ve Konsol'a düşer; **SCRIPT HATASI** rozetine tıklayınca Konsol açılır.
 - Elle derlemek için **Dosya > Script'leri yeniden derle** ya da `Ctrl/⌘+R`.
+- Derleme artımlıdır: yalnız kaynağı ya da include ettiği bir başlığı değişen dosyalar yeniden derlenir, dosyalar paralel derlenir.
 
-Script'ler bu derlemede çalıştırılabilir dosyanın yanındaki ayrı bir modüle derlenir (`GameScripts`). Release derlemeleri, dışa aktarılan oyunlar ve şimdilik Windows derlemeleri script'leri doğrudan motora gömer; orada script değiştirince motor yeniden derlenmelidir. Ayar `MYENGINE_HOT_RELOAD` CMake seçeneğidir.
+Derleyici olarak macOS'ta Xcode Komut Satırı Araçları'nın `clang++`'ı, Windows'ta Visual Studio Build Tools'un `cl.exe`'si kullanılır; ikisi de kendiliğinden bulunur. Linux'ta script'ler şimdilik motora gömülüdür.
 
 Bir nesneye script bağlamak için Inspector'da **Bileşen ekle > Script** deyip listeden adı seçin.
 
@@ -260,7 +308,19 @@ Editörde başlıktaki **sahne adı ▾** listesi (`Ctrl/⌘+O`) projedeki büt�
 
 **Örnek oyun** tamamen bu yolla yazılmıştır: `Menu.json` → `level1.json` → `GameOver.json`, üstüne `Pause.json`. Kurallar `Scripts/` klasöründedir: `CoinScript` (para toplama ve kazanma), `DeathZoneScript` (düşünce kaybetme), `LevelScript` (skor sıfırlama, duraklatma), `HudScript` (para sayacı), `MenuScript`, `GameOverScript`, `PauseScript`, `PlayerScript` ve `FollowCameraScript`. Başka bir oyun yapmak için bu dosyaları ve sahneleri kendi oyununuzunkilerle değiştirmeniz yeterlidir; motor ya da editör kodu değişmez.
 
-## Hızlı başlangıç
+## Kaynaktan derleme
+
+Bu bölüm motoru geliştirenler içindir; motoru kullanmak için [İndir ve kur](#indir-ve-kur) yeterlidir.
+
+### Dağıtım paketlerini üretmek
+
+```bash
+./tools/package_mac.sh          # dist/MyEngine2D-<sürüm>-macOS.dmg
+```
+
+Betik bağımlılıkları (SDL2, Box2D, GLM, glslang, SPIRV-Cross) bir kez kaynaktan statik ve evrensel derler (`tools/build_deps_mac.sh`), `mac-dist` ön ayarıyla macOS 12+ için evrensel Release derler, uygulamaya şablonları, fontları, oyun çalıştırıcısını, script SDK'sını (`tools/make_script_sdk.py`) ve örnek projenin hazır script modülünü yerleştirir, imzalar ve kendini dener: paketlenmiş editör açılır, şablondan proje dışa aktarılır (derleyiciyle ve derleyicisiz), çıkan oyun çalıştırılır. Apple Developer ID ile imza ve notarizasyon için `MYENGINE_SIGN_ID` ve `MYENGINE_NOTARY_PROFILE` ortam değişkenleri (betiğin başında anlatılır).
+
+Windows paketi `tools\windows\MyEngine.ps1 -Mode package` (ya da **Paketle-Windows.bat**, ya da GitHub Actions **Windows paketi** iş akışı) ile üretilir: `dist\MyEngine2D-Windows-x64.zip`. Aynı doğrulamayı (SDK, hazır script'ler, dışa aktarma) yapar.
 
 ### Windows 10/11
 
@@ -272,7 +332,7 @@ Editörde başlıktaki **sahne adı ▾** listesi (`Ctrl/⌘+O`) projedeki büt�
 
 Bir adım başarısız olursa pencere hatayı gösterir ve Enter'a basılmasını bekler.
 
-**Paylaşmak için paket:** **Paketle-Windows.bat** Release derler ve `dist\MyEngine2D-Windows-x64.zip` dosyasını üretir. Zip'in içinde `MyEngine.exe`, bütün DLL'ler (Visual C++ çalışma zamanı dahil) ve proje içeriği vardır. Zip'i alan kişi onu bir klasöre çıkarıp `MyEngine.exe`'ye çift tıklar; hiçbir şey kurması gerekmez. Paketteki `BENIOKU.txt` ilk açılışı ve sınırları anlatır: script'ler exe'ye derlenmiştir, yeni script yazmak için kaynak kod ve MyEngine.bat gerekir.
+**Paylaşmak için paket:** **Paketle-Windows.bat** Release derler ve `dist\MyEngine2D-Windows-x64.zip` dosyasını üretir. Zip'in içinde `MyEngine.exe`, motor (`MyEngineCore.dll`), bütün DLL'ler (Visual C++ çalışma zamanı dahil) ve `engine\` klasörü (şablonlar, oyun çalıştırıcısı, script SDK'sı) vardır. Zip'i alan kişi onu bir klasöre çıkarıp `MyEngine.exe`'ye çift tıklar; hiçbir şey kurması gerekmez.
 
 **Mac'ten Windows paketi:** Depo GitHub'a gönderildiğinde `.github/workflows/windows.yml` Windows'ta derler, testleri çalıştırır ve paketi üretir. Paket, çalıştırmanın **Artifacts** bölümünden indirilir. Elle başlatmak için **Actions > Windows paketi > Run workflow**.
 
@@ -346,7 +406,8 @@ Paket adları dağıtıma göre değişir.
 | Seçenek | Varsayılan | Açıklama |
 |---|---:|---|
 | `MYENGINE_BUILD_EDITOR` | `ON` | Editör arayüzünü derler |
-| `MYENGINE_HOT_RELOAD` | Debug editörde `ON` (macOS/Linux) | Script'leri yeniden yüklenebilir bir modüle derler; editör script değişince çalışırken yükler |
+| `MYENGINE_DIST` | `OFF` | Dağıtım derlemesi: motor verileri yalnız uygulamanın içinden okunur, kaynak ağacı yolu ikili dosyaya girmez (`mac-dist` ön ayarı açar) |
+| `MYENGINE_UPDATE_URL` | GitHub `releases/latest` | Yeni sürüm denetiminin JSON adresi; boş bırakılırsa denetim kapalı |
 | `MYENGINE_ENABLE_OPENGL` | `ON` | OpenGL arka ucunu etkinleştirir |
 | `MYENGINE_ENABLE_METAL` | Apple’da `ON` | Metal arka ucunu etkinleştirir |
 | `MYENGINE_ENABLE_VULKAN` | `ON` | Vulkan arka ucunu etkinleştirir; Vulkan SDK gerektirir |
@@ -468,17 +529,18 @@ Godot `~/Desktop/Godot.app`, `/Applications/Godot.app` ya da `PATH` içinde aran
 
 ## Testler
 
-CTest beş başlıksız test hedefini çalıştırır:
+CTest altı başlıksız test hedefini çalıştırır:
 
 | CTest hedefi | Güncel kontrol sayısı | Kapsam |
 |---|---:|---|
 | `engine_core` | 173 | Çekirdek veri yapıları, serileştirme, giriş/fizik mantığı, render instance matematiği, UTF-8 ve font glyph'leri, malzeme ve ortam ayarları, JobSystem, seri/paralel fizik determinizmi, 2D gölge haritası ve tilemap dış hattı, çokgen üçgenleme, kalın çizgi, parallax, shader derleyicisi (çözümleme, ipuçları, hata satırları, üç backend'e derleme, ekran okuma, materyal serileştirme) |
-| `game_exporter` | 21 | Proje kökü, varlık toplama, runtime ve güvenli dışa aktarma |
+| `game_exporter` | 26 | Proje kökü, varlık paketi (game.pak içeriği), Info.plist, paylaşım zip'i, güvenli dışa aktarma |
 | `gameplay_layer` | 75 | Gameplay yardımcıları, zamanlama, sinyaller ve sorgular |
-| `scene_correctness` | 100 | Sahne yaşam döngüsü, serileştirme, sahne ayarları, sahne geçişleri, GameData, proje ayarları, sahne/nesne şablonları, sahne ağacı, prefab örnekleri ve script hot reload kayıtları |
+| `scene_correctness` | 114 | Sahne yaşam döngüsü, serileştirme, sahne ayarları, sahne geçişleri, GameData, proje ayarları, sahne/nesne şablonları, sahne ağacı, prefab örnekleri ve script hot reload kayıtları, proje şablonları, proje dosyası sürümü ve göç, son projeler, güncelleme yanıtı |
+| `script_builder` | 15 | Script SDK tanımı, kaynak bulma, gerçek derleme: artımlılık, başlık bağımlılığı, hata satırları, Release yapısı |
 | `demo_game` | 20 | Örnek oyunun gerçek script'lerle uçtan uca akışı: menü, bölüm, para, duraklatma, kazanma/kaybetme |
 
-Toplam 389 kontrolün tamamı CMake/CTest akışıyla çalıştırılabilir:
+Toplam 423 kontrolün tamamı CMake/CTest akışıyla çalıştırılabilir:
 
 ```bash
 cmake -S . -B build/test -DCMAKE_BUILD_TYPE=Debug -DMYENGINE_ENABLE_VULKAN=OFF -DBUILD_TESTING=ON
@@ -492,14 +554,36 @@ Grafik arka uç karşılaştırması başlıksız CTest grubunun parçası deği
 
 ## Oyunu dışa aktarma
 
-Editörde **Dosya > Oyunu Dışa Aktar** komutunu kullanın, hedef klasörü ve uygulama adını seçin. Dışa aktarıcı etkin proje kökünü kullanır:
+**Dosya > Oyunu dışa aktar** oynayan kişinin hiçbir şey kurmadan açacağı bir oyun üretir. Pencerede uygulama adı, pencere başlığı, sürüm, başlangıç sahnesi, pencere boyutu, tam ekran ve ikon (PNG) seçilir. Değerler projenin `project.json` dosyasına yazılır, bir sonraki dışa aktarma aynı ayarlarla başlar.
 
-- Windows’ta çalıştırılabilir dosya, macOS’ta `.app`, Linux’ta çalıştırılabilir paket oluşturur.
-- Oyun varlıklarını ve başlangıç sahnesi bilgisini pakete ekler. Başlangıç sahnesi varsayılan olarak projenin başlangıç sahnesidir (`project.json`); paket açıldığında oyun bu sahneyle başlar.
-- Motor kaynakları, derleme klasörleri, sürüm kontrol verileri ve belge dizinleri gibi oyun için gereksiz içerikleri atlar.
-- Proje kökü dışına taşan yolları reddeder.
+| Platform | Oynanacak | Paylaşılacak |
+|---|---|---|
+| macOS | `Oyun.app` (tek dosya gibi taşınır; Apple Silicon ve Intel) | `Oyun-macOS.zip` |
+| Windows | `Oyun\Oyun.exe` (yanında motorun DLL'leri) | `Oyun-Windows.zip` |
 
-Oluşturulan paketi dağıtmadan önce hedef işletim sisteminde çalıştırın ve gerekli runtime/driver bağımlılıklarını doğrulayın.
+- Bütün varlıklar (sahneler, görseller, sesler, fontlar, shader'lar) tek bir pakettedir: macOS'ta uygulamanın içinde `game.pak`, Windows'ta `.exe`'nin sonunda. Klasör yapısı paketin içinde korunur. Derleme klasörleri, `.myengine/` ve kaynak kod pakete girmez.
+- Script'ler Release olarak derlenip oyuna eklenir (macOS'ta evrensel: arm64 + x86_64). Derleyici yoksa şablonla gelen hazır modül kullanılır.
+- İş arka planda yapılır ve ilerleme gösterilir; bitince **Klasörde göster** ve **Oyunu aç** düğmeleri çıkar.
+- Oyunu indiren kişi de ilk açılışta işletim sisteminin imza uyarısını görür (bkz. [İndir ve kur](#indir-ve-kur)).
+- Oyun bir hata ile açılamazsa nedeni bir pencerede söyler. Günlük: macOS `~/Library/Logs/<Oyun>/game.log`, Windows `%LOCALAPPDATA%\MyEngine\<Oyun>\Logs\game.log`.
+
+**Ayrı pencerede oyna** (Oynat ▾ menüsü) oyunu dışa aktarmadan, editörsüz oyun çalıştırıcısıyla açar: dışa aktarılmış halin aynısını denemenin en hızlı yolu.
+
+Komut satırından (derleme sunucusu, toplu dışa aktarma):
+
+```bash
+MyEngine --export "<proje klasörü>" --out "<hedef>" [--name Oyun] [--no-zip]
+MyEngine --build-scripts "<proje klasörü>" [--release]
+```
+
+## Güncelleme ve veri güvenliği
+
+- **Yeni sürüm bildirimi:** editör günde en çok bir kez, arka planda yeni sürüm olup olmadığına bakar; varsa Proje Yöneticisi'nde ve durum çubuğunda **GÜNCELLEME** düğmesi çıkar (indirme sayfasını açar). Ağ yoksa hiçbir şey olmaz. ⚙ menüsünden kapatılabilir.
+- **Güncellemek:** yeni `MyEngine.app`'i eskisinin üstüne sürükleyin ya da yeni zip'i eski klasörün yerine ayıklayın. Projeler ve ayarlar uygulamanın dışında durduğu için etkilenmez.
+- **Proje dosyası sürümü:** yeni bir motor sürümü proje biçimini değiştirirse proje açılırken bir kez taşınır; eski `project.json` önce `.myengine/yedek/` altına kopyalanır. Daha yeni bir motorla kaydedilmiş bir proje eski motorda açılınca uyarı verilir.
+- **Otomatik kayıt:** kaydedilmemiş sahne değişiklikleri dakikada bir `.myengine/autosave/` altına yazılır. Editör beklenmedik şekilde kapanırsa sahne yeniden açılınca **Geri yükle** önerilir.
+- **Günlükler:** editör `~/Library/Logs/MyEngine2D/editor.log` (macOS), `%LOCALAPPDATA%\MyEngine\MyEngine2D\Logs\editor.log` (Windows). Önceki oturumun günlüğü `.1` uzantısıyla saklanır.
+- **Ayarlar:** tema, paneller, son projeler `~/Library/Application Support/MyEngine/MyEngine2D` (macOS), `%APPDATA%\MyEngine\MyEngine2D` (Windows).
 
 ## Depo yapısı
 
@@ -514,13 +598,14 @@ Oluşturulan paketi dağıtmadan önce hedef işletim sisteminde çalıştırın
 ├── Audio/            miniaudio tabanlı ses
 ├── Assets/           Varlık yönetimi, Tiled içe aktarma, editör fontları
 ├── Editor/           Editör uygulaması ve paneller
-├── Scripts/          Oyun scriptleri (kullanıcı kodu, otomatik derlenir)
+├── templates/        Proje şablonları: platformer/ (örnek oyun: sahneler, varlıklar, Scripts/), empty/
 ├── tests/            Başlıksız testler, RHI paritesi, render ölçüm aracı
 ├── bench/godot/      Ölçüm senaryolarının Godot 4 karşılığı (tools/compare_godot.sh)
-├── tools/            Geliştirme araçları; tools/windows/ Windows başlatıcı betiği
+├── tools/            Paketleme (package_mac.sh, build_deps_mac.sh, make_script_sdk.py, make_icon.cpp),
+│                     ölçüm araçları; tools/windows/ Windows başlatıcı ve paketleyici
+├── cmake/            Info.plist, uygulama ikonu, Windows manifesti, üçüncü taraf lisansları
 ├── docs/             Mimari belgeleri
 ├── vendor/           Dear ImGui, EnTT, nlohmann/json
-├── *.json            Örnek oyunun sahneleri ve project.json
 ├── CMakeLists.txt, CMakePresets.json, vcpkg.json
 ├── MyEngine.command  macOS başlatıcısı (Finder'dan çift tıklama)
 ├── MyEngine.bat      Windows başlatıcısı (Explorer'dan çift tıklama)

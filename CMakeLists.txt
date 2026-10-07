@@ -18,7 +18,7 @@ if(CMAKE_HOST_WIN32 AND NOT DEFINED CMAKE_TOOLCHAIN_FILE)
     endforeach()
 endif()
 
-project(MyEngine2D VERSION 3.13.0 LANGUAGES CXX C)
+project(MyEngine2D VERSION 4.0.0 LANGUAGES CXX C)
 
 if(MSVC)
     # Kaynaklar UTF-8'dir: /utf-8 olmadan Türkçe arayüz metinleri (ş, ğ, İ...)

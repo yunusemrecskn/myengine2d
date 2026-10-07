@@ -1,4 +1,4 @@
-# MİMARİ — 2D Game Engine v3
+# MİMARİ — MyEngine 2D v4
 
 Bu belge motorun katmanlarını, bir frame'in yaşam döngüsünü ve önemli tasarım
 kararlarını (neden böyle?) özetler.
@@ -119,9 +119,13 @@ Parçacık başına entity üretmek ECS'i boğar; bunun yerine emitter bileşeni
 10.000 parçacık ≈ 1-2 draw call. `autoDestroy` tek seferlik FX'leri (ör. para toplama patlaması)
 sahibi entity'yle birlikte kendiliğinden toplar.
 
-**Motor oyunu tanımaz.**
-Oyun = sahne dosyaları + script'ler (`Scripts/`) + `project.json` (başlangıç
-sahnesi). Motor, editör ve oyun çalıştırıcısı (`GameRuntime`) hiçbir etiket,
+**Motor oyunu tanımaz; proje motorun dışındadır.**
+Oyun = proje klasörü: sahne dosyaları + script'ler (`Scripts/`) +
+`project.json` (ad, biçim sürümü, başlangıç sahnesi, oyun ayarları). Projeler
+kullanıcının klasörlerindedir; motor verileri (şablonlar, fontlar, oyun
+çalıştırıcısı, script SDK'sı) uygulamanın içinde salt okunurdur
+(`PlatformPaths::engineDataDirectory`). Örnek oyun `templates/platformer`
+şablonudur. Motor, editör ve oyun çalıştırıcısı (`GameRuntime`) hiçbir etiket,
 kural, skor ya da sahne adı varsaymaz. Sahneler arası geçiş `SceneManager`'ın
 dosya tabanlı API'sidir (`loadScene` / `pushSceneFile` / `pop` / `reloadScene`,
 isteğe bağlı kararma efekti); sahneler arası veri `GameData` anahtar-değer
@@ -130,6 +134,26 @@ Dışa aktarılan oyun da, editörün Oynat modu da sahneyi `RuntimeScene` ile
 açar — "editörde çalışıp oyunda çalışmama" farkı doğmaz. Örnek platform oyunu
 bu API'nin üstünde yalnız script'lerle yazılmıştır ve `demo_game` testi onu
 pencere açmadan baştan sona oynatır.
+
+**Script'ler projenin modülünde (script host).**
+Motor bir "script host"tur: macOS'ta çalıştırılabilir dosyanın içinde,
+sembolleri dışa açık; Windows'ta `MyEngineCore.dll`. Projenin `Scripts/`
+klasörü `Editor/ScriptBuilder` ile derleyici doğrudan çağrılarak bir modüle
+(`GameScripts.dylib/.dll`) derlenir; başlıklar ve bayraklar script SDK'sından
+gelir (`script_sdk.txt`). `ECS/ScriptModule` modülü benzersiz bir kopyadan
+yükler; statik kayıt nesneleri (`MYENGINE_REGISTER_SCRIPT`) script'leri
+`ScriptRegistry`'ye ekler. Yeniden yüklemede önce bütün sahnelerdeki örnekler
+bırakılır (`releaseBindings`), modül kapanır ve yenisi açılır; sahneler
+script'leri adıyla yeniden bağlar. Windows'ta başlıktaki satır içi kodun
+okuduğu statik veri `MYENGINE_API` (dllimport) ister.
+
+**Dışa aktarma = çalıştırıcı + paket.**
+Oyun için motor derlenmez: editörsüz `MyEnginePlayer` kopyalanır, projenin
+varlıkları tek bir pakete (`game.pak`, `Core/VirtualFS`) ve Release derlenmiş
+script modülü yanına konur. Paket macOS'ta `.app`'in içinde, Windows'ta
+`.exe`'nin sonundadır; dizini paketin sonunda olduğu için başka bir dosyanın
+sonuna eklenebilir. Sahne, doku, font, ses (miniaudio VFS) ve shader okuyan
+her yer önce paketten, yoksa diskten okur.
 
 **Quad başına tek instance.**
 Renderer2D her quad için 4 köşe (4 × 40 B) yerine tek bir `QuadInstance` (64 B:
