@@ -234,6 +234,17 @@ void requestToolchainInstall() {
     std::thread([] { Process::run({ "/usr/bin/xcode-select", "--install" }); }).detach();
 #elif defined(_WIN32)
     std::thread([] {
+        // winget (Windows 10 1809+ / 11) varsa Build Tools C++ iş yüküyle kurulur:
+        // ayrı bir pencerede winget, ardından ilerlemeyi gösteren Visual Studio
+        // Installer açılır (yönetici izni ister). Yoksa indirme sayfası.
+        std::string out;
+        if (Process::capture({ "winget", "--version" }, out) == 0) {
+            Process::run({ "cmd.exe", "/c", "start", "MyEngine - C++ derleyicisi kurulumu",
+                           "winget", "install", "--id", "Microsoft.VisualStudio.2022.BuildTools", "-e",
+                           "--accept-package-agreements", "--accept-source-agreements", "--override",
+                           "--passive --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended" });
+            return;
+        }
         Process::run({ "explorer.exe", "https://visualstudio.microsoft.com/visual-cpp-build-tools/" });
     }).detach();
 #endif

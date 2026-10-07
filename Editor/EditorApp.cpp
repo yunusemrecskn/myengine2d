@@ -2230,8 +2230,13 @@ void EditorApp::switchScriptProject(const std::string& root) {
 
 void EditorApp::installScriptCompiler() {
     ScriptBuilder::requestToolchainInstall();
+#if defined(_WIN32)
+    m_status = "Visual Studio Build Tools (C++) kurulumu başlatıldı; indirme birkaç GB "
+               "sürebilir. Kurulum bitince script'ler kendiliğinden derlenir.";
+#else
     m_status = "Xcode Komut Satırı Araçları kurulumu açıldı. Kurulum bitince script'ler "
                "kendiliğinden derlenir.";
+#endif
     LOG_INFO(m_status);
 }
 

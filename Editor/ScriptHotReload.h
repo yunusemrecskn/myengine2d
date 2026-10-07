@@ -54,11 +54,14 @@ public:
     std::function<void()> onNoScripts;
 
 private:
+    using Clock = std::chrono::steady_clock;
     bool scanChanged();
     void startBuild();
     void finishBuild();
+    // Derleyici yokken birkaç saniyede bir arka planda yeniden aranır: kurulum
+    // bitince script'ler kendiliğinden derlenir.
+    void probeToolchain(Clock::time_point now);
 
-    using Clock = std::chrono::steady_clock;
     std::filesystem::path m_root;
     std::map<std::string, std::filesystem::file_time_type> m_snapshot;
     bool  m_scanned = false;
@@ -77,4 +80,9 @@ private:
     Clock::time_point m_buildStart{};
     float             m_lastSeconds = 0.f;
     std::string       m_lastError;
+
+    std::thread       m_probe;
+    std::atomic<bool> m_probeDone{ false };
+    std::atomic<bool> m_probeFound{ false };
+    Clock::time_point m_lastProbe{};
 };

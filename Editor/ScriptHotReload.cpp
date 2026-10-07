@@ -31,7 +31,31 @@ bool ScriptHotReload::enabled() const { return ScriptBuilder::supported(); }
 
 void ScriptHotReload::wait() {
     if (m_worker.joinable()) m_worker.join();
+    if (m_probe.joinable()) m_probe.join();
     if (m_state == State::Building) finishBuild();
+}
+
+void ScriptHotReload::probeToolchain(Clock::time_point now) {
+    if (m_probe.joinable()) {
+        if (!m_probeDone.load()) return;
+        m_probe.join();
+        if (m_probeFound.load()) {
+            LOG_INFO("C++ derleyicisi bulundu; script'ler derleniyor.");
+            m_noCompilerReported = false;
+            requestBuild();
+            return;
+        }
+    }
+    if (now - m_lastProbe < std::chrono::seconds(5)) return;
+    m_lastProbe = now;
+    m_probeDone = false;
+    m_probeFound = false;
+    m_probe = std::thread([this] {
+        ScriptBuilder::Toolchain toolchain;
+        std::string error;
+        m_probeFound = ScriptBuilder::findToolchain(toolchain, error);
+        m_probeDone = true;
+    });
 }
 
 void ScriptHotReload::setProject(const fs::path& root) {
@@ -87,6 +111,8 @@ void ScriptHotReload::update() {
         if (m_done.load()) finishBuild();
         else return;
     }
+
+    if (m_state == State::NoCompiler && !m_pending) probeToolchain(now);
 
     if (now - m_lastScan > std::chrono::milliseconds(500)) {
         m_lastScan = now;
