@@ -325,6 +325,8 @@ Betik bağımlılıkları (SDL2, Box2D, GLM, glslang, SPIRV-Cross) bir kez kayna
 
 Windows paketi `tools\windows\MyEngine.ps1 -Mode package` (ya da **Paketle-Windows.bat**, ya da GitHub Actions **Windows paketi** iş akışı) ile üretilir: `dist\MyEngine2D-<sürüm>-Windows-x64-Setup.exe` kurulum programı ([Inno Setup](https://jrsoftware.org/isinfo.php) 6.3+, betik `tools/windows/MyEngine2D.iss`) ve kurulumsuz kullanım için `dist\MyEngine2D-<sürüm>-Windows-x64.zip`. Aynı doğrulamayı (SDK, hazır script'ler, dışa aktarma) yapar; GitHub Actions ayrıca Setup.exe'yi sessizce kurar, kurulan editörle örnek projeyi dışa aktarır ve kaldırır. Authenticode imzası için `MYENGINE_SIGN_PFX` (ve gerekirse `MYENGINE_SIGN_PASSWORD`) ortam değişkenleri: exe/dll'ler ve kurulum programı imzalanır.
 
+**Sürüm yayınlamak:** `CMakeLists.txt`'teki `project(MyEngine2D VERSION …)` değerini artırıp gönderin, **Windows paketi** iş akışını çalıştırın, bitince `./tools/release.sh` (taslak) ya da `./tools/release.sh --publish`. Betik o commit'in Windows dosyalarını iş akışından indirir, gerekirse dmg'yi üretir ve üçünü notlarıyla (`CHANGELOG_v3.md`) bir GitHub sürümüne yükler. Editörlerin güncelleme denetimi `MYENGINE_UPDATE_URL` adresine (varsayılan: bu deponun `releases/latest`'i) bakar; GitHub bu adresi gizli depolarda yalnız oturum açmış kişilere verdiği için bildirimin kullanıcılara ulaşması için deponun (ya da yalnız sürümlerin tutulduğu ayrı bir deponun) herkese açık olması gerekir.
+
 ### Windows 10/11
 
 **En kolay yol:** Proje klasöründeki **MyEngine.bat** dosyasına çift tıklayın. Betik sırasıyla:
