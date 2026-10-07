@@ -3,11 +3,16 @@
 #include "Core/VirtualFS.h"
 #include <iterator>
 #include <string>
+#include <vector>
 #include "nlohmann/json.hpp"
 #include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <cstdio>
+#if defined(_WIN32)
+#include <windows.h>
+#pragma comment(lib, "version.lib")
+#endif
 namespace fs = std::filesystem;
 static int P=0,F=0;
 #define CK(c,n) do{ if(c){P++;printf("  [PASS] %s\n",n);} else {F++;printf("  [FAIL] %s\n",n);} }while(0)
@@ -63,6 +68,26 @@ int main(){
     runtime = out/"Denemem"/"Denemem.exe";
     pak = runtime;
     CK(fs::exists(out/"Denemem-Windows.zip"), "paylasim zip'i uretilir");
+    {
+        // Gezgin > Özellikler > Ayrıntılar: oyunun adı ve sürümü.
+        std::wstring description, version;
+        const std::wstring exe = runtime.wstring();
+        DWORD handle = 0;
+        const DWORD size = GetFileVersionInfoSizeW(exe.c_str(), &handle);
+        std::vector<unsigned char> info(size);
+        if (size && GetFileVersionInfoW(exe.c_str(), 0, size, info.data())) {
+            wchar_t* value = nullptr;
+            UINT length = 0;
+            if (VerQueryValueW(info.data(), L"\\StringFileInfo\\040904B0\\FileDescription",
+                               reinterpret_cast<void**>(&value), &length) && length)
+                description = value;
+            if (VerQueryValueW(info.data(), L"\\StringFileInfo\\040904B0\\ProductVersion",
+                               reinterpret_cast<void**>(&value), &length) && length)
+                version = value;
+        }
+        CK(description == L"Deneme Oyunu" && version == L"2.1.0",
+           "oyun exe'sinin surum bilgisi oyunun adi ve surumu");
+    }
 #elif !defined(__APPLE__)
     runtime = out/"Denemem"/"Denemem";
     pak = runtime;

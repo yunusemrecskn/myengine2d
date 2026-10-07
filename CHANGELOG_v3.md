@@ -10,7 +10,9 @@ kullanıcı için hazır.
 
 ## 📦 Dağıtım
 
-- **macOS:** `tools/package_mac.sh` → `MyEngine2D-<sürüm>-macOS.dmg` (sürükle-bırak).
+- **macOS:** `tools/package_mac.sh` → `MyEngine2D-<sürüm>-macOS.dmg`: açılan
+  pencerede uygulama, Uygulamalar kısayolu, ok ve yönerge (arka plan
+  `tools/make_dmg_background.cpp`, düzen `tools/dmg_settings.py`, dmgbuild).
   Evrensel (Apple Silicon + Intel), macOS 12+, yalnız sistem framework'leri:
   SDL2, Box2D, GLM, glslang, SPIRV-Cross statik ve kaynaktan
   (`tools/build_deps_mac.sh`). Uygulama ikonu. Ad-hoc imza; Developer ID ve
@@ -18,9 +20,21 @@ kullanıcı için hazır.
   Paketleme kendini dener: editör açılır, şablondan proje (derleyiciyle ve
   derleyicisiz) dışa aktarılır, oyun çalışır, script modülünün beklediği her
   sembolün çalıştırıcıda olduğu doğrulanır.
-- **Windows:** motor `MyEngineCore.dll`; paket `MyEngine.exe` + DLL'ler +
-  `engine\` (şablonlar, fontlar, oyun çalıştırıcısı, script SDK'sı, lisanslar).
-  UTF-8 kod sayfası manifesti (Türkçe karakterli yollar), uygulama ikonu.
+- **Windows:** kurulum programı `MyEngine2D-<sürüm>-Windows-x64-Setup.exe`
+  (Inno Setup, `tools/windows/MyEngine2D.iss`): yönetici izni istemez, Başlat
+  menüsü ve isteğe bağlı masaüstü kısayolu, Ayarlar > Uygulamalar'dan kaldırma,
+  aynı kimlikle yerinde güncelleme (açık editörü kapatmayı önerir, eski motor
+  verilerini temizler). Kurulumsuz kullanım için aynı içerikte zip. Motor
+  `MyEngineCore.dll`; paket `MyEngine.exe` + DLL'ler (Visual C++ çalışma zamanı
+  dahil) + `engine\` (şablonlar, fontlar, oyun çalıştırıcısı, script SDK'sı,
+  lisanslar). UTF-8 kod sayfası manifesti (Türkçe karakterli yollar), uygulama
+  ikonu, editörde sürüm bilgisi; dışa aktarılan oyunun .exe'sine oyunun adı ve
+  sürümü yazılır. İsteğe bağlı Authenticode imzası (`MYENGINE_SIGN_PFX`).
+  GitHub Actions Setup.exe'yi sessizce kurar, kurulan editörle örnek projeyi
+  dışa aktarır ve kaldırır.
+- **Sürüm yayınlama:** `tools/release.sh` macOS ve Windows dosyalarını bir
+  GitHub sürümüne (önce taslak) yükler; editörlerin güncelleme denetimi bu
+  sürümü bulur.
 - Motor verileri uygulamanın içinde (`Resources/engine`, `engine\`); kullanıcı
   verisi dışarıda: ayarlar, önbellek, günlükler kendi klasörlerinde.
 

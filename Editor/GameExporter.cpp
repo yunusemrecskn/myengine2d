@@ -14,6 +14,7 @@
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <set>
 #include <sstream>
@@ -292,6 +293,82 @@ bool setExeIcon(const fs::path& exe, const fs::path& png, std::string& error) {
     }
     return true;
 }
+
+// Oyunun adı ve sürümü .exe'nin sürüm bilgisine (Görev Yöneticisi, Gezgin >
+// Özellikler > Ayrıntılar). Biçim: VS_VERSIONINFO ağacı, UTF-16, 32 bit hizalı.
+bool setExeVersionInfo(const fs::path& exe, const std::string& title, const std::string& version,
+                       const std::string& fileName, std::string& error) {
+    auto wide = [](const std::string& utf8) {
+        std::wstring out;
+        const int n = MultiByteToWideChar(CP_UTF8, 0, utf8.data(), static_cast<int>(utf8.size()), nullptr, 0);
+        out.resize(static_cast<size_t>(n));
+        if (n > 0) MultiByteToWideChar(CP_UTF8, 0, utf8.data(), static_cast<int>(utf8.size()), out.data(), n);
+        return out;
+    };
+    using Blob = std::vector<unsigned char>;
+    auto pad = [](Blob& b) { while (b.size() % 4) b.push_back(0); };
+    auto putWord = [](Blob& b, size_t at, size_t v) {
+        b[at] = static_cast<unsigned char>(v & 0xFF);
+        b[at + 1] = static_cast<unsigned char>((v >> 8) & 0xFF);
+    };
+    // Düğüm: wLength, wValueLength, wType, szKey, hizalama, değer, hizalama, çocuklar.
+    auto node = [&](const std::wstring& key, const Blob& value, size_t valueLength, bool text,
+                    const std::vector<Blob>& children) {
+        Blob b(6, 0);
+        for (wchar_t c : key) { b.push_back(static_cast<unsigned char>(c & 0xFF)); b.push_back(static_cast<unsigned char>(c >> 8)); }
+        b.push_back(0); b.push_back(0);
+        pad(b);
+        b.insert(b.end(), value.begin(), value.end());
+        for (const Blob& child : children) { pad(b); b.insert(b.end(), child.begin(), child.end()); }
+        putWord(b, 0, b.size());
+        putWord(b, 2, valueLength);
+        putWord(b, 4, text ? 1 : 0);
+        return b;
+    };
+    auto textNode = [&](const std::wstring& key, const std::wstring& value) {
+        Blob v;
+        for (wchar_t c : value) { v.push_back(static_cast<unsigned char>(c & 0xFF)); v.push_back(static_cast<unsigned char>(c >> 8)); }
+        v.push_back(0); v.push_back(0);
+        return node(key, v, value.size() + 1, true, {});
+    };
+
+    // "1.2.3" → 1,2,3,0
+    unsigned parts[4] = { 0, 0, 0, 0 };
+    std::sscanf(version.c_str(), "%u.%u.%u.%u", &parts[0], &parts[1], &parts[2], &parts[3]);
+    const std::uint32_t ms = (std::min(parts[0], 0xFFFFu) << 16) | std::min(parts[1], 0xFFFFu);
+    const std::uint32_t ls = (std::min(parts[2], 0xFFFFu) << 16) | std::min(parts[3], 0xFFFFu);
+    const std::uint32_t fixed[13] = {
+        0xFEEF04BD, 0x00010000, ms, ls, ms, ls,
+        0x3F /*FILEFLAGSMASK*/, 0, 0x00040004 /*VOS_NT_WINDOWS32*/, 0x1 /*VFT_APP*/, 0, 0, 0 };
+    Blob fixedBlob(sizeof(fixed));
+    std::memcpy(fixedBlob.data(), fixed, sizeof(fixed));
+
+    const std::wstring wTitle = wide(title), wVersion = wide(version);
+    const Blob table = node(L"040904B0", {}, 0, true, {
+        textNode(L"FileDescription", wTitle),
+        textNode(L"FileVersion", wVersion),
+        textNode(L"InternalName", wide(fileName)),
+        textNode(L"OriginalFilename", wide(fileName + ".exe")),
+        textNode(L"ProductName", wTitle),
+        textNode(L"ProductVersion", wVersion),
+    });
+    const Blob strings = node(L"StringFileInfo", {}, 0, true, { table });
+    const Blob translation = node(L"Translation", { 0x09, 0x04, 0xB0, 0x04 }, 4, false, {});
+    const Blob vars = node(L"VarFileInfo", {}, 0, true, { translation });
+    const Blob root = node(L"VS_VERSION_INFO", fixedBlob, fixedBlob.size(), false, { strings, vars });
+
+    HANDLE update = BeginUpdateResourceW(exe.wstring().c_str(), FALSE);
+    if (!update) { error = "sürüm bilgisi yazılamadı (kaynak güncellenemedi)"; return false; }
+    const bool ok = UpdateResourceW(update, MAKEINTRESOURCEW(16) /*RT_VERSION*/, MAKEINTRESOURCEW(1),
+                                    MAKELANGID(LANG_ENGLISH, SUBLANG_ENGLISH_US),
+                                    const_cast<unsigned char*>(root.data()),
+                                    static_cast<DWORD>(root.size())) != FALSE;
+    if (!EndUpdateResourceW(update, ok ? FALSE : TRUE) || !ok) {
+        error = "sürüm bilgisi yazılamadı";
+        return false;
+    }
+    return true;
+}
 #endif
 
 } // namespace
@@ -545,6 +622,12 @@ bool GameExporter::run(const ExportOptions& opt, std::string& summary, std::stri
         std::string iconError;
         if (!setExeIcon(exeDst, iconPng, iconError))
             progress(opt, "Uyarı: " + iconError + " (motorun ikonu kullanılacak)");
+    }
+    {
+        std::string versionError;
+        if (!setExeVersionInfo(exeDst, opt.title.empty() ? appName : opt.title,
+                               opt.version.empty() ? "1.0.0" : opt.version, appName, versionError))
+            progress(opt, "Uyarı: " + versionError);
     }
 #endif
     // Çalıştırıcının yanındaki DLL'ler: motor (MyEngineCore.dll), SDL2, Box2D...

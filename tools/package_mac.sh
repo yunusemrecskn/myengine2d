@@ -10,7 +10,8 @@
 #       LICENSES/ (üçüncü taraf lisansları)
 #  4. Ad-hoc imza, kendi kendini doğrulama (editör açılır; şablondan proje
 #     oluşturulup dışa aktarılır ve çıkan oyun çalıştırılır)
-#  5. Sürükle-bırak kurulumlu .dmg (Uygulamalar kısayolu ile)
+#  5. Sürükle-bırak kurulumlu .dmg: pencerede uygulama, Uygulamalar kısayolu,
+#     ok ve yönerge (dmgbuild; ilk çalıştırmada build/dmg-venv'e kurulur)
 #
 #  Kullanım:  ./tools/package_mac.sh            (SKIP_SMOKE=1 doğrulamayı atlar)
 #  Apple imzası (isteğe bağlı):
@@ -83,7 +84,9 @@ if [[ -n "${MYENGINE_SIGN_ID:-}" ]]; then
         --entitlements cmake/MyEngine.entitlements "$APP"
 else
     step "İmzalanıyor (ad-hoc)"
-    codesign --force --deep --sign - --timestamp=none "$APP"
+    # (derleme bağlayıcısının ad-hoc imzası değiştirilir; "replacing existing
+    # signature" bilgisi gizlenir)
+    codesign --force --deep --sign - --timestamp=none "$APP" 2>&1 | grep -v "replacing existing signature" || true
 fi
 codesign --verify --deep --strict "$APP"
 
@@ -104,7 +107,8 @@ if [[ -z "${SKIP_SMOKE:-}" ]]; then
         || { tail -30 "$WORK/export.log"; exit 1; }
     GAME="$WORK/Cikti/Deneme.app/Contents/MacOS/Deneme"
     MODULE="$WORK/Cikti/Deneme.app/Contents/Frameworks/GameScripts.dylib"
-    lipo -info "$MODULE"
+    [[ "$(lipo -archs "$MODULE")" == *arm64* && "$(lipo -archs "$MODULE")" == *x86_64* ]] \
+        || { print "script modülü evrensel değil: $(lipo -archs "$MODULE")"; exit 1; }
     # Modülün dışarıdan beklediği her sembol (sistem kütüphaneleri hariç)
     # oyun çalıştırıcısında dışa açık olmalı; yoksa oyun açılışta düşer.
     for ARCH in arm64 x86_64; do
@@ -139,27 +143,38 @@ if [[ -z "${SKIP_SMOKE:-}" ]]; then
 fi
 
 step "Disk görüntüsü"
-STAGE=$(mktemp -d)
-ditto "$APP" "$STAGE/MyEngine.app"
-ln -s /Applications "$STAGE/Uygulamalar"
-cat > "$STAGE/BENİOKU.txt" <<EOF
-MyEngine 2D $VERSION
-
-Kurulum: MyEngine.app'i Uygulamalar klasörüne sürükleyin.
-
-İlk açılış: Uygulama Apple'a kayıtlı (notarize) olmadığı için macOS ilk
-seferde uyarır. MyEngine.app'e sağ tıklayıp "Aç"ı seçin (ya da Sistem
-Ayarları > Gizlilik ve Güvenlik > "Yine de Aç").
-
-C++ script'leri derlemek için Xcode Komut Satırı Araçları gerekir; editör
-gerektiğinde kurulumu kendisi önerir (Terminal: xcode-select --install).
-
-Güncelleme: yeni sürümün MyEngine.app'ini eskisinin üstüne sürükleyin.
-Projeleriniz (Belgeler/MyEngine Projeleri) ve ayarlarınız etkilenmez.
-EOF
+# Pencereli kurulum görüntüsü: solda MyEngine.app, sağda Uygulamalar kısayolu,
+# arada ok ve yönerge (tools/make_dmg_background.cpp + tools/dmg_settings.py,
+# dmgbuild ile). dmgbuild kurulamazsa düz görüntü üretilir.
+# hdiutil macOS 27'de "diskutil image kullanın" uyarısı yazar; eski macOS'ta
+# diskutil image yok, hdiutil her ikisinde de çalışır: bu uyarı satırları süzülür.
+hdiutil_quiet() { "$@" 2> >(grep -v "is deprecated" >&2); }
+DMG_WORK=$(mktemp -d)
+GATEKEEPER_HINT="--gatekeeper"
+[[ -n "${MYENGINE_NOTARY_PROFILE:-}" ]] && GATEKEEPER_HINT=""
+clang++ -std=c++17 -O2 -I"$ROOT" tools/make_dmg_background.cpp -o "$DMG_WORK/make_bg" 2> /dev/null
+"$DMG_WORK/make_bg" Assets/fonts/Inter.ttf "$DMG_WORK/bg.png" 1 "$VERSION" $GATEKEEPER_HINT
+"$DMG_WORK/make_bg" Assets/fonts/Inter.ttf "$DMG_WORK/bg@2x.png" 2 "$VERSION" $GATEKEEPER_HINT
+tiffutil -cathidpicheck "$DMG_WORK/bg.png" "$DMG_WORK/bg@2x.png" -out "$DMG_WORK/bg.tiff" > /dev/null 2>&1
+DMG_VENV="$ROOT/build/dmg-venv"
+if [[ ! -x "$DMG_VENV/bin/dmgbuild" ]]; then
+    { python3 -m venv "$DMG_VENV" && "$DMG_VENV/bin/pip" install -q --disable-pip-version-check "dmgbuild==1.6.7"; } \
+        || rm -rf "$DMG_VENV"
+fi
 rm -f "$DMG"
-hdiutil create -volname "MyEngine 2D $VERSION" -srcfolder "$STAGE" -ov -format UDZO "$DMG" > /dev/null
-rm -rf "$STAGE"
+if [[ -x "$DMG_VENV/bin/dmgbuild" ]]; then
+    hdiutil_quiet "$DMG_VENV/bin/dmgbuild" -s tools/dmg_settings.py -D app="$APP" \
+        -D background="$DMG_WORK/bg.tiff" -D icon="$ROOT/cmake/AppIcon.icns" \
+        "MyEngine 2D $VERSION" "$DMG" > /dev/null
+else
+    print "uyarı: dmgbuild kurulamadı (internet?); pencere düzeni olmayan düz görüntü üretiliyor"
+    STAGE="$DMG_WORK/stage"
+    mkdir -p "$STAGE"
+    ditto "$APP" "$STAGE/MyEngine.app"
+    ln -s /Applications "$STAGE/Uygulamalar"
+    hdiutil_quiet hdiutil create -volname "MyEngine 2D $VERSION" -srcfolder "$STAGE" -ov -format ULFO "$DMG" > /dev/null
+fi
+rm -rf "$DMG_WORK"
 if [[ -n "${MYENGINE_SIGN_ID:-}" ]]; then
     codesign --force --timestamp --sign "$MYENGINE_SIGN_ID" "$DMG"
     if [[ -n "${MYENGINE_NOTARY_PROFILE:-}" ]]; then

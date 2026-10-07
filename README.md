@@ -28,10 +28,11 @@ C++17 ile geliştirilen, masaüstü odaklı bir 2D oyun motoru ve editörü. Mot
 
 | Platform | Dosya | Kurulum |
 |---|---|---|
-| macOS 12+ (Apple Silicon ve Intel) | `MyEngine2D-<sürüm>-macOS.dmg` | `.dmg`'yi açıp **MyEngine.app**'i **Uygulamalar**'a sürükleyin. |
-| Windows 10 (1903+) / 11, 64 bit | `MyEngine2D-Windows-x64.zip` | Zip'e sağ tıklayıp **Tümünü ayıkla**, sonra `MyEngine2D\MyEngine.exe`. |
+| macOS 12+ (Apple Silicon ve Intel) | `MyEngine2D-<sürüm>-macOS.dmg` | `.dmg`'yi açın, açılan pencerede **MyEngine**'i **Uygulamalar** klasörüne sürükleyin. |
+| Windows 10 (1903+) / 11, 64 bit | `MyEngine2D-<sürüm>-Windows-x64-Setup.exe` | Kurulum programını çalıştırın. Yönetici izni istemez; Başlat menüsüne (isterseniz masaüstüne) kısayol ekler, **Ayarlar > Uygulamalar**'dan kaldırılır. |
+| Windows, kurulumsuz | `MyEngine2D-<sürüm>-Windows-x64.zip` | Zip'e sağ tıklayıp **Tümünü ayıkla**, sonra `MyEngine2D\MyEngine.exe`. |
 
-**İlk açılış uyarısı:** Uygulama Apple'a kayıtlı (notarize) ve Windows'ta dijital olarak imzalı olmadığı için işletim sistemi ilk seferde uyarır. macOS'ta uygulamaya sağ tıklayıp **Aç**'ı seçin (ya da **Sistem Ayarları > Gizlilik ve Güvenlik > Yine de Aç**). Windows'ta **Ek bilgi > Yine de çalıştır** deyin. Bu yalnız bir kez gerekir.
+**İlk açılış uyarısı:** Uygulama Apple'a kayıtlı (notarize) ve Windows'ta dijital olarak imzalı olmadığı için işletim sistemi ilk seferde uyarır. macOS'ta **Sistem Ayarları > Gizlilik ve Güvenlik** sayfasının altındaki **Yine de Aç** düğmesine basın (macOS 14 ve öncesinde uygulamaya sağ tıklayıp **Aç** da olur). Windows'ta **Ek bilgi > Yine de çalıştır** deyin. Bu yalnız bir kez gerekir.
 
 **C++ derleyicisi (isteğe bağlı):** Örnek projenin script'leri hazır derlenmiş gelir; motoru denemek ve oyun dışa aktarmak için derleyici gerekmez. Kendi script'lerinizi yazmak için bir kez kurun:
 
@@ -320,7 +321,9 @@ Bu bölüm motoru geliştirenler içindir; motoru kullanmak için [İndir ve kur
 
 Betik bağımlılıkları (SDL2, Box2D, GLM, glslang, SPIRV-Cross) bir kez kaynaktan statik ve evrensel derler (`tools/build_deps_mac.sh`), `mac-dist` ön ayarıyla macOS 12+ için evrensel Release derler, uygulamaya şablonları, fontları, oyun çalıştırıcısını, script SDK'sını (`tools/make_script_sdk.py`) ve örnek projenin hazır script modülünü yerleştirir, imzalar ve kendini dener: paketlenmiş editör açılır, şablondan proje dışa aktarılır (derleyiciyle ve derleyicisiz), çıkan oyun çalıştırılır. Apple Developer ID ile imza ve notarizasyon için `MYENGINE_SIGN_ID` ve `MYENGINE_NOTARY_PROFILE` ortam değişkenleri (betiğin başında anlatılır).
 
-Windows paketi `tools\windows\MyEngine.ps1 -Mode package` (ya da **Paketle-Windows.bat**, ya da GitHub Actions **Windows paketi** iş akışı) ile üretilir: `dist\MyEngine2D-Windows-x64.zip`. Aynı doğrulamayı (SDK, hazır script'ler, dışa aktarma) yapar.
+`.dmg` penceresi (arka plan, ok, simge yerleri) `tools/make_dmg_background.cpp` ve `tools/dmg_settings.py` ile [dmgbuild](https://pypi.org/project/dmgbuild/) kullanılarak üretilir; dmgbuild ilk çalıştırmada `build/dmg-venv` altına kurulur.
+
+Windows paketi `tools\windows\MyEngine.ps1 -Mode package` (ya da **Paketle-Windows.bat**, ya da GitHub Actions **Windows paketi** iş akışı) ile üretilir: `dist\MyEngine2D-<sürüm>-Windows-x64-Setup.exe` kurulum programı ([Inno Setup](https://jrsoftware.org/isinfo.php) 6.3+, betik `tools/windows/MyEngine2D.iss`) ve kurulumsuz kullanım için `dist\MyEngine2D-<sürüm>-Windows-x64.zip`. Aynı doğrulamayı (SDK, hazır script'ler, dışa aktarma) yapar; GitHub Actions ayrıca Setup.exe'yi sessizce kurar, kurulan editörle örnek projeyi dışa aktarır ve kaldırır. Authenticode imzası için `MYENGINE_SIGN_PFX` (ve gerekirse `MYENGINE_SIGN_PASSWORD`) ortam değişkenleri: exe/dll'ler ve kurulum programı imzalanır.
 
 ### Windows 10/11
 
@@ -332,7 +335,7 @@ Windows paketi `tools\windows\MyEngine.ps1 -Mode package` (ya da **Paketle-Windo
 
 Bir adım başarısız olursa pencere hatayı gösterir ve Enter'a basılmasını bekler.
 
-**Paylaşmak için paket:** **Paketle-Windows.bat** Release derler ve `dist\MyEngine2D-Windows-x64.zip` dosyasını üretir. Zip'in içinde `MyEngine.exe`, motor (`MyEngineCore.dll`), bütün DLL'ler (Visual C++ çalışma zamanı dahil) ve `engine\` klasörü (şablonlar, oyun çalıştırıcısı, script SDK'sı) vardır. Zip'i alan kişi onu bir klasöre çıkarıp `MyEngine.exe`'ye çift tıklar; hiçbir şey kurması gerekmez.
+**Paylaşmak için paket:** **Paketle-Windows.bat** Release derler; `dist\` altına kurulum programını (`MyEngine2D-<sürüm>-Windows-x64-Setup.exe`, Inno Setup gerekir; yoksa betik `winget` ile kurmayı önerir) ve zip'i üretir. İkisinin içeriği aynıdır: `MyEngine.exe`, motor (`MyEngineCore.dll`), bütün DLL'ler (Visual C++ çalışma zamanı dahil) ve `engine\` klasörü (şablonlar, oyun çalıştırıcısı, script SDK'sı). Alan kişinin başka hiçbir şey kurması gerekmez.
 
 **Mac'ten Windows paketi:** Depo GitHub'a gönderildiğinde `.github/workflows/windows.yml` Windows'ta derler, testleri çalıştırır ve paketi üretir. Paket, çalıştırmanın **Artifacts** bölümünden indirilir. Elle başlatmak için **Actions > Windows paketi > Run workflow**.
 
@@ -343,7 +346,7 @@ Komut isteminden:
 ```powershell
 powershell -ExecutionPolicy Bypass -File tools\windows\MyEngine.ps1 -Mode run      # derle ve aç (Debug)
 powershell -ExecutionPolicy Bypass -File tools\windows\MyEngine.ps1 -Mode test     # derle ve testleri çalıştır
-powershell -ExecutionPolicy Bypass -File tools\windows\MyEngine.ps1 -Mode package  # dist\ altında zip
+powershell -ExecutionPolicy Bypass -File tools\windows\MyEngine.ps1 -Mode package  # dist\ altında Setup.exe ve zip
 ```
 
 Kendi vcpkg kurulumunuzu kullanmak için `MYENGINE_VCPKG_ROOT` ortam değişkenini ayarlayın. CMake, araç zinciri verilmediğinde vcpkg'yi bu değişkende, `%LOCALAPPDATA%\MyEngine\vcpkg` altında ve `VCPKG_ROOT`'ta kendisi arar; bu yüzden `cmake --preset windows-vs2022` de ek seçenek istemez. Vulkan SDK kuruluysa Vulkan arka ucu da derlenir, yoksa OpenGL kullanılır.
@@ -579,7 +582,7 @@ MyEngine --build-scripts "<proje klasörü>" [--release]
 ## Güncelleme ve veri güvenliği
 
 - **Yeni sürüm bildirimi:** editör günde en çok bir kez, arka planda yeni sürüm olup olmadığına bakar; varsa Proje Yöneticisi'nde ve durum çubuğunda **GÜNCELLEME** düğmesi çıkar (indirme sayfasını açar). Ağ yoksa hiçbir şey olmaz. ⚙ menüsünden kapatılabilir.
-- **Güncellemek:** yeni `MyEngine.app`'i eskisinin üstüne sürükleyin ya da yeni zip'i eski klasörün yerine ayıklayın. Projeler ve ayarlar uygulamanın dışında durduğu için etkilenmez.
+- **Güncellemek:** macOS'ta yeni `.dmg`'deki MyEngine'i yine **Uygulamalar**'a sürükleyip eskisinin yerine koyun. Windows'ta yeni sürümün Setup.exe'sini çalıştırın: kurulu sürümün üstüne kurar, editör açıksa kapatmayı önerir (zip kullanıyorsanız yeni zip'i eski klasörün yerine ayıklayın). Projeler ve ayarlar uygulamanın dışında durduğu için etkilenmez; kaldırma da onlara dokunmaz.
 - **Proje dosyası sürümü:** yeni bir motor sürümü proje biçimini değiştirirse proje açılırken bir kez taşınır; eski `project.json` önce `.myengine/yedek/` altına kopyalanır. Daha yeni bir motorla kaydedilmiş bir proje eski motorda açılınca uyarı verilir.
 - **Otomatik kayıt:** kaydedilmemiş sahne değişiklikleri dakikada bir `.myengine/autosave/` altına yazılır. Editör beklenmedik şekilde kapanırsa sahne yeniden açılınca **Geri yükle** önerilir.
 - **Günlükler:** editör `~/Library/Logs/MyEngine2D/editor.log` (macOS), `%LOCALAPPDATA%\MyEngine\MyEngine2D\Logs\editor.log` (Windows). Önceki oturumun günlüğü `.1` uzantısıyla saklanır.
