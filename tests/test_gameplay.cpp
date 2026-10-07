@@ -11,11 +11,13 @@
 #include "Core/Random.h"
 #include "Core/Signal.h"
 #include "ECS/Components.h"
+#include "Physics/PhysicsHelpers.h"
 #include "Physics/PhysicsQuery.h"
 #include "Physics/PhysicsWorld.h"
 #include "Scene/EventBus.h"
 #include "Scene/GameData.h"
 #include "Scene/Scene.h"
+#include "Scene/SceneSerializer.h"
 #include "Scene/Timers.h"
 #include "Scene/TweenManager.h"
 
@@ -448,8 +450,135 @@ int main() {
               "sarsinti sure sonunda biter");
     }
 
-    // ── 10) Kayıt / yükleme ─────────────────────────────────────────────
-    printf("\n[10] Kayit / yukleme\n");
+    // ── 10) Yeni çarpışma şekilleri, tek yönlü platform, eklemler ──────
+    printf("\n[10] Sekiller ve eklemler\n");
+    {
+        Scene scene("Sekiller");
+        auto staticBody = [&](const char* name, glm::vec2 pos) {
+            Entity e = scene.createEntity(name);
+            e.getComponent<TransformComponent>().position = { pos.x, pos.y, 0.f };
+            e.addComponent<RigidBodyComponent>().type = RigidBodyComponent::BodyType::Static;
+            return e;
+        };
+        auto dynamicBody = [&](const char* name, glm::vec2 pos) {
+            Entity e = scene.createEntity(name);
+            e.getComponent<TransformComponent>().position = { pos.x, pos.y, 0.f };
+            auto& rb = e.addComponent<RigidBodyComponent>();
+            rb.type = RigidBodyComponent::BodyType::Dynamic;
+            rb.fixedRotation = true;
+            return e;
+        };
+        auto pos = [](Entity e) {
+            const auto& t = e.getComponent<TransformComponent>().position;
+            return glm::vec2{ t.x, t.y };
+        };
+
+        // Kenar zemini (y = 0) ve üstüne düşen kapsül.
+        Entity ground = staticBody("KenarZemin", { 0.f, 0.f });
+        ground.addComponent<ChainColliderComponent>().points = { { -400.f, 0.f }, { 400.f, 0.f } };
+        Entity capsule = dynamicBody("Kapsul", { 0.f, 100.f });
+        auto& cap = capsule.addComponent<CapsuleColliderComponent>();
+        cap.radius = 10.f; cap.height = 40.f;
+
+        // İçbükey L çokgen: üçgenlere bölünür.
+        Entity ell = staticBody("L", { 600.f, 0.f });
+        ell.addComponent<PolygonColliderComponent>().points = {
+            { 0.f, 0.f }, { 80.f, 0.f }, { 80.f, 20.f }, { 20.f, 20.f }, { 20.f, 80.f }, { 0.f, 80.f } };
+
+        // Tek yönlü platform (y = 200) ve altından yukarı fırlayan, üstünden
+        // düşen iki kutu.
+        Entity platform = staticBody("Platform", { -200.f, 200.f });
+        auto& pbox = platform.addComponent<BoxColliderComponent>();
+        pbox.size = { 120.f, 10.f };
+        pbox.oneWay = true;
+        Entity riser = dynamicBody("Yukselen", { -200.f, 150.f });
+        riser.getComponent<RigidBodyComponent>().gravityScale = 0.f;
+        riser.addComponent<BoxColliderComponent>().size = { 16.f, 16.f };
+        Entity faller = dynamicBody("Dusen", { -200.f, 260.f });
+        faller.addComponent<BoxColliderComponent>().size = { 16.f, 16.f };
+        faller.getComponent<RigidBodyComponent>().gravityScale = 1.f;
+        // Yükselen kutu yalnız dikey gitsin; düşen kutu platformda kalmalı.
+
+        // Menteşe (sarkaç): dünyaya, 100 px yukarıdaki noktaya.
+        Entity bob = dynamicBody("Sarkac", { 1000.f, 300.f });
+        bob.getComponent<RigidBodyComponent>().fixedRotation = false;
+        bob.addComponent<CircleColliderComponent>().radius = 8.f;
+        auto& pin = bob.addComponent<JointComponent>();
+        pin.type = JointComponent::Type::Pin;
+        pin.anchor = { -100.f, 100.f };     // bob'un yerel uzayında: (900, 400)
+
+        // İp: 80 px; serbest düşen yük ipten fazla uzaklaşamaz.
+        Entity hook = staticBody("Kanca", { 1400.f, 500.f });
+        hook.addComponent<CircleColliderComponent>().radius = 4.f;
+        Entity load = dynamicBody("Yuk", { 1400.f, 450.f });
+        load.addComponent<CircleColliderComponent>().radius = 6.f;
+        auto& rope = load.addComponent<JointComponent>();
+        rope.type = JointComponent::Type::Rope;
+        rope.connectedTo = "Kanca";
+        rope.length = 80.f;
+
+        // Ray: yalnız yatay kayar (eksen x), yerçekimi onu aşağı çekemez.
+        Entity slider = dynamicBody("Kizak", { 1800.f, 300.f });
+        slider.addComponent<BoxColliderComponent>().size = { 20.f, 20.f };
+        auto& rail = slider.addComponent<JointComponent>();
+        rail.type = JointComponent::Type::Slider;
+        rail.axis = { 1.f, 0.f };
+        rail.motor = true;
+        rail.motorSpeed = 60.f;
+        rail.maxMotorForce = 1e5f;
+
+        scene.enablePhysics({ 0.f, -600.f });
+        // Yukarı fırlat (yerçekimsiz) — tek yönlü platformdan geçmeli.
+        Physics::setLinearVelocity(riser.getComponent<RigidBodyComponent>(), { 0.f, 300.f });
+
+        const auto* lshapes = static_cast<std::vector<b2ShapeId>*>(
+            ell.getComponent<PolygonColliderComponent>().runtimeShapes);
+        CHECK(lshapes && lshapes->size() == 4, "icbukey cokgen ucgenlere bolunur (6 nokta = 4 ucgen)");
+
+        float maxRope = 0.f, pinError = 0.f;
+        for (int i = 0; i < 120; ++i) {
+            scene.onUpdate(1.f / 60.f);
+            maxRope = std::max(maxRope, glm::distance(pos(load), pos(hook)));
+            pinError = std::max(pinError, std::abs(glm::distance(pos(bob), glm::vec2{ 900.f, 400.f }) -
+                                                   glm::distance(glm::vec2{ 1000.f, 300.f },
+                                                                 glm::vec2{ 900.f, 400.f })));
+        }
+        CHECK(pos(capsule).y > 15.f && pos(capsule).y < 25.f,
+              "kapsul kenar zeminine oturur (merkez = yaricap + yari govde)");
+        CHECK(pos(riser).y > 220.f, "alttan gelen tek yonlu platformdan gecer");
+        CHECK(pos(faller).y > 205.f && pos(faller).y < 220.f, "ustten dusen tek yonlu platformda durur");
+        CHECK(pinError < 2.f && pos(bob).x < 1000.f, "mentese sarkaci sabit uzaklikta sallar");
+        CHECK(maxRope < 82.f && pos(load).y < 440.f, "ip yuku en cok boyu kadar birakir");
+        if (!(std::abs(pos(slider).y - 300.f) < 1.f && pos(slider).x > 1820.f))
+            printf("    kizak: %.2f, %.2f\n", pos(slider).x, pos(slider).y);
+        CHECK(std::abs(pos(slider).y - 300.f) < 1.f && pos(slider).x > 1820.f,
+              "ray yalniz eksen boyunca kayar, motor iter");
+
+        // Serileştirme: yeni bileşenler gidip geri gelir.
+        std::string text;
+        SceneSerializer::serializeToString(scene, text);
+        Scene copy("Kopya");
+        const bool loaded = SceneSerializer::deserializeFromString(copy, text);
+        auto& creg = copy.getRegistry();
+        bool capsuleOk = false, chainOk = false, polyOk = false, jointOk = false, oneWayOk = false;
+        for (auto [e, tag] : creg.view<TagComponent>().each()) {
+            if (tag.name == "Kapsul") capsuleOk = creg.all_of<CapsuleColliderComponent>(e) &&
+                                                  creg.get<CapsuleColliderComponent>(e).height == 40.f;
+            if (tag.name == "KenarZemin") chainOk = creg.all_of<ChainColliderComponent>(e) &&
+                                                    creg.get<ChainColliderComponent>(e).points.size() == 2;
+            if (tag.name == "L") polyOk = creg.all_of<PolygonColliderComponent>(e) &&
+                                          creg.get<PolygonColliderComponent>(e).points.size() == 6;
+            if (tag.name == "Yuk") jointOk = creg.all_of<JointComponent>(e) &&
+                                             creg.get<JointComponent>(e).type == JointComponent::Type::Rope &&
+                                             creg.get<JointComponent>(e).connectedTo == "Kanca";
+            if (tag.name == "Platform") oneWayOk = creg.get<BoxColliderComponent>(e).oneWay;
+        }
+        CHECK(loaded && capsuleOk && chainOk && polyOk && jointOk && oneWayOk,
+              "kapsul, cokgen, kenar, eklem ve tek yonlu ayar kaydedilip okunur");
+    }
+
+    // ── 11) Kayıt / yükleme ─────────────────────────────────────────────
+    printf("\n[11] Kayit / yukleme\n");
     {
         namespace fs = std::filesystem;
         const fs::path dir = fs::temp_directory_path() / "myengine_saves_test";

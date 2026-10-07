@@ -50,6 +50,9 @@ public:
     // Runtime'da yeni entity için gövde oluştur (editör Play / dinamik spawn)
     void createBodyForEntity(entt::entity e);
 
+    // Gövdeleri hazır olan ama henüz kurulmamış eklemleri kurar (JointComponent).
+    void createPendingJoints();
+
     // Tekil entity'nin Box2D gövdesini + heap handle'larını güvenle yok eder.
     // Scene::destroyEntity bunu çağırır → silinen entity'den 'hayalet collider' kalmaz.
     void destroyBody(entt::entity e);
@@ -65,6 +68,11 @@ public:
     static int  parallelBodyThreshold() { return s_parallelBodyThreshold; }
 
 private:
+    bool createJoint(entt::entity e);
+    b2BodyId groundBody();          // dünyaya sabit eklemlerin karşı gövdesi
+    b2BodyId m_groundBody = b2_nullBodyId;
+    bool     m_binding = false;     // bindScene gövde döngüsü sürüyor
+
     void processCollisionEvents();
     // Adımda hareket eden gövdelerin dönüşümlerini ECS'e yazar (Box2D'nin
     // hareket olayları: yalnız gerçekten hareket edenler, tek dizide).

@@ -206,6 +206,37 @@ Sahne dosyasında örnek yalnız bir referanstır:
   "Transform": { "position": [120, -120, 0], "rotation": [0, 0, 0], "scale": [1, 1, 1] } }
 ```
 
+## Fizik
+
+Fizik Box2D v3 ile çalışır (1 metre = 32 piksel; editörde ve script'lerde her şey piksel cinsindendir). Bir nesneye **Fizik Gövdesi** (sabit, dinamik ya da kinematik) ve bir ya da daha çok çarpıştırıcı eklenir:
+
+| Çarpıştırıcı | Kullanım |
+|---|---|
+| Kutu | Sandık, duvar, platform |
+| Daire | Top, para, mermi |
+| Kapsül | Karakterler: karo kenarlarına ve basamaklara takılmadan kayar |
+| Çokgen | Herhangi bir kapalı şekil; içbükey çokgen kendiliğinden üçgenlere bölünür. Çokgen görseli olan nesnede "Çokgen görseli kopyala" ile tek tıkla |
+| Kenar | Kalınlıksız çizgi: arazi, eğimli zemin, seviye sınırı; açık ya da kapalı. Çizgi görseli varsa "Çizgi görseli kopyala" |
+
+**Tek yönlü platform:** kutu, çokgen ve kenar çarpıştırıcılarında *Tek yönlü platform* işaretlenirse platform yalnız üstten çarpışır: alttan zıplayan geçer, üstüne düşen durur. Platform döndürülmüşse "üst" onun yukarı yönüdür.
+
+**Çarpışma katmanları:** her çarpıştırıcının bir katmanı ve çarpıştığı katmanlar vardır (Oyuncu, Düşman, Zemin, Mermi…). İki şekil ancak birbirinin listesindeyse çarpışır: mermi düşmana çarpar ama oyuncudan geçer.
+
+**Eklemler:** *Eklem* bileşeni bu nesnenin gövdesini başka bir gövdeye (*Bağlı nesne*: adı ya da grubu) ya da boş bırakılırsa dünyaya bağlar:
+
+| Tür | Ne yapar | Örnek |
+|---|---|---|
+| Menteşe | Bağlantı noktası etrafında döner; açı sınırı ve motor | Kapı, sarkaç, dönen engel |
+| Yay | Dinlenme boyuna doğru çeker; sertlik (Hz) ve sönüm | Amortisör, lastik, zıplama tahtası |
+| İp | En çok "boy" kadar uzaklaşabilir, gevşeyebilir | Avize, sallanan ip, zincir köprü |
+| Ray | Yalnız bir eksen boyunca kayar; sınır ve motor | Asansör, piston, kayan kapı |
+| Kaynak | İki gövde birlikte hareket eder | Birleşik parçalar |
+| Tekerlek | Eksen boyunca yaylı süspansiyon ve dönme motoru | Araç tekerleği |
+
+Sınırlar ve motor, bu nesnenin bağlı olduğu gövdeye göre hareketini anlatır: tekerlek araca göre döner, asansör dünyaya göre kayar. Eklemler F1 görünümünde pembe çizgiyle gösterilir.
+
+**Sorgular:** script'ten `raycast(yön, uzunluk)`, `overlapCircle(yarıçap)`, `isOnFloor()`, `isOnWall(yön)` ve `velocity()` / `setVelocity()` / `applyImpulse()` kullanılır.
+
 ## Görüntü: malzeme ve ekran efektleri
 
 ### Sprite malzemesi

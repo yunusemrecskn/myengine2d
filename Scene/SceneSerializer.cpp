@@ -192,6 +192,29 @@ void readPoints(const json& object, const char* key, std::vector<glm::vec2>& out
         out.push_back(readVector<2>((*it)[i], context + "." + key + "[" + std::to_string(i) + "]"));
 }
 
+const char* physicsJointName(JointComponent::Type t) {
+    switch (t) {
+    case JointComponent::Type::Spring: return "spring";
+    case JointComponent::Type::Rope:   return "rope";
+    case JointComponent::Type::Slider: return "slider";
+    case JointComponent::Type::Weld:   return "weld";
+    case JointComponent::Type::Wheel:  return "wheel";
+    default:                           return "pin";
+    }
+}
+JointComponent::Type readPhysicsJoint(const json& o, const char* key, JointComponent::Type fallback,
+                                      const std::string& ctx) {
+    const std::string v = readString(o, key, "", ctx);
+    if (v.empty()) return fallback;
+    if (v == "pin")    return JointComponent::Type::Pin;
+    if (v == "spring") return JointComponent::Type::Spring;
+    if (v == "rope")   return JointComponent::Type::Rope;
+    if (v == "slider") return JointComponent::Type::Slider;
+    if (v == "weld")   return JointComponent::Type::Weld;
+    if (v == "wheel")  return JointComponent::Type::Wheel;
+    schemaError(ctx + "." + key, "unknown joint type '" + v + "'");
+}
+
 const char* jointName(Line2DComponent::Joint j) {
     switch (j) {
     case Line2DComponent::Joint::Bevel: return "bevel";
@@ -542,6 +565,7 @@ static json entityToJson(entt::registry& reg, entt::entity e) {
             {"category",   static_cast<int>(bc.categoryBits)},
             {"mask",       static_cast<int>(bc.maskBits)},
         };
+        if (bc.oneWay) ej["BoxCollider"]["oneWay"] = true;
     }
 
     // CircleCollider
@@ -556,6 +580,48 @@ static json entityToJson(entt::registry& reg, entt::entity e) {
             {"isSensor",   cc.isSensor},
             {"category",   static_cast<int>(cc.categoryBits)},
             {"mask",       static_cast<int>(cc.maskBits)},
+        };
+    }
+
+    // CapsuleCollider
+    if (const auto* c = reg.try_get<CapsuleColliderComponent>(e)) {
+        ej["CapsuleCollider"] = {
+            {"offset", vec2ToJson(c->offset)}, {"radius", c->radius}, {"height", c->height},
+            {"horizontal", c->horizontal}, {"density", c->density}, {"friction", c->friction},
+            {"restitution", c->restitution}, {"isSensor", c->isSensor},
+            {"category", static_cast<int>(c->categoryBits)}, {"mask", static_cast<int>(c->maskBits)},
+        };
+    }
+
+    // PolygonCollider
+    if (const auto* c = reg.try_get<PolygonColliderComponent>(e)) {
+        ej["PolygonCollider"] = {
+            {"points", pointsToJson(c->points)}, {"density", c->density},
+            {"friction", c->friction}, {"restitution", c->restitution},
+            {"isSensor", c->isSensor}, {"oneWay", c->oneWay},
+            {"category", static_cast<int>(c->categoryBits)}, {"mask", static_cast<int>(c->maskBits)},
+        };
+    }
+
+    // ChainCollider
+    if (const auto* c = reg.try_get<ChainColliderComponent>(e)) {
+        ej["ChainCollider"] = {
+            {"points", pointsToJson(c->points)}, {"closed", c->closed},
+            {"friction", c->friction}, {"restitution", c->restitution}, {"oneWay", c->oneWay},
+            {"category", static_cast<int>(c->categoryBits)}, {"mask", static_cast<int>(c->maskBits)},
+        };
+    }
+
+    // Joint
+    if (const auto* j = reg.try_get<JointComponent>(e)) {
+        ej["Joint"] = {
+            {"type", physicsJointName(j->type)}, {"connectedTo", j->connectedTo},
+            {"anchor", vec2ToJson(j->anchor)}, {"connectedAnchor", vec2ToJson(j->connectedAnchor)},
+            {"collideConnected", j->collideConnected}, {"useLimits", j->useLimits},
+            {"lower", j->lower}, {"upper", j->upper}, {"motor", j->motor},
+            {"motorSpeed", j->motorSpeed}, {"maxMotorForce", j->maxMotorForce},
+            {"length", j->length}, {"stiffness", j->stiffness}, {"damping", j->damping},
+            {"axis", vec2ToJson(j->axis)},
         };
     }
 
@@ -937,6 +1003,7 @@ static Entity entityFromJson(Scene& scene, const json& ej) {
             readInt(*jb, "category", bc.categoryBits, "entity.BoxCollider"));
         bc.maskBits = static_cast<std::uint16_t>(
             readInt(*jb, "mask", bc.maskBits, "entity.BoxCollider"));
+        bc.oneWay = readBool(*jb, "oneWay", bc.oneWay, "entity.BoxCollider");
     }
 
     // CircleCollider
@@ -957,6 +1024,70 @@ static Entity entityFromJson(Scene& scene, const json& ej) {
             readInt(*jc, "category", cc.categoryBits, "entity.CircleCollider"));
         cc.maskBits = static_cast<std::uint16_t>(
             readInt(*jc, "mask", cc.maskBits, "entity.CircleCollider"));
+    }
+
+    // CapsuleCollider
+    if (const auto* jc = optionalObject(ej, "CapsuleCollider", "entity")) {
+        auto& c = e.addComponent<CapsuleColliderComponent>();
+        const std::string ctx = "entity.CapsuleCollider";
+        c.offset = readOptionalVector<2>(*jc, "offset", c.offset, ctx);
+        c.radius = readFloat(*jc, "radius", c.radius, ctx);
+        c.height = readFloat(*jc, "height", c.height, ctx);
+        c.horizontal = readBool(*jc, "horizontal", c.horizontal, ctx);
+        c.density = readFloat(*jc, "density", c.density, ctx);
+        c.friction = readFloat(*jc, "friction", c.friction, ctx);
+        c.restitution = readFloat(*jc, "restitution", c.restitution, ctx);
+        c.isSensor = readBool(*jc, "isSensor", c.isSensor, ctx);
+        c.categoryBits = static_cast<std::uint16_t>(readInt(*jc, "category", c.categoryBits, ctx));
+        c.maskBits = static_cast<std::uint16_t>(readInt(*jc, "mask", c.maskBits, ctx));
+    }
+
+    // PolygonCollider
+    if (const auto* jp = optionalObject(ej, "PolygonCollider", "entity")) {
+        auto& c = e.addComponent<PolygonColliderComponent>();
+        const std::string ctx = "entity.PolygonCollider";
+        readPoints(*jp, "points", c.points, ctx);
+        c.density = readFloat(*jp, "density", c.density, ctx);
+        c.friction = readFloat(*jp, "friction", c.friction, ctx);
+        c.restitution = readFloat(*jp, "restitution", c.restitution, ctx);
+        c.isSensor = readBool(*jp, "isSensor", c.isSensor, ctx);
+        c.oneWay = readBool(*jp, "oneWay", c.oneWay, ctx);
+        c.categoryBits = static_cast<std::uint16_t>(readInt(*jp, "category", c.categoryBits, ctx));
+        c.maskBits = static_cast<std::uint16_t>(readInt(*jp, "mask", c.maskBits, ctx));
+    }
+
+    // ChainCollider
+    if (const auto* jp = optionalObject(ej, "ChainCollider", "entity")) {
+        auto& c = e.addComponent<ChainColliderComponent>();
+        const std::string ctx = "entity.ChainCollider";
+        readPoints(*jp, "points", c.points, ctx);
+        c.closed = readBool(*jp, "closed", c.closed, ctx);
+        c.friction = readFloat(*jp, "friction", c.friction, ctx);
+        c.restitution = readFloat(*jp, "restitution", c.restitution, ctx);
+        c.oneWay = readBool(*jp, "oneWay", c.oneWay, ctx);
+        c.categoryBits = static_cast<std::uint16_t>(readInt(*jp, "category", c.categoryBits, ctx));
+        c.maskBits = static_cast<std::uint16_t>(readInt(*jp, "mask", c.maskBits, ctx));
+    }
+
+    // Joint
+    if (const auto* jj = optionalObject(ej, "Joint", "entity")) {
+        auto& j = e.addComponent<JointComponent>();
+        const std::string ctx = "entity.Joint";
+        j.type = readPhysicsJoint(*jj, "type", j.type, ctx);
+        j.connectedTo = readString(*jj, "connectedTo", j.connectedTo, ctx);
+        j.anchor = readOptionalVector<2>(*jj, "anchor", j.anchor, ctx);
+        j.connectedAnchor = readOptionalVector<2>(*jj, "connectedAnchor", j.connectedAnchor, ctx);
+        j.collideConnected = readBool(*jj, "collideConnected", j.collideConnected, ctx);
+        j.useLimits = readBool(*jj, "useLimits", j.useLimits, ctx);
+        j.lower = readFloat(*jj, "lower", j.lower, ctx);
+        j.upper = readFloat(*jj, "upper", j.upper, ctx);
+        j.motor = readBool(*jj, "motor", j.motor, ctx);
+        j.motorSpeed = readFloat(*jj, "motorSpeed", j.motorSpeed, ctx);
+        j.maxMotorForce = readFloat(*jj, "maxMotorForce", j.maxMotorForce, ctx);
+        j.length = readFloat(*jj, "length", j.length, ctx);
+        j.stiffness = readFloat(*jj, "stiffness", j.stiffness, ctx);
+        j.damping = readFloat(*jj, "damping", j.damping, ctx);
+        j.axis = readOptionalVector<2>(*jj, "axis", j.axis, ctx);
     }
 
     // SpriteAnimation

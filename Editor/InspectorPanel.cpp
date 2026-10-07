@@ -822,6 +822,9 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
                 Property("Kaydırma"); EditorUI::DragVec2("##boff", &bc.offset.x, 1.f);
                 Property("Tetik", "İçinden geçilir; yalnız temas algılanır.");
                 ImGui::Checkbox("##bsensor", &bc.isSensor);
+                Property("Tek yönlü platform", "Yalnız üstten çarpışır: alttan zıplayan\n"
+                                               "geçer, üstüne düşen durur.");
+                ImGui::Checkbox("##boneway", &bc.oneWay);
                 Property("Sürtünme");  ImGui::DragFloat("##bfr", &bc.friction, 0.01f, 0.f, 5.f);
                 Property("Esneklik", "0 = sekmez, 1 = tam seker.");
                 ImGui::DragFloat("##brs", &bc.restitution, 0.01f, 0.f, 1.f);
@@ -841,6 +844,133 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
             Property("Yoğunluk"); ImGui::DragFloat("##cde", &cc.density, 0.05f, 0.f, 100.f);
         },
         [](CircleColliderComponent& cc) { drawCollisionLayers(cc.categoryBits, cc.maskBits); });
+
+    // ── Kapsül çarpıştırıcı ─────────────────────────────────────────────
+    componentCard<CapsuleColliderComponent>(reg, e, "capsule", Icon::Capsule,
+        "Kapsül Çarpıştırıcı", true, [](CapsuleColliderComponent& c) {
+            Property("Yarıçap"); ImGui::DragFloat("##kr", &c.radius, 0.5f, 1.f, 4096.f, "%.0f px");
+            Property("Boy", "Toplam boy (iki yarım daire dahil).");
+            ImGui::DragFloat("##kh", &c.height, 0.5f, 1.f, 8192.f, "%.0f px");
+            Property("Yön");
+            static const char* const kDirs[] = { "Dikey", "Yatay" };
+            if (const int k = EditorUI::Segmented("##kdir", kDirs, 2, c.horizontal ? 1 : 0); k >= 0)
+                c.horizontal = k == 1;
+            Property("Kaydırma"); EditorUI::DragVec2("##koff", &c.offset.x, 1.f);
+            Property("Tetik");    ImGui::Checkbox("##ksensor", &c.isSensor);
+            Property("Sürtünme"); ImGui::DragFloat("##kfr", &c.friction, 0.01f, 0.f, 5.f);
+            Property("Esneklik"); ImGui::DragFloat("##krs", &c.restitution, 0.01f, 0.f, 1.f);
+            Property("Yoğunluk"); ImGui::DragFloat("##kde", &c.density, 0.05f, 0.f, 100.f);
+        },
+        [](CapsuleColliderComponent& c) { drawCollisionLayers(c.categoryBits, c.maskBits); });
+
+    // ── Çokgen çarpıştırıcı ─────────────────────────────────────────────
+    {
+        const Polygon2DComponent* visual = reg.try_get<Polygon2DComponent>(e);
+        componentCard<PolygonColliderComponent>(reg, e, "polycol", Icon::Polygon,
+            "Çokgen Çarpıştırıcı", true, [visual](PolygonColliderComponent& c) {
+                if (visual) {
+                    Property("");
+                    if (ImGui::Button("Çokgen görseli kopyala", ImVec2(-FLT_MIN, 0.f)))
+                        c.points = visual->points;
+                }
+                Property("Tetik"); ImGui::Checkbox("##pcsensor", &c.isSensor);
+                Property("Tek yönlü platform", "Yalnız üstten çarpışır.");
+                ImGui::Checkbox("##pconeway", &c.oneWay);
+                Property("Sürtünme"); ImGui::DragFloat("##pcfr", &c.friction, 0.01f, 0.f, 5.f);
+                Property("Esneklik"); ImGui::DragFloat("##pcrs", &c.restitution, 0.01f, 0.f, 1.f);
+                Property("Yoğunluk"); ImGui::DragFloat("##pcde", &c.density, 0.05f, 0.f, 100.f);
+                PointsField(c.points, 3);
+            },
+            [](PolygonColliderComponent& c) { drawCollisionLayers(c.categoryBits, c.maskBits); });
+    }
+
+    // ── Kenar çarpıştırıcı ──────────────────────────────────────────────
+    {
+        const Line2DComponent* visual = reg.try_get<Line2DComponent>(e);
+        componentCard<ChainColliderComponent>(reg, e, "chaincol", Icon::Line,
+            "Kenar Çarpıştırıcı", true, [visual](ChainColliderComponent& c) {
+                if (visual) {
+                    Property("");
+                    if (ImGui::Button("Çizgi görseli kopyala", ImVec2(-FLT_MIN, 0.f))) {
+                        c.points = visual->points;
+                        c.closed = visual->closed;
+                    }
+                }
+                Property("Kapalı", "Son nokta ilkine bağlanır.");
+                ImGui::Checkbox("##chclosed", &c.closed);
+                Property("Tek yönlü platform", "Yalnız üstten çarpışır.");
+                ImGui::Checkbox("##choneway", &c.oneWay);
+                Property("Sürtünme"); ImGui::DragFloat("##chfr", &c.friction, 0.01f, 0.f, 5.f);
+                Property("Esneklik"); ImGui::DragFloat("##chrs", &c.restitution, 0.01f, 0.f, 1.f);
+                PointsField(c.points, 2);
+            },
+            [](ChainColliderComponent& c) { drawCollisionLayers(c.categoryBits, c.maskBits); });
+    }
+
+    // ── Eklem ───────────────────────────────────────────────────────────
+    componentCard<JointComponent>(reg, e, "joint", Icon::Joint, "Eklem", true,
+        [](JointComponent& j) {
+            static const char* const kTypes[] = { "Menteşe", "Yay", "İp", "Ray", "Kaynak", "Tekerlek" };
+            static const char* const kHelp[] = {
+                "Bağlantı noktası etrafında döner (kapı, sarkaç).",
+                "Dinlenme boyuna doğru çeker (amortisör, lastik).",
+                "En çok boy kadar uzaklaşabilir, gevşeyebilir.",
+                "Yalnız eksen boyunca kayar (asansör, piston).",
+                "Birlikte hareket eder (birleşik parçalar).",
+                "Yaylı süspansiyon ve dönme motoru (araç tekerleği).",
+            };
+            int type = static_cast<int>(j.type);
+            Property("Tür", kHelp[std::clamp(type, 0, 5)]);
+            if (EditorUI::BeginCombo("##jtype", kTypes[std::clamp(type, 0, 5)])) {
+                for (int i = 0; i < 6; ++i)
+                    if (ImGui::Selectable(kTypes[i], i == type)) j.type = static_cast<JointComponent::Type>(i);
+                ImGui::EndCombo();
+            }
+            Property("Bağlı nesne", "Adı ya da grubu. Boş bırakılırsa dünyaya sabitlenir.\n"
+                                    "Bağlı nesnede de Fizik Gövdesi olmalı.");
+            InputTextStd("##jconn", j.connectedTo);
+            Property("Bağlantı noktası", "Bu nesnede, yerel piksel.");
+            EditorUI::DragVec2("##janc", &j.anchor.x, 1.f);
+            if (!j.connectedTo.empty()) {
+                Property("Karşı nokta", "Bağlı nesnede, yerel piksel.");
+                EditorUI::DragVec2("##jcanc", &j.connectedAnchor.x, 1.f);
+                Property("Birbirine çarpsın"); ImGui::Checkbox("##jcoll", &j.collideConnected);
+            }
+            using T = JointComponent::Type;
+            if (j.type == T::Spring || j.type == T::Rope) {
+                Property("Boy", "0 = başlangıçtaki uzaklık.");
+                ImGui::DragFloat("##jlen", &j.length, 1.f, 0.f, 100000.f, "%.0f px");
+            }
+            if (j.type == T::Spring || j.type == T::Wheel) {
+                Property("Sertlik", "Hz. Büyüdükçe yay sertleşir.");
+                ImGui::DragFloat("##jhz", &j.stiffness, 0.1f, 0.f, 60.f, "%.1f Hz");
+                Property("Sönüm", "0 = sürekli salınır, 1 = salınmadan durur.");
+                ImGui::DragFloat("##jdamp", &j.damping, 0.01f, 0.f, 2.f, "%.2f");
+            }
+            if (j.type == T::Slider || j.type == T::Wheel) {
+                Property("Eksen", "Kayma yönü (bu nesnenin yerel uzayında).");
+                EditorUI::DragVec2("##jaxis", &j.axis.x, 0.01f, -1.f, 1.f, "%.2f");
+            }
+            if (j.type == T::Pin || j.type == T::Slider || j.type == T::Wheel) {
+                const bool angular = j.type == T::Pin;
+                Property("Sınır", angular ? "Dönme açısı sınırı (derece)." : "Kayma sınırı (piksel).");
+                ImGui::Checkbox("##jlim", &j.useLimits);
+                if (j.useLimits) {
+                    Property("Alt / üst");
+                    EditorUI::DragVec2("##jlimv", &j.lower, angular ? 1.f : 1.f, -100000.f, 100000.f,
+                                       angular ? "%.0f°" : "%.0f px");
+                }
+                Property("Motor", "Sabit hızla döndürür ya da kaydırır.");
+                ImGui::Checkbox("##jmot", &j.motor);
+                if (j.motor) {
+                    Property("Hız");
+                    ImGui::DragFloat("##jms", &j.motorSpeed, 1.f, -100000.f, 100000.f,
+                                     j.type == T::Slider ? "%.0f px/sn" : "%.0f °/sn");
+                    Property("Güç", "En büyük tork ya da kuvvet.");
+                    ImGui::DragFloat("##jmf", &j.maxMotorForce, 10.f, 0.f, 1e7f, "%.0f");
+                }
+            }
+        });
 
     // ── Animasyon ───────────────────────────────────────────────────────
     componentCard<SpriteAnimationComponent>(reg, e, "anim", Icon::Play, "Animasyon", true,
@@ -1011,6 +1141,32 @@ void InspectorPanel::drawAddComponent(Scene& scene, entt::entity e) {
         { "Fizik", "Daire Çarpıştırıcı", "circle collider çarpışma", Icon::Crosshair,
           [](entt::registry& r, entt::entity x) { return r.all_of<CircleColliderComponent>(x); },
           [](entt::registry& r, entt::entity x) { r.emplace<CircleColliderComponent>(x).radius = 24.f; } },
+        { "Fizik", "Kapsül Çarpıştırıcı", "capsule kapsül karakter collider çarpışma", Icon::Capsule,
+          [](entt::registry& r, entt::entity x) { return r.all_of<CapsuleColliderComponent>(x); },
+          [](entt::registry& r, entt::entity x) {
+              auto& c = r.emplace<CapsuleColliderComponent>(x);
+              if (const auto* s = r.try_get<SpriteComponent>(x)) {   // görsele sığdır
+                  c.radius = std::max(1.f, std::abs(s->size.x) * 0.5f);
+                  c.height = std::max(c.radius * 2.f, std::abs(s->size.y));
+              } } },
+        { "Fizik", "Çokgen Çarpıştırıcı", "polygon çokgen collider çarpışma şekil", Icon::Polygon,
+          [](entt::registry& r, entt::entity x) { return r.all_of<PolygonColliderComponent>(x); },
+          [](entt::registry& r, entt::entity x) {
+              auto& c = r.emplace<PolygonColliderComponent>(x);
+              if (const auto* p = r.try_get<Polygon2DComponent>(x)) c.points = p->points;
+              else if (const auto* s = r.try_get<SpriteComponent>(x)) {
+                  const glm::vec2 h = s->size * 0.5f;
+                  c.points = { { -h.x, -h.y }, { h.x, -h.y }, { h.x, h.y }, { -h.x, h.y } };
+              } } },
+        { "Fizik", "Kenar Çarpıştırıcı", "chain edge kenar zincir arazi zemin collider", Icon::Line,
+          [](entt::registry& r, entt::entity x) { return r.all_of<ChainColliderComponent>(x); },
+          [](entt::registry& r, entt::entity x) {
+              auto& c = r.emplace<ChainColliderComponent>(x);
+              if (const auto* l = r.try_get<Line2DComponent>(x)) { c.points = l->points; c.closed = l->closed; }
+          } },
+        { "Fizik", "Eklem", "joint eklem menteşe yay ip ray tekerlek kaynak", Icon::Joint,
+          [](entt::registry& r, entt::entity x) { return r.all_of<JointComponent>(x); },
+          [](entt::registry& r, entt::entity x) { r.emplace<JointComponent>(x); } },
         { "Işık", "Işık 2D", "light ışık lamba aydınlatma gölge", Icon::Light,
           [](entt::registry& r, entt::entity x) { return r.all_of<Light2DComponent>(x); },
           [](entt::registry& r, entt::entity x) { r.emplace<Light2DComponent>(x); } },

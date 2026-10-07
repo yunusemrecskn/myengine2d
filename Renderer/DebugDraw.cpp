@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <vector>
 
 // ── Debug renkleri (dosya-yerel) ───────────────────────────────────────────
 namespace {
@@ -146,6 +147,64 @@ void DebugDraw::drawPhysics(entt::registry& reg, bool drawVelocities) {
                    std::max(std::abs(t.scale.x), std::abs(t.scale.y)),
                    bodyColor(reg, e, cc.isSensor), 2.f);
     }
+
+    // ── Kapsüller: iki yarım daire + yan kenarlar ─────────────────────────
+    reg.view<TransformComponent, CapsuleColliderComponent>().each(
+        [&](entt::entity e, const TransformComponent&, const CapsuleColliderComponent& c) {
+            const Hierarchy::World w = Hierarchy::world(reg, e);
+            const float half = std::max(0.f, c.height * 0.5f - c.radius);
+            const glm::vec2 axis = c.horizontal ? glm::vec2{ 1.f, 0.f } : glm::vec2{ 0.f, 1.f };
+            const glm::vec2 side = c.horizontal ? glm::vec2{ 0.f, 1.f } : glm::vec2{ -1.f, 0.f };
+            std::vector<glm::vec2> outline;
+            constexpr int kArc = 12;
+            for (int end = 0; end < 2; ++end) {
+                const float dir = end == 0 ? 1.f : -1.f;
+                const glm::vec2 center = c.offset + axis * (half * dir);
+                for (int i = 0; i <= kArc; ++i) {
+                    const float a = 3.14159265f * static_cast<float>(i) / kArc;
+                    outline.push_back(center + (side * std::cos(a) + axis * std::sin(a)) * c.radius * dir);
+                }
+            }
+            const glm::vec4 col = bodyColor(reg, e, c.isSensor);
+            for (size_t i = 0; i < outline.size(); ++i)
+                drawLine(w.apply(outline[i]), w.apply(outline[(i + 1) % outline.size()]), col, 2.f);
+        });
+
+    // ── Çokgen ve kenar çarpıştırıcılar ───────────────────────────────────
+    auto drawPolyline = [&](entt::entity e, const std::vector<glm::vec2>& pts, bool closed,
+                            const glm::vec4& col) {
+        const size_t n = pts.size();
+        if (n < 2) return;
+        const Hierarchy::World w = Hierarchy::world(reg, e);
+        const size_t edges = closed && n > 2 ? n : n - 1;
+        for (size_t i = 0; i < edges; ++i)
+            drawLine(w.apply(pts[i]), w.apply(pts[(i + 1) % n]), col, 2.f);
+    };
+    reg.view<TransformComponent, PolygonColliderComponent>().each(
+        [&](entt::entity e, const TransformComponent&, const PolygonColliderComponent& c) {
+            drawPolyline(e, c.points, true, bodyColor(reg, e, c.isSensor));
+        });
+    reg.view<TransformComponent, ChainColliderComponent>().each(
+        [&](entt::entity e, const TransformComponent&, const ChainColliderComponent& c) {
+            drawPolyline(e, c.points, c.closed, bodyColor(reg, e, false));
+        });
+
+    // ── Eklemler: iki bağlantı noktası ve aralarındaki çizgi ──────────────
+    reg.view<TransformComponent, JointComponent>().each(
+        [&](entt::entity e, const TransformComponent&, const JointComponent& j) {
+            const glm::vec4 kJoint = { 1.f, 0.55f, 0.95f, 0.95f };   // pembe
+            const glm::vec2 a = Hierarchy::world(reg, e).apply(j.anchor);
+            glm::vec2 b = a;
+            if (!j.connectedTo.empty()) {
+                entt::entity other = entt::null;
+                for (auto [x, tag] : reg.view<TagComponent>().each())
+                    if (tag.name == j.connectedTo) { other = x; break; }
+                if (other != entt::null) b = Hierarchy::world(reg, other).apply(j.connectedAnchor);
+            }
+            drawLine(a, b, kJoint, 2.f);
+            drawCircle(a, 5.f, kJoint, 2.f);
+            if (b != a) drawCircle(b, 5.f, kJoint, 2.f);
+        });
 
     // ── Gövde merkezleri + hız vektörleri ─────────────────────────────────
     auto rbView = reg.view<TransformComponent, RigidBodyComponent>();

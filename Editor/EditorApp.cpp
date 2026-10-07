@@ -1099,6 +1099,14 @@ bool visualBounds(const entt::registry& reg, entt::entity e, VisualBounds& out) 
         out = { withOffset(cc->offset), { d, d }, 0.f, 0 };
         return d > 0.f;
     }
+    if (const auto* cap = reg.try_get<CapsuleColliderComponent>(e)) {
+        const glm::vec2 size = cap->horizontal ? glm::vec2{ cap->height, cap->radius * 2.f }
+                                               : glm::vec2{ cap->radius * 2.f, cap->height };
+        out = { withOffset(cap->offset), size * scale, pose.rotationDeg, 0 };
+        return out.size.x > 0.f && out.size.y > 0.f;
+    }
+    if (const auto* pc = reg.try_get<PolygonColliderComponent>(e)) return pointsBox(pc->points, 0.f, 0);
+    if (const auto* ch = reg.try_get<ChainColliderComponent>(e)) return pointsBox(ch->points, 4.f, 0);
     return false;
 }
 

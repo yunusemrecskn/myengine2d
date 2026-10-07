@@ -390,6 +390,8 @@ struct BoxColliderComponent {
 
     // Sensor: fiziksel değil, sadece overlap tetikleyicisi (trigger zone)
     bool      isSensor = false;
+    // Tek yönlü platform: yalnız üstten çarpışır (alttan zıplayan geçer).
+    bool      oneWay = false;
 
     // Çarpışma filtreleme (bkz. CollisionLayer)
     std::uint16_t categoryBits = CollisionLayer::Default;
@@ -413,6 +415,95 @@ struct CircleColliderComponent {
     std::uint16_t maskBits     = CollisionLayer::All;
 
     void* runtimeFixture = nullptr;
+};
+
+// ─── Kapsül çarpıştırıcı (Godot CapsuleShape2D) ─────────────────────────
+//  İki yarım daire ve aradaki dikdörtgen. Karakterler için en iyi şekildir:
+//  karo kenarlarına ve basamaklara takılmadan kayar (kutunun köşesi takılır).
+struct CapsuleColliderComponent {
+    glm::vec2 offset = { 0.f, 0.f };
+    float     radius = 16.f;
+    float     height = 64.f;          // toplam boy (iki yarıçap dahil)
+    bool      horizontal = false;     // yatay kapsül (araç, mermi)
+    float     density = 1.f;
+    float     friction = 0.5f;
+    float     restitution = 0.f;
+    bool      isSensor = false;
+    std::uint16_t categoryBits = CollisionLayer::Default;
+    std::uint16_t maskBits     = CollisionLayer::All;
+    void* runtimeFixture = nullptr;
+};
+
+// ─── Çokgen çarpıştırıcı (Godot CollisionPolygon2D) ──────────────────────
+//  Yerel uzayda (piksel) kapalı çokgen. İçbükey olabilir: üçgenlere bölünür,
+//  her parça ayrı şekil olur. Kendini kesmemelidir.
+//  oneWay: tek yönlü platform — yalnız üstten (nesnenin yukarısı) çarpışır;
+//  alttan zıplayan geçer, üstüne düşen durur.
+struct PolygonColliderComponent {
+    std::vector<glm::vec2> points = { { -32.f, -32.f }, { 32.f, -32.f },
+                                      { 32.f, 32.f }, { -32.f, 32.f } };
+    float density = 1.f;
+    float friction = 0.5f;
+    float restitution = 0.f;
+    bool  isSensor = false;
+    bool  oneWay = false;
+    std::uint16_t categoryBits = CollisionLayer::Default;
+    std::uint16_t maskBits     = CollisionLayer::All;
+    void* runtimeShapes = nullptr;    // std::vector<b2ShapeId>* (fizik sistemi)
+};
+
+// ─── Kenar çarpıştırıcı (Godot SegmentShape2D, StaticBody kenarları) ──────
+//  Kalınlıksız çizgi: arazi, eğimli zemin, seviye sınırı. Ardışık noktalar
+//  arasındaki kenarlar iki yandan da çarpışır; kapalıysa son nokta ilkine
+//  bağlanır. oneWay: yalnız üstten çarpışan platform.
+struct ChainColliderComponent {
+    std::vector<glm::vec2> points = { { -128.f, 0.f }, { 0.f, 32.f }, { 128.f, 0.f } };
+    bool  closed = false;
+    float friction = 0.6f;
+    float restitution = 0.f;
+    bool  oneWay = false;
+    std::uint16_t categoryBits = CollisionLayer::Default;
+    std::uint16_t maskBits     = CollisionLayer::All;
+    void* runtimeShapes = nullptr;    // std::vector<b2ShapeId>* (fizik sistemi)
+};
+
+// ─── Eklem (Godot PinJoint2D, DampedSpringJoint2D, GrooveJoint2D...) ──────
+//  Bu nesnenin fizik gövdesini başka bir gövdeye (connectedTo: adı ya da
+//  grubu) ya da boşsa dünyaya bağlar. Her iki nesnede de Fizik Gövdesi olmalı.
+//    Pin    : menteşe — bağlantı noktası etrafında döner (kapı, sarkaç, tekerlek)
+//    Spring : yay — dinlenme boyuna doğru çeker (amortisör, lastik)
+//    Rope   : ip — en çok "boy" kadar uzaklaşabilir, gevşeyebilir
+//    Slider : ray — yalnız eksen boyunca kayar (asansör, piston)
+//    Weld   : kaynak — birlikte hareket eder (kırılabilir yapıların parçaları)
+//    Wheel  : tekerlek — eksen boyunca yaylı süspansiyon + dönme motoru (araç)
+//  Açılar derece, uzunluklar piksel, hızlar derece/sn ya da piksel/sn.
+struct JointComponent {
+    enum class Type { Pin, Spring, Rope, Slider, Weld, Wheel };
+    Type        type = Type::Pin;
+    std::string connectedTo;                  // boş → dünyaya sabit
+    glm::vec2   anchor = { 0.f, 0.f };        // bu nesnede (yerel piksel)
+    glm::vec2   connectedAnchor = { 0.f, 0.f };   // bağlı nesnede (yerel piksel)
+    bool        collideConnected = false;     // bağlı iki gövde birbirine çarpsın mı
+
+    // Pin: açı sınırı (derece); Slider/Wheel: konum sınırı (piksel)
+    bool  useLimits = false;
+    float lower = -45.f;
+    float upper = 45.f;
+    // Motor (Pin, Slider, Wheel): sabit hızla döndürür/kaydırır
+    bool  motor = false;
+    float motorSpeed = 90.f;                  // derece/sn (Pin, Wheel) ya da piksel/sn (Slider)
+    float maxMotorForce = 500.f;              // tork/kuvvet sınırı
+    // Spring, Rope: boy (0 → başlangıçtaki uzaklık)
+    float length = 0.f;
+    // Yay sertliği (Hz; 0 → katı) ve sönüm (0 = hiç, 1 = salınımsız)
+    float stiffness = 4.f;
+    float damping = 0.5f;
+    // Slider, Wheel: kayma ekseni — bu nesnenin yönüne göre (sahnede görüldüğü
+    // gibi); oyunda bağlı gövdeyle birlikte döner (aracın süspansiyonu).
+    // Sınır ve motor, bu nesnenin bağlı gövdeye göre hareketini anlatır.
+    glm::vec2 axis = { 0.f, 1.f };
+
+    void* runtimeJoint = nullptr;             // b2JointId* (fizik sistemi)
 };
 
 // ─── AudioSource: Ses oynatma bileşeni ───────────────────────────────────

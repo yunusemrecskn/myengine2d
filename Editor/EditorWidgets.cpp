@@ -8,6 +8,7 @@
 #include <cfloat>
 #include <chrono>
 #include <cmath>
+#include <vector>
 #include <cstdio>
 #include <initializer_list>
 #include <algorithm>
@@ -58,6 +59,13 @@ struct IconPen {
         for (int i = 0; i < count && i < 16; ++i) pts[i] = at(v[i * 2], v[i * 2 + 1]);
         dl->AddPolyline(pts, count, col, closed ? ImDrawFlags_Closed : 0, th);
         for (int i = 0; i < count; ++i) joint(pts[i]);
+    }
+    // Çok noktalı (16'dan fazla) yollar: eğriler, kapsül.
+    void path(const std::vector<float>& xy, bool closed = false) const {
+        std::vector<ImVec2> pts;
+        for (size_t i = 0; i + 1 < xy.size(); i += 2) pts.push_back(at(xy[i], xy[i + 1]));
+        dl->AddPolyline(pts.data(), static_cast<int>(pts.size()), col,
+                        closed ? ImDrawFlags_Closed : 0, th);
     }
     void line(float x0, float y0, float x1, float y1) const {
         path({ x0, y0, x1, y1 });
@@ -336,6 +344,24 @@ void DrawIcon(ImDrawList* dl, Icon icon, ImVec2 c, float s, ImU32 col, float th)
         break;
     case Icon::Line:          // kalın zikzak çizgi
         p.path({ -8.5f, 5.5f, -3.f, -4.5f, 2.5f, 3.5f, 8.5f, -5.5f });
+        break;
+    case Icon::Capsule: {     // dikey kapsül: iki yarım daire + yan kenarlar
+        std::vector<float> pts;
+        for (int end = 0; end < 2; ++end) {
+            const float dir = end == 0 ? -1.f : 1.f;
+            for (int i = 0; i <= 8; ++i) {
+                const float a = 3.14159f * static_cast<float>(i) / 8.f;
+                pts.push_back(-std::cos(a) * 4.8f * dir);
+                pts.push_back(dir * 3.6f + std::sin(a) * 4.8f * dir);
+            }
+        }
+        p.path(pts, true);
+        break;
+    }
+    case Icon::Joint:         // menteşe: iki halka ve aralarında çubuk
+        p.circle(-4.6f, 4.6f, 2.8f);
+        p.circle(4.6f, -4.6f, 2.8f);
+        p.line(-2.6f, 2.6f, 2.6f, -2.6f);
         break;
     case Icon::Shader:        // damla (renk / boya): kullanıcı shader'ı
         p.path({ 0.f, -8.5f, 0.2f, -7.7f, 1.5f, -5.3f, 4.f, -1.9f, 6.3f, 1.9f, 6.7f, 5.3f,
