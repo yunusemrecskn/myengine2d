@@ -35,14 +35,18 @@ struct Sdk {
     std::vector<std::string> includeDirs;     // -I
     std::vector<std::string> systemDirs;      // -isystem
     std::vector<std::string> defines;         // -D
-    std::vector<std::string> options;         // ek derleme bayrakları
+    std::vector<std::string> options;         // ek derleme bayrakları (MSVC: /MD gibi)
     std::vector<std::string> linkOptions;
+    std::vector<std::string> libs;            // bağlanacak kütüphaneler (Windows: .lib)
 };
 
 struct Toolchain {
-    std::string compiler;   // mutlak yol
+    std::string compiler;   // mutlak yol (clang++ / cl.exe)
+    std::string linker;     // MSVC: link.exe (clang'da derleyici bağlar)
     std::string sysroot;    // macOS SDK
-    std::string version;    // "Apple clang version 17..."
+    std::string version;    // "Apple clang version 17..." / "Microsoft (R) C/C++ ..."
+    bool        msvc = false;
+    std::vector<std::string> environment;   // MSVC: vcvars64 ortamı
 };
 
 // SDK dosyasının yeri ve okunması. Bulunamazsa false + error.
@@ -55,8 +59,11 @@ bool parseSdk(const std::string& text, const std::filesystem::path& baseDir, Sdk
 // Derleyiciyi bulur (sonuç önbelleğe alınır; bulunamazsa her çağrıda yeniden
 // denenir — kullanıcı kurulumdan sonra editörü kapatmak zorunda kalmaz).
 bool findToolchain(Toolchain& out, std::string& error);
-// macOS: Xcode Komut Satırı Araçları kurulum penceresini açar.
+// macOS: Xcode Komut Satırı Araçları kurulum penceresini açar; Windows:
+// Visual Studio Build Tools indirme sayfasını açar.
 void requestToolchainInstall();
+// Derleyici kurulumunu anlatan kısa metin (platforma göre).
+const char* toolchainHint();
 // Bu platformda script derlenebilir mi (uygulama modül yükleyebiliyor mu)?
 bool supported();
 

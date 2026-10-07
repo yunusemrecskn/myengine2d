@@ -1,4 +1,5 @@
 #pragma once
+#include "Core/Export.h"
 #include <SDL2/SDL.h>
 #include <glm/glm.hpp>
 #include <string>
@@ -22,7 +23,7 @@
 //
 //      Bağlamalar Core/InputMap.h içinde tanımlanır ve JSON'a kaydedilebilir.
 // ══════════════════════════════════════════════════════════════════════════════
-class Input {
+class MYENGINE_API Input {
 public:
     // Her frame başında çağrılır
     static void beginFrame();

@@ -38,6 +38,7 @@
 #if EDITOR_BUILD
 #include "Editor/EditorApp.h"
 #include "Editor/GameExporter.h"
+#include "Editor/ScriptBuilder.h"
 #endif
 
 namespace fs = std::filesystem;
@@ -261,6 +262,32 @@ static int exportFromCommandLine(int argc, char** argv) {
 }
 #endif
 
+#if EDITOR_BUILD
+// Komut satırından script derleme (paketleme şablonun hazır modülünü böyle üretir):
+//   MyEngine --build-scripts <proje> [--release] [--out <modül dosyası>]
+static int buildScriptsFromCommandLine(int argc, char** argv) {
+    ScriptBuilder::Request request;
+    for (int i = 1; i < argc; ++i) {
+        const std::string a = argv[i];
+        if (a == "--build-scripts" && i + 1 < argc) request.projectRoot = fs::u8path(argv[++i]);
+        else if (a == "--release") request.config = ScriptBuilder::Config::Release;
+        else if (a == "--out" && i + 1 < argc) request.output = fs::u8path(argv[++i]);
+    }
+    if (request.projectRoot.empty()) {
+        std::fprintf(stderr, "Proje klasörü verilmedi.\n");
+        return 2;
+    }
+    const ScriptBuilder::Result result = ScriptBuilder::build(
+        request, [](const std::string& line) { std::printf("%s\n", line.c_str()); });
+    if (!result.ok) {
+        std::fprintf(stderr, "Script derlemesi başarısız: %s\n", result.error.c_str());
+        return 1;
+    }
+    std::printf("%s\n", result.noScripts ? "Projede script yok." : result.module.string().c_str());
+    return 0;
+}
+#endif
+
 // ══════════════════════════════════════════════════════════════════════════
 int main(int argc, char** argv) {
     // Günlük bir dosyaya yönlendirildiğinde (MyEngine.command motoru böyle
@@ -271,8 +298,10 @@ int main(int argc, char** argv) {
 
     SDL_SetMainReady();
 #if EDITOR_BUILD
-    for (int i = 1; i < argc; ++i)
+    for (int i = 1; i < argc; ++i) {
         if (std::string(argv[i]) == "--export") return exportFromCommandLine(argc, argv);
+        if (std::string(argv[i]) == "--build-scripts") return buildScriptsFromCommandLine(argc, argv);
+    }
 #endif
 
     // --project <klasör>: oyunu proje klasöründen, editörsüz çalıştır (editörün

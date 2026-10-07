@@ -27,6 +27,9 @@ static inline entt::entity userDataToEntity(void* ud) {
 }
 
 // ──────────────────────────────────────────────────────────────────────────────
+
+int PhysicsWorld::s_parallelBodyThreshold = 128;
+
 PhysicsWorld::PhysicsWorld() {
     b2WorldDef def = b2DefaultWorldDef();
     def.gravity = { 0.f, -9.81f };

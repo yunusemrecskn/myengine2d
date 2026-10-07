@@ -59,7 +59,11 @@ int main(){
     fs::path runtime = out/"Denemem";
     fs::path pak = runtime;          // Windows/Linux: paket exe'nin sonunda
 #if defined(_WIN32)
-    runtime += ".exe";
+    runtime = out/"Denemem"/"Denemem.exe";
+    pak = runtime;
+    CK(fs::exists(out/"Denemem-Windows.zip"), "paylasim zip'i uretilir");
+#elif !defined(__APPLE__)
+    runtime = out/"Denemem"/"Denemem";
     pak = runtime;
 #elif defined(__APPLE__)
     runtime += ".app";

@@ -1,4 +1,5 @@
 #pragma once
+#include "Core/Export.h"
 #include <glm/glm.hpp>
 #include <box2d/box2d.h>
 #include <entt/entt.hpp>
@@ -22,7 +23,7 @@ struct CollisionInfo {
     entt::entity b;
 };
 
-class PhysicsWorld {
+class MYENGINE_API PhysicsWorld {
 public:
     static constexpr float PIXELS_PER_METER = 32.f;
 
@@ -73,7 +74,7 @@ private:
     static void* enqueueTask(void (*task)(int, int, std::uint32_t, void*), int itemCount,
                              int minRange, void* taskContext, void* userContext);
     static void  finishTask(void* userTask, void* userContext);
-    static inline int s_parallelBodyThreshold = 128;
+    static int s_parallelBodyThreshold;   // varsayılan 128 (PhysicsWorld.cpp)
     bool  m_serialStep = true;   // bu adım tek iş parçacığında mı
     float m_lastStepMs = 0.f;
 

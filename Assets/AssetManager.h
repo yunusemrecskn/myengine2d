@@ -1,4 +1,5 @@
 #pragma once
+#include "Core/Export.h"
 #include <string>
 #include <unordered_map>
 #include <memory>
@@ -11,7 +12,7 @@ class Font;
 //  Tüm texture/font/ses dosyaları buradan yüklenir ve cache'lenir.
 //  Aynı dosya ikinci kez istenirse zaten yüklü olanı döndürür.
 // ══════════════════════════════════════════════════════════════════════════════
-class AssetManager {
+class MYENGINE_API AssetManager {
 public:
     static void init();
     static void shutdown();

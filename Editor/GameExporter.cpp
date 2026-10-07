@@ -285,12 +285,25 @@ bool GameExporter::run(const ExportOptions& opt, std::string& summary, std::stri
         request.projectRoot = projectRoot;
         request.config = ScriptBuilder::Config::Release;
         const ScriptBuilder::Result built = ScriptBuilder::build(request, opt.onLine);
-        if (!built.ok) {
-            err = built.toolchainMissing ? built.error
-                                         : "Script'ler derlenemedi: " + built.error;
+        if (built.ok) {
+            scriptModule = built.module;
+        } else if (built.toolchainMissing) {
+            // Derleyici yok: kaynaklardan yeni hazır modül (şablonla gelen) varsa o.
+            const fs::path prebuilt = ScriptBuilder::defaultModulePath(projectRoot,
+                                                                       ScriptBuilder::Config::Debug);
+            bool fresh = fs::is_regular_file(prebuilt, ec);
+            if (fresh) {
+                const auto moduleTime = fs::last_write_time(prebuilt, ec);
+                for (const fs::path& src : ScriptBuilder::findSources(projectRoot))
+                    if (fs::last_write_time(src, ec) > moduleTime) fresh = false;
+            }
+            if (!fresh) { err = built.error; return false; }
+            progress(opt, "Derleyici yok: hazır derlenmiş script modülü kullanılıyor.");
+            scriptModule = prebuilt;
+        } else {
+            err = "Script'ler derlenemedi: " + built.error;
             return false;
         }
-        scriptModule = built.module;
         rep.scripts = true;
     }
 
@@ -403,14 +416,20 @@ bool GameExporter::run(const ExportOptions& opt, std::string& summary, std::stri
         rep.zip = zip;
     }
 #else
-    // ── 3) Windows / Linux: çalıştırıcı + sonuna eklenmiş paket ─────────
+    // ── 3) Windows / Linux: <Ad>/ klasörü: çalıştırıcı (paket sonunda) + DLL'ler ──
     const fs::path selfP = fs::u8path(selfExePath());
     fs::path runtimeSource = playerTemplate();
     if (runtimeSource.empty()) runtimeSource = selfP;   // script'leri gömülü motor
+    const fs::path gameDir = out / fs::u8path(appName);
+    if (fs::exists(gameDir, ec) && !fs::is_directory(gameDir, ec)) {
+        err = "Hedefte aynı adlı bir dosya var: " + gameDir.string();
+        return false;
+    }
+    fs::create_directories(gameDir, ec);
 #if defined(_WIN32)
-    const fs::path exeDst = out / fs::u8path(appName + ".exe");
+    const fs::path exeDst = gameDir / fs::u8path(appName + ".exe");
 #else
-    const fs::path exeDst = out / fs::u8path(appName);
+    const fs::path exeDst = gameDir / fs::u8path(appName);
 #endif
     progress(opt, "Uygulama hazırlanıyor...");
     fs::copy_file(runtimeSource, exeDst, fs::copy_options::overwrite_existing, ec);
@@ -419,14 +438,18 @@ bool GameExporter::run(const ExportOptions& opt, std::string& summary, std::stri
     fs::permissions(exeDst, fs::perms::owner_exec | fs::perms::group_exec | fs::perms::others_exec,
                     fs::perm_options::add, ec);
 #endif
-    // Çalıştırıcının yanındaki DLL'ler (SDL2.dll, glew32.dll...).
+    // Çalıştırıcının yanındaki DLL'ler: motor (MyEngineCore.dll), SDL2, Box2D...
+    int dlls = 0;
     for (const auto& e : fs::directory_iterator(runtimeSource.parent_path(), ec)) {
         if (!e.is_regular_file()) continue;
         std::string x = e.path().extension().string();
-        std::transform(x.begin(), x.end(), x.begin(), ::tolower);
+        std::transform(x.begin(), x.end(), x.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
         if (x != ".dll") continue;
+        if (e.path().filename() == ScriptModule::defaultFileName()) continue;
         std::error_code copyEc;
-        fs::copy_file(e.path(), out / e.path().filename(), fs::copy_options::overwrite_existing, copyEc);
+        fs::copy_file(e.path(), gameDir / e.path().filename(), fs::copy_options::overwrite_existing, copyEc);
+        if (!copyEc) ++dlls;
     }
     progress(opt, "Varlıklar paketleniyor (" + std::to_string(rep.assets) + " dosya)...");
     if (!PakWriter::write(exeDst, entries, err, /*append=*/true, &rep.packBytes)) {
@@ -434,11 +457,30 @@ bool GameExporter::run(const ExportOptions& opt, std::string& summary, std::stri
         return false;
     }
     if (!scriptModule.empty()) {
-        fs::copy_file(scriptModule, out / ScriptModule::defaultFileName(),
+        fs::copy_file(scriptModule, gameDir / ScriptModule::defaultFileName(),
                       fs::copy_options::overwrite_existing, ec);
         if (ec) { err = "Script modülü kopyalanamadı: " + ec.message(); return false; }
+    } else {
+        fs::remove(gameDir / ScriptModule::defaultFileName(), ec);   // eski dışa aktarmadan kalan
     }
     rep.app = exeDst;
+    (void)dlls;
+
+#if defined(_WIN32)
+    if (opt.zip) {
+        // Windows 10'dan beri tar.exe zip yazabilir (-a: uzantıdan biçim).
+        progress(opt, "Paylaşım dosyası (.zip) hazırlanıyor...");
+        const fs::path zip = out / fs::u8path(appName + "-Windows.zip");
+        fs::remove(zip, ec);
+        std::string zipOut;
+        if (Process::capture({ "tar.exe", "-a", "-c", "-f", zip.string(), "-C", out.string(),
+                               appName }, zipOut) != 0) {
+            err = "Zip oluşturulamadı: " + zipOut;
+            return false;
+        }
+        rep.zip = zip;
+    }
+#endif
 #endif
 
     char buf[512];

@@ -52,7 +52,14 @@ ditto "$ROOT/Assets/fonts" "$ENGINE/Assets/fonts"
 find "$ENGINE" \( -name ".DS_Store" -o -name ".myengine" -o -name ".editor_play" \) -prune \
     -exec rm -rf {} + 2>/dev/null || true
 ditto "$BUILD/MyEnginePlayer.app" "$ENGINE/player/MyEnginePlayer.app"
-python3 tools/make_script_sdk.py --sdk "$BUILD/script_sdk.txt" --out "$ENGINE/sdk"
+python3 tools/make_script_sdk.py --sdk "$BUILD/Release/script_sdk.txt" --out "$ENGINE/sdk"
+
+# Örnek proje şablonu hazır derlenmiş script'lerle gelir (evrensel, Release):
+# Xcode araçları olmayan kullanıcı örneği yine de açıp oynayabilir/dışa aktarabilir.
+TPL="$ENGINE/templates/platformer"
+"$APP/Contents/MacOS/MyEngine" --build-scripts "$TPL" --release \
+    --out "$TPL/.myengine/build/debug/GameScripts.dylib" > /dev/null
+rm -rf "$TPL/.myengine/build/release"
 
 mkdir -p "$ENGINE/LICENSES"
 cp cmake/THIRD_PARTY.txt "$ENGINE/LICENSES/"
@@ -119,6 +126,15 @@ if [[ -z "${SKIP_SMOKE:-}" ]]; then
         "$GAME" > "$WORK/game.log" 2>&1 || { tail -20 "$WORK/game.log"; exit 1; }
     grep -q "Kayıtlı scriptler (11)" "$WORK/game.log" || { tail -20 "$WORK/game.log"; exit 1; }
     [[ -s "$WORK/game.png" ]] || { print "oyun ekran görüntüsü yok"; exit 1; }
+    # Derleyicisi olmayan kullanıcı: şablonun hazır modülüyle dışa aktarma.
+    ditto "$TPL" "$WORK/Proje2"
+    rm -rf "$WORK/Proje2/template.json"
+    MYENGINE_CXX=/yok/clang++ "$EXE" --export "$WORK/Proje2" --out "$WORK/Cikti2" --name "Deneme2" \
+        --no-zip > "$WORK/export2.log" 2>&1 || { tail -20 "$WORK/export2.log"; exit 1; }
+    MYENGINE_SCREENSHOT="$WORK/game2.png" MYENGINE_SCREENSHOT_FRAME=20 MYENGINE_SCREENSHOT_EXIT=1 \
+        "$WORK/Cikti2/Deneme2.app/Contents/MacOS/Deneme2" > "$WORK/game2.log" 2>&1 \
+        || { tail -20 "$WORK/game2.log"; exit 1; }
+    grep -q "Kayıtlı scriptler (11)" "$WORK/game2.log" || { tail -20 "$WORK/game2.log"; exit 1; }
     print "   editör açıldı, örnek proje dışa aktarıldı, oyun çalıştı"
 fi
 

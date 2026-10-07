@@ -1,0 +1,3 @@
+// Windows kaynakları: uygulama ikonu (editör ve oyun çalıştırıcısı).
+// Dışa aktarılan oyunun ikonu projeden verilirse dışa aktarma sırasında değiştirilir.
+1 ICON "AppIcon.ico"

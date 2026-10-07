@@ -18,6 +18,10 @@ bool readFile(const std::filesystem::path& path, std::string& out);
 bool writeFileAtomically(const std::filesystem::path& path, const std::string& contents,
                          std::string* error = nullptr);
 
+// from'u to'nun yerine tek adımda koyar (varsa üstüne yazar). Windows'ta
+// MoveFileEx(REPLACE_EXISTING), diğerlerinde rename.
+bool replaceFile(const std::filesystem::path& from, const std::filesystem::path& to);
+
 // child, parent'ın kendisi ya da içinde mi? (Sözcüksel; ".." çıkışı içeride sayılmaz.)
 bool isInside(const std::filesystem::path& child, const std::filesystem::path& parent);
 

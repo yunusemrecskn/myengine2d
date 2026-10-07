@@ -1,6 +1,7 @@
 #include "Editor/ProjectManager.h"
 #include "Core/FileUtil.h"
 #include "Core/PlatformPaths.h"
+#include "ECS/ScriptModule.h"
 #include "Editor/EditorTheme.h"
 #include "Editor/EditorWidgets.h"
 #include "Editor/NativeFileDialog.h"
@@ -111,6 +112,17 @@ bool create(const Template& tpl, const fs::path& parentDir, const std::string& n
         }
     }
     if (ec) { error = "Şablon okunamadı: " + ec.message(); return false; }
+    // Şablonla gelen hazır derlenmiş script modülü (paketleme üretir): derleyicisi
+    // olmayan kullanıcı örnek projeyi yine de oynayabilsin.
+    {
+        const fs::path prebuilt = tpl.dir / ".myengine" / "build" / "debug" / ScriptModule::defaultFileName();
+        std::error_code pre;
+        if (fs::is_regular_file(prebuilt, pre)) {
+            const fs::path dst = root / ".myengine" / "build" / "debug" / ScriptModule::defaultFileName();
+            fs::create_directories(dst.parent_path(), pre);
+            fs::copy_file(prebuilt, dst, fs::copy_options::overwrite_existing, pre);
+        }
+    }
 
     ProjectInfo info;
     ProjectSettings::load(root.string(), info);   // şablonun ayarları (başlangıç sahnesi…)

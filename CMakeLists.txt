@@ -239,7 +239,36 @@ if(MYENGINE_ENABLE_METAL)
     list(APPEND MYENGINE_BACKEND_SOURCES Renderer/RHI/MetalDevice.mm)
 endif()
 
-add_library(MyEngineRuntime STATIC ${MYENGINE_ALL_CPP} ${MYENGINE_BACKEND_SOURCES})
+# Script host: projelerin C++ script'leri ayrı bir modüle derlenip çalışırken
+# yüklenir (Editor/ScriptBuilder, ECS/ScriptModule).
+#   macOS   : motor çalıştırılabilir dosyanın içinde, sembolleri dışa açık
+#   Windows : motor MyEngineCore.dll; editör, oyun çalıştırıcısı ve script
+#             DLL'leri onu kullanır (yeniden adlandırılan oyun .exe'si de)
+# Diğer platformlarda örnek oyunun script'leri uygulamaya gömülür.
+set(MYENGINE_SCRIPT_HOST OFF)
+set(MYENGINE_CORE_SHARED OFF)
+if(APPLE AND CMAKE_VERSION VERSION_GREATER_EQUAL 3.24)
+    set(MYENGINE_SCRIPT_HOST ON)
+elseif(WIN32 AND MSVC)
+    set(MYENGINE_SCRIPT_HOST ON)
+    set(MYENGINE_CORE_SHARED ON)
+endif()
+
+if(MYENGINE_CORE_SHARED)
+    add_library(MyEngineRuntime SHARED ${MYENGINE_ALL_CPP} ${MYENGINE_BACKEND_SOURCES})
+    # Fonksiyonlar otomatik dışa açılır; statik verisi olan sınıflar
+    # MYENGINE_API ile işaretlidir (Core/Export.h).
+    set_target_properties(MyEngineRuntime PROPERTIES
+        OUTPUT_NAME MyEngineCore
+        WINDOWS_EXPORT_ALL_SYMBOLS ON)
+    target_compile_definitions(MyEngineRuntime
+        PRIVATE MYENGINE_BUILDING_CORE
+        PUBLIC  MYENGINE_CORE_DLL)
+    # Dışa açık sınıflardaki STL üyeleri için (C4251/C4275) uyarılar.
+    target_compile_options(MyEngineRuntime PUBLIC /wd4251 /wd4275)
+else()
+    add_library(MyEngineRuntime STATIC ${MYENGINE_ALL_CPP} ${MYENGINE_BACKEND_SOURCES})
+endif()
 
 # Güncelleme denetimi: yayın sayfasının JSON adresi (GitHub releases/latest
 # biçimi). Boşsa editör güncelleme denetlemez.
@@ -389,45 +418,94 @@ if(MYENGINE_GAME_SCRIPTS)
 endif()
 
 # ---- Script'ler: projeye özel modül (C++ hot reload) -------------------------
-# macOS'ta editör ve oyun çalıştırıcısı "script host"tur: motorun tamamı
-# çalıştırılabilir dosyada kalır ve sembolleri dışa açılır. Projenin Scripts/
-# klasörü ayrı bir modüle derlenir (Editor/ScriptBuilder, CMake gerekmez) ve
-# çalışırken yüklenir/yeniden yüklenir (ECS/ScriptModule). Diğer
-# platformlarda şimdilik örnek oyunun script'leri uygulamaya gömülür.
-set(MYENGINE_SCRIPT_HOST OFF)
-if(APPLE AND CMAKE_VERSION VERSION_GREATER_EQUAL 3.24)
-    set(MYENGINE_SCRIPT_HOST ON)
-endif()
-
 if(MYENGINE_SCRIPT_HOST)
-    message(STATUS "Script'ler: proje modülü (macOS script host)")
-    # Script'ler Box2D ve SDL fonksiyonlarını doğrudan çağırabilir. Bu
-    # kütüphaneler statikse (dağıtım derlemesi) motorun kullanmadığı
-    # fonksiyonları da uygulamada kalmalı; paylaşımlıysa (Homebrew) zaten var.
-    set(MYENGINE_SCRIPT_HOST_FORCE_LOAD)
-    foreach(_lib IN ITEMS box2d::box2d SDL2::SDL2-static SDL2::SDL2)
-        if(TARGET ${_lib})
-            get_target_property(_type ${_lib} TYPE)
-            if(_type STREQUAL "STATIC_LIBRARY")
-                list(APPEND MYENGINE_SCRIPT_HOST_FORCE_LOAD "LINKER:-force_load,$<TARGET_FILE:${_lib}>")
-            endif()
-        endif()
-    endforeach()
-    add_executable(MyEngine main.cpp)
-    # WHOLE_ARCHIVE: kullanılmayan motor nesneleri de girer (script'ler
-    # çağırabilir). export_dynamic: IPO/LTO dışa açık sembolleri silmesin.
-    target_link_libraries(MyEngine PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,MyEngineRuntime>")
-    set_target_properties(MyEngine PROPERTIES ENABLE_EXPORTS ON)
-    target_link_options(MyEngine PRIVATE "LINKER:-export_dynamic" ${MYENGINE_SCRIPT_HOST_FORCE_LOAD})
+    message(STATUS "Script'ler: proje modülü (script host)")
     target_compile_definitions(MyEngineRuntime PUBLIC MYENGINE_SCRIPT_HOST=1)
+
+    # Windows: Türkçe karakterli yollar için UTF-8 kod sayfası (manifest).
+    set(MYENGINE_HOST_EXTRA_SOURCES)
+    if(WIN32)
+        list(APPEND MYENGINE_HOST_EXTRA_SOURCES
+            "${CMAKE_SOURCE_DIR}/cmake/windows.manifest"
+            "${CMAKE_SOURCE_DIR}/cmake/app.rc")
+    elseif(APPLE)
+        list(APPEND MYENGINE_HOST_EXTRA_SOURCES "${CMAKE_SOURCE_DIR}/cmake/AppIcon.icns")
+    endif()
+
+    add_executable(MyEngine main.cpp ${MYENGINE_HOST_EXTRA_SOURCES})
+    add_executable(MyEnginePlayer main.cpp ${MYENGINE_HOST_EXTRA_SOURCES})
+    target_compile_definitions(MyEnginePlayer PRIVATE EDITOR_BUILD=0)
+
+    if(APPLE)
+        # Script'ler Box2D ve SDL fonksiyonlarını doğrudan çağırabilir. Bu
+        # kütüphaneler statikse (dağıtım derlemesi) motorun kullanmadığı
+        # fonksiyonları da uygulamada kalmalı; paylaşımlıysa (Homebrew) zaten var.
+        set(MYENGINE_SCRIPT_HOST_FORCE_LOAD)
+        foreach(_lib IN ITEMS box2d::box2d SDL2::SDL2-static SDL2::SDL2)
+            if(TARGET ${_lib})
+                get_target_property(_type ${_lib} TYPE)
+                if(_type STREQUAL "STATIC_LIBRARY")
+                    list(APPEND MYENGINE_SCRIPT_HOST_FORCE_LOAD "LINKER:-force_load,$<TARGET_FILE:${_lib}>")
+                endif()
+            endif()
+        endforeach()
+        foreach(_host IN ITEMS MyEngine MyEnginePlayer)
+            # WHOLE_ARCHIVE: kullanılmayan motor nesneleri de girer (script'ler
+            # çağırabilir). export_dynamic: IPO/LTO dışa açık sembolleri silmesin.
+            target_link_libraries(${_host} PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,MyEngineRuntime>")
+            set_target_properties(${_host} PROPERTIES ENABLE_EXPORTS ON)
+            target_link_options(${_host} PRIVATE "LINKER:-export_dynamic" ${MYENGINE_SCRIPT_HOST_FORCE_LOAD})
+        endforeach()
+        set_target_properties(MyEnginePlayer PROPERTIES
+            MACOSX_BUNDLE TRUE
+            MACOSX_BUNDLE_BUNDLE_NAME "MyEngine Player"
+            MACOSX_BUNDLE_GUI_IDENTIFIER "com.myengine.player"
+            MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}"
+            MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
+            MACOSX_BUNDLE_INFO_PLIST "${CMAKE_SOURCE_DIR}/cmake/Info.plist.in"
+            BUILD_RPATH "/opt/homebrew/lib"
+            INSTALL_RPATH "@executable_path/../Frameworks")
+        set(_player_location "$<TARGET_BUNDLE_DIR:MyEnginePlayer>")
+    else()
+        target_link_libraries(MyEngine PRIVATE MyEngineRuntime)
+        target_link_libraries(MyEnginePlayer PRIVATE MyEngineRuntime)
+        if(MSVC)
+            # Oyun çalıştırıcısı her yapılandırmada penceresiz açılır (oynayan
+            # kişi konsol görmez); günlük dosyaya yazılır.
+            target_link_options(MyEnginePlayer PRIVATE /SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup)
+        endif()
+        set(_player_location "$<TARGET_FILE:MyEnginePlayer>")
+    endif()
+    if(MYENGINE_IPO_SUPPORTED)
+        set_property(TARGET MyEnginePlayer PROPERTY INTERPROCEDURAL_OPTIMIZATION_RELEASE TRUE)
+    endif()
+    if(NOT MYENGINE_DIST)
+        set_property(SOURCE Editor/GameExporter.cpp APPEND PROPERTY COMPILE_DEFINITIONS
+            MYENGINE_DEV_PLAYER="${_player_location}")
+    endif()
+    add_dependencies(MyEngine MyEnginePlayer)
 
     # Script SDK tanımı (geliştirme): başlık klasörleri, tanımlar ve bayraklar
     # motorun kendi derlemesinden alınır. Paketlenmiş uygulama aynı biçimde
-    # Resources/engine/sdk/script_sdk.txt taşır (tools/package_mac.sh).
+    # <motor verisi>/sdk/script_sdk.txt taşır (tools/make_script_sdk.py).
+    # Çok yapılandırmalı üreticilerde (Visual Studio) her yapılandırmaya ayrı dosya.
     string(REGEX REPLACE "([][+.*()^$?|\\\\])" "\\\\\\1" _myengine_src_regex "${CMAKE_SOURCE_DIR}")
     set(_sdk_inc "$<TARGET_PROPERTY:MyEngineRuntime,INTERFACE_INCLUDE_DIRECTORIES>")
     set(_sdk_sys "$<REMOVE_DUPLICATES:$<FILTER:${_sdk_inc},EXCLUDE,^${_myengine_src_regex}$>>")
-    file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/script_sdk.txt" CONTENT
+    set(_sdk_platform)
+    if(MSVC)
+        # Çalışma zamanı motorla aynı olmalı (/MD ya da /MDd); script DLL'leri
+        # motorun ve bağımlılıkların içe aktarım kütüphanelerine bağlanır.
+        set(_sdk_platform "option $<IF:$<CONFIG:Debug>,/MDd,/MD>
+lib $<TARGET_LINKER_FILE:MyEngineRuntime>")
+        foreach(_lib IN ITEMS SDL2::SDL2 box2d::box2d)
+            if(TARGET ${_lib})
+                string(APPEND _sdk_platform "\nlib $<TARGET_LINKER_FILE:${_lib}>")
+            endif()
+        endforeach()
+    endif()
+    set(MYENGINE_SCRIPT_SDK_FILE "${CMAKE_BINARY_DIR}/$<CONFIG>/script_sdk.txt")
+    file(GENERATE OUTPUT "${MYENGINE_SCRIPT_SDK_FILE}" CONTENT
 "# MyEngine script SDK (geliştirme derlemesi; CMake üretir)
 version ${PROJECT_VERSION}
 std c++17
@@ -438,36 +516,12 @@ system $<JOIN:${_sdk_sys},\nsystem >
 define $<JOIN:$<REMOVE_DUPLICATES:$<TARGET_PROPERTY:MyEngineRuntime,INTERFACE_COMPILE_DEFINITIONS>>,\ndefine >
 option $<JOIN:$<TARGET_PROPERTY:MyEngineRuntime,INTERFACE_COMPILE_OPTIONS>,\noption >
 link $<JOIN:$<TARGET_PROPERTY:MyEngineRuntime,INTERFACE_LINK_OPTIONS>,\nlink >
+${_sdk_platform}
 ")
     if(NOT MYENGINE_DIST)
         set_property(SOURCE Editor/ScriptBuilder.cpp APPEND PROPERTY COMPILE_DEFINITIONS
-            MYENGINE_DEV_SCRIPT_SDK="${CMAKE_BINARY_DIR}/script_sdk.txt")
+            MYENGINE_DEV_SCRIPT_SDK="${MYENGINE_SCRIPT_SDK_FILE}")
     endif()
-
-    # Oyun çalıştırıcısı: editörsüz main (EDITOR_BUILD=0), aynı motor. Dışa
-    # aktarma bunu kopyalayıp projenin paketini, script'lerini ve ikonunu ekler.
-    add_executable(MyEnginePlayer main.cpp "${CMAKE_SOURCE_DIR}/cmake/AppIcon.icns")
-    target_link_libraries(MyEnginePlayer PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,MyEngineRuntime>")
-    set_target_properties(MyEnginePlayer PROPERTIES
-        ENABLE_EXPORTS ON
-        MACOSX_BUNDLE TRUE
-        MACOSX_BUNDLE_BUNDLE_NAME "MyEngine Player"
-        MACOSX_BUNDLE_GUI_IDENTIFIER "com.myengine.player"
-        MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}"
-        MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
-        MACOSX_BUNDLE_INFO_PLIST "${CMAKE_SOURCE_DIR}/cmake/Info.plist.in"
-        BUILD_RPATH "/opt/homebrew/lib"
-        INSTALL_RPATH "@executable_path/../Frameworks")
-    target_link_options(MyEnginePlayer PRIVATE "LINKER:-export_dynamic" ${MYENGINE_SCRIPT_HOST_FORCE_LOAD})
-    target_compile_definitions(MyEnginePlayer PRIVATE EDITOR_BUILD=0)
-    if(MYENGINE_IPO_SUPPORTED)
-        set_property(TARGET MyEnginePlayer PROPERTY INTERPROCEDURAL_OPTIMIZATION_RELEASE TRUE)
-    endif()
-    if(NOT MYENGINE_DIST)
-        set_property(SOURCE Editor/GameExporter.cpp APPEND PROPERTY COMPILE_DEFINITIONS
-            MYENGINE_DEV_PLAYER="$<TARGET_BUNDLE_DIR:MyEnginePlayer>")
-    endif()
-    add_dependencies(MyEngine MyEnginePlayer)
 else()
     add_executable(MyEngine main.cpp ${MYENGINE_GAME_SCRIPTS})
     target_link_libraries(MyEngine PRIVATE MyEngineRuntime)
@@ -495,7 +549,9 @@ if(APPLE)
     # Uygulama ikonu (tools/make_icon.cpp çizer): editör ve oyun çalıştırıcısı.
     set_source_files_properties("${CMAKE_SOURCE_DIR}/cmake/AppIcon.icns" PROPERTIES
         MACOSX_PACKAGE_LOCATION "Resources")
-    target_sources(MyEngine PRIVATE "${CMAKE_SOURCE_DIR}/cmake/AppIcon.icns")
+    if(NOT MYENGINE_SCRIPT_HOST)
+        target_sources(MyEngine PRIVATE "${CMAKE_SOURCE_DIR}/cmake/AppIcon.icns")
+    endif()
     set_target_properties(MyEngine PROPERTIES
         MACOSX_BUNDLE TRUE
         MACOSX_BUNDLE_BUNDLE_NAME "MyEngine 2D"

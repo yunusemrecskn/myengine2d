@@ -1,4 +1,5 @@
 #pragma once
+#include "Core/Export.h"
 #include <glm/glm.hpp>
 #include <string>
 #include <array>
@@ -25,7 +26,7 @@ class Font;
 //  GraphicsDevice yapar. Aynı kod OpenGL, Metal ve Vulkan üzerinde çalışır.
 // ══════════════════════════════════════════════════════════════════════════════
 
-class Renderer2D {
+class MYENGINE_API Renderer2D {
 public:
     static constexpr size_t MAX_QUADS = RHI::kMaxQuadsPerBatch;
     static constexpr size_t MAX_TEXTURES = RHI::kMaxBatchTextures;

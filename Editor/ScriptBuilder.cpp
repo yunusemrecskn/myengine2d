@@ -3,11 +3,12 @@
 #include "Core/PlatformPaths.h"
 #include "Core/Process.h"
 #include "ECS/ScriptModule.h"
+#include "nlohmann/json.hpp"
 #include <algorithm>
 #include <atomic>
 #include <cctype>
-#include <cstdio>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <mutex>
 #include <sstream>
@@ -23,15 +24,16 @@ namespace ScriptBuilder {
 fs::path sdkFile() {
     std::error_code ec;
     if (const char* overridden = std::getenv("MYENGINE_SCRIPT_SDK"); overridden && overridden[0])
-        return overridden;
-    // Paketlenmiş uygulama: Resources/engine/sdk/script_sdk.txt
+        return fs::u8path(overridden);
+    // Paketlenmiş uygulama: <motor verisi>/sdk/script_sdk.txt
     if (const fs::path data = PlatformPaths::engineDataDirectory(); !data.empty()) {
         const fs::path packaged = data / "sdk" / "script_sdk.txt";
         if (fs::is_regular_file(packaged, ec)) return packaged;
     }
 #ifdef MYENGINE_DEV_SCRIPT_SDK
     // Geliştirme: CMake'in derleme klasörüne yazdığı dosya (kaynak ağacı başlıkları).
-    if (fs::is_regular_file(MYENGINE_DEV_SCRIPT_SDK, ec)) return MYENGINE_DEV_SCRIPT_SDK;
+    if (fs::is_regular_file(fs::u8path(MYENGINE_DEV_SCRIPT_SDK), ec))
+        return fs::u8path(MYENGINE_DEV_SCRIPT_SDK);
 #endif
     return {};
 }
@@ -62,6 +64,7 @@ bool parseSdk(const std::string& text, const fs::path& baseDir, Sdk& out, std::s
         else if (key == "define") out.defines.push_back(value);
         else if (key == "option") out.options.push_back(value);
         else if (key == "link") out.linkOptions.push_back(value);
+        else if (key == "lib") out.libs.push_back(resolve(value));
         else {
             error = "script SDK satır " + std::to_string(lineNo) + ": bilinmeyen anahtar '" + key + "'";
             return false;
@@ -93,10 +96,86 @@ namespace {
 std::mutex g_toolchainMutex;
 bool       g_toolchainFound = false;
 Toolchain  g_toolchain;
+
+#if defined(_WIN32)
+// vcvars64 ortamının PATH'inde bir aracı bulur.
+std::string findInPath(const std::vector<std::string>& env, const char* exe) {
+    for (const std::string& e : env) {
+        if (e.size() < 5) continue;
+        std::string key = e.substr(0, 5);
+        std::transform(key.begin(), key.end(), key.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+        if (key != "PATH=") continue;
+        std::stringstream dirs(e.substr(5));
+        std::string dir;
+        while (std::getline(dirs, dir, ';')) {
+            if (dir.empty()) continue;
+            std::error_code ec;
+            const fs::path candidate = fs::u8path(dir) / exe;
+            if (fs::is_regular_file(candidate, ec)) return candidate.string();
+        }
+    }
+    return {};
+}
+
+bool findMsvc(Toolchain& t, std::string& error) {
+    const char* hint = "Script'leri derlemek için Visual Studio Build Tools (\"C++ ile masaüstü "
+                       "geliştirme\") gerekir. Yardım > Script derleyicisini kur.";
+    const char* pf86 = std::getenv("ProgramFiles(x86)");
+    const fs::path vswhere = fs::u8path(pf86 ? pf86 : "C:\\Program Files (x86)") /
+                             "Microsoft Visual Studio" / "Installer" / "vswhere.exe";
+    std::error_code ec;
+    if (!fs::is_regular_file(vswhere, ec)) { error = hint; return false; }
+    std::string install;
+    if (Process::capture({ vswhere.string(), "-latest", "-products", "*", "-requires",
+                           "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
+                           "-property", "installationPath" }, install) != 0 || install.empty()) {
+        error = hint;
+        return false;
+    }
+    install = install.substr(0, install.find('\n'));
+    const fs::path vcvars = fs::u8path(install) / "VC" / "Auxiliary" / "Build" / "vcvars64.bat";
+    if (!fs::is_regular_file(vcvars, ec)) { error = hint; return false; }
+    // vcvars64 ortamı: geçici bir .bat çağırıp "set" çıktısını okur.
+    const fs::path bat = fs::temp_directory_path(ec) / "myengine_vcvars.bat";
+    if (!FileUtil::writeFileAtomically(bat, "@call \"" + vcvars.string() + "\" >nul 2>&1\r\n@set\r\n")) {
+        error = "Derleyici ortamı hazırlanamadı.";
+        return false;
+    }
+    std::string envText;
+    Process::capture({ "cmd.exe", "/d", "/c", bat.string() }, envText);
+    std::istringstream lines(envText);
+    std::string line;
+    while (std::getline(lines, line)) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line.find('=') != std::string::npos && line[0] != '=') t.environment.push_back(line);
+    }
+    t.compiler = findInPath(t.environment, "cl.exe");
+    t.linker = findInPath(t.environment, "link.exe");
+    if (t.compiler.empty() || t.linker.empty()) { error = hint; return false; }
+    std::string banner;
+    Process::capture({ t.compiler }, banner, t.environment);   // cl sürüm satırını yazar
+    t.version = banner.substr(0, banner.find('\n'));
+    t.msvc = true;
+    return true;
+}
+#endif
 } // namespace
 
 bool supported() {
     return ScriptModule::enabled();
+}
+
+const char* toolchainHint() {
+#if defined(_WIN32)
+    return "Visual Studio Build Tools'u kurun: iş yükü \"C++ ile masaüstü geliştirme\". "
+           "Kurulum bitince editör script'leri kendiliğinden derler.";
+#elif defined(__APPLE__)
+    return "Xcode Komut Satırı Araçları'nı kurun (Terminal: xcode-select --install). "
+           "Kurulum bitince editör script'leri kendiliğinden derler.";
+#else
+    return "Bir C++ derleyicisi kurun (g++ ya da clang++).";
+#endif
 }
 
 bool findToolchain(Toolchain& out, std::string& error) {
@@ -106,10 +185,11 @@ bool findToolchain(Toolchain& out, std::string& error) {
         return true;
     }
     Toolchain t;
-    if (const char* cxx = std::getenv("MYENGINE_CXX"); cxx && cxx[0]) {
-        t.compiler = cxx;
-    }
-#if defined(__APPLE__)
+#if defined(_WIN32)
+    if (!findMsvc(t, error)) return false;
+#else
+    if (const char* cxx = std::getenv("MYENGINE_CXX"); cxx && cxx[0]) t.compiler = cxx;
+  #if defined(__APPLE__)
     std::string text;
     // xcode-select -p kurulum penceresi açmadan araçların varlığını söyler.
     if (t.compiler.empty() &&
@@ -128,20 +208,16 @@ bool findToolchain(Toolchain& out, std::string& error) {
         t.compiler = text;
     }
     if (Process::capture({ "/usr/bin/xcrun", "--show-sdk-path" }, text) == 0) t.sysroot = text;
-#elif defined(_WIN32)
-    if (t.compiler.empty()) {
-        error = "Windows'ta script derleme bu sürümde yok; script'ler motora gömülüdür.";
-        return false;
-    }
-#else
+  #else
     if (t.compiler.empty()) t.compiler = "c++";
-#endif
+  #endif
     std::string version;
     if (Process::capture({ t.compiler, "--version" }, version) != 0) {
         error = "Derleyici çalıştırılamadı: " + t.compiler;
         return false;
     }
     t.version = version.substr(0, version.find('\n'));
+#endif
     g_toolchain = t;
     g_toolchainFound = true;
     out = t;
@@ -152,6 +228,10 @@ void requestToolchainInstall() {
 #if defined(__APPLE__)
     // Arka planda: Apple'ın kurulum penceresi açılır, editör beklemez.
     std::thread([] { Process::run({ "/usr/bin/xcode-select", "--install" }); }).detach();
+#elif defined(_WIN32)
+    std::thread([] {
+        Process::run({ "explorer.exe", "https://visualstudio.microsoft.com/visual-cpp-build-tools/" });
+    }).detach();
 #endif
 }
 
@@ -200,9 +280,9 @@ std::string fnv1a(const std::string& text) {
     return buf;
 }
 
-// Derleyicinin -MD çıktısı: "hedef.o: a.cpp b.h \
+// clang/gcc -MD çıktısı: "hedef.o: a.cpp b.h \
 //   c\ d.h". Kaçışlı boşluklar ve satır devamları çözülür.
-std::vector<std::string> parseDepFile(const std::string& text) {
+std::vector<std::string> parseMakeDeps(const std::string& text) {
     std::vector<std::string> tokens;
     std::string cur;
     for (size_t i = 0; i < text.size(); ++i) {
@@ -235,14 +315,28 @@ std::vector<std::string> parseDepFile(const std::string& text) {
     return deps;
 }
 
-bool objectUpToDate(const fs::path& object, const fs::path& depFile) {
+// MSVC /sourceDependencies JSON'u: Data.Source + Data.Includes.
+std::vector<std::string> parseMsvcDeps(const std::string& text) {
+    std::vector<std::string> deps;
+    try {
+        const nlohmann::json j = nlohmann::json::parse(text);
+        const nlohmann::json& data = j.at("Data");
+        deps.push_back(data.at("Source").get<std::string>());
+        for (const auto& inc : data.at("Includes")) deps.push_back(inc.get<std::string>());
+    } catch (...) {
+        deps.clear();
+    }
+    return deps;
+}
+
+bool objectUpToDate(const fs::path& object, const fs::path& depFile, bool msvc) {
     std::error_code ec;
     if (!fs::is_regular_file(object, ec)) return false;
     const auto objTime = fs::last_write_time(object, ec);
     if (ec) return false;
     std::string text;
     if (!FileUtil::readFile(depFile, text)) return false;
-    const std::vector<std::string> deps = parseDepFile(text);
+    const std::vector<std::string> deps = msvc ? parseMsvcDeps(text) : parseMakeDeps(text);
     if (deps.empty()) return false;
     for (const std::string& dep : deps) {
         std::error_code depEc;
@@ -259,7 +353,7 @@ struct Plan {
     std::vector<std::string> linkFlags;
     std::string key;                         // bayraklar + derleyici
     fs::path buildDir, objDir, module;
-    std::vector<fs::path> sources, objects;
+    std::vector<fs::path> sources, objects, depFiles;
 };
 
 bool makePlan(const Request& req, Plan& plan, Result& result) {
@@ -279,46 +373,69 @@ bool makePlan(const Request& req, Plan& plan, Result& result) {
         result.error = error;
         return false;
     }
-    const std::vector<std::string> archs = req.archs.empty() ? plan.sdk.archs : req.archs;
-
+    const bool msvc = plan.tool.msvc;
     std::vector<std::string>& f = plan.compileFlags;
-    f.push_back("-std=" + plan.sdk.std);
-#if defined(__APPLE__)
-    for (const std::string& a : archs) { f.push_back("-arch"); f.push_back(a); }
-    if (!plan.sdk.deploymentTarget.empty())
-        f.push_back("-mmacosx-version-min=" + plan.sdk.deploymentTarget);
-    if (!plan.tool.sysroot.empty()) { f.push_back("-isysroot"); f.push_back(plan.tool.sysroot); }
-#endif
-    f.push_back("-fPIC");
-    if (req.config == Config::Debug) {
-        f.push_back("-O0");
-        f.push_back("-g");
-    } else {
-        f.push_back("-O2");
-        f.push_back("-DNDEBUG");
-    }
-    for (const std::string& d : plan.sdk.defines) f.push_back("-D" + d);
-    for (const std::string& o : plan.sdk.options) f.push_back(o);
-    // Proje kökü ve Scripts/ de include yolunda: script'ler birbirinin başlığını bulur.
-    f.push_back("-I" + (req.projectRoot / "Scripts").string());
-    f.push_back("-I" + req.projectRoot.string());
-    for (const std::string& d : plan.sdk.includeDirs) f.push_back("-I" + d);
-    for (const std::string& d : plan.sdk.systemDirs) { f.push_back("-isystem"); f.push_back(d); }
-
     std::vector<std::string>& l = plan.linkFlags;
+    const bool debug = req.config == Config::Debug;
+
+    if (msvc) {
+        // Çalışma zamanı kütüphanesi (/MD ya da /MDd) SDK'dan gelir: motorla aynı
+        // olmalı, yoksa modüller arası std::string/vector düzeni uyuşmaz.
+        f = { "/nologo", "/c", "/EHsc", "/std:" + plan.sdk.std, "/utf-8", "/permissive-",
+              "/Zc:__cplusplus", "/bigobj", "/W3", "/wd4251", "/wd4275" };
+        if (debug) { f.push_back("/Od"); f.push_back("/Z7"); }
+        else { f.push_back("/O2"); f.push_back("/DNDEBUG"); }
+        for (const std::string& d : plan.sdk.defines) f.push_back("/D" + d);
+        for (const std::string& o : plan.sdk.options) f.push_back(o);
+        f.push_back("/I" + (req.projectRoot / "Scripts").string());
+        f.push_back("/I" + req.projectRoot.string());
+        for (const std::string& d : plan.sdk.includeDirs) f.push_back("/I" + d);
+        if (!plan.sdk.systemDirs.empty()) f.push_back("/external:W0");
+        for (const std::string& d : plan.sdk.systemDirs) { f.push_back("/external:I"); f.push_back(d); }
+
+        l = { "/nologo", "/DLL", "/INCREMENTAL:NO" };
+        if (debug) l.push_back("/DEBUG");
+        for (const std::string& o : plan.sdk.linkOptions) l.push_back(o);
+        for (const std::string& lib : plan.sdk.libs) l.push_back(lib);
+    } else {
+        const std::vector<std::string> archs = req.archs.empty() ? plan.sdk.archs : req.archs;
+        f.push_back("-std=" + plan.sdk.std);
 #if defined(__APPLE__)
-    for (const std::string& a : archs) { l.push_back("-arch"); l.push_back(a); }
-    if (!plan.sdk.deploymentTarget.empty())
-        l.push_back("-mmacosx-version-min=" + plan.sdk.deploymentTarget);
-    if (!plan.tool.sysroot.empty()) { l.push_back("-isysroot"); l.push_back(plan.tool.sysroot); }
-    l.push_back("-bundle");
-    // Motor sembolleri modülü yükleyen uygulamadan gelir.
-    l.push_back("-undefined");
-    l.push_back("dynamic_lookup");
-#else
-    l.push_back("-shared");
+        // Editörde (Debug) yalnız bu makinenin mimarisi: hızlı. Dışa aktarmada
+        // (Release) SDK'nın bütün mimarileri: oyun Intel ve Apple Silicon'da çalışır.
+        if (!debug || !req.archs.empty())
+            for (const std::string& a : archs) { f.push_back("-arch"); f.push_back(a); }
+        if (!plan.sdk.deploymentTarget.empty())
+            f.push_back("-mmacosx-version-min=" + plan.sdk.deploymentTarget);
+        if (!plan.tool.sysroot.empty()) { f.push_back("-isysroot"); f.push_back(plan.tool.sysroot); }
 #endif
-    for (const std::string& o : plan.sdk.linkOptions) l.push_back(o);
+        f.push_back("-fPIC");
+        if (debug) { f.push_back("-O0"); f.push_back("-g"); }
+        else { f.push_back("-O2"); f.push_back("-DNDEBUG"); }
+        for (const std::string& d : plan.sdk.defines) f.push_back("-D" + d);
+        for (const std::string& o : plan.sdk.options) f.push_back(o);
+        // Proje kökü ve Scripts/ de include yolunda: script'ler birbirinin başlığını bulur.
+        f.push_back("-I" + (req.projectRoot / "Scripts").string());
+        f.push_back("-I" + req.projectRoot.string());
+        for (const std::string& d : plan.sdk.includeDirs) f.push_back("-I" + d);
+        for (const std::string& d : plan.sdk.systemDirs) { f.push_back("-isystem"); f.push_back(d); }
+
+#if defined(__APPLE__)
+        if (!debug || !req.archs.empty())
+            for (const std::string& a : archs) { l.push_back("-arch"); l.push_back(a); }
+        if (!plan.sdk.deploymentTarget.empty())
+            l.push_back("-mmacosx-version-min=" + plan.sdk.deploymentTarget);
+        if (!plan.tool.sysroot.empty()) { l.push_back("-isysroot"); l.push_back(plan.tool.sysroot); }
+        l.push_back("-bundle");
+        // Motor sembolleri modülü yükleyen uygulamadan gelir.
+        l.push_back("-undefined");
+        l.push_back("dynamic_lookup");
+#else
+        l.push_back("-shared");
+#endif
+        for (const std::string& o : plan.sdk.linkOptions) l.push_back(o);
+        for (const std::string& lib : plan.sdk.libs) l.push_back(lib);
+    }
 
     plan.buildDir = buildDirectory(req.projectRoot, req.config);
     plan.objDir = plan.buildDir / "obj";
@@ -329,8 +446,12 @@ bool makePlan(const Request& req, Plan& plan, Result& result) {
     for (const std::string& s : l) keyText += s + "\n";
     plan.key = fnv1a(keyText);
     for (const fs::path& src : plan.sources) {
-        fs::path rel = src.lexically_relative(req.projectRoot / "Scripts");
-        plan.objects.push_back(plan.objDir / (rel.generic_string() + ".o"));
+        const fs::path rel = src.lexically_relative(req.projectRoot / "Scripts");
+        const fs::path obj = plan.objDir / fs::u8path(rel.generic_string() + (msvc ? ".obj" : ".o"));
+        plan.objects.push_back(obj);
+        fs::path dep = obj;
+        dep += msvc ? ".json" : ".d";
+        plan.depFiles.push_back(dep);
     }
     return true;
 }
@@ -343,18 +464,48 @@ std::string readStamp(const Plan& plan) {
     return text.substr(0, text.find('\n'));
 }
 
-// Diagnostik satırlarında proje kökünü kısaltır.
+// Diagnostik satırlarında proje kökünü kısaltır (büyük/küçük harf duyarsız:
+// MSVC yolları küçük harfle yazabilir).
 std::string shorten(const std::string& line, const std::string& rootPrefix) {
+    if (rootPrefix.empty()) return line;
+    auto lower = [](std::string s) {
+        std::transform(s.begin(), s.end(), s.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        return s;
+    };
+    const std::string needle = lower(rootPrefix);
     std::string out = line;
-    size_t pos = 0;
-    while ((pos = out.find(rootPrefix, pos)) != std::string::npos) out.erase(pos, rootPrefix.size());
+    for (size_t pos = lower(out).find(needle); pos != std::string::npos; pos = lower(out).find(needle, pos))
+        out.erase(pos, rootPrefix.size());
     return out;
 }
 
 bool isErrorLine(const std::string& line) {
     return line.find(" error:") != std::string::npos || line.rfind("error:", 0) == 0 ||
-           line.find("fatal error:") != std::string::npos ||
+           line.find("fatal error") != std::string::npos ||
+           line.find(": error ") != std::string::npos || line.find("error LNK") != std::string::npos ||
            line.find("Undefined symbols") != std::string::npos || line.rfind("ld: ", 0) == 0;
+}
+
+// MSVC her dosyanın adını ayrıca yazar ("Oyuncu.cpp"); bağlayıcı "Creating
+// library" der. Bunlar günlüğü kalabalıklaştırır.
+bool isNoise(const std::string& line, const fs::path& source) {
+    if (line.empty()) return true;
+    if (!source.empty() && line == source.filename().string()) return true;
+    return line.find("Creating library") != std::string::npos;
+}
+
+std::vector<std::string> compileCommand(const Plan& plan, size_t i) {
+    std::vector<std::string> argv{ plan.tool.compiler };
+    argv.insert(argv.end(), plan.compileFlags.begin(), plan.compileFlags.end());
+    if (plan.tool.msvc) {
+        argv.insert(argv.end(), { "/sourceDependencies", plan.depFiles[i].string(),
+                                  "/Fo" + plan.objects[i].string(), plan.sources[i].string() });
+    } else {
+        argv.insert(argv.end(), { "-MD", "-MF", plan.depFiles[i].string(), "-c",
+                                  plan.sources[i].string(), "-o", plan.objects[i].string() });
+    }
+    return argv;
 }
 
 } // namespace
@@ -368,9 +519,7 @@ bool upToDate(const Request& req) {
     if (!fs::is_regular_file(plan.module, ec)) return false;
     const auto moduleTime = fs::last_write_time(plan.module, ec);
     for (size_t i = 0; i < plan.sources.size(); ++i) {
-        fs::path dep = plan.objects[i];
-        dep.replace_extension(".d");
-        if (!objectUpToDate(plan.objects[i], dep)) return false;
+        if (!objectUpToDate(plan.objects[i], plan.depFiles[i], plan.tool.msvc)) return false;
         if (fs::last_write_time(plan.objects[i], ec) > moduleTime) return false;
     }
     return true;
@@ -385,7 +534,7 @@ Result build(const Request& req, const LineSink& sink) {
         return result;
     }
     std::error_code ec;
-    const std::string rootPrefix = req.projectRoot.string() + "/";
+    const std::string rootPrefix = (req.projectRoot / "").string();   // ayraçla biten kök
     auto emit = [&](const std::string& line) { if (sink) sink(shorten(line, rootPrefix)); };
 
     // Bayraklar/derleyici değiştiyse eski nesneler geçersiz.
@@ -398,11 +547,8 @@ Result build(const Request& req, const LineSink& sink) {
 
     // Derlenecekler.
     std::vector<size_t> todo;
-    for (size_t i = 0; i < plan.sources.size(); ++i) {
-        fs::path dep = plan.objects[i];
-        dep.replace_extension(".d");
-        if (!objectUpToDate(plan.objects[i], dep)) todo.push_back(i);
-    }
+    for (size_t i = 0; i < plan.sources.size(); ++i)
+        if (!objectUpToDate(plan.objects[i], plan.depFiles[i], plan.tool.msvc)) todo.push_back(i);
 
     // Paralel derleme: her iş kendi çıktısını tutar, sonra kaynak sırasıyla yazılır.
     std::vector<std::vector<std::string>> outputs(todo.size());
@@ -411,23 +557,19 @@ Result build(const Request& req, const LineSink& sink) {
     auto worker = [&] {
         for (size_t j = next.fetch_add(1); j < todo.size(); j = next.fetch_add(1)) {
             const size_t i = todo[j];
-            const fs::path& obj = plan.objects[i];
-            fs::path dep = obj;
-            dep.replace_extension(".d");
             std::error_code dirEc;
-            fs::create_directories(obj.parent_path(), dirEc);
-            std::vector<std::string> argv{ plan.tool.compiler };
-            argv.insert(argv.end(), plan.compileFlags.begin(), plan.compileFlags.end());
-            argv.insert(argv.end(), { "-MD", "-MF", dep.string(), "-c", plan.sources[i].string(),
-                                      "-o", obj.string() });
+            fs::create_directories(plan.objects[i].parent_path(), dirEc);
             Process::Options options;
-            options.onLine = [&outputs, j](const std::string& line) { outputs[j].push_back(line); };
+            options.environment = plan.tool.environment;
+            options.onLine = [&outputs, &plan, i, j](const std::string& line) {
+                if (!isNoise(line, plan.sources[i])) outputs[j].push_back(line);
+            };
             std::string spawnError;
-            codes[j] = Process::run(argv, options, &spawnError);
+            codes[j] = Process::run(compileCommand(plan, i), options, &spawnError);
             if (codes[j] != 0) {
                 if (!spawnError.empty()) outputs[j].push_back("error: " + spawnError);
                 std::error_code rm;
-                fs::remove(obj, rm);   // yarım nesne bir sonraki derlemeyi kandırmasın
+                fs::remove(plan.objects[i], rm);   // yarım nesne bir sonraki derlemeyi kandırmasın
             }
         }
     };
@@ -454,11 +596,12 @@ Result build(const Request& req, const LineSink& sink) {
     FileUtil::writeFileAtomically(stampFile(plan), plan.key + "\n");
 
     // Silinen kaynakların eski nesneleri bağlanmasın.
+    const char* objExt = plan.tool.msvc ? ".obj" : ".o";
     for (auto it = fs::recursive_directory_iterator(plan.objDir, ec);
          !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
         if (!it->is_regular_file()) continue;
         const fs::path p = it->path();
-        if (p.extension() != ".o") continue;
+        if (p.extension() != objExt) continue;
         if (std::find(plan.objects.begin(), plan.objects.end(), p) == plan.objects.end()) {
             std::error_code rm;
             fs::remove(p, rm);
@@ -480,14 +623,29 @@ Result build(const Request& req, const LineSink& sink) {
     }
     if (relink) {
         fs::create_directories(plan.module.parent_path(), ec);
-        const fs::path temporary = plan.module.string() + ".tmp";
-        std::vector<std::string> argv{ plan.tool.compiler };
-        argv.insert(argv.end(), plan.linkFlags.begin(), plan.linkFlags.end());
-        for (const fs::path& o : plan.objects) argv.push_back(o.string());
-        argv.insert(argv.end(), { "-o", temporary.string() });
+        fs::path temporary = plan.module;
+        temporary += ".tmp";
+        std::vector<std::string> argv;
+        if (plan.tool.msvc) {
+            argv = { plan.tool.linker };
+            argv.insert(argv.end(), plan.linkFlags.begin(), plan.linkFlags.end());
+            fs::path pdb = plan.module;
+            pdb.replace_extension(".pdb");
+            if (req.config == Config::Debug) argv.push_back("/PDB:" + pdb.string());
+            for (const fs::path& o : plan.objects) argv.push_back(o.string());
+            argv.push_back("/OUT:" + temporary.string());
+        } else {
+            argv = { plan.tool.compiler };
+            argv.insert(argv.end(), plan.linkFlags.begin(), plan.linkFlags.end());
+            for (const fs::path& o : plan.objects) argv.push_back(o.string());
+            argv.insert(argv.end(), { "-o", temporary.string() });
+        }
         Process::Options options;
+        options.environment = plan.tool.environment;
         std::vector<std::string> linkLines;
-        options.onLine = [&linkLines](const std::string& line) { linkLines.push_back(line); };
+        options.onLine = [&linkLines](const std::string& line) {
+            if (!isNoise(line, {})) linkLines.push_back(line);
+        };
         std::string spawnError;
         const int code = Process::run(argv, options, &spawnError);
         for (const std::string& line : linkLines) {
@@ -501,10 +659,10 @@ Result build(const Request& req, const LineSink& sink) {
                 result.error = spawnError.empty() ? "Bağlama başarısız" : spawnError;
             return result;
         }
-        // Yerine koyma tek adımda: yükleyici yarım dosya görmez.
-        fs::rename(temporary, plan.module, ec);
-        if (ec) {
-            result.error = "Modül yerine konamadı: " + ec.message();
+        // Yerine koyma tek adımda: yükleyici yarım dosya görmez. (Windows'ta
+        // yüklü modül kilitli değildir: ScriptModule kopyasını açar.)
+        if (!FileUtil::replaceFile(temporary, plan.module)) {
+            result.error = "Modül yerine konamadı: " + plan.module.string();
             return result;
         }
         FileUtil::writeFileAtomically(listFile, objectList);

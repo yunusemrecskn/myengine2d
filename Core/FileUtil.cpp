@@ -43,23 +43,23 @@ bool writeFileAtomically(const fs::path& path, const std::string& contents, std:
             return fail(path.filename().string() + " tamamlanamadı (disk dolu olabilir)");
         }
     }
-#if defined(_WIN32)
-    if (!MoveFileExW(temporary.wstring().c_str(), path.wstring().c_str(),
-                     MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+    if (!replaceFile(temporary, path)) {
         std::error_code ignored;
         fs::remove(temporary, ignored);
         return fail(path.filename().string() + " yerine konamadı");
     }
+    return true;
+}
+
+bool replaceFile(const fs::path& from, const fs::path& to) {
+#if defined(_WIN32)
+    return MoveFileExW(from.wstring().c_str(), to.wstring().c_str(),
+                       MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
 #else
     std::error_code ec;
-    fs::rename(temporary, path, ec);
-    if (ec) {
-        std::error_code ignored;
-        fs::remove(temporary, ignored);
-        return fail(path.filename().string() + " yerine konamadı: " + ec.message());
-    }
+    fs::rename(from, to, ec);
+    return !ec;
 #endif
-    return true;
 }
 
 bool isInside(const fs::path& child, const fs::path& parent) {

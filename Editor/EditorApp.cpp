@@ -2211,7 +2211,21 @@ void EditorApp::switchScriptProject(const std::string& root) {
     // Güncel modül varsa beklemeden yüklenir; arka plandaki derleme yine doğrular.
     ScriptBuilder::Request request;
     request.projectRoot = root;
-    if (ScriptBuilder::upToDate(request)) reloadScripts(/*announce=*/false);
+    if (ScriptBuilder::upToDate(request)) {
+        reloadScripts(/*announce=*/false);
+        return;
+    }
+    // Derleyici yok ama hazır derlenmiş modül var (şablonla gelen): yüklenir;
+    // script'leri değiştirmek için derleyici gerekir.
+    ScriptBuilder::Toolchain toolchain;
+    std::string error;
+    std::error_code ec;
+    if (!ScriptBuilder::findToolchain(toolchain, error) &&
+        std::filesystem::is_regular_file(m_hotReload.moduleFile(), ec)) {
+        reloadScripts(/*announce=*/false);
+        m_status = "Script'ler hazır derlenmiş haliyle yüklendi. Değiştirmek için derleyici "
+                   "gerekir (durum çubuğundaki DERLEYİCİ YOK).";
+    }
 }
 
 void EditorApp::installScriptCompiler() {

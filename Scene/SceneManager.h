@@ -1,4 +1,5 @@
 #pragma once
+#include "Core/Export.h"
 #include <memory>
 #include <stack>
 #include <string>
@@ -29,7 +30,7 @@
 
 using SceneFactory = std::function<std::shared_ptr<Scene>()>;
 
-class SceneManager {
+class MYENGINE_API SceneManager {
 public:
     // Sahne türü kaydı — ismi ve nasıl oluşturulacağı
     static void registerScene(const std::string& name, SceneFactory factory);

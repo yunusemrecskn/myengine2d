@@ -1,4 +1,5 @@
 #include "Core/Process.h"
+#include <algorithm>
 
 #if defined(_WIN32)
   #ifndef NOMINMAX
@@ -107,8 +108,23 @@ int run(const std::vector<std::string>& argv, const Options& options, std::strin
     const std::wstring cwd = widen(options.workingDirectory);
     std::vector<wchar_t> mutableCommand(commandLine.begin(), commandLine.end());
     mutableCommand.push_back(L'\0');
+    // Ortam bloğu: "AD=değer\0...\0\0", adlara göre (büyük/küçük harf duyarsız) sıralı.
+    std::vector<wchar_t> envBlock;
+    if (!options.environment.empty()) {
+        std::vector<std::wstring> vars;
+        for (const std::string& e : options.environment) vars.push_back(widen(e));
+        std::sort(vars.begin(), vars.end(), [](const std::wstring& a, const std::wstring& b) {
+            return _wcsicmp(a.c_str(), b.c_str()) < 0;
+        });
+        for (const std::wstring& v : vars) {
+            envBlock.insert(envBlock.end(), v.begin(), v.end());
+            envBlock.push_back(L'\0');
+        }
+        envBlock.push_back(L'\0');
+    }
     const BOOL started = CreateProcessW(nullptr, mutableCommand.data(), nullptr, nullptr, TRUE,
-                                        CREATE_NO_WINDOW, nullptr,
+                                        CREATE_NO_WINDOW | (envBlock.empty() ? 0 : CREATE_UNICODE_ENVIRONMENT),
+                                        envBlock.empty() ? nullptr : envBlock.data(),
                                         cwd.empty() ? nullptr : cwd.c_str(), &si, &pi);
     CloseHandle(writePipe);
     if (!started) {
@@ -159,8 +175,11 @@ int run(const std::vector<std::string>& argv, const Options& options, std::strin
     posix_spawnattr_setflags(&attr, POSIX_SPAWN_CLOEXEC_DEFAULT);
 #endif
 #if defined(__APPLE__)
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"   // macOS 12 hedefinde _np gerekir
     if (!options.workingDirectory.empty())
         posix_spawn_file_actions_addchdir_np(&actions, options.workingDirectory.c_str());
+#pragma clang diagnostic pop
 #endif
 
     std::vector<char*> args;
@@ -168,12 +187,17 @@ int run(const std::vector<std::string>& argv, const Options& options, std::strin
     for (const std::string& a : argv) args.push_back(const_cast<char*>(a.c_str()));
     args.push_back(nullptr);
 
+    std::vector<char*> envp;
+    for (const std::string& e : options.environment) envp.push_back(const_cast<char*>(e.c_str()));
+    envp.push_back(nullptr);
+    char** env = options.environment.empty() ? environ : envp.data();
+
     pid_t pid = 0;
     // Yol içeren komut doğrudan, içermeyen PATH'te aranır.
     const bool hasSlash = argv[0].find('/') != std::string::npos;
     const int rc = hasSlash
-        ? posix_spawn(&pid, argv[0].c_str(), &actions, &attr, args.data(), environ)
-        : posix_spawnp(&pid, argv[0].c_str(), &actions, &attr, args.data(), environ);
+        ? posix_spawn(&pid, argv[0].c_str(), &actions, &attr, args.data(), env)
+        : posix_spawnp(&pid, argv[0].c_str(), &actions, &attr, args.data(), env);
     posix_spawn_file_actions_destroy(&actions);
     posix_spawnattr_destroy(&attr);
     close(fds[1]);
@@ -200,9 +224,11 @@ int run(const std::vector<std::string>& argv, const Options& options, std::strin
 
 #endif
 
-int capture(const std::vector<std::string>& argv, std::string& output) {
+int capture(const std::vector<std::string>& argv, std::string& output,
+            const std::vector<std::string>& environment) {
     output.clear();
     Options options;
+    options.environment = environment;
     options.onLine = [&output](const std::string& line) {
         if (!output.empty()) output += '\n';
         output += line;

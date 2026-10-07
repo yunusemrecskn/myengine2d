@@ -1,4 +1,5 @@
 #pragma once
+#include "Core/Export.h"
 #include <memory>
 #include <glm/glm.hpp>
 #include "Core/Window.h"
@@ -22,7 +23,7 @@ union SDL_Event;   // SDL başlığı Window.h üzerinden zaten gelir; netlik i�
 //      • m_useDefaultSceneRender = false → varsayılan sahne çizimini kapat,
 //        renderSceneTo(...) ile istediğin hedefe (örn. framebuffer) kendin çiz.
 // ══════════════════════════════════════════════════════════════════════════════
-class Application {
+class MYENGINE_API Application {
 public:
     Application();                                  // varsayılan AppConfig
     explicit Application(const AppConfig& config);  // özel config
