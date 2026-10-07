@@ -22,7 +22,7 @@ ENGINE_TOP = ["Engine.h", "Application.h"]
 
 def parse_sdk(path):
     sdk = {"version": "", "std": "c++17", "target": "", "arch": [], "include": [],
-           "system": [], "define": [], "option": [], "link": []}
+           "system": [], "define": [], "option": [], "link": [], "lib": []}
     with open(path, encoding="utf-8") as f:
         for line in f:
             line = line.rstrip("\n")
@@ -83,23 +83,36 @@ def main():
                         continue
                     headers.append(rel.replace(os.sep, "/"))
 
-    with tempfile.TemporaryDirectory() as tmp:
-        tu = os.path.join(tmp, "sdk_probe.cpp")
-        with open(tu, "w", encoding="utf-8") as f:
-            for h in headers:
-                f.write(f'#include "{h}"\n')
-        cmd = [args.cxx, "-std=" + sdk["std"], "-x", "c++", "-M", "-MG", tu]
-        cmd += ["-D" + d for d in sdk["define"]]
-        cmd += ["-I" + p for p in sdk["include"]]
-        for p in sdk["system"]:
-            cmd += ["-isystem", p]
-        if sdk["target"]:
-            cmd.append("-mmacosx-version-min=" + sdk["target"])
-        res = subprocess.run(cmd, capture_output=True, text=True)
-        if res.returncode != 0:
-            sys.stderr.write(res.stderr)
-            sys.exit("başlık kapanışı çıkarılamadı")
-        deps = dep_tokens(res.stdout)
+    deps = None
+    cxx = shutil.which(args.cxx)
+    if cxx:
+        with tempfile.TemporaryDirectory() as tmp:
+            tu = os.path.join(tmp, "sdk_probe.cpp")
+            with open(tu, "w", encoding="utf-8") as f:
+                for h in headers:
+                    f.write(f'#include "{h}"\n')
+            cmd = [cxx, "-std=" + sdk["std"], "-x", "c++", "-M", "-MG", tu]
+            cmd += ["-D" + d for d in sdk["define"]]
+            cmd += ["-I" + p for p in sdk["include"]]
+            for p in sdk["system"]:
+                cmd += ["-isystem", p]
+            if sdk["target"]:
+                cmd.append("-mmacosx-version-min=" + sdk["target"])
+            res = subprocess.run(cmd, capture_output=True, text=True)
+            if res.returncode == 0:
+                deps = dep_tokens(res.stdout)
+            else:
+                sys.stderr.write(res.stderr[-2000:])
+                print("uyarı: başlık kapanışı çıkarılamadı; başlık klasörleri tümüyle kopyalanacak")
+    if deps is None:
+        # Yedek yol (ör. Windows'ta clang yok): motor başlıkları ve sistem
+        # köklerindeki bütün başlıklar.
+        deps = [os.path.join(src_root, h) for h in headers]
+        for r in sdk["system"]:
+            for base, _, files in os.walk(r):
+                for name in files:
+                    if name.endswith((".h", ".hpp", ".hxx", ".inl", ".ipp")):
+                        deps.append(os.path.join(base, name))
 
     out_inc = os.path.join(args.out, "include")
     if os.path.isdir(args.out):
@@ -110,7 +123,8 @@ def main():
     # deps/include ve deps/include/SDL2) dıştakinin alt klasörü olur. Böylece
     # hem <SDL2/SDL.h> hem "SDL_stdinc.h" yazımları aynen çözülür.
     def inside(child, parent):
-        return child == parent or child.startswith(parent + os.sep)
+        c, p = os.path.normcase(child), os.path.normcase(parent)
+        return c == p or c.startswith(p + os.sep)
     engine = roots[0]
     systems = roots[len(sdk["include"]):]
     # Dış sistem kökleri (başka bir sistem kökünün içinde olmayanlar) kendi
@@ -163,6 +177,13 @@ def main():
             f.write(f"option {o}\n")
         for l in sdk["link"]:
             f.write(f"link {l}\n")
+        # Windows: motorun ve bağımlılıkların içe aktarım kütüphaneleri sdk/lib altına.
+        if sdk["lib"]:
+            os.makedirs(os.path.join(args.out, "lib"), exist_ok=True)
+        for lib in sdk["lib"]:
+            name = os.path.basename(lib)
+            shutil.copy2(lib, os.path.join(args.out, "lib", name))
+            f.write(f"lib lib/{name}\n")
     print(f"script SDK: {copied} başlık → {args.out}")
 
 

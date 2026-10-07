@@ -599,28 +599,45 @@ elseif(WIN32)
     endif()
 
     # Taşınabilir paket (tools/windows/MyEngine.ps1 -Mode package):
-    #   MyEngine.exe + bağımlılık DLL'leri + MSVC çalışma zamanı + proje içeriği.
-    # Paketi açan kişinin hiçbir şey kurması gerekmez.
-    install(TARGETS MyEngine RUNTIME DESTINATION .)
-    # vcpkg derlemede bağımlılık DLL'lerini exe'nin yanına kopyalar.
-    install(DIRECTORY "$<TARGET_FILE_DIR:MyEngine>/" DESTINATION .
-            FILES_MATCHING PATTERN "*.dll")
+    #   MyEngine.exe + MyEngineCore.dll + bağımlılık DLL'leri + MSVC çalışma
+    #   zamanı; engine\ altında proje şablonları, editör fontları, oyun
+    #   çalıştırıcısı (dışa aktarılan oyunların temeli, DLL'leriyle) ve lisanslar.
+    #   engine\sdk (script başlıkları ve .lib'ler) betik tarafından eklenir.
+    # Paketi açan kişinin hiçbir şey kurması gerekmez; kendi C++ script'lerini
+    # derlemek için yalnız Visual Studio Build Tools gerekir.
     set(CMAKE_INSTALL_SYSTEM_RUNTIME_DESTINATION .)
     include(InstallRequiredSystemLibraries)
-    foreach(asset IN LISTS MYENGINE_CONTENT_FILES)
-        file(RELATIVE_PATH asset_rel "${MYENGINE_DEMO_PROJECT_DIR}" "${asset}")
-        get_filename_component(asset_dir "${asset_rel}" DIRECTORY)
-        if(NOT asset_dir)
-            set(asset_dir ".")
+    if(MYENGINE_SCRIPT_HOST)
+        install(TARGETS MyEngine MyEngineRuntime RUNTIME DESTINATION .)
+        install(DIRECTORY "$<TARGET_FILE_DIR:MyEngine>/" DESTINATION .
+                FILES_MATCHING PATTERN "*.dll")
+        install(TARGETS MyEnginePlayer RUNTIME DESTINATION engine/player)
+        install(DIRECTORY "$<TARGET_FILE_DIR:MyEngine>/" DESTINATION engine/player
+                FILES_MATCHING PATTERN "*.dll")
+        if(CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS)
+            install(PROGRAMS ${CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS} DESTINATION engine/player)
         endif()
-        install(FILES "${asset}" DESTINATION "${asset_dir}")
-    endforeach()
-    install(DIRECTORY Assets/fonts/ DESTINATION Assets/fonts)
-    # Script kaynakları okunmak için pakette; değişiklikleri derlemek için
-    # kaynak kod ve MyEngine.bat gerekir.
-    install(DIRECTORY "${MYENGINE_DEMO_PROJECT_DIR}/Scripts/" DESTINATION Scripts
-            FILES_MATCHING PATTERN "*.cpp" PATTERN "*.h")
-    install(FILES tools/windows/BENIOKU.txt DESTINATION .)
+        install(DIRECTORY templates/ DESTINATION engine/templates
+                PATTERN ".myengine" EXCLUDE PATTERN ".DS_Store" EXCLUDE PATTERN "imgui.ini" EXCLUDE)
+        install(DIRECTORY Assets/fonts/ DESTINATION engine/Assets/fonts)
+        install(FILES cmake/THIRD_PARTY.txt DESTINATION engine/LICENSES)
+        install(FILES tools/windows/BENIOKU.txt DESTINATION .)
+    else()
+        install(TARGETS MyEngine RUNTIME DESTINATION .)
+        # vcpkg derlemede bağımlılık DLL'lerini exe'nin yanına kopyalar.
+        install(DIRECTORY "$<TARGET_FILE_DIR:MyEngine>/" DESTINATION .
+                FILES_MATCHING PATTERN "*.dll")
+        foreach(asset IN LISTS MYENGINE_CONTENT_FILES)
+            file(RELATIVE_PATH asset_rel "${MYENGINE_DEMO_PROJECT_DIR}" "${asset}")
+            get_filename_component(asset_dir "${asset_rel}" DIRECTORY)
+            if(NOT asset_dir)
+                set(asset_dir ".")
+            endif()
+            install(FILES "${asset}" DESTINATION "${asset_dir}")
+        endforeach()
+        install(DIRECTORY Assets/fonts/ DESTINATION Assets/fonts)
+        install(FILES tools/windows/BENIOKU.txt DESTINATION .)
+    endif()
 else()
     install(TARGETS MyEngine RUNTIME DESTINATION bin)
 endif()

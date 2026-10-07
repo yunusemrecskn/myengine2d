@@ -73,6 +73,33 @@ function Invoke-Native([string]$File, [string[]]$Arguments, [string]$What) {
     }
 }
 
+# Pencereli (GUI) uygulamanın komut satırı modunu çalıştırır: PowerShell GUI
+# uygulamalarını beklemez, bu yüzden Start-Process -Wait ve dosyaya yönlendirme.
+function Invoke-Cli([string]$File, [string[]]$Arguments, [string]$What) {
+    $out = [System.IO.Path]::GetTempFileName()
+    $err = [System.IO.Path]::GetTempFileName()
+    $quoted = ($Arguments | ForEach-Object { '"' + $_ + '"' }) -join ' '
+    $proc = Start-Process -FilePath $File -ArgumentList $quoted -Wait -NoNewWindow -PassThru `
+        -RedirectStandardOutput $out -RedirectStandardError $err
+    Get-Content -Path $out -Encoding UTF8 -ErrorAction SilentlyContinue | Select-Object -Last 15
+    if ($proc.ExitCode -ne 0) {
+        Get-Content -Path $err -Encoding UTF8 -ErrorAction SilentlyContinue | Select-Object -Last 30
+        Stop-WithError "$What başarısız oldu (çıkış kodu $($proc.ExitCode))."
+    }
+    Remove-Item -Force $out, $err -ErrorAction SilentlyContinue
+}
+
+# python / python3 / py -3 (dizi: komut + ön argümanlar).
+function Find-Python {
+    foreach ($name in @('python', 'python3')) {
+        $cmd = Get-Command $name -ErrorAction SilentlyContinue
+        if ($cmd -and $cmd.Source -notlike '*WindowsApps*') { return ,@($cmd.Source) }
+    }
+    $py = Get-Command py -ErrorAction SilentlyContinue
+    if ($py) { return ,@($py.Source, '-3') }
+    return $null
+}
+
 function Find-VisualStudio {
     $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
     if (-not (Test-Path $vswhere)) { return $null }
@@ -254,11 +281,50 @@ switch ($Mode) {
         $stage = Join-Path $DistDir $PackageName
         if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
         Invoke-Native $cmake @('--install', $BuildDir, '--config', $Config, '--prefix', $stage) 'Paket kurulumu'
-        foreach ($required in @('MyEngine.exe', 'SDL2.dll', 'project.json')) {
+        foreach ($required in @('MyEngine.exe', 'MyEngineCore.dll', 'SDL2.dll',
+                                'engine\player\MyEnginePlayer.exe', 'engine\player\MyEngineCore.dll',
+                                'engine\templates\platformer\project.json', 'engine\Assets\fonts\Inter.ttf')) {
             if (-not (Test-Path (Join-Path $stage $required))) {
                 Stop-WithError "Pakette $required eksik; kurulum kurallarını kontrol edin."
             }
         }
+
+        # Kullanıcıların kendi C++ script'leri için başlıklar ve .lib'ler.
+        Write-Step 'Script SDK (başlıklar ve kütüphaneler)'
+        $python = Find-Python
+        if (-not $python) { Stop-WithError 'Python bulunamadı (script SDK aracı için gerekli).' }
+        $sdkSource = Join-Path $BuildDir "$Config\script_sdk.txt"
+        $pyArgs = @()
+        if ($python.Count -gt 1) { $pyArgs += $python[1..($python.Count - 1)] }
+        $pyArgs += @((Join-Path $ProjectDir 'tools\make_script_sdk.py'),
+            '--sdk', $sdkSource, '--out', (Join-Path $stage 'engine\sdk'))
+        Invoke-Native $python[0] $pyArgs 'Script SDK'
+
+        # Örnek proje hazır derlenmiş script'lerle gelir: Build Tools'u olmayan
+        # kullanıcı da örneği açıp oynayabilir ve dışa aktarabilir.
+        Write-Step 'Örnek projenin hazır script modülü'
+        $engineExe = Join-Path $stage 'MyEngine.exe'
+        $tpl = Join-Path $stage 'engine\templates\platformer'
+        Invoke-Cli $engineExe @('--build-scripts', $tpl, '--release', '--out',
+            (Join-Path $tpl '.myengine\build\debug\GameScripts.dll')) 'Script derleme'
+        Remove-Item -Recurse -Force (Join-Path $tpl '.myengine\build\release') -ErrorAction SilentlyContinue
+
+        Write-Step 'Doğrulama: örnek proje dışa aktarılıyor'
+        $work = Join-Path $env:TEMP 'myengine_package_smoke'
+        if (Test-Path $work) { Remove-Item -Recurse -Force $work }
+        New-Item -ItemType Directory -Path $work | Out-Null
+        Copy-Item -Recurse $tpl (Join-Path $work 'Proje')
+        Remove-Item -Force (Join-Path $work 'Proje\template.json') -ErrorAction SilentlyContinue
+        Invoke-Cli $engineExe @('--export', (Join-Path $work 'Proje'), '--out', (Join-Path $work 'Cikti'),
+            '--name', 'Deneme') 'Dışa aktarma'
+        foreach ($required in @('Deneme\Deneme.exe', 'Deneme\GameScripts.dll', 'Deneme\MyEngineCore.dll',
+                                'Deneme\SDL2.dll', 'Deneme-Windows.zip')) {
+            if (-not (Test-Path (Join-Path $work "Cikti\$required"))) {
+                Stop-WithError "Dışa aktarılan oyunda $required eksik."
+            }
+        }
+        Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
+        Write-Host '   örnek proje dışa aktarıldı (oyun, script modülü, DLL''ler, zip)'
 
         $zip = Join-Path $DistDir "$PackageName-Windows-x64.zip"
         if (Test-Path $zip) { Remove-Item -Force $zip }
@@ -270,8 +336,7 @@ switch ($Mode) {
         $sizeMb = [math]::Round((Get-Item $zip).Length / 1MB, 1)
         Write-Host ''
         Write-Host "Paket hazır: $zip ($sizeMb MB)" -ForegroundColor Green
-        Write-Host 'Ekip arkadaşınız zip''i açıp MyEngine2D\MyEngine.exe dosyasına çift tıklar.'
-        Write-Host 'Hiçbir şey kurmasına gerek yoktur (ayrıntılar pakette BENIOKU.txt).'
+        Write-Host 'Zip''i açıp MyEngine2D\MyEngine.exe dosyasına çift tıklayın (ayrıntılar BENIOKU.txt).'
         if (-not $NoPause) { Start-Process explorer.exe -ArgumentList "/select,`"$zip`"" }
         Wait-ForUser
     }
