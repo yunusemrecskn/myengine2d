@@ -2941,8 +2941,14 @@ bool EditorApp::checkProjectRoot(const std::string& root, std::string& error,
         return false;
     }
     if (!ProjectSettings::isProject(path.string())) {
-        // project.json'u olmayan eski proje: sahnesi varsa projeye çevrilir.
-        if (ProjectSettings::findSceneFiles(path.string()).empty()) {
+        // project.json'u olmayan eski proje (v3: sahneler kök klasörde): projeye
+        // çevrilir. Yalnız kökteki sahnelere bakılır — alt klasörlerinde sahne
+        // olan her klasör (ör. motorun kaynak ağacı) proje sayılmasın.
+        const std::vector<std::string> scenes = ProjectSettings::findSceneFiles(path.string());
+        const bool rootScene = std::any_of(scenes.begin(), scenes.end(), [](const std::string& s) {
+            return s.find('/') == std::string::npos;
+        });
+        if (!rootScene) {
             error = "Bu klasör bir MyEngine projesi değil (project.json yok).";
             return false;
         }
@@ -4421,7 +4427,7 @@ void EditorApp::drawAboutPopup() {
                                 ImGuiWindowFlags_AlwaysAutoResize))
         return;
 
-    ImGui::Text("MyEngine 2D — v3.11");
+    ImGui::Text("MyEngine 2D — sürüm %s", ProjectSettings::engineVersion());
     if (GraphicsDevice* device = m_window.getDevice()) {
         ImGui::TextDisabled("SDL2 · %s · %s · EnTT · Box2D v3 · Dear ImGui",
                             RHI::backendName(device->backend()),
