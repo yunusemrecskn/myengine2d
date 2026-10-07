@@ -62,6 +62,7 @@ jobs:
           $exe = Join-Path $dir 'MyEngine.exe'
           if (-not (Test-Path $exe)) { throw 'kurulan MyEngine.exe yok' }
           $work = Join-Path $env:RUNNER_TEMP 'kurulum_deneme'
+          New-Item -ItemType Directory -Force -Path $work | Out-Null
           Copy-Item -Recurse (Join-Path $dir 'engine\templates\platformer') (Join-Path $work 'Örnek Proje')
           Remove-Item (Join-Path $work 'Örnek Proje\template.json')
           $p = Start-Process $exe -Wait -PassThru -NoNewWindow -RedirectStandardOutput export.log `
@@ -69,9 +70,11 @@ jobs:
           Get-Content export.log -Tail 15
           if ($p.ExitCode -ne 0) { throw "dışa aktarma çıkış kodu $($p.ExitCode)" }
           if (-not (Test-Path "$work\Çıktı\Deneme\Deneme.exe")) { throw 'dışa aktarılan oyun yok' }
+          # Kaldırıcı kendini geçici klasöre kopyalayıp oradan sürdüğü için
+          # ilk süreç hemen döner; dosyaların silinmesi beklenir.
           $p = Start-Process (Join-Path $dir 'unins000.exe') -Wait -PassThru -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES')
           if ($p.ExitCode -ne 0) { throw "kaldırma çıkış kodu $($p.ExitCode)" }
-          Start-Sleep -Seconds 3
+          for ($i = 0; $i -lt 60 -and (Test-Path $exe); $i++) { Start-Sleep -Milliseconds 500 }
           if (Test-Path $exe) { throw 'kaldırma sonrası MyEngine.exe duruyor' }
           Write-Host 'kuruldu, örnek proje dışa aktarıldı, kaldırıldı'
 
