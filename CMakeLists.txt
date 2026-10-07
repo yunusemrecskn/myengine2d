@@ -339,6 +339,9 @@ target_compile_definitions(MyEngineRuntime PUBLIC
     MYENGINE_HAS_VULKAN=$<IF:$<BOOL:${MYENGINE_ENABLE_VULKAN}>,1,0>
     MYENGINE_HAS_SHADER_COMPILER=$<IF:$<BOOL:${MYENGINE_ENABLE_SHADER_COMPILER}>,1,0>
 )
+# Sürüm yalnız motorun kendi kaynaklarında: script SDK'sının bayraklarına
+# girerse her sürümde bütün script'ler gereksiz yere yeniden derlenirdi.
+target_compile_definitions(MyEngineRuntime PRIVATE MYENGINE_VERSION="${PROJECT_VERSION}")
 
 if(MYENGINE_ENABLE_WARNINGS)
     if(MSVC)
@@ -535,6 +538,8 @@ if(BUILD_TESTING)
 
     add_executable(MyEngineSceneCorrectnessTests tests/test_scene_correctness.cpp)
     target_link_libraries(MyEngineSceneCorrectnessTests PRIVATE MyEngineRuntime)
+    target_compile_definitions(MyEngineSceneCorrectnessTests PRIVATE
+        MYENGINE_TEST_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
     add_test(NAME scene_correctness COMMAND MyEngineSceneCorrectnessTests)
 
     # Backend'ler arasi gorsel esitlik araci (pencere gerektirdigi icin

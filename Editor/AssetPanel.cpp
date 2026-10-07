@@ -215,7 +215,7 @@ bool AssetPanel::setRootPath(const fs::path& requested, bool notify) {
     }
     if (notify && !m_root.empty() && resolved != m_root &&
         onRootChangeRequested && !onRootChangeRequested(resolved.string())) {
-        setStatus("Proje değiştirilmedi: önce açık değişiklikleri kaydedin.", true);
+        // Nedeni geri çağrı yazar (kaydedilmemiş değişiklik, proje değil...).
         return false;
     }
     if (m_hiddenRootAnchor.empty() && !m_hiddenRoot.empty())

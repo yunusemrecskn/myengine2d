@@ -5,15 +5,70 @@
 // ══════════════════════════════════════════════════════════════════════════════
 //  ProjectSettings — Oyun projesinin ayarları (proje kökündeki project.json)
 //
-//  Şimdilik tek alan: oyun açıldığında yüklenecek BAŞLANGIÇ SAHNESİ. Dışa
-//  aktarılan oyun ve editörsüz çalıştırma bu sahneyle başlar; editörde
-//  sahne listesinde ★ ile işaretlenir.
+//      {
+//        "name": "Uzay Macerası",
+//        "formatVersion": 1,            // proje dosyası biçimi (göç için)
+//        "engineVersion": "3.14.0",     // projeyi son açan motor
+//        "startScene": "Menu.json",     // oyun bu sahneyle başlar
+//        "game": {                      // dışa aktarılan oyunun ayarları
+//          "title": "Uzay Macerası", "width": 1280, "height": 720,
+//          "fullscreen": false, "version": "1.0.0",
+//          "bundleId": "com.myengine.uzay-macerasi", "icon": "ikon.png"
+//        }
+//      }
 //
-//      { "startScene": "Menu.json" }
-//
-//  Yollar proje köküne göredir.
+//  Bilinmeyen alanlar korunur: yeni bir motor sürümünün eklediği ayarlar eski
+//  sürümde açılıp kaydedilince kaybolmaz. Yollar proje köküne göredir.
 // ══════════════════════════════════════════════════════════════════════════════
+
+// Dışa aktarılan oyunun kimliği ve penceresi.
+struct GameSettings {
+    std::string title;                 // pencere başlığı (boşsa proje adı)
+    int         width  = 1280;
+    int         height = 720;
+    bool        fullscreen = false;
+    std::string version  = "1.0.0";    // oyunun sürümü (macOS Info.plist)
+    std::string bundleId;              // com.myengine.<ad> (boşsa addan türetilir)
+    std::string icon;                  // proje içi PNG (boşsa motorun ikonu)
+};
+
+struct ProjectInfo {
+    std::string  name;
+    int          formatVersion = 0;    // 0 = alan yok (sürümsüz eski proje)
+    std::string  engineVersion;
+    std::string  startScene;
+    GameSettings game;
+};
+
 namespace ProjectSettings {
+
+// Bu motorun yazdığı project.json biçimi. Biçim değişince artar ve
+// prepareForOpen eski projeleri bir kez yeni biçime taşır.
+inline constexpr int kFormatVersion = 1;
+
+// Bu derlemenin sürümü ("3.14.0").
+const char* engineVersion();
+
+// Klasörde project.json var mı?
+bool isProject(const std::string& projectRoot);
+
+// project.json'u okur. Eksik alanlar varsayılandır (ad boşsa klasör adı).
+// Dosya yoksa ya da bozuksa false (info yine varsayılanlarla doldurulur).
+bool load(const std::string& projectRoot, ProjectInfo& info);
+// Alanları dosyaya yazar; dosyadaki bilinmeyen alanlar korunur. Atomik.
+bool save(const std::string& projectRoot, const ProjectInfo& info,
+          std::string* error = nullptr);
+
+// Proje açılmadan önce: eski biçimli project.json'u yedekleyip
+// (.myengine/yedek/) bu sürümün biçimine taşır ve engineVersion'ı günceller.
+enum class OpenResult { Ok, Upgraded, NewerFormat, Invalid };
+OpenResult prepareForOpen(const std::string& projectRoot, std::string& message);
+
+// "Uzay Macerası" → "uzay-macerasi" (bundle kimliği, dosya adı için).
+std::string slug(const std::string& name);
+
+// İki "a.b.c" sürümünü karşılaştırır: <0, 0, >0.
+int compareVersions(const std::string& a, const std::string& b);
 
 // Başlangıç sahnesi (proje köküne göre). Dosya ya da alan yoksa boş.
 std::string startScene(const std::string& projectRoot = ".");

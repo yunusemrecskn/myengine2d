@@ -1,9 +1,19 @@
 #include "Scene/ProjectSettings.h"
+#include "Core/FileUtil.h"
 #include "Core/Types.h"
 #include "nlohmann/json.hpp"
 #include <algorithm>
+#include <cctype>
+#include <cstdlib>
+#include <chrono>
+#include <ctime>
 #include <filesystem>
 #include <fstream>
+#include <sstream>
+
+#ifndef MYENGINE_VERSION
+  #define MYENGINE_VERSION "0.0.0"
+#endif
 
 namespace fs = std::filesystem;
 
@@ -45,21 +55,230 @@ bool setStartScene(const std::string& scenePath, const std::string& projectRoot)
     // Var olan diğer alanlar korunur; yalnız startScene değişir.
     nlohmann::json j = readSettings(projectRoot);
     j["startScene"] = scene.generic_string();
+    return FileUtil::writeFileAtomically(settingsFile(projectRoot), j.dump(2) + "\n");
+}
 
-    const fs::path target = settingsFile(projectRoot);
-    const fs::path temporary = target.string() + ".tmp";
-    {
-        std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
-        if (!out) return false;
-        out << j.dump(2) << '\n';
-        if (!out) return false;
+const char* engineVersion() { return MYENGINE_VERSION; }
+
+bool isProject(const std::string& projectRoot) {
+    std::error_code ec;
+    return !projectRoot.empty() && fs::is_regular_file(settingsFile(projectRoot), ec);
+}
+
+namespace {
+
+std::string folderName(const std::string& projectRoot) {
+    std::error_code ec;
+    fs::path root = fs::weakly_canonical(projectRoot.empty() ? "." : projectRoot, ec);
+    if (ec) root = fs::path(projectRoot);
+    std::string name = root.filename().string();
+    if (name.empty()) name = root.parent_path().filename().string();
+    return name.empty() ? std::string("Oyun") : name;
+}
+
+void fromJson(const nlohmann::json& j, const std::string& projectRoot, ProjectInfo& info) {
+    auto str = [&](const nlohmann::json& o, const char* key, const std::string& fallback) {
+        const auto it = o.find(key);
+        return (it != o.end() && it->is_string()) ? it->get<std::string>() : fallback;
+    };
+    auto num = [&](const nlohmann::json& o, const char* key, int fallback) {
+        const auto it = o.find(key);
+        return (it != o.end() && it->is_number_integer()) ? it->get<int>() : fallback;
+    };
+    info = ProjectInfo{};
+    info.name          = str(j, "name", folderName(projectRoot));
+    info.formatVersion = num(j, "formatVersion", 0);
+    info.engineVersion = str(j, "engineVersion", "");
+    info.startScene    = str(j, "startScene", "");
+    const auto game = j.find("game");
+    if (game != j.end() && game->is_object()) {
+        info.game.title      = str(*game, "title", "");
+        info.game.width      = std::clamp(num(*game, "width", info.game.width), 320, 16384);
+        info.game.height     = std::clamp(num(*game, "height", info.game.height), 240, 16384);
+        const auto full = game->find("fullscreen");
+        info.game.fullscreen = full != game->end() && full->is_boolean() && full->get<bool>();
+        info.game.version    = str(*game, "version", info.game.version);
+        info.game.bundleId   = str(*game, "bundleId", "");
+        info.game.icon       = str(*game, "icon", "");
     }
-    fs::rename(temporary, target, ec);
-    if (ec) {
-        fs::remove(temporary, ec);
+    if (info.name.empty()) info.name = folderName(projectRoot);
+}
+
+void toJson(const ProjectInfo& info, nlohmann::json& j) {
+    j["name"] = info.name;
+    j["formatVersion"] = info.formatVersion;
+    j["engineVersion"] = info.engineVersion;
+    if (!info.startScene.empty()) j["startScene"] = info.startScene;
+    nlohmann::json& game = j["game"];
+    if (!game.is_object()) game = nlohmann::json::object();
+    game["title"]      = info.game.title;
+    game["width"]      = info.game.width;
+    game["height"]     = info.game.height;
+    game["fullscreen"] = info.game.fullscreen;
+    game["version"]    = info.game.version;
+    game["bundleId"]   = info.game.bundleId;
+    game["icon"]       = info.game.icon;
+}
+
+std::string timestamp() {
+    const std::time_t now = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
+    std::tm local{};
+#if defined(_WIN32)
+    localtime_s(&local, &now);
+#else
+    localtime_r(&now, &local);
+#endif
+    char buf[32];
+    std::strftime(buf, sizeof(buf), "%Y%m%d-%H%M%S", &local);
+    return buf;
+}
+
+} // namespace
+
+bool load(const std::string& projectRoot, ProjectInfo& info) {
+    fromJson(nlohmann::json::object(), projectRoot, info);
+    std::ifstream in(settingsFile(projectRoot));
+    if (!in) return false;
+    try {
+        const nlohmann::json j = nlohmann::json::parse(in);
+        if (!j.is_object()) return false;
+        fromJson(j, projectRoot, info);
+        return true;
+    } catch (...) {
         return false;
     }
-    return true;
+}
+
+bool save(const std::string& projectRoot, const ProjectInfo& info, std::string* error) {
+    nlohmann::json j = readSettings(projectRoot);
+    toJson(info, j);
+    return FileUtil::writeFileAtomically(settingsFile(projectRoot), j.dump(2) + "\n", error);
+}
+
+OpenResult prepareForOpen(const std::string& projectRoot, std::string& message) {
+    message.clear();
+    const fs::path file = settingsFile(projectRoot);
+    std::string text;
+    if (!FileUtil::readFile(file, text)) {
+        message = "Bu klasörde project.json yok; MyEngine projesi değil.";
+        return OpenResult::Invalid;
+    }
+    nlohmann::json j;
+    try {
+        j = nlohmann::json::parse(text);
+    } catch (const std::exception& e) {
+        message = std::string("project.json okunamadı: ") + e.what();
+        return OpenResult::Invalid;
+    }
+    if (!j.is_object()) {
+        message = "project.json bir JSON nesnesi değil.";
+        return OpenResult::Invalid;
+    }
+    ProjectInfo info;
+    fromJson(j, projectRoot, info);
+
+    if (info.formatVersion > kFormatVersion) {
+        message = "Bu proje daha yeni bir MyEngine sürümüyle kaydedilmiş (" +
+                  (info.engineVersion.empty() ? std::string("bilinmeyen sürüm")
+                                              : info.engineVersion) +
+                  "). Motoru güncellemen önerilir.";
+        return OpenResult::NewerFormat;
+    }
+
+    const bool upgrade = info.formatVersion < kFormatVersion;
+    if (upgrade) {
+        // Göçten önce yedek: kullanıcı eski motora dönerse dosyası elinde olsun.
+        std::error_code ec;
+        const fs::path backupDir = fs::path(projectRoot) / ".myengine" / "yedek";
+        fs::create_directories(backupDir, ec);
+        const fs::path backup = backupDir /
+            ("project-v" + std::to_string(info.formatVersion) + "-" + timestamp() + ".json");
+        if (!FileUtil::writeFileAtomically(backup, text)) {
+            message = "project.json yedeklenemedi; proje taşınmadı.";
+            return OpenResult::Invalid;
+        }
+        // v0 → v1: ad, oyun ayarları ve sürüm alanları eklenir.
+        info.formatVersion = kFormatVersion;
+        if (info.game.title.empty()) info.game.title = info.name;
+        if (info.game.bundleId.empty()) info.game.bundleId = "com.myengine." + slug(info.name);
+    }
+    if (!upgrade && info.engineVersion == engineVersion()) return OpenResult::Ok;
+
+    info.engineVersion = engineVersion();
+    toJson(info, j);
+    std::string error;
+    if (!FileUtil::writeFileAtomically(file, j.dump(2) + "\n", &error)) {
+        // Salt okunur bir klasör açılabilir; sürüm damgası yazılamaması engel değil.
+        if (upgrade) {
+            message = "project.json güncellenemedi: " + error;
+            return OpenResult::Invalid;
+        }
+        return OpenResult::Ok;
+    }
+    if (upgrade) {
+        message = "Proje dosyası bu sürüme taşındı (eski dosya .myengine/yedek altında).";
+        return OpenResult::Upgraded;
+    }
+    return OpenResult::Ok;
+}
+
+std::string slug(const std::string& name) {
+    std::string out;
+    bool dash = false;
+    auto put = [&](char c) {
+        if (c == '-') {
+            if (!out.empty()) dash = true;
+            return;
+        }
+        if (dash) { out += '-'; dash = false; }
+        out += c;
+    };
+    for (size_t i = 0; i < name.size(); ++i) {
+        const unsigned char c = static_cast<unsigned char>(name[i]);
+        if (c < 0x80) {
+            if (std::isalnum(c)) put(static_cast<char>(std::tolower(c)));
+            else put('-');
+            continue;
+        }
+        // Türkçe harfler ASCII karşılıklarına; diğer çok baytlı karakterler ayraç.
+        const unsigned char d = i + 1 < name.size() ? static_cast<unsigned char>(name[i + 1]) : 0;
+        char mapped = 0;
+        if (c == 0xC3) {
+            if (d == 0xA7 || d == 0x87) mapped = 'c';
+            else if (d == 0xB6 || d == 0x96) mapped = 'o';
+            else if (d == 0xBC || d == 0x9C) mapped = 'u';
+        } else if (c == 0xC4) {
+            if (d == 0x9F || d == 0x9E) mapped = 'g';
+            else if (d == 0xB1 || d == 0xB0) mapped = 'i';
+        } else if (c == 0xC5) {
+            if (d == 0x9F || d == 0x9E) mapped = 's';
+        }
+        put(mapped ? mapped : '-');
+        // Çok baytlı dizinin devam baytlarını atla.
+        while (i + 1 < name.size() && (static_cast<unsigned char>(name[i + 1]) & 0xC0) == 0x80) ++i;
+    }
+    return out.empty() ? std::string("oyun") : out;
+}
+
+int compareVersions(const std::string& a, const std::string& b) {
+    auto parts = [](const std::string& v) {
+        std::vector<long> out;
+        std::string cur;
+        for (char c : v) {
+            if (std::isdigit(static_cast<unsigned char>(c))) cur += c;
+            else if (c == '.') { out.push_back(cur.empty() ? 0 : std::strtol(cur.c_str(), nullptr, 10)); cur.clear(); }
+            else break;   // "3.14.0-beta" → 3.14.0
+        }
+        out.push_back(cur.empty() ? 0 : std::strtol(cur.c_str(), nullptr, 10));
+        return out;
+    };
+    std::vector<long> pa = parts(a), pb = parts(b);
+    const size_t n = std::max(pa.size(), pb.size());
+    pa.resize(n, 0);
+    pb.resize(n, 0);
+    for (size_t i = 0; i < n; ++i)
+        if (pa[i] != pb[i]) return pa[i] < pb[i] ? -1 : 1;
+    return 0;
 }
 
 std::vector<std::string> findSceneFiles(const std::string& projectRoot) {

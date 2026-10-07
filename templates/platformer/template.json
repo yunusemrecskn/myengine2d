@@ -1,0 +1,6 @@
+{
+  "name": "Platform oyunu (örnek)",
+  "description": "Menü, bölüm, para toplama, kazanma ve kaybetme ekranları; 11 örnek script. Motoru tanımanın en hızlı yolu.",
+  "icon": "play",
+  "order": 1
+}

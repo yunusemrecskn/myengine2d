@@ -46,6 +46,10 @@ public:
     // *open false olur (tüm paneller aynı davranır).
     void draw(bool* open = nullptr);
 
+public:
+    // Panelin alt satırındaki durum mesajı.
+    void setStatus(std::string message, bool error = false);
+
 private:
     bool setRootPath(const std::filesystem::path& root, bool notify);
     bool navigateTo(const std::filesystem::path& directory);
@@ -61,7 +65,6 @@ private:
     void openEntry(const Entry& entry);
     bool requestImport(const std::filesystem::path& source);
     bool finishImport(bool overwrite);
-    void setStatus(std::string message, bool error = false);
 
     std::filesystem::path m_root;
     std::filesystem::path m_current;

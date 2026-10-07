@@ -1,3 +1,15 @@
 {
-  "startScene": "Menu.json"
+  "name": "Platform Oyunu",
+  "formatVersion": 1,
+  "engineVersion": "",
+  "startScene": "Menu.json",
+  "game": {
+    "title": "Platform Oyunu",
+    "width": 1280,
+    "height": 720,
+    "fullscreen": false,
+    "version": "1.0.0",
+    "bundleId": "com.myengine.platform-oyunu",
+    "icon": ""
+  }
 }

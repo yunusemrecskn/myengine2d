@@ -6,6 +6,8 @@
 #include "Scene/GameData.h"
 #include "Scene/ProjectSettings.h"
 #include "Editor/EntityTemplates.h"
+#include "Editor/ProjectManager.h"
+#include "Core/FileUtil.h"
 #include "Scene/Hierarchy.h"
 #include "ECS/Components.h"
 
@@ -652,6 +654,111 @@ int main() {
               "scene rebinds the script by name after reload");
         ScriptRegistry::releaseBindings(reg);
         ScriptRegistry::unregisterModule(78);
+    }
+
+    std::puts("\n[14] Projects (templates, versions, migration, recent list)");
+    {
+        namespace fs = std::filesystem;
+        CHECK(ProjectSettings::slug("Uzay Macerası") == "uzay-macerasi" &&
+              ProjectSettings::slug("  Çılgın Şövalye!! 2 ") == "cilgin-sovalye-2" &&
+              ProjectSettings::slug("İĞÜ") == "igu" && ProjectSettings::slug("") == "oyun",
+              "slug transliterates Turkish letters and collapses separators");
+        CHECK(ProjectSettings::compareVersions("3.13.0", "3.14.0") < 0 &&
+              ProjectSettings::compareVersions("3.14", "3.14.0") == 0 &&
+              ProjectSettings::compareVersions("10.0", "9.9.9") > 0 &&
+              ProjectSettings::compareVersions("3.14.1-beta", "3.14.0") > 0,
+              "versions compare numerically");
+        CHECK(!ProjectTemplates::validateName("").empty() &&
+              !ProjectTemplates::validateName("a/b").empty() &&
+              !ProjectTemplates::validateName(".gizli").empty() &&
+              ProjectTemplates::validateName("Uzay Macerası").empty(),
+              "project names are validated");
+
+        const fs::path templatesDir = fs::path(MYENGINE_TEST_SOURCE_DIR) / "templates";
+        const auto templates = ProjectTemplates::list(templatesDir);
+        CHECK(templates.size() >= 2 && templates[0].id == "platformer" &&
+              !templates[0].name.empty() && !templates[0].description.empty(),
+              "templates are listed in order with names");
+
+        const fs::path dir = fs::temp_directory_path() / "myengine_projects_test";
+        fs::remove_all(dir);
+        fs::path root;
+        std::string error;
+        const bool created = !templates.empty() &&
+            ProjectTemplates::create(templates[0], dir, "Uzay Macerası", root, error);
+        ProjectInfo info;
+        const bool loaded = created && ProjectSettings::load(root.string(), info);
+        CHECK(created && loaded && info.name == "Uzay Macerası" &&
+              info.formatVersion == ProjectSettings::kFormatVersion &&
+              info.engineVersion == ProjectSettings::engineVersion() &&
+              info.game.bundleId == "com.myengine.uzay-macerasi" &&
+              info.game.title == "Uzay Macerası" && info.startScene == "Menu.json",
+              "new project from template gets its own identity and keeps the start scene");
+        CHECK(created && fs::exists(root / "Scripts" / "PlayerScript.cpp") &&
+              fs::exists(root / "Menu.json") && !fs::exists(root / "template.json"),
+              "template content is copied without the template descriptor");
+        fs::path again;
+        CHECK(!ProjectTemplates::create(templates[0], dir, "Uzay Macerası", again, error) &&
+              !error.empty(), "creating into a non-empty folder is refused");
+
+        // Sürümsüz eski proje: yedeklenir, taşınır, bilinmeyen alan korunur.
+        const fs::path legacy = dir / "eski";
+        fs::create_directories(legacy);
+        std::ofstream(legacy / "project.json") << R"({"startScene":"a.json","ozel":5})";
+        std::string message;
+        const auto first = ProjectSettings::prepareForOpen(legacy.string(), message);
+        ProjectInfo migrated;
+        ProjectSettings::load(legacy.string(), migrated);
+        std::string text;
+        FileUtil::readFile(legacy / "project.json", text);
+        bool backedUp = false;
+        std::error_code ec;
+        for (const auto& e : fs::directory_iterator(legacy / ".myengine" / "yedek", ec))
+            backedUp |= e.path().filename().string().rfind("project-v0-", 0) == 0;
+        CHECK(first == ProjectSettings::OpenResult::Upgraded && backedUp &&
+              migrated.formatVersion == ProjectSettings::kFormatVersion &&
+              migrated.name == "eski" && migrated.startScene == "a.json" &&
+              text.find("\"ozel\"") != std::string::npos,
+              "legacy project is backed up and migrated, unknown keys survive");
+        CHECK(ProjectSettings::prepareForOpen(legacy.string(), message) ==
+              ProjectSettings::OpenResult::Ok, "migrated project opens without changes");
+
+        const fs::path newer = dir / "yeni";
+        fs::create_directories(newer);
+        const std::string newerText = R"({"formatVersion":99,"engineVersion":"9.0.0"})";
+        std::ofstream(newer / "project.json") << newerText;
+        std::string after;
+        const auto res = ProjectSettings::prepareForOpen(newer.string(), message);
+        FileUtil::readFile(newer / "project.json", after);
+        CHECK(res == ProjectSettings::OpenResult::NewerFormat && after == newerText &&
+              message.find("9.0.0") != std::string::npos,
+              "project from a newer engine is reported and left untouched");
+
+        const fs::path broken = dir / "bozuk";
+        fs::create_directories(broken);
+        std::ofstream(broken / "project.json") << "{ bozuk";
+        CHECK(ProjectSettings::prepareForOpen(broken.string(), message) ==
+                  ProjectSettings::OpenResult::Invalid &&
+              ProjectSettings::prepareForOpen((dir / "yok").string(), message) ==
+                  ProjectSettings::OpenResult::Invalid,
+              "broken or missing project.json is invalid");
+
+        RecentProjects recent;
+        recent.setFile(dir / "recent.json");
+        recent.touch("/a", "A");
+        recent.touch("/b", "B");
+        recent.touch("/a", "A2");
+        recent.remove("/b");
+        for (int i = 0; i < 30; ++i) recent.touch("/p" + std::to_string(i), "P");
+        recent.touch("/a", "A3");
+        RecentProjects reloaded;
+        reloaded.setFile(dir / "recent.json");
+        reloaded.load();
+        CHECK(reloaded.items().size() == RecentProjects::kMax &&
+              reloaded.items().front().path == "/a" && reloaded.items().front().name == "A3" &&
+              reloaded.items().front().lastOpened > 0,
+              "recent projects are most-recent-first, capped and persisted");
+        fs::remove_all(dir);
     }
 
     std::printf("\nResult: %d passed, %d failed\n", passes, failures);

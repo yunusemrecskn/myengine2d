@@ -13,6 +13,7 @@
 #include "Editor/TilePalettePanel.h"
 #include "Editor/EntityTemplates.h"
 #include "Editor/ScriptHotReload.h"
+#include "Editor/ProjectManager.h"
 #include "Physics/PhysicsWorld.h"
 #include <entt/entt.hpp>
 #include <glm/glm.hpp>
@@ -95,6 +96,14 @@ private:
     void requestQuit();
     void drawQuitConfirmPopup();
 
+    // ── Projeler ─────────────────────────────────────────────────────────
+    // Projeyi açar: denetler (kaydedilmemiş değişiklik, salt okunur şablon,
+    // project.json), gerekirse eski biçimi taşır, son projelere ekler.
+    bool openProject(const std::string& root, std::string& error);
+    // Proje panelinden gelen kök değişimi için aynı denetim (açmadan).
+    bool checkProjectRoot(const std::string& root, std::string& error, std::string& note);
+    void showProjectManager();
+
     // ── Play / Stop ──────────────────────────────────────────────────────
     void startPlay();
     void stopPlay();
@@ -158,6 +167,9 @@ private:
     EditorHistory       m_history;
     Gizmo               m_gizmo;
     ScriptHotReload     m_hotReload;
+    ProjectManagerPanel m_projectManager;
+    bool                m_hasProject = false;          // bir proje açık mı
+    bool                m_showProjectManager = false;  // açılış ekranı görünüyor
     entt::entity        m_selected = entt::null;
 
     // Ana çalışma panelleri (Sahne, Hiyerarşi, Inspector, Proje) her zaman
@@ -252,7 +264,7 @@ private:
     // Ayarlar
     bool        m_playMusic    = false;   // Oynat modunda sahne müziği çalsın mı
     bool        m_showGrid     = true;
-    std::string m_scenePath    = "level1.json";
+    std::string m_scenePath;
     std::string m_projectRoot  = ".";
     std::string m_status       = "Hazır";
     std::string m_imguiIniPath;

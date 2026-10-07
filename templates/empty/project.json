@@ -1,0 +1,14 @@
+{
+  "name": "Yeni Proje",
+  "formatVersion": 1,
+  "engineVersion": "",
+  "game": {
+    "title": "",
+    "width": 1280,
+    "height": 720,
+    "fullscreen": false,
+    "version": "1.0.0",
+    "bundleId": "",
+    "icon": ""
+  }
+}

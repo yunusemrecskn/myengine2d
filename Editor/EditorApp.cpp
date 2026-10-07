@@ -25,6 +25,7 @@
 #include "Assets/TiledImporter.h"
 #include "Assets/AssetManager.h"
 #include "Core/PlatformPaths.h"
+#include "Core/FileUtil.h"
 #include "Systems/ParticleSystem.h"
 #include "Editor/EditorWidgets.h"
 #include "ECS/ScriptModule.h"
@@ -226,7 +227,10 @@ void EditorApp::onInit() {
     // Son proje, sahne ve tema işletim sisteminin kullanıcı ayarları
     // klasöründe tutulur; motor deposuna editör artığı yazılmaz.
     EditorPreferences preferences;
+    std::string savedProject, savedScene;
     if (loadEditorPreferences(preferences)) {
+        savedProject = preferences.projectRoot;
+        savedScene = preferences.scenePath;
         preferences.theme = std::clamp(
             preferences.theme, 0, static_cast<int>(EditorTheme::Id::COUNT) - 1);
         m_theme = static_cast<EditorTheme::Id>(preferences.theme);
@@ -250,23 +254,58 @@ void EditorApp::onInit() {
         m_code.setTheme(static_cast<CodeTheme::Id>(preferences.codeTheme));
         m_lastCodeTheme = m_code.theme();
 
-        std::error_code ec;
-        const std::filesystem::path savedRoot =
-            std::filesystem::weakly_canonical(preferences.projectRoot, ec);
-        if (!ec && std::filesystem::is_directory(savedRoot, ec)) {
-            m_projectRoot = savedRoot.string();
-            std::filesystem::current_path(savedRoot, ec);
-            const std::filesystem::path requestedScene =
-                std::filesystem::path(preferences.scenePath).is_absolute()
-                    ? std::filesystem::path(preferences.scenePath)
-                    : savedRoot / preferences.scenePath;
-            const std::filesystem::path savedScene =
-                std::filesystem::weakly_canonical(requestedScene, ec);
-            m_scenePath = (!ec && std::filesystem::is_regular_file(savedScene, ec) &&
-                           pathIsInside(savedScene, savedRoot))
-                        ? savedScene.string()
-                        : (savedRoot / "level1.json").string();
+    }
+
+    // ── Açılacak proje ──────────────────────────────────────────────────
+    // Sıra: MYENGINE_PROJECT (otomasyon, ekran görüntüleri) → son açılan
+    // proje → açılış ekranı (Proje Yöneticisi). Motor hiçbir projeyi kendi
+    // içinden açmaz: şablonlar salt okunurdur, kullanıcı kopyasıyla çalışır.
+    {
+        const std::filesystem::path prefsFile = editorPreferencesPath();
+        std::filesystem::path recentFile =
+            prefsFile.empty() ? std::filesystem::path{} : prefsFile.parent_path() / "recent_projects.json";
+        // Görsel doğrulama: son projeler listesi verilen dosyadan (ekran görüntüleri).
+        if (const char* recent = std::getenv("MYENGINE_EDITOR_RECENT_FILE"); recent && recent[0])
+            recentFile = recent;
+        m_projectManager.init(recentFile);
+        std::string candidate = savedProject;
+        std::string sceneHint = savedScene;
+        if (const char* env = std::getenv("MYENGINE_PROJECT"); env && env[0]) {
+            candidate = env;
+            sceneHint.clear();
         }
+        std::string error, note;
+        if (!candidate.empty() && checkProjectRoot(candidate, error, note)) {
+            std::error_code ec;
+            const std::filesystem::path root = std::filesystem::weakly_canonical(candidate, ec);
+            m_projectRoot = root.string();
+            std::filesystem::current_path(root, ec);
+            m_hasProject = true;
+            m_scenePath.clear();
+            if (!sceneHint.empty()) {
+                const std::filesystem::path requested =
+                    std::filesystem::path(sceneHint).is_absolute()
+                        ? std::filesystem::path(sceneHint) : root / sceneHint;
+                const std::filesystem::path scene = std::filesystem::weakly_canonical(requested, ec);
+                if (!ec && std::filesystem::is_regular_file(scene, ec) && pathIsInside(scene, root))
+                    m_scenePath = scene.string();
+            }
+            ProjectInfo info;
+            ProjectSettings::load(m_projectRoot, info);
+            m_projectManager.recent().touch(m_projectRoot, info.name);
+            if (!note.empty()) m_status = note;
+        } else {
+            if (!candidate.empty() && !error.empty())
+                m_projectManager.setMessage("Son proje açılamadı: " + error, true);
+            m_showProjectManager = true;
+            m_projectRoot.clear();
+        }
+        m_projectManager.onOpen = [this](const std::string& root, std::string& openError) {
+            return openProject(root, openError);
+        };
+        m_projectManager.onClose = [this] {
+            if (m_hasProject) m_showProjectManager = false;
+        };
     }
 
     // Görsel doğrulama: temayı ada ya da sıraya göre zorla (kalıcı değildir;
@@ -414,10 +453,10 @@ void EditorApp::onInit() {
     // ── Editör sahnesi (SceneManager DIŞINDA) ───────────────────────────
     // Son açılan sahne yoksa projenin başlangıç sahnesiyle (project.json ya
     // da projedeki ilk sahne) açılır; motor belirli bir oyunu varsaymaz.
-    {
+    if (m_hasProject) {
         std::error_code ec;
         m_startScene = ProjectSettings::startScene(m_projectRoot);
-        if (!std::filesystem::is_regular_file(m_scenePath, ec)) {
+        if (m_scenePath.empty() || !std::filesystem::is_regular_file(m_scenePath, ec)) {
             const std::string start = ProjectSettings::resolveStartScene(m_projectRoot);
             if (!start.empty())
                 m_scenePath = (std::filesystem::path(m_projectRoot) / start).string();
@@ -429,13 +468,20 @@ void EditorApp::onInit() {
         m_scenePath = (p.is_absolute() ? p : std::filesystem::path(m_projectRoot) / p).string();
     }
     m_editScene = std::make_shared<Scene>("Editor");
-    if (SceneSerializer::deserialize(*m_editScene, m_scenePath)) {
+    if (!m_hasProject) {
+        m_status = "Bir proje aç ya da yeni proje oluştur";
+    } else if (!m_scenePath.empty() && SceneSerializer::deserialize(*m_editScene, m_scenePath)) {
         m_status = "Yüklendi: " + m_scenePath;
         auto cam = m_editScene->getPrimaryCamera();
         if (cam != entt::null) {
             auto& t = m_editScene->getRegistry().get<TransformComponent>(cam);
             m_camPos = { t.position.x, t.position.y };
         }
+    } else if (m_scenePath.empty()) {
+        // Sahnesi olmayan proje: boş sahne + ilk sahneyi oluşturma penceresi.
+        loadBlankScene();
+        m_openNewScenePopup = true;
+        m_status = "Projede sahne yok — ilk sahneni oluştur";
     } else {
         m_status = "Boş sahne (yüklenemedi: " + m_scenePath + ")";
     }
@@ -486,15 +532,14 @@ void EditorApp::onInit() {
 #else
     m_assets.setHiddenRootFilterAnchor(editorHostRoot.string());
 #endif
-    m_assets.onRootChangeRequested = [this](const std::string&) {
-        if (m_playing) {
-            m_status = "Play modunda proje değiştirilemez.";
+    m_assets.onRootChangeRequested = [this](const std::string& root) {
+        std::string error, note;
+        if (!checkProjectRoot(root, error, note)) {
+            m_status = "Proje açılmadı: " + error;
+            m_assets.setStatus(m_status, true);
             return false;
         }
-        if (m_dirty || m_code.anyDirty()) {
-            m_status = "Proje değişmedi: önce sahne ve kod değişikliklerini kaydedin.";
-            return false;
-        }
+        if (!note.empty()) m_status = note;
         return true;
     };
     m_assets.onRootChanged = [this](const std::string& root) {
@@ -506,8 +551,15 @@ void EditorApp::onInit() {
         const bool changed = !nextRoot.empty() && nextRoot != previousRoot;
 
         m_projectRoot = root;
+        m_hasProject = true;
+        m_showProjectManager = false;
         const std::filesystem::path path(root);
-        const std::string name = path.filename().string();
+        ProjectInfo projectInfo;
+        ProjectSettings::load(root, projectInfo);
+        m_projectManager.recent().touch(nextRoot.empty() ? root : nextRoot.string(),
+                                        projectInfo.name);
+        const std::string name = projectInfo.name.empty() ? path.filename().string()
+                                                          : projectInfo.name;
         if (changed) {
             // Seçilen klasör artık bütün proje bağlamıdır: göreli asset yolları,
             // Play geçicisi ve export aynı kökten çözülür.
@@ -534,7 +586,7 @@ void EditorApp::onInit() {
         }
         persistEditorPreferences();
     };
-    m_assets.setRoot(m_projectRoot);
+    if (m_hasProject) m_assets.setRoot(m_projectRoot);
     m_assets.onOpenScene = [this](const std::string& p) { requestOpenScene(p); };
     m_assets.onOpenText  = [this](const std::string& p) {
         m_code.openFile(p);
@@ -963,6 +1015,25 @@ void applyWorldProxy(entt::registry& reg, entt::entity e, const TransformCompone
 //  Render — FBO'ya sahne + ImGui arayüzü
 // ════════════════════════════════════════════════════════════════════════════
 void EditorApp::onRender() {
+    // Açık proje yokken (ya da Proje Yöneticisi açıkken) yalnız açılış ekranı.
+    if (m_showProjectManager) {
+        GraphicsDevice* dev = m_window.getDevice();
+        if (dev) {
+            dev->bindRenderTarget(kDefaultRenderTarget);
+            dev->setViewport(0, 0, m_window.getDrawableWidth(), m_window.getDrawableHeight());
+        }
+        applyPendingCodeFont();
+        if (dev) dev->imguiNewFrame();
+        ImGui_ImplSDL2_NewFrame();
+        ImGui::NewFrame();
+        EditorAnim::newFrame();
+        m_projectManager.draw(m_hasProject);
+        drawQuitConfirmPopup();
+        ImGui::Render();
+        if (dev) dev->imguiRenderDrawData(ImGui::GetDrawData());
+        return;
+    }
+
     Scene* active = m_playing ? SceneManager::getCurrent() : m_editScene.get();
 
     // Dock'ta arkada kalan sahne sekmeleri CPU/GPU maliyeti üretmemeli.
@@ -2721,11 +2792,105 @@ void EditorApp::applyPendingCodeFont() {
     m_prefsDirty = true;
 }
 
+// ════════════════════════════════════════════════════════════════════════════
+//  Projeler
+// ════════════════════════════════════════════════════════════════════════════
+bool EditorApp::checkProjectRoot(const std::string& root, std::string& error,
+                                 std::string& note) {
+    namespace fs = std::filesystem;
+    error.clear();
+    note.clear();
+    if (m_playing) {
+        error = "Oynarken proje değiştirilemez; önce oyunu durdurun.";
+        return false;
+    }
+    if (m_dirty || m_code.anyDirty()) {
+        error = "Önce sahne ve kod değişikliklerini kaydedin.";
+        return false;
+    }
+    std::error_code ec;
+    const fs::path path = fs::weakly_canonical(fs::u8path(root), ec);
+    if (ec || path.empty() || !fs::is_directory(path, ec)) {
+        error = "Klasör bulunamadı: " + root;
+        return false;
+    }
+    // Paketlenmiş uygulamada şablonlar uygulamanın içindedir: düzenlemek
+    // imzayı bozar ve güncellemede kaybolur. Kullanıcı kopyasıyla çalışır.
+    const fs::path engine = PlatformPaths::engineDataDirectory();
+    const fs::path resources = PlatformPaths::resourceDirectory();
+    if (!engine.empty() && !resources.empty() && FileUtil::isInside(engine, resources) &&
+        FileUtil::isInside(path, engine)) {
+        error = "Bu bir şablon ve uygulamanın içinde durur, değiştirilemez. "
+                "Proje Yöneticisi'nde bu şablonla yeni bir proje oluşturun.";
+        return false;
+    }
+    if (!ProjectSettings::isProject(path.string())) {
+        // project.json'u olmayan eski proje: sahnesi varsa projeye çevrilir.
+        if (ProjectSettings::findSceneFiles(path.string()).empty()) {
+            error = "Bu klasör bir MyEngine projesi değil (project.json yok).";
+            return false;
+        }
+        ProjectInfo info;
+        ProjectSettings::load(path.string(), info);
+        info.formatVersion = ProjectSettings::kFormatVersion;
+        info.engineVersion = ProjectSettings::engineVersion();
+        info.game.title = info.name;
+        info.game.bundleId = "com.myengine." + ProjectSettings::slug(info.name);
+        std::string saveError;
+        if (!ProjectSettings::save(path.string(), info, &saveError)) {
+            error = "project.json oluşturulamadı: " + saveError;
+            return false;
+        }
+        note = "Klasör projeye çevrildi (project.json oluşturuldu).";
+        return true;
+    }
+    std::string message;
+    switch (ProjectSettings::prepareForOpen(path.string(), message)) {
+        case ProjectSettings::OpenResult::Ok:
+            return true;
+        case ProjectSettings::OpenResult::Upgraded:
+        case ProjectSettings::OpenResult::NewerFormat:
+            note = message;
+            return true;
+        case ProjectSettings::OpenResult::Invalid:
+            break;
+    }
+    error = message;
+    return false;
+}
+
+bool EditorApp::openProject(const std::string& root, std::string& error) {
+    namespace fs = std::filesystem;
+    std::string note;
+    if (!checkProjectRoot(root, error, note)) return false;
+    std::error_code ec;
+    const fs::path path = fs::weakly_canonical(fs::u8path(root), ec);
+    m_assets.setRoot(path.string());
+    const bool opened = m_hasProject && fs::weakly_canonical(m_projectRoot, ec) == path;
+    if (!opened) {
+        error = "Proje açılamadı.";
+        return false;
+    }
+    m_showProjectManager = false;
+    if (!note.empty()) m_status = note;
+    markDirty(m_dirty);
+    persistEditorPreferences();
+    return true;
+}
+
+void EditorApp::showProjectManager() {
+    m_projectManager.setMessage({}, false);
+    m_showProjectManager = true;
+}
+
 void EditorApp::persistEditorPreferences() const {
     EditorPreferences preferences;
     preferences.layoutVersion = kLayoutVersion;
-    preferences.projectRoot  = m_projectRoot;
-    preferences.scenePath    = m_scenePath;
+    // Açık proje yokken (açılış ekranı) son proje bilgisi silinmez.
+    EditorPreferences previous;
+    const bool hadPrevious = loadEditorPreferences(previous);
+    preferences.projectRoot  = m_hasProject ? m_projectRoot : (hadPrevious ? previous.projectRoot : "");
+    preferences.scenePath    = m_hasProject ? m_scenePath : (hadPrevious ? previous.scenePath : "");
     preferences.theme        = static_cast<int>(m_theme);
     preferences.gradient     = m_showGradient;
     preferences.showConsole  = m_showConsole;
@@ -2741,6 +2906,10 @@ void EditorApp::persistEditorPreferences() const {
 
 void EditorApp::markDirty(bool dirty) {
     m_dirty = dirty;
+    if (!m_hasProject) {
+        SDL_SetWindowTitle(m_window.getSDLWindow(), "MyEngine 2D");
+        return;
+    }
     const std::string scene = std::filesystem::path(m_scenePath).filename().string();
     const std::string project = std::filesystem::path(m_projectRoot).filename().string();
     std::string title = scene.empty() ? "Adsız Sahne" : scene;
@@ -3079,6 +3248,9 @@ void EditorApp::drawToolbar() {
         const bool hasSel = edit && m_selected != entt::null;
         switch (index) {
         case 0:   // Dosya
+            if (ImGui::MenuItem("Proje Yöneticisi...", nullptr, false, edit)) showProjectManager();
+            if (ImGui::MenuItem("Proje aç...", nullptr, false, edit)) m_assets.chooseProjectRoot();
+            ImGui::Separator();
             if (ImGui::MenuItem("Yeni sahne...", "Ctrl/⌘+N", false, edit)) requestNewScene();
             if (ImGui::BeginMenu("Sahne aç", edit)) {
                 if (ImGui::IsWindowAppearing()) refreshSceneList();
@@ -3089,10 +3261,6 @@ void EditorApp::drawToolbar() {
             if (ImGui::MenuItem("Kaydet", "Ctrl/⌘+S", false, edit)) saveScene();
             if (ImGui::MenuItem("Farklı kaydet...", nullptr, false, edit)) m_openSaveAsPopup = true;
             ImGui::Separator();
-            if (ImGui::MenuItem("Proje klasörü aç...", nullptr, false, edit)) {
-                m_focusProjectPanel = true;
-                m_assets.chooseProjectRoot();
-            }
             if (ImGui::MenuItem("Projeye dosya ekle...", nullptr, false, edit)) {
                 m_focusProjectPanel = true;
                 m_assets.chooseFileToImport();
