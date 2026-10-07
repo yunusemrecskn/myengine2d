@@ -28,6 +28,7 @@
 #include "Core/Localization.h"
 #include "Core/Process.h"
 #include "Systems/ParticleSystem.h"
+#include "Systems/UISystem.h"
 #include "Editor/EditorWidgets.h"
 #include "ECS/ScriptModule.h"
 #include "Editor/ScriptBuilder.h"
@@ -1031,14 +1032,42 @@ bool textBox(const TextComponent& txt, glm::vec2 pos, VisualBounds& out, float s
     return w > 0.f && h > 0.f;
 }
 
-bool isScreenText(const entt::registry& reg, entt::entity e) {
+// Ekrana sabit nesne: HUD metni ya da arayüz kutusu (kamerayla kaymaz).
+bool isScreenSpace(const entt::registry& reg, entt::entity e) {
+    if (reg.all_of<UIRectComponent>(e)) return true;
     const auto* txt = reg.try_get<TextComponent>(e);
     return txt && txt->screenSpace;
 }
 
-// Ekrana sabit metnin kutusu, görüntünün piksel uzayında (sol alt köken, y yukarı).
+// Kapsayıcının dizdiği arayüz nesnesi (elle taşınmaz).
+bool uiManaged(const entt::registry& reg, entt::entity e) {
+    const entt::entity parent = Hierarchy::parent(reg, e);
+    return parent != entt::null && reg.all_of<UIContainerComponent>(parent);
+}
+
+// Sahnede tıklanarak seçilebilen arayüz nesnesi: görünür ve bir görseli var
+// (salt kapsayıcı/kutu ekranı kaplayıp dünyayı seçilemez yapmasın; o
+// Hiyerarşi'den seçilir).
+bool uiPickable(const entt::registry& reg, entt::entity e) {
+    const auto* r = reg.try_get<UIRectComponent>(e);
+    if (!r || !r->shown) return false;
+    return reg.any_of<UIPanelComponent, UILabelComponent, UIImageComponent, UIButtonComponent,
+                      UIProgressBarComponent, UISliderComponent, UICheckBoxComponent>(e);
+}
+
+// Ekrana sabit nesnenin kutusu, görüntünün piksel uzayında (sol alt köken, y yukarı).
 bool hudBounds(const entt::registry& reg, entt::entity e, const glm::vec2& viewSize,
                VisualBounds& out) {
+    if (const auto* r = reg.try_get<UIRectComponent>(e)) {
+        const UI::State* st = UI::tryState(reg);
+        if (!st || st->rootSize.x <= 0.f || st->rootSize.y <= 0.f || !r->shown) return false;
+        const glm::vec2 k = viewSize / st->rootSize;
+        out.center = r->center() * k;
+        out.size = r->size() * k;
+        out.rotationDeg = 0.f;
+        out.layer = 0;
+        return out.size.x > 0.f && out.size.y > 0.f;
+    }
     const auto* t = reg.try_get<TransformComponent>(e);
     const auto* txt = reg.try_get<TextComponent>(e);
     if (!t || !txt || !txt->screenSpace) return false;
@@ -1313,7 +1342,7 @@ void EditorApp::onRender() {
         // transform tutamaçları (Q/W/E/R) sahneyle aynı VP'de çizilir.
         if (m_selected != entt::null && m_editScene->getRegistry().valid(m_selected)) {
             auto& reg = m_editScene->getRegistry();
-            if (reg.all_of<TransformComponent>(m_selected) && !isScreenText(reg, m_selected))
+            if (reg.all_of<TransformComponent>(m_selected) && !isScreenSpace(reg, m_selected))
                 m_gizmo.draw(worldProxy(reg, m_selected), gizmoHalfSize(reg, m_selected), m_zoom);
         }
         Renderer2D::endScene();
@@ -1573,6 +1602,9 @@ void EditorApp::drawViewport() {
     const ImVec2 rmax = ImGui::GetItemRectMax();
     m_viewportTopLeft = { rmin.x, rmin.y };
     m_viewportHovered = ImGui::IsItemHovered();
+    // Oynarken fare bu görüntüye göre çevrilir (arayüz tıklamaları).
+    if (m_playing) Input::setGameView({ rmin.x, rmin.y }, m_viewportSize);
+    else Input::clearGameView();
     // Katmanların (araç kutusu, görünüm, ipucu kartı) ve açık listelerin
     // altındaki tıklamalar sahneye geçmez.
     if (mouseOverViewOverlay() ||
@@ -1611,7 +1643,7 @@ void EditorApp::drawViewport() {
         // ── 1) GIZMO (öncelik onun) ─────────────────────────────────────
         bool gizmoUsed = false;
         if (m_selected != entt::null && reg.valid(m_selected) &&
-            !isScreenText(reg, m_selected)) {
+            !isScreenSpace(reg, m_selected)) {
             if (auto* t = reg.try_get<TransformComponent>(m_selected)) {
                 Gizmo::Ctx gc;
                 gc.mouseWorld   = mouseWorld;
@@ -1665,7 +1697,17 @@ void EditorApp::drawViewport() {
             if (m_leftPressInView && m_selected != entt::null && reg.valid(m_selected) &&
                 ImGui::IsMouseDragging(ImGuiMouseButton_Left)) {
                 if (auto* t = reg.try_get<TransformComponent>(m_selected)) {
-                    if (isScreenText(reg, m_selected)) {
+                    if (auto* ui = reg.try_get<UIRectComponent>(m_selected)) {
+                        // Arayüz: kaymalar UI birimiyle (görüntü → kök ölçeği).
+                        const UI::State* st = UI::tryState(reg);
+                        if (st && !uiManaged(reg, m_selected) && m_viewportSize.x > 0.f &&
+                            m_viewportSize.y > 0.f) {
+                            const glm::vec2 d = glm::vec2(io.MouseDelta.x, -io.MouseDelta.y) *
+                                                (st->rootSize / m_viewportSize);
+                            ui->offsetMin += d;
+                            ui->offsetMax += d;
+                        }
+                    } else if (isScreenSpace(reg, m_selected)) {
                         t->position.x += io.MouseDelta.x;
                         t->position.y -= io.MouseDelta.y;
                     } else {   // dünya uzayında taşı (çocukta yerele çevrilir)
@@ -1746,7 +1788,7 @@ void EditorApp::drawViewport() {
         const auto view = reg.view<const TransformComponent>();
         for (const entt::entity e : view) {
             VisualBounds b;
-            if (isScreenText(reg, e) || visualBounds(reg, e, b)) continue;
+            if (isScreenSpace(reg, e) || visualBounds(reg, e, b)) continue;
             const auto& t = view.get<const TransformComponent>(e);
             const glm::vec2 s = worldToScreen(poseOf(reg, e, t).position);
             const ImVec2 c(s.x, s.y);
@@ -1814,10 +1856,24 @@ entt::entity EditorApp::pickEntityAt(const glm::vec2& world) const {
         }
     };
 
+    std::unordered_map<entt::entity, int> uiOrder;
+    {
+        std::vector<entt::entity> order;
+        UI::collectDrawOrder(reg, order);
+        for (size_t i = 0; i < order.size(); ++i) uiOrder[order[i]] = static_cast<int>(i);
+    }
     const auto view = reg.view<const TransformComponent>();
     for (const entt::entity e : view) {
         VisualBounds b;
-        if (isScreenText(reg, e)) {
+        if (isScreenSpace(reg, e)) {
+            if (reg.all_of<UIRectComponent>(e)) {
+                // Arayüz: çizim sırasında üstte olan kazanır (HUD metninin de üstünde).
+                const auto it = uiOrder.find(e);
+                if (it != uiOrder.end() && uiPickable(reg, e) && hudBounds(reg, e, m_viewportSize, b) &&
+                    insideBox(b, hud))
+                    consider(e, kHudRank + 4096 + it->second, b.size.x * b.size.y);
+                continue;
+            }
             if (hudBounds(reg, e, m_viewportSize, b) && insideBox(b, hud))
                 consider(e, kHudRank + b.layer, b.size.x * b.size.y);
             continue;
@@ -1848,7 +1904,7 @@ bool EditorApp::mouseOverViewOverlay() const {
 void EditorApp::spawnTemplate(EntityTemplates::Kind kind, glm::vec2 at) {
     if (m_playing || !m_editScene) return;
     if (m_snap && m_snapMove > 0.f) at = glm::round(at / m_snapMove) * m_snapMove;
-    m_selected = EntityTemplates::create(*m_editScene, kind, at);
+    m_selected = EntityTemplates::createFor(*m_editScene, kind, at, m_selected);
     pushHistory();
     if (const auto* tag = m_editScene->getRegistry().try_get<TagComponent>(m_selected))
         m_status = "Eklendi: " + tag->name;
@@ -2477,6 +2533,8 @@ void EditorApp::refreshTranslations(bool force) {
     ProjectInfo info;
     ProjectSettings::load(m_projectRoot, info);
     m_gameLanguage = info.game.language.empty() ? "auto" : info.game.language;
+    // Arayüz, oyunun pencere boyutuna göre tasarlanır (Sahne görüntüsünde de).
+    UI::setReferenceSize({ static_cast<float>(info.game.width), static_cast<float>(info.game.height) });
     int loaded = 0;
     for (const fs::path& f : files) {
         std::string error;
@@ -4403,6 +4461,7 @@ void EditorApp::drawExportPopup() {
 
 void EditorApp::startExport() {
     if (m_exportJob && m_exportJob->thread.joinable()) m_exportJob->thread.join();
+    UI::setReferenceSize({ static_cast<float>(m_expW), static_cast<float>(m_expH) });
     // Değerler projeye yazılır: bir sonraki dışa aktarma aynı ayarlarla başlar.
     ProjectInfo info;
     ProjectSettings::load(m_projectRoot, info);

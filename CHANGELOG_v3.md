@@ -96,6 +96,26 @@ kullanıcı için hazır.
   yazılır. Editör tabloları değişince yeniden yükler; Inspector çeviriyi gösterir.
 - Script: `tr(anahtar)`, `tr(anahtar, {değerler})`, `setLanguage`, `language`.
 
+## 🖱️ Arayüz (UI)
+
+- `ECS/UIComponents.h`: UIRect (çapa + kayma, en küçük boyut, genişle,
+  görünür, fare filtresi, açılınca odaklan), Panel, Etiket (hizalama, satır
+  kaydırma), Resim, Düğme (dört durum stili, aç/kapa, tıklama sesi), İlerleme
+  çubuğu, Kaydırıcı, Onay kutusu, Kapsayıcı (dikey/yatay kutu, ızgara, ortala,
+  kenar boşluğu).
+- `Systems/UISystem`: referans çözünürlüğe göre ölçek, ağaç sırasıyla yerleşim,
+  en küçük boyut hesabı; fare (Input::getGameMouse, editörün Oynat görüntüsü
+  dahil), klavye/gamepad odağı (ui_* eylemleri), olaylar (UIButtonPressed,
+  UIValueChanged, UIToggled) tarama sonunda yayılır.
+- `Renderer/UIRenderer`: yuvarlak köşeli, kenarı yumuşatılmış kutular, 9 dilimli
+  resim, odak çerçevesi; yazı ölçeğe uygun piksel boyutunda keskin.
+- Editör: Ekle → Arayüz (hazır Menü dahil), Inspector kartları ve hazır konumlar,
+  sahnede seçme/taşıma, Yeni Sahne → Menü ekranı arayüzle.
+- Script: `buttonPressed`, `onClick`, `uiValue`/`setUIValue`, `setUIText`,
+  `showUI`/`hideUI`, `focusUI`, `pointerOverUI`.
+- Testler: `gameplay_layer` +29 (yerleşim, kapsayıcılar, tıklama, panel engeli,
+  kaydırıcı, onay kutusu, odak gezinmesi, kayıt gidiş-dönüşü).
+
 ## 🎨 Shader köşe aşaması
 
 - `.shader` dosyalarında `vertex()`: `VERTEX` (quad'da yerel, çokgende dünya

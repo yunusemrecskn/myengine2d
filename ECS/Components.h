@@ -748,3 +748,6 @@ struct ParticleEmitterComponent {
     std::vector<Particle> pool;
     float emitAccum = 0.f;
 };
+
+// Arayüz bileşenleri (UIRect, UIButton, UILabel...)
+#include "ECS/UIComponents.h"

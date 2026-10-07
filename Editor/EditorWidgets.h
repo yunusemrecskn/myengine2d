@@ -35,6 +35,8 @@ enum class Icon {
     Scene, Terminal, Chart, Gear,
     // Bileşen türleri
     Text, Sound, Spark, Light, Polygon, Line, Shader, Capsule, Joint,
+    // Arayüz (UI)
+    UIButton, UIPanel, UISlider, UICheck, UILayout, UIImage, UIProgress,
 };
 
 // Araç çubuğu düğmesi. Dönen değer: bu frame tıklandı mı.

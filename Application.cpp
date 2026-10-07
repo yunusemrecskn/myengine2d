@@ -78,6 +78,8 @@ void Application::run() {
     while (m_running && m_window.isOpen()) {
         Input::beginFrame();
         processEvents();
+        Input::setWindowSize({ static_cast<float>(m_window.getWidth()),
+                               static_cast<float>(m_window.getHeight()) });
 
         // Küçültülmüş pencereyi tam hızda güncellemek CPU/GPU'yu boş yere
         // tüketir. Zaman sayacını da sıfırlayarak geri dönünce dt sıçramasını

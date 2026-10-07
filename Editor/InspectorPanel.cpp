@@ -1,4 +1,5 @@
 #include "Editor/InspectorPanel.h"
+#include "Editor/EntityTemplates.h"
 #include "Editor/EditorWidgets.h"
 #include "Editor/EditorTheme.h"
 #include "Scene/Scene.h"
@@ -106,12 +107,93 @@ void drawCollisionLayers(std::uint16_t& category, std::uint16_t& mask) {
 }
 
 Icon iconFor(entt::registry& reg, entt::entity e) {
+    if (EditorUI::Icon ui; EntityTemplates::uiIcon(reg, e, ui)) return ui;
     if (reg.all_of<CameraComponent>(e))          return Icon::Camera;
     if (reg.all_of<TilemapComponent>(e))         return Icon::Grid;
     if (reg.all_of<ParticleEmitterComponent>(e)) return Icon::Spark;
     if (reg.all_of<TextComponent>(e))            return Icon::Text;
     if (reg.all_of<SpriteComponent>(e))          return Icon::Scene;
     return Icon::Box;
+}
+
+
+// ── Arayüz (UI) kart yardımcıları ───────────────────────────────────────────
+bool alignCombo(const char* id, UIAlign& a, const char* begin, const char* center, const char* end) {
+    const char* names[3] = { begin, center, end };
+    bool changed = false;
+    if (EditorUI::BeginCombo(id, names[static_cast<int>(a)])) {
+        for (int i = 0; i < 3; ++i)
+            if (ImGui::Selectable(names[i], static_cast<int>(a) == i)) {
+                a = static_cast<UIAlign>(i);
+                changed = true;
+            }
+        ImGui::EndCombo();
+    }
+    return changed;
+}
+
+void styleFields(const char* id, UIStyle& st) {
+    ImGui::PushID(id);
+    Property("Renk");          EditorUI::ColorField("##c", &st.color.x);
+    Property("Çerçeve rengi"); EditorUI::ColorField("##bc", &st.borderColor.x);
+    Property("Çerçeve");       ImGui::DragFloat("##bw", &st.borderWidth, 0.1f, 0.f, 32.f, "%.1f px");
+    Property("Köşe");          ImGui::DragFloat("##cr", &st.cornerRadius, 0.25f, 0.f, 200.f, "%.0f px");
+    Property("Resim", "Seçilirse zemin bu resimdir (renkle çarpılır).\n"
+                      "9 dilim payları köşelerin gerilmeden kalmasını sağlar.");
+    if (EditorUI::AssetField("##tex", st.texturePath, EditorUI::AssetKind::Image, "Yok"))
+        st.textureID = 0;   // çizici yeniden yükler
+    if (!st.texturePath.empty()) {
+        Property("9 dilim", "Paylar resim pikseli: sol, alt, sağ, üst.");
+        ImGui::DragFloat4("##slice", &st.slice.x, 0.5f, 0.f, 4096.f, "%.0f");
+    }
+    ImGui::PopID();
+}
+
+void fontFields(std::string& path, float& size, glm::vec4& color) {
+    Property("Font");
+    EditorUI::AssetField("##font", path, EditorUI::AssetKind::Font, "Font seç");
+    Property("Punto");
+    ImGui::DragFloat("##fsize", &size, 0.5f, 6.f, 256.f, "%.0f");
+    Property("Yazı rengi");
+    EditorUI::ColorField("##tcol", &color.x);
+}
+
+// Hazır yerleşim (Godot "Layout"): boyut korunur, kutu ekran kenarından 16 birim içeride.
+void applyUIPreset(UIRectComponent& r, int preset) {
+    glm::vec2 size = r.rectMax - r.rectMin;
+    if (size.x <= 0.f || size.y <= 0.f) size = glm::max(r.offsetMax - r.offsetMin, glm::vec2(40.f));
+    constexpr float m = 16.f;
+    const glm::vec2 points[9] = { { 0.f, 1.f }, { 0.5f, 1.f }, { 1.f, 1.f },
+                                  { 0.f, 0.5f }, { 0.5f, 0.5f }, { 1.f, 0.5f },
+                                  { 0.f, 0.f }, { 0.5f, 0.f }, { 1.f, 0.f } };
+    if (preset < 9) {
+        const glm::vec2 a = points[preset];
+        auto off = [&](float an, float half) { return an == 0.f ? m + half : (an == 1.f ? -m - half : 0.f); };
+        r.setAnchored(a, size, { off(a.x, size.x * 0.5f), off(a.y, size.y * 0.5f) });
+        return;
+    }
+    switch (preset) {
+    case 9:  r.setFullRect(); break;
+    case 10: r.anchorMin = { 0.f, 1.f }; r.anchorMax = { 1.f, 1.f };
+             r.offsetMin = { 0.f, -size.y }; r.offsetMax = { 0.f, 0.f }; break;
+    case 11: r.anchorMin = { 0.f, 0.f }; r.anchorMax = { 1.f, 0.f };
+             r.offsetMin = { 0.f, 0.f }; r.offsetMax = { 0.f, size.y }; break;
+    case 12: r.anchorMin = { 0.f, 0.f }; r.anchorMax = { 0.f, 1.f };
+             r.offsetMin = { 0.f, 0.f }; r.offsetMax = { size.x, 0.f }; break;
+    case 13: r.anchorMin = { 1.f, 0.f }; r.anchorMax = { 1.f, 1.f };
+             r.offsetMin = { -size.x, 0.f }; r.offsetMax = { 0.f, 0.f }; break;
+    default: break;
+    }
+}
+
+// Arayüz bileşeni eklenince kutusu da olsun (yoksa verilen boyutta, ortada).
+UIRectComponent& ensureUIRect(entt::registry& r, entt::entity x, glm::vec2 size,
+                              UIMouseFilter filter = UIMouseFilter::Stop) {
+    if (auto* existing = r.try_get<UIRectComponent>(x)) return *existing;
+    auto& rect = r.emplace<UIRectComponent>(x);
+    rect.setAnchored({ 0.5f, 0.5f }, size);
+    rect.mouseFilter = filter;
+    return rect;
 }
 
 // Bileşen kartı: başlık + (açıksa) özellik ızgarası. Kaldırma istenirse
@@ -458,6 +540,8 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
     std::string parentName;
     if (const entt::entity parent = Hierarchy::parent(reg, e); parent != entt::null)
         if (const auto* pt = reg.try_get<TagComponent>(parent)) parentName = pt->name;
+    // Arayüz nesnesinin yeri Arayüz Yerleşimi'ndedir; dönüşüm kullanılmaz.
+    if (!reg.all_of<UIRectComponent>(e))
     componentCard<TransformComponent>(reg, e, "tr", Icon::Move, "Dönüşüm", false,
         [&parentName](TransformComponent& t) {
             if (!parentName.empty()) {
@@ -583,6 +667,175 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
                     ImGui::EndCombo();
                 }
             }
+        });
+
+    // ── Arayüz (UI) ─────────────────────────────────────────────────────
+    componentCard<UIRectComponent>(reg, e, "uir", Icon::UIPanel, "Arayüz Yerleşimi", true,
+        [&](UIRectComponent& r) {
+            const entt::entity parent = Hierarchy::parent(reg, e);
+            const bool managed = parent != entt::null && reg.all_of<UIContainerComponent>(parent);
+            if (managed) {
+                Property("Konum", "Kapsayıcının içindeki nesneyi kapsayıcı dizer;\n"
+                                  "boyutu en küçük boyuttan ve Genişle'den gelir.");
+                ImGui::TextDisabled("Kapsayıcı yerleştiriyor");
+            } else {
+                static const char* kPresets[] = {
+                    "Sol üst", "Üst orta", "Sağ üst", "Sol orta", "Ortada", "Sağ orta",
+                    "Sol alt", "Alt orta", "Sağ alt", "Tam ekran", "Üst şerit", "Alt şerit",
+                    "Sol şerit", "Sağ şerit" };
+                Property("Hazır konum", "Kutuyu ekranın (ya da ebeveyn kutunun) bir yerine\n"
+                                        "tutturur; pencere büyüse de orada kalır.");
+                if (EditorUI::BeginCombo("##preset", "Seç...")) {
+                    for (int i = 0; i < 14; ++i)
+                        if (ImGui::Selectable(kPresets[i])) applyUIPreset(r, i);
+                    ImGui::EndCombo();
+                }
+                Property("Çapa (sol alt)", "Ebeveyn kutusunda 0..1: (0,0) sol alt, (1,1) sağ üst.");
+                ImGui::DragFloat2("##amin", &r.anchorMin.x, 0.01f, 0.f, 1.f, "%.2f");
+                Property("Çapa (sağ üst)");
+                ImGui::DragFloat2("##amax", &r.anchorMax.x, 0.01f, 0.f, 1.f, "%.2f");
+                Property("Sol alt kayma", "Köşelerin çapa noktalarından uzaklığı (UI birimi).");
+                ImGui::DragFloat2("##omin", &r.offsetMin.x, 1.f, 0.f, 0.f, "%.0f");
+                Property("Sağ üst kayma");
+                ImGui::DragFloat2("##omax", &r.offsetMax.x, 1.f, 0.f, 0.f, "%.0f");
+            }
+            Property("En küçük boyut");
+            ImGui::DragFloat2("##minsize", &r.minSize.x, 1.f, 0.f, 8192.f, "%.0f");
+            Property("Genişle", "Kapsayıcıda artan yeri paylaşır (yatay / dikey).");
+            ImGui::Checkbox("Yatay##ex", &r.expandX);
+            ImGui::SameLine();
+            ImGui::Checkbox("Dikey##ey", &r.expandY);
+            Property("Görünür", "Gizliyken kendisi ve içindekiler çizilmez, tıklanmaz.");
+            ImGui::Checkbox("##visible", &r.visible);
+            static const char* kFilters[] = { "Yakala", "Geçir", "Yok say" };
+            Property("Fare", "Yakala: altındakiler (ve oyun) tıklamayı almaz.\n"
+                             "Geçir: kendisi de alttakiler de alır.\n"
+                             "Yok say: fareyi görmez (etiket, kapsayıcı).");
+            if (EditorUI::BeginCombo("##mfilter", kFilters[static_cast<int>(r.mouseFilter)])) {
+                for (int i = 0; i < 3; ++i)
+                    if (ImGui::Selectable(kFilters[i], static_cast<int>(r.mouseFilter) == i))
+                        r.mouseFilter = static_cast<UIMouseFilter>(i);
+                ImGui::EndCombo();
+            }
+            Property("Açılınca odaklan", "Görünür olunca klavye/gamepad odağını alır:\n"
+                                         "menünün ilk düğmesi (ok tuşları + Enter hemen çalışır).");
+            ImGui::Checkbox("##autofocus", &r.autoFocus);
+        });
+
+    componentCard<UIContainerComponent>(reg, e, "uic", Icon::UILayout, "Kapsayıcı", true,
+        [](UIContainerComponent& c) {
+            static const char* kTypes[] = { "Dikey kutu", "Yatay kutu", "Izgara", "Ortala", "Kenar boşluğu" };
+            Property("Tür", "İçine konan arayüz nesnelerini dizer.");
+            if (EditorUI::BeginCombo("##ctype", kTypes[static_cast<int>(c.type)])) {
+                for (int i = 0; i < 5; ++i)
+                    if (ImGui::Selectable(kTypes[i], static_cast<int>(c.type) == i))
+                        c.type = static_cast<UIContainerComponent::Type>(i);
+                ImGui::EndCombo();
+            }
+            Property("Aralık");
+            ImGui::DragFloat("##spacing", &c.spacing, 0.5f, 0.f, 512.f, "%.0f");
+            Property("İç boşluk", "Sol, üst, sağ, alt.");
+            ImGui::DragFloat4("##pad", &c.padding.x, 0.5f, 0.f, 1024.f, "%.0f");
+            if (c.type == UIContainerComponent::Type::Grid) {
+                Property("Sütun");
+                ImGui::DragInt("##cols", &c.columns, 0.1f, 1, 64);
+            }
+            if (c.type == UIContainerComponent::Type::VBox)
+                { Property("Hizalama"); alignCombo("##calign", c.align, "Üstten", "Ortadan", "Alttan"); }
+            else if (c.type == UIContainerComponent::Type::HBox)
+                { Property("Hizalama"); alignCombo("##calign", c.align, "Soldan", "Ortadan", "Sağdan"); }
+        });
+
+    componentCard<UIPanelComponent>(reg, e, "uip", Icon::UIPanel, "Panel", true,
+        [](UIPanelComponent& p) { styleFields("##panel", p.style); });
+
+    componentCard<UILabelComponent>(reg, e, "uil", Icon::Text, "Etiket", true,
+        [](UILabelComponent& l) {
+            Property("Yazı", "Çeviri anahtarı da olabilir (translations.csv).");
+            InputTextStd("##ltext", l.text, 512);
+            if (Localization::has(l.text)) {
+                Property("Çeviri");
+                ImGui::TextDisabled("%s: %s", Localization::language().c_str(),
+                                    Localization::translate(l.text).c_str());
+            }
+            fontFields(l.fontPath, l.fontSize, l.color);
+            Property("Yatay");  alignCombo("##lh", l.hAlign, "Sol", "Orta", "Sağ");
+            Property("Dikey");  alignCombo("##lv", l.vAlign, "Alt", "Orta", "Üst");
+            Property("Satır kaydır", "Kutuya sığmayan yazı kelime sınırından alt satıra geçer.");
+            ImGui::Checkbox("##wrap", &l.wrap);
+        });
+
+    componentCard<UIImageComponent>(reg, e, "uii", Icon::UIImage, "Arayüz Resmi", true,
+        [](UIImageComponent& im) {
+            Property("Resim");
+            if (EditorUI::AssetField("##img", im.texturePath, EditorUI::AssetKind::Image, "Resim seç"))
+                im.textureID = 0;
+            Property("Renk");             EditorUI::ColorField("##icol", &im.color.x);
+            Property("En-boy oranını koru"); ImGui::Checkbox("##aspect", &im.keepAspect);
+        });
+
+    componentCard<UIButtonComponent>(reg, e, "uib", Icon::UIButton, "Düğme", true,
+        [](UIButtonComponent& b) {
+            Property("Yazı", "Script: onClick(\"Nesne adı\", ...) ya da buttonPressed(...).");
+            InputTextStd("##btext", b.text, 256);
+            fontFields(b.fontPath, b.fontSize, b.textColor);
+            Property("Devre dışı");     ImGui::Checkbox("##bdis", &b.disabled);
+            Property("Aç / kapa", "Basınca açık kalır, yeniden basınca kapanır.");
+            ImGui::Checkbox("##btoggle", &b.toggleMode);
+            if (b.toggleMode) { ImGui::SameLine(); ImGui::Checkbox("Açık##btoggled", &b.toggled); }
+            Property("Tıklama sesi");
+            EditorUI::AssetField("##bsound", b.clickSound, EditorUI::AssetKind::Audio, "Sessiz");
+            Property("Odak çerçevesi", "Klavye/gamepad ile seçiliyken çevresindeki çizgi.");
+            EditorUI::ColorField("##bfocus", &b.focusColor.x);
+            static int state = 0;
+            static const char* kStates[] = { "Normal", "Üzerinde", "Basılı", "Devre dışı" };
+            Property("Görünüm", "Düzenlenecek durum.");
+            if (EditorUI::BeginCombo("##bstate", kStates[state])) {
+                for (int i = 0; i < 4; ++i)
+                    if (ImGui::Selectable(kStates[i], state == i)) state = i;
+                ImGui::EndCombo();
+            }
+            UIStyle* styles[4] = { &b.normal, &b.hover, &b.pressed, &b.disabledStyle };
+            styleFields("##bstyle", *styles[state]);
+        });
+
+    componentCard<UIProgressBarComponent>(reg, e, "uipb", Icon::UIProgress, "İlerleme Çubuğu", true,
+        [](UIProgressBarComponent& p) {
+            Property("Değer");
+            ImGui::SliderFloat("##pval", &p.value, std::min(p.minValue, p.maxValue),
+                               std::max(p.minValue, p.maxValue), "%.1f");
+            Property("En az");   ImGui::DragFloat("##pmin", &p.minValue, 0.5f);
+            Property("En çok");  ImGui::DragFloat("##pmax", &p.maxValue, 0.5f);
+            Property("Dolgu rengi"); EditorUI::ColorField("##pfill", &p.fillColor.x);
+            Property("Dikey");   ImGui::Checkbox("##pvert", &p.vertical);
+            Property("Yüzde yaz"); ImGui::Checkbox("##ppct", &p.showPercent);
+            if (p.showPercent) fontFields(p.fontPath, p.fontSize, p.textColor);
+            styleFields("##pbg", p.background);
+        });
+
+    componentCard<UISliderComponent>(reg, e, "uis", Icon::UISlider, "Kaydırıcı", true,
+        [](UISliderComponent& sl) {
+            Property("Değer");
+            ImGui::SliderFloat("##sval", &sl.value, std::min(sl.minValue, sl.maxValue),
+                               std::max(sl.minValue, sl.maxValue), "%.2f");
+            Property("En az");  ImGui::DragFloat("##smin", &sl.minValue, 0.5f);
+            Property("En çok"); ImGui::DragFloat("##smax", &sl.maxValue, 0.5f);
+            Property("Adım", "0 = sürekli.");
+            ImGui::DragFloat("##sstep", &sl.step, 0.05f, 0.f, 1000.f, "%.2f");
+            Property("Ray rengi");      EditorUI::ColorField("##strack", &sl.trackColor.x);
+            Property("Dolgu rengi");    EditorUI::ColorField("##sfill", &sl.fillColor.x);
+            Property("Tutamak rengi");  EditorUI::ColorField("##sknob", &sl.knobColor.x);
+            Property("Devre dışı");     ImGui::Checkbox("##sdis", &sl.disabled);
+        });
+
+    componentCard<UICheckBoxComponent>(reg, e, "uicb", Icon::UICheck, "Onay Kutusu", true,
+        [](UICheckBoxComponent& c) {
+            Property("Yazı");        InputTextStd("##ctext", c.text, 256);
+            fontFields(c.fontPath, c.fontSize, c.textColor);
+            Property("İşaretli");    ImGui::Checkbox("##cchk", &c.checked);
+            Property("Devre dışı");  ImGui::Checkbox("##cdis", &c.disabled);
+            Property("Kutu rengi");  EditorUI::ColorField("##cbox", &c.boxColor.x);
+            Property("İşaret rengi"); EditorUI::ColorField("##cmark", &c.checkColor.x);
         });
 
     // ── Kamera ──────────────────────────────────────────────────────────
@@ -1268,6 +1521,44 @@ void InspectorPanel::drawAddComponent(Scene& scene, entt::entity e) {
         { "Davranış", "Script", "script kod davranış", Icon::Code,
           [](entt::registry& r, entt::entity x) { return r.all_of<NativeScriptComponent>(x); },
           [](entt::registry& r, entt::entity x) { r.emplace<NativeScriptComponent>(x); } },
+        { "Arayüz", "Arayüz Yerleşimi", "ui arayüz rect kutu çapa anchor", Icon::UIPanel,
+          [](entt::registry& r, entt::entity x) { return r.all_of<UIRectComponent>(x); },
+          [](entt::registry& r, entt::entity x) { ensureUIRect(r, x, { 200.f, 60.f }); } },
+        { "Arayüz", "Panel", "ui panel zemin pencere kart", Icon::UIPanel,
+          [](entt::registry& r, entt::entity x) { return r.all_of<UIPanelComponent>(x); },
+          [](entt::registry& r, entt::entity x) {
+              ensureUIRect(r, x, { 360.f, 240.f }); r.emplace<UIPanelComponent>(x); } },
+        { "Arayüz", "Etiket", "ui label etiket yazı", Icon::Text,
+          [](entt::registry& r, entt::entity x) { return r.all_of<UILabelComponent>(x); },
+          [](entt::registry& r, entt::entity x) {
+              ensureUIRect(r, x, { 240.f, 40.f }, UIMouseFilter::Ignore);
+              r.emplace<UILabelComponent>(x).fontPath = EntityTemplates::defaultFontPath(); } },
+        { "Arayüz", "Arayüz Resmi", "ui image resim ikon logo", Icon::UIImage,
+          [](entt::registry& r, entt::entity x) { return r.all_of<UIImageComponent>(x); },
+          [](entt::registry& r, entt::entity x) {
+              ensureUIRect(r, x, { 128.f, 128.f }, UIMouseFilter::Ignore); r.emplace<UIImageComponent>(x); } },
+        { "Arayüz", "Düğme", "ui button düğme buton tıkla", Icon::UIButton,
+          [](entt::registry& r, entt::entity x) { return r.all_of<UIButtonComponent>(x); },
+          [](entt::registry& r, entt::entity x) {
+              ensureUIRect(r, x, { 220.f, 52.f });
+              r.emplace<UIButtonComponent>(x).fontPath = EntityTemplates::defaultFontPath(); } },
+        { "Arayüz", "İlerleme Çubuğu", "ui progress bar can yükleme çubuk", Icon::UIProgress,
+          [](entt::registry& r, entt::entity x) { return r.all_of<UIProgressBarComponent>(x); },
+          [](entt::registry& r, entt::entity x) {
+              ensureUIRect(r, x, { 280.f, 22.f }, UIMouseFilter::Ignore); r.emplace<UIProgressBarComponent>(x); } },
+        { "Arayüz", "Kaydırıcı", "ui slider kaydırıcı ses değer", Icon::UISlider,
+          [](entt::registry& r, entt::entity x) { return r.all_of<UISliderComponent>(x); },
+          [](entt::registry& r, entt::entity x) {
+              ensureUIRect(r, x, { 280.f, 30.f }); r.emplace<UISliderComponent>(x); } },
+        { "Arayüz", "Onay Kutusu", "ui checkbox onay kutusu seçenek", Icon::UICheck,
+          [](entt::registry& r, entt::entity x) { return r.all_of<UICheckBoxComponent>(x); },
+          [](entt::registry& r, entt::entity x) {
+              ensureUIRect(r, x, { 240.f, 34.f });
+              r.emplace<UICheckBoxComponent>(x).fontPath = EntityTemplates::defaultFontPath(); } },
+        { "Arayüz", "Kapsayıcı", "ui container vbox hbox grid kutu dizi", Icon::UILayout,
+          [](entt::registry& r, entt::entity x) { return r.all_of<UIContainerComponent>(x); },
+          [](entt::registry& r, entt::entity x) {
+              ensureUIRect(r, x, { 260.f, 200.f }, UIMouseFilter::Ignore); r.emplace<UIContainerComponent>(x); } },
     };
 
     const char* lastCategory = nullptr;

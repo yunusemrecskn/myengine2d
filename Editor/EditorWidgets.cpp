@@ -358,6 +358,37 @@ void DrawIcon(ImDrawList* dl, Icon icon, ImVec2 c, float s, ImU32 col, float th)
         p.path(pts, true);
         break;
     }
+    case Icon::UIButton:      // yuvarlak köşeli düğme ve yazısı
+        p.rect(-9.f, -5.5f, 9.f, 5.5f, 3.f);
+        p.line(-4.f, 0.f, 4.f, 0.f);
+        break;
+    case Icon::UIPanel:       // başlık çubuklu pencere
+        p.rect(-9.f, -8.f, 9.f, 8.f, 2.5f);
+        p.line(-9.f, -3.f, 9.f, -3.f);
+        break;
+    case Icon::UISlider:      // ray ve tutamak
+        p.line(-9.f, 0.f, 9.f, 0.f);
+        p.circle(2.f, 0.f, 3.2f);
+        break;
+    case Icon::UICheck:       // kutu ve onay işareti
+        p.rect(-8.f, -8.f, 8.f, 8.f, 2.5f);
+        p.path({ -4.5f, 0.5f, -1.2f, 3.8f, 4.8f, -3.6f });
+        break;
+    case Icon::UILayout:      // alt alta dizilmiş üç satır
+        p.rect(-8.5f, -8.5f, 8.5f, 8.5f, 2.f);
+        p.line(-5.f, -4.f, 5.f, -4.f);
+        p.line(-5.f, 0.f, 5.f, 0.f);
+        p.line(-5.f, 4.f, 5.f, 4.f);
+        break;
+    case Icon::UIImage:       // çerçeve, dağ ve güneş
+        p.rect(-9.f, -7.f, 9.f, 7.f, 2.f);
+        p.path({ -9.f, 5.f, -3.f, -1.f, 1.f, 3.f, 4.f, 0.5f, 9.f, 5.f });
+        p.dot(4.f, -3.5f, 1.4f);
+        break;
+    case Icon::UIProgress:    // dolmakta olan çubuk
+        p.rect(-9.f, -4.f, 9.f, 4.f, 2.f);
+        p.line(-6.f, 0.f, 2.f, 0.f);
+        break;
     case Icon::Joint:         // menteşe: iki halka ve aralarında çubuk
         p.circle(-4.6f, 4.6f, 2.8f);
         p.circle(4.6f, -4.6f, 2.8f);

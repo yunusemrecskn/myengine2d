@@ -51,6 +51,18 @@ public:
     // ── Mouse modu ────────────────────────────────────────────────────────
     static void captureMouse(bool capture); // FPS kamerası için
 
+    // ── Oyun görüntüsü ───────────────────────────────────────────────────
+    // Oyunun çizildiği alan (pencere noktası, sol üst köken). Varsayılan
+    // pencerenin tamamıdır (Application her kare bildirir); editör Oynat'ta
+    // görüntü panelini verir, durunca clearGameView ile bırakır.
+    static void setWindowSize(const glm::vec2& size);
+    static void setGameView(const glm::vec2& topLeft, const glm::vec2& size);
+    static void clearGameView();
+    // Farenin oyun görüntüsündeki yeri: 0..1, sol ALT köken (dışarıdaysa
+    // aralığın dışında). Arayüz ve dünya tıklamaları buradan hesaplanır.
+    static glm::vec2 getGameMouse();
+    static bool      isMouseInGameView();
+
     // ── Oyun kolu (gamepad) ──────────────────────────────────────────────
     static bool  isPadConnected();
     static int   padCount();
@@ -121,4 +133,8 @@ private:
     static glm::vec2 s_mousePos;
     static glm::vec2 s_mouseDelta;
     static float     s_scrollY;
+    static glm::vec2 s_windowSize;
+    static glm::vec2 s_gameViewMin;
+    static glm::vec2 s_gameViewSize;
+    static bool      s_gameViewSet;
 };

@@ -2,6 +2,7 @@
 #include "Editor/EditorWidgets.h"
 #include <entt/entt.hpp>
 #include <glm/glm.hpp>
+#include <string>
 
 class Scene;
 
@@ -21,7 +22,19 @@ enum class Kind {
     Particles, Tilemap,
     Light, Occluder,
     Polygon, Line,
+    // Arayüz (UI): ekrana sabit, çapalı kutular
+    UIPanel, UILabel, UIButton, UIImage, UIProgress, UISlider, UICheckBox,
+    UIVBox, UIHBox, UIMenu,
 };
+
+// Arayüz nesnesi mi (seçili arayüz nesnesinin içine eklenir)?
+bool isUIKind(Kind kind);
+// create + arayüz nesnesi seçili bir panelin/kapsayıcının içine konur (Godot gibi).
+entt::entity createFor(Scene& scene, Kind kind, const glm::vec2& position, entt::entity selected);
+// Arayüz nesnesinin ikonu (arayüz değilse false).
+bool uiIcon(const entt::registry& reg, entt::entity e, EditorUI::Icon& out);
+// Metin şablonları için projedeki font (kökteki tercih edilir; yoksa boş).
+std::string defaultFontPath();
 
 // Nesne oluşturur ve seçilmesi için döndürür.
 entt::entity create(Scene& scene, Kind kind, const glm::vec2& position);

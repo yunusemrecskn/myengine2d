@@ -28,6 +28,7 @@
 #include "Core/PlatformPaths.h"
 #include "Core/VirtualFS.h"
 #include "Core/Localization.h"
+#include "Systems/UISystem.h"
 
 // ── Scriptler ────────────────────────────────────────────────────────────
 // Buraya script include'u EKLENMEZ. Scripts/ altındaki her .cpp otomatik
@@ -110,6 +111,9 @@ public:
     fs::path    scriptModule; // boşsa script modülü yok (script'ler gömülü ya da hiç yok)
 
     void onInit() override {
+        // Arayüz, oyunun tasarlandığı çözünürlüğe göre ölçeklenir.
+        UI::setReferenceSize({ static_cast<float>(getConfig().width),
+                               static_cast<float>(getConfig().height) });
         // Script host derlemesinde oyunun script'leri ayrı modüldedir (dışa
         // aktarılan .app: Contents/Frameworks/GameScripts.dylib).
         if (ScriptModule::enabled() && !scriptModule.empty()) {

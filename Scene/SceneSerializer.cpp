@@ -337,6 +337,67 @@ bool writeJsonAtomically(const json& value, const std::string& path,
     }
 }
 
+
+// ── Arayüz (UI) adları ve stil ─────────────────────────────────────────────
+const char* alignName(UIAlign a) {
+    return a == UIAlign::Center ? "center" : (a == UIAlign::End ? "end" : "begin");
+}
+UIAlign readAlign(const json& object, const char* key, UIAlign fallback, const std::string& ctx) {
+    const std::string v = readString(object, key, alignName(fallback), ctx);
+    if (v == "begin") return UIAlign::Begin;
+    if (v == "center") return UIAlign::Center;
+    if (v == "end") return UIAlign::End;
+    schemaError(ctx + "." + key, "unknown alignment '" + v + "'");
+}
+const char* mouseFilterName(UIMouseFilter f) {
+    return f == UIMouseFilter::Pass ? "pass" : (f == UIMouseFilter::Ignore ? "ignore" : "stop");
+}
+UIMouseFilter readMouseFilter(const json& object, const char* key, UIMouseFilter fallback,
+                              const std::string& ctx) {
+    const std::string v = readString(object, key, mouseFilterName(fallback), ctx);
+    if (v == "stop") return UIMouseFilter::Stop;
+    if (v == "pass") return UIMouseFilter::Pass;
+    if (v == "ignore") return UIMouseFilter::Ignore;
+    schemaError(ctx + "." + key, "unknown mouse filter '" + v + "'");
+}
+const char* containerName(UIContainerComponent::Type t) {
+    switch (t) {
+    case UIContainerComponent::Type::HBox:   return "hbox";
+    case UIContainerComponent::Type::Grid:   return "grid";
+    case UIContainerComponent::Type::Center: return "center";
+    case UIContainerComponent::Type::Margin: return "margin";
+    default:                                 return "vbox";
+    }
+}
+json uiStyleToJson(const UIStyle& s) {
+    json j = {
+        {"color", json::array({ s.color.r, s.color.g, s.color.b, s.color.a })},
+        {"borderColor", json::array({ s.borderColor.r, s.borderColor.g, s.borderColor.b, s.borderColor.a })},
+        {"borderWidth", s.borderWidth},
+        {"cornerRadius", s.cornerRadius},
+    };
+    if (!s.texturePath.empty()) {
+        j["texturePath"] = s.texturePath;
+        j["slice"] = json::array({ s.slice.x, s.slice.y, s.slice.z, s.slice.w });
+    }
+    return j;
+}
+UIStyle readUIStyle(const json& parent, const char* key, const UIStyle& fallback,
+                    const std::string& ctx) {
+    const json* j = optionalObject(parent, key, ctx);
+    if (!j) return fallback;
+    const std::string c = ctx + "." + key;
+    UIStyle s = fallback;
+    s.color = readOptionalVector<4>(*j, "color", s.color, c);
+    s.borderColor = readOptionalVector<4>(*j, "borderColor", s.borderColor, c);
+    s.borderWidth = std::max(0.f, readFloat(*j, "borderWidth", s.borderWidth, c));
+    s.cornerRadius = std::max(0.f, readFloat(*j, "cornerRadius", s.cornerRadius, c));
+    s.texturePath = readString(*j, "texturePath", s.texturePath, c);
+    s.slice = glm::max(readOptionalVector<4>(*j, "slice", s.slice, c), glm::vec4(0.f));
+    s.textureID = s.texturePath.empty() ? 0u : AssetManager::loadTexture(s.texturePath);
+    return s;
+}
+
 } // namespace
 
 // ══════════════════════════════════════════════════════════════════════════════
@@ -518,6 +579,79 @@ static json entityToJson(entt::registry& reg, entt::entity e) {
             {"centered", t.centered},
             {"screenSpace", t.screenSpace},
             {"anchor",   {t.anchor.x, t.anchor.y}},
+        };
+    }
+
+    // Arayüz (UI)
+    if (const auto* r = reg.try_get<UIRectComponent>(e)) {
+        json jr = {
+            {"anchorMin", vec2ToJson(r->anchorMin)},
+            {"anchorMax", vec2ToJson(r->anchorMax)},
+            {"offsetMin", vec2ToJson(r->offsetMin)},
+            {"offsetMax", vec2ToJson(r->offsetMax)},
+        };
+        if (r->minSize != glm::vec2(0.f)) jr["minSize"] = vec2ToJson(r->minSize);
+        if (r->expandX) jr["expandX"] = true;
+        if (r->expandY) jr["expandY"] = true;
+        if (!r->visible) jr["visible"] = false;
+        if (r->mouseFilter != UIMouseFilter::Stop) jr["mouseFilter"] = mouseFilterName(r->mouseFilter);
+        if (r->autoFocus) jr["autoFocus"] = true;
+        ej["UIRect"] = jr;
+    }
+    if (const auto* p = reg.try_get<UIPanelComponent>(e))
+        ej["UIPanel"] = { {"style", uiStyleToJson(p->style)} };
+    if (const auto* l = reg.try_get<UILabelComponent>(e)) {
+        ej["UILabel"] = {
+            {"text", l->text}, {"fontPath", l->fontPath}, {"fontSize", l->fontSize},
+            {"color", vec4ToJson(l->color)}, {"hAlign", alignName(l->hAlign)},
+            {"vAlign", alignName(l->vAlign)}, {"wrap", l->wrap},
+        };
+    }
+    if (const auto* im = reg.try_get<UIImageComponent>(e)) {
+        ej["UIImage"] = { {"texturePath", im->texturePath}, {"color", vec4ToJson(im->color)},
+                          {"keepAspect", im->keepAspect} };
+    }
+    if (const auto* b = reg.try_get<UIButtonComponent>(e)) {
+        json jb = {
+            {"text", b->text}, {"fontPath", b->fontPath}, {"fontSize", b->fontSize},
+            {"textColor", vec4ToJson(b->textColor)},
+            {"normal", uiStyleToJson(b->normal)}, {"hover", uiStyleToJson(b->hover)},
+            {"pressed", uiStyleToJson(b->pressed)}, {"disabledStyle", uiStyleToJson(b->disabledStyle)},
+            {"focusColor", vec4ToJson(b->focusColor)},
+            {"disabled", b->disabled}, {"toggleMode", b->toggleMode}, {"toggled", b->toggled},
+        };
+        if (!b->clickSound.empty()) jb["clickSound"] = b->clickSound;
+        ej["UIButton"] = jb;
+    }
+    if (const auto* pb = reg.try_get<UIProgressBarComponent>(e)) {
+        ej["UIProgressBar"] = {
+            {"value", pb->value}, {"min", pb->minValue}, {"max", pb->maxValue},
+            {"background", uiStyleToJson(pb->background)}, {"fillColor", vec4ToJson(pb->fillColor)},
+            {"vertical", pb->vertical}, {"showPercent", pb->showPercent},
+            {"fontPath", pb->fontPath}, {"fontSize", pb->fontSize},
+            {"textColor", vec4ToJson(pb->textColor)},
+        };
+    }
+    if (const auto* sl = reg.try_get<UISliderComponent>(e)) {
+        ej["UISlider"] = {
+            {"value", sl->value}, {"min", sl->minValue}, {"max", sl->maxValue}, {"step", sl->step},
+            {"trackColor", vec4ToJson(sl->trackColor)}, {"fillColor", vec4ToJson(sl->fillColor)},
+            {"knobColor", vec4ToJson(sl->knobColor)}, {"disabled", sl->disabled},
+        };
+    }
+    if (const auto* cb = reg.try_get<UICheckBoxComponent>(e)) {
+        ej["UICheckBox"] = {
+            {"text", cb->text}, {"fontPath", cb->fontPath}, {"fontSize", cb->fontSize},
+            {"textColor", vec4ToJson(cb->textColor)}, {"boxColor", vec4ToJson(cb->boxColor)},
+            {"checkColor", vec4ToJson(cb->checkColor)}, {"checked", cb->checked},
+            {"disabled", cb->disabled},
+        };
+    }
+    if (const auto* c = reg.try_get<UIContainerComponent>(e)) {
+        ej["UIContainer"] = {
+            {"type", containerName(c->type)}, {"spacing", c->spacing},
+            {"padding", vec4ToJson(c->padding)}, {"columns", c->columns},
+            {"align", alignName(c->align)},
         };
     }
 
@@ -967,6 +1101,115 @@ static Entity entityFromJson(Scene& scene, const json& ej) {
         t.anchor = readOptionalVector<2>(*jt, "anchor", t.anchor, "entity.Text");
         if (!t.fontPath.empty())
             t.font = AssetManager::loadFont(t.fontPath, t.fontSize);
+    }
+
+    // Arayüz (UI)
+    if (const auto* jr = optionalObject(ej, "UIRect", "entity")) {
+        auto& r = e.addComponent<UIRectComponent>();
+        const std::string ctx = "entity.UIRect";
+        r.anchorMin = readOptionalVector<2>(*jr, "anchorMin", r.anchorMin, ctx);
+        r.anchorMax = readOptionalVector<2>(*jr, "anchorMax", r.anchorMax, ctx);
+        r.offsetMin = readOptionalVector<2>(*jr, "offsetMin", r.offsetMin, ctx);
+        r.offsetMax = readOptionalVector<2>(*jr, "offsetMax", r.offsetMax, ctx);
+        r.minSize = glm::max(readOptionalVector<2>(*jr, "minSize", r.minSize, ctx), glm::vec2(0.f));
+        r.expandX = readBool(*jr, "expandX", r.expandX, ctx);
+        r.expandY = readBool(*jr, "expandY", r.expandY, ctx);
+        r.visible = readBool(*jr, "visible", r.visible, ctx);
+        r.mouseFilter = readMouseFilter(*jr, "mouseFilter", r.mouseFilter, ctx);
+        r.autoFocus = readBool(*jr, "autoFocus", r.autoFocus, ctx);
+    }
+    if (const auto* jp = optionalObject(ej, "UIPanel", "entity")) {
+        auto& p = e.addComponent<UIPanelComponent>();
+        p.style = readUIStyle(*jp, "style", p.style, "entity.UIPanel");
+    }
+    if (const auto* jl = optionalObject(ej, "UILabel", "entity")) {
+        auto& l = e.addComponent<UILabelComponent>();
+        const std::string ctx = "entity.UILabel";
+        l.text = readString(*jl, "text", l.text, ctx);
+        l.fontPath = readString(*jl, "fontPath", l.fontPath, ctx);
+        l.fontSize = std::max(1.f, readFloat(*jl, "fontSize", l.fontSize, ctx));
+        l.color = readOptionalVector<4>(*jl, "color", l.color, ctx);
+        l.hAlign = readAlign(*jl, "hAlign", l.hAlign, ctx);
+        l.vAlign = readAlign(*jl, "vAlign", l.vAlign, ctx);
+        l.wrap = readBool(*jl, "wrap", l.wrap, ctx);
+    }
+    if (const auto* ji = optionalObject(ej, "UIImage", "entity")) {
+        auto& im = e.addComponent<UIImageComponent>();
+        const std::string ctx = "entity.UIImage";
+        im.texturePath = readString(*ji, "texturePath", im.texturePath, ctx);
+        im.color = readOptionalVector<4>(*ji, "color", im.color, ctx);
+        im.keepAspect = readBool(*ji, "keepAspect", im.keepAspect, ctx);
+        if (!im.texturePath.empty()) im.textureID = AssetManager::loadTexture(im.texturePath);
+    }
+    if (const auto* jb = optionalObject(ej, "UIButton", "entity")) {
+        auto& b = e.addComponent<UIButtonComponent>();
+        const std::string ctx = "entity.UIButton";
+        b.text = readString(*jb, "text", b.text, ctx);
+        b.fontPath = readString(*jb, "fontPath", b.fontPath, ctx);
+        b.fontSize = std::max(1.f, readFloat(*jb, "fontSize", b.fontSize, ctx));
+        b.textColor = readOptionalVector<4>(*jb, "textColor", b.textColor, ctx);
+        b.normal = readUIStyle(*jb, "normal", b.normal, ctx);
+        b.hover = readUIStyle(*jb, "hover", b.hover, ctx);
+        b.pressed = readUIStyle(*jb, "pressed", b.pressed, ctx);
+        b.disabledStyle = readUIStyle(*jb, "disabledStyle", b.disabledStyle, ctx);
+        b.focusColor = readOptionalVector<4>(*jb, "focusColor", b.focusColor, ctx);
+        b.disabled = readBool(*jb, "disabled", b.disabled, ctx);
+        b.toggleMode = readBool(*jb, "toggleMode", b.toggleMode, ctx);
+        b.toggled = readBool(*jb, "toggled", b.toggled, ctx);
+        b.clickSound = readString(*jb, "clickSound", b.clickSound, ctx);
+    }
+    if (const auto* jp = optionalObject(ej, "UIProgressBar", "entity")) {
+        auto& pb = e.addComponent<UIProgressBarComponent>();
+        const std::string ctx = "entity.UIProgressBar";
+        pb.value = readFloat(*jp, "value", pb.value, ctx);
+        pb.minValue = readFloat(*jp, "min", pb.minValue, ctx);
+        pb.maxValue = readFloat(*jp, "max", pb.maxValue, ctx);
+        pb.background = readUIStyle(*jp, "background", pb.background, ctx);
+        pb.fillColor = readOptionalVector<4>(*jp, "fillColor", pb.fillColor, ctx);
+        pb.vertical = readBool(*jp, "vertical", pb.vertical, ctx);
+        pb.showPercent = readBool(*jp, "showPercent", pb.showPercent, ctx);
+        pb.fontPath = readString(*jp, "fontPath", pb.fontPath, ctx);
+        pb.fontSize = std::max(1.f, readFloat(*jp, "fontSize", pb.fontSize, ctx));
+        pb.textColor = readOptionalVector<4>(*jp, "textColor", pb.textColor, ctx);
+    }
+    if (const auto* js = optionalObject(ej, "UISlider", "entity")) {
+        auto& sl = e.addComponent<UISliderComponent>();
+        const std::string ctx = "entity.UISlider";
+        sl.value = readFloat(*js, "value", sl.value, ctx);
+        sl.minValue = readFloat(*js, "min", sl.minValue, ctx);
+        sl.maxValue = readFloat(*js, "max", sl.maxValue, ctx);
+        sl.step = std::max(0.f, readFloat(*js, "step", sl.step, ctx));
+        sl.trackColor = readOptionalVector<4>(*js, "trackColor", sl.trackColor, ctx);
+        sl.fillColor = readOptionalVector<4>(*js, "fillColor", sl.fillColor, ctx);
+        sl.knobColor = readOptionalVector<4>(*js, "knobColor", sl.knobColor, ctx);
+        sl.disabled = readBool(*js, "disabled", sl.disabled, ctx);
+    }
+    if (const auto* jc = optionalObject(ej, "UICheckBox", "entity")) {
+        auto& cb = e.addComponent<UICheckBoxComponent>();
+        const std::string ctx = "entity.UICheckBox";
+        cb.text = readString(*jc, "text", cb.text, ctx);
+        cb.fontPath = readString(*jc, "fontPath", cb.fontPath, ctx);
+        cb.fontSize = std::max(1.f, readFloat(*jc, "fontSize", cb.fontSize, ctx));
+        cb.textColor = readOptionalVector<4>(*jc, "textColor", cb.textColor, ctx);
+        cb.boxColor = readOptionalVector<4>(*jc, "boxColor", cb.boxColor, ctx);
+        cb.checkColor = readOptionalVector<4>(*jc, "checkColor", cb.checkColor, ctx);
+        cb.checked = readBool(*jc, "checked", cb.checked, ctx);
+        cb.disabled = readBool(*jc, "disabled", cb.disabled, ctx);
+    }
+    if (const auto* jc = optionalObject(ej, "UIContainer", "entity")) {
+        auto& c = e.addComponent<UIContainerComponent>();
+        const std::string ctx = "entity.UIContainer";
+        const std::string type = readString(*jc, "type", containerName(c.type), ctx);
+        if (type == "vbox") c.type = UIContainerComponent::Type::VBox;
+        else if (type == "hbox") c.type = UIContainerComponent::Type::HBox;
+        else if (type == "grid") c.type = UIContainerComponent::Type::Grid;
+        else if (type == "center") c.type = UIContainerComponent::Type::Center;
+        else if (type == "margin") c.type = UIContainerComponent::Type::Margin;
+        else schemaError(ctx + ".type", "unknown container type '" + type + "'");
+        c.spacing = std::max(0.f, readFloat(*jc, "spacing", c.spacing, ctx));
+        c.padding = glm::max(readOptionalVector<4>(*jc, "padding", c.padding, ctx), glm::vec4(0.f));
+        c.columns = std::max(1, readInt(*jc, "columns", c.columns, ctx));
+        c.align = readAlign(*jc, "align", c.align, ctx);
     }
 
     // AudioSource

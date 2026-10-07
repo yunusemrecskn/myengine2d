@@ -5,6 +5,7 @@
 #include <cmath>
 #include "Systems/Navigation.h"
 #include "Systems/ParticleSystem.h"
+#include "Systems/UISystem.h"
 #include "Core/MathUtils.h"
 #include "Core/Random.h"
 #include "Core/Types.h"
@@ -148,6 +149,9 @@ void Scene::setOnCollisionEnd(CollisionHandler h) {
 
 // ──────────────────────────────────────────────────────────────────────────────
 void Scene::onUpdate(float dt) {
+    // 0) Arayüz girdisi (fare, odak): script'ler bu karenin tıklamalarını görür.
+    UI::update(*this);
+
     // 1) Fizik
     if (m_physicsWorld) {
         m_physicsWorld->step(dt);

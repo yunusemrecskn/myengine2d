@@ -1,6 +1,7 @@
 #include "Editor/EntityTemplates.h"
 #include "Editor/EditorTheme.h"
 #include "Scene/Scene.h"
+#include "Scene/Hierarchy.h"
 #include "ECS/Components.h"
 #include "Assets/AssetManager.h"
 #include "Renderer/Renderer2D.h"
@@ -15,7 +16,7 @@ using EditorUI::Icon;
 // Metin şablonları için projedeki bir font: kökteki bir font tercih edilir
 // (editörün kendi fontları Assets/fonts altındadır). Font yoksa metin, font
 // seçilene kadar görünmez.
-std::string defaultFontPath() {
+std::string projectFont() {
     const auto& fonts = EditorUI::ProjectFiles(EditorUI::AssetKind::Font);
     for (const std::string& f : fonts)
         if (f.find('/') == std::string::npos) return f;
@@ -25,7 +26,7 @@ std::string defaultFontPath() {
 TextComponent& addText(Entity& e, const std::string& text, float fontSize) {
     auto& t = e.addComponent<TextComponent>();
     t.text = text;
-    t.fontPath = defaultFontPath();
+    t.fontPath = projectFont();
     t.fontSize = fontSize;
     t.layer = 6;
     t.centered = true;
@@ -70,7 +71,52 @@ bool iconItem(const Item& item) {
     return clicked;
 }
 
+// Arayüz kutusu: ekranın ortasına tutunur.
+Entity uiNode(Scene& scene, const char* name, glm::vec2 size,
+              UIMouseFilter filter = UIMouseFilter::Stop) {
+    Entity e = scene.createEntity(name);
+    auto& r = e.addComponent<UIRectComponent>();
+    r.setAnchored({ 0.5f, 0.5f }, size);
+    r.mouseFilter = filter;
+    return e;
+}
+
+UIButtonComponent& addButton(Entity& e, const char* text) {
+    auto& b = e.addComponent<UIButtonComponent>();
+    b.text = text;
+    b.fontPath = projectFont();
+    return b;
+}
+
 } // namespace
+
+std::string defaultFontPath() { return projectFont(); }
+
+bool isUIKind(Kind kind) {
+    return kind >= Kind::UIPanel && kind <= Kind::UIMenu;
+}
+
+entt::entity createFor(Scene& scene, Kind kind, const glm::vec2& position, entt::entity selected) {
+    const entt::entity e = create(scene, kind, position);
+    auto& reg = scene.getRegistry();
+    if (isUIKind(kind) && e != entt::null && selected != entt::null && reg.valid(selected) &&
+        reg.any_of<UIPanelComponent, UIContainerComponent>(selected))
+        Hierarchy::setParent(reg, e, selected, /*keepWorld=*/false);
+    return e;
+}
+
+bool uiIcon(const entt::registry& reg, entt::entity e, EditorUI::Icon& out) {
+    if (!reg.all_of<UIRectComponent>(e)) return false;
+    if (reg.all_of<UIButtonComponent>(e))           out = Icon::UIButton;
+    else if (reg.all_of<UISliderComponent>(e))      out = Icon::UISlider;
+    else if (reg.all_of<UICheckBoxComponent>(e))    out = Icon::UICheck;
+    else if (reg.all_of<UIProgressBarComponent>(e)) out = Icon::UIProgress;
+    else if (reg.all_of<UIContainerComponent>(e))   out = Icon::UILayout;
+    else if (reg.all_of<UIImageComponent>(e))       out = Icon::UIImage;
+    else if (reg.all_of<UILabelComponent>(e))       out = Icon::Text;
+    else                                            out = Icon::UIPanel;
+    return true;
+}
 
 entt::entity create(Scene& scene, Kind kind, const glm::vec2& at) {
     auto placed = [&](const char* name) {
@@ -198,6 +244,86 @@ entt::entity create(Scene& scene, Kind kind, const glm::vec2& at) {
             o.points = { { -32.f, -32.f }, { 32.f, -32.f }, { 32.f, 32.f }, { -32.f, 32.f } };
             return e.getHandle();
         }
+
+        // ── Arayüz: konum ekranın ortasıdır (çapalar Inspector'da) ─────
+        case Kind::UIPanel: {
+            Entity e = uiNode(scene, "Panel", { 360.f, 240.f });
+            e.addComponent<UIPanelComponent>();
+            return e.getHandle();
+        }
+        case Kind::UILabel: {
+            Entity e = uiNode(scene, "Etiket", { 240.f, 40.f }, UIMouseFilter::Ignore);
+            auto& l = e.addComponent<UILabelComponent>();
+            l.text = "Yazı";
+            l.fontPath = projectFont();
+            l.hAlign = UIAlign::Center;
+            return e.getHandle();
+        }
+        case Kind::UIButton: {
+            Entity e = uiNode(scene, "Düğme", { 220.f, 52.f });
+            addButton(e, "Düğme");
+            return e.getHandle();
+        }
+        case Kind::UIImage: {
+            Entity e = uiNode(scene, "Resim", { 128.f, 128.f }, UIMouseFilter::Ignore);
+            e.addComponent<UIImageComponent>();
+            return e.getHandle();
+        }
+        case Kind::UIProgress: {
+            Entity e = uiNode(scene, "İlerleme", { 280.f, 22.f }, UIMouseFilter::Ignore);
+            e.addComponent<UIProgressBarComponent>().value = 60.f;
+            return e.getHandle();
+        }
+        case Kind::UISlider: {
+            Entity e = uiNode(scene, "Kaydırıcı", { 280.f, 30.f });
+            e.addComponent<UISliderComponent>();
+            return e.getHandle();
+        }
+        case Kind::UICheckBox: {
+            Entity e = uiNode(scene, "Onay Kutusu", { 240.f, 34.f });
+            auto& c = e.addComponent<UICheckBoxComponent>();
+            c.fontPath = projectFont();
+            return e.getHandle();
+        }
+        case Kind::UIVBox:
+        case Kind::UIHBox: {
+            const bool vertical = kind == Kind::UIVBox;
+            Entity e = uiNode(scene, vertical ? "Dikey Kutu" : "Yatay Kutu",
+                              vertical ? glm::vec2(260.f, 200.f) : glm::vec2(420.f, 60.f),
+                              UIMouseFilter::Ignore);
+            auto& c = e.addComponent<UIContainerComponent>();
+            c.type = vertical ? UIContainerComponent::Type::VBox : UIContainerComponent::Type::HBox;
+            return e.getHandle();
+        }
+        case Kind::UIMenu: {
+            // Ortada panel: başlık ve üç düğme alt alta. İlk düğme klavye ve
+            // gamepad odağını alır (ok tuşları + Enter hemen çalışır).
+            auto& reg = scene.getRegistry();
+            Entity menu = uiNode(scene, "Menü", { 380.f, 0.f });
+            menu.addComponent<UIPanelComponent>().style.cornerRadius = 16.f;
+            auto& c = menu.addComponent<UIContainerComponent>();
+            c.type = UIContainerComponent::Type::VBox;
+            c.spacing = 14.f;
+            c.padding = { 32.f, 28.f, 32.f, 32.f };
+            Entity title = uiNode(scene, "Başlık", { 0.f, 0.f }, UIMouseFilter::Ignore);
+            auto& l = title.addComponent<UILabelComponent>();
+            l.text = "Oyunum";
+            l.fontPath = projectFont();
+            l.fontSize = 44.f;
+            l.hAlign = UIAlign::Center;
+            title.getComponent<UIRectComponent>().minSize = { 0.f, 64.f };
+            Hierarchy::setParent(reg, title.getHandle(), menu.getHandle());
+            const char* names[] = { "Başla", "Ayarlar", "Çıkış" };
+            for (int i = 0; i < 3; ++i) {
+                Entity b = uiNode(scene, names[i], { 0.f, 0.f });
+                addButton(b, names[i]);
+                auto& br = b.getComponent<UIRectComponent>();
+                br.minSize = { 0.f, 54.f };
+                br.autoFocus = i == 0;
+                Hierarchy::setParent(reg, b.getHandle(), menu.getHandle());
+            }
+            return menu.getHandle();
+        }
     }
     return entt::null;
 }
@@ -224,6 +350,19 @@ bool drawMenu(Kind& chosen) {
         { Kind::Particles, "Parçacık yayıcı", Icon::Spark, "Ateş, duman, kıvılcım gibi efektler." },
         { Kind::Tilemap,   "Tilemap",         Icon::Grid,  "Karolarla boyanan harita (Tile Paleti)." },
     };
+    static const Item kUI[] = {
+        { Kind::UIMenu,     "Menü",          Icon::UIPanel,    "Ortada panel: başlık ve üç düğme alt alta.\n"
+                                                               "Script'te onClick(\"Başla\", ...) ile bağlanır." },
+        { Kind::UIPanel,    "Panel",         Icon::UIPanel,    "Yuvarlak köşeli zemin kutusu (pencere, kart)." },
+        { Kind::UIButton,   "Düğme",         Icon::UIButton,   "Fareyle, klavyeyle ya da gamepad'le basılır." },
+        { Kind::UILabel,    "Etiket",        Icon::Text,       "Kutuya hizalı yazı (satır kaydırma dahil)." },
+        { Kind::UIImage,    "Resim",         Icon::UIImage,    "Arayüzde resim (ikon, logo, portre)." },
+        { Kind::UIProgress, "İlerleme çubuğu", Icon::UIProgress, "Can, yükleme, deneyim çubuğu." },
+        { Kind::UISlider,   "Kaydırıcı",     Icon::UISlider,   "Sürüklenen değer (ses düzeyi, parlaklık)." },
+        { Kind::UICheckBox, "Onay kutusu",   Icon::UICheck,    "Açık/kapalı ayar (tam ekran, altyazı)." },
+        { Kind::UIVBox,     "Dikey kutu",    Icon::UILayout,   "İçine konanları alt alta dizer." },
+        { Kind::UIHBox,     "Yatay kutu",    Icon::UILayout,   "İçine konanları yan yana dizer." },
+    };
     static const Item kLights[] = {
         { Kind::Light,    "Işık",             Icon::Light, "Çevresini aydınlatan, gölge düşüren 2D ışık.\n"
                                                            "Karanlık için Sahne → Görüntü → Ortam ışığı." },
@@ -239,6 +378,7 @@ bool drawMenu(Kind& chosen) {
     group("Fizik", kPhysics, 5);
     group("Efekt ve harita", kEffects, 2);
     group("Işık", kLights, 2);
+    group("Arayüz", kUI, 10);
     return picked;
 }
 
@@ -248,7 +388,7 @@ const SceneInfo& sceneInfo(SceneKind kind) {
         { "Boş sahne",      "Yalnız bir kamera. Her şeyi sen eklersin.",          Icon::Scene },
         { "Platform",       "Yerçekimi, bir zemin ve düşen bir fizik kutusu.",     Icon::Box },
         { "Kuşbakışı",      "Yerçekimi yok; üstten görünen oyunlar için.",         Icon::Crosshair },
-        { "Menü ekranı",    "Başlık ve bilgi yazısı; fizik yok.",                  Icon::Text },
+        { "Menü ekranı",    "Başlık ve üç düğmeli arayüz menüsü; fizik yok.",      Icon::UIPanel },
     };
     return kInfos[static_cast<int>(kind)];
 }
@@ -279,13 +419,14 @@ void buildScene(Scene& scene, SceneKind kind) {
             break;
         }
         case SceneKind::Menu: {
+            // Arayüz menüsü: başlık + Başla / Ayarlar / Çıkış (ilk düğme odakta:
+            // ok tuşları, Enter ve gamepad hemen çalışır). Script'te:
+            //   onClick("Başla", [this] { loadScene("level1.json"); });
             scene.settings().gravity = { 0.f, 0.f };
-            Entity title = scene.createEntity("Başlık");
-            title.getComponent<TransformComponent>().position = { 0.f, 80.f, 0.f };
-            addText(title, "Oyunun Adı", 64.f).layer = 10;
-            Entity hint = scene.createEntity("Bilgi");
-            hint.getComponent<TransformComponent>().position = { 0.f, -40.f, 0.f };
-            addText(hint, "Başlamak için Enter", 28.f).color = { 0.85f, 0.88f, 0.95f, 1.f };
+            entt::entity menu = create(scene, Kind::UIMenu, { 0.f, 0.f });
+            if (auto* title = scene.getRegistry().try_get<UILabelComponent>(
+                    Hierarchy::children(scene.getRegistry(), menu).front()))
+                title->text = "Oyunun Adı";
             break;
         }
     }

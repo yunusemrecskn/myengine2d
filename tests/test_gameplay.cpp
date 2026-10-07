@@ -22,6 +22,8 @@
 #include "Scene/Timers.h"
 #include "Scene/TweenManager.h"
 #include "Systems/Navigation.h"
+#include "Systems/UISystem.h"
+#include "Scene/Hierarchy.h"
 
 #include <SDL2/SDL.h>
 #include <cmath>
@@ -835,6 +837,244 @@ int main() {
               "kayit silinir");
         GameData::clear();
         fs::remove_all(dir);
+    }
+
+    printf("\n[14] Arayuz (UI)\n");
+    {
+        InputMap::setupDefaults();
+        UI::setReferenceSize({ 1280.f, 720.f });
+        Scene scene("UI");
+        auto& reg = scene.getRegistry();
+        auto ui = [&](const char* name, entt::entity parent = entt::null) {
+            Entity e = scene.createEntity(name);
+            e.addComponent<UIRectComponent>();
+            if (parent != entt::null) Hierarchy::setParent(reg, e.getHandle(), parent);
+            return e;
+        };
+        // Çapa ve kayma
+        Entity centered = ui("Orta");
+        centered.getComponent<UIRectComponent>().setAnchored({ 0.5f, 0.5f }, { 200.f, 50.f });
+        Entity full = ui("Tam");
+        full.getComponent<UIRectComponent>().setFullRect(20.f);
+        full.getComponent<UIRectComponent>().mouseFilter = UIMouseFilter::Ignore;
+        Entity corner = ui("Kose", full.getHandle());
+        auto& cr = corner.getComponent<UIRectComponent>();
+        cr.anchorMin = cr.anchorMax = { 1.f, 1.f };   // ebeveynin sağ üstü
+        cr.offsetMin = { -60.f, -30.f };
+        cr.offsetMax = { 0.f, 0.f };
+        cr.mouseFilter = UIMouseFilter::Ignore;
+        UI::layout(reg, { 1280.f, 720.f }, 1.f);
+        const auto& rc = centered.getComponent<UIRectComponent>();
+        CHECK(nearly(rc.rectMin.x, 540.f) && nearly(rc.rectMin.y, 335.f) &&
+              nearly(rc.rectMax.x, 740.f) && nearly(rc.rectMax.y, 385.f), "ortaya capali kutu");
+        CHECK(nearly(cr.rectMax.x, 1260.f) && nearly(cr.rectMax.y, 700.f) &&
+              nearly(cr.rectMin.x, 1200.f) && nearly(cr.rectMin.y, 670.f),
+              "cocuk ebeveynin dikdortgenine tutunur (kenar boslugu dahil)");
+        CHECK(nearly(UI::scaleFor({ 2560.f, 1440.f }), 2.f) && nearly(UI::scaleFor({ 1280.f, 1440.f }), 1.f),
+              "olcek en-boy oranini korur");
+
+        // Dikey kutu: üstten dizilir, padding ve aralık
+        Entity box = ui("Kutu");
+        auto& br = box.getComponent<UIRectComponent>();
+        br.setAnchored({ 0.f, 0.f }, { 0.f, 0.f });
+        br.offsetMin = { 100.f, 100.f };
+        br.offsetMax = { 100.f, 100.f };   // içerik büyütür
+        br.mouseFilter = UIMouseFilter::Ignore;
+        auto& bc = box.addComponent<UIContainerComponent>();
+        bc.type = UIContainerComponent::Type::VBox;
+        bc.spacing = 10.f;
+        bc.padding = { 5.f, 6.f, 7.f, 8.f };   // sol, üst, sağ, alt
+        Entity a = ui("A", box.getHandle()); a.getComponent<UIRectComponent>().minSize = { 100.f, 30.f };
+        Entity b = ui("B", box.getHandle()); b.getComponent<UIRectComponent>().minSize = { 150.f, 40.f };
+        Entity hidden = ui("Gizli", box.getHandle());
+        hidden.getComponent<UIRectComponent>().minSize = { 500.f, 500.f };
+        hidden.getComponent<UIRectComponent>().visible = false;
+        Entity c = ui("C", box.getHandle()); c.getComponent<UIRectComponent>().minSize = { 80.f, 20.f };
+        UI::layout(reg, { 1280.f, 720.f }, 1.f);
+        const glm::vec2 boxMin = UI::minimumSize(reg, box.getHandle(), 1.f);
+        CHECK(nearly(boxMin.x, 162.f) && nearly(boxMin.y, 30.f + 40.f + 20.f + 20.f + 14.f),
+              "dikey kutunun en kucuk boyutu (gizli cocuk sayilmaz)");
+        const auto& ra = a.getComponent<UIRectComponent>();
+        const auto& rb = b.getComponent<UIRectComponent>();
+        const auto& rcc = c.getComponent<UIRectComponent>();
+        CHECK(nearly(br.rectMax.y, 100.f + boxMin.y) && nearly(ra.rectMax.y, br.rectMax.y - 6.f) &&
+              nearly(rb.rectMax.y, ra.rectMin.y - 10.f) && nearly(rcc.rectMin.y, br.rectMin.y + 8.f),
+              "ilk cocuk ustte, aralik ve ic bosluk");
+        CHECK(nearly(ra.rectMin.x, 105.f) && nearly(ra.size().x, 150.f), "cocuklar genisligi doldurur");
+        CHECK(!hidden.getComponent<UIRectComponent>().shown && ra.shown, "gizli cocuk gorunmez");
+
+        // Yatay kutu: expandX artan yeri alır; ızgara; ortala
+        Entity row = ui("Satir");
+        row.getComponent<UIRectComponent>().setAnchored({ 0.5f, 0.f }, { 400.f, 40.f }, { 0.f, 40.f });
+        row.addComponent<UIContainerComponent>().type = UIContainerComponent::Type::HBox;
+        row.getComponent<UIContainerComponent>().spacing = 0.f;
+        Entity left = ui("Sol", row.getHandle()); left.getComponent<UIRectComponent>().minSize = { 100.f, 10.f };
+        Entity grow = ui("Esnek", row.getHandle());
+        grow.getComponent<UIRectComponent>().minSize = { 50.f, 10.f };
+        grow.getComponent<UIRectComponent>().expandX = true;
+        Entity grid = ui("Izgara");
+        grid.getComponent<UIRectComponent>().setAnchored({ 0.f, 1.f }, { 0.f, 0.f });
+        auto& gc = grid.addComponent<UIContainerComponent>();
+        gc.type = UIContainerComponent::Type::Grid;
+        gc.columns = 2;
+        gc.spacing = 4.f;
+        Entity g1 = ui("G1", grid.getHandle()); g1.getComponent<UIRectComponent>().minSize = { 30.f, 10.f };
+        Entity g2 = ui("G2", grid.getHandle()); g2.getComponent<UIRectComponent>().minSize = { 50.f, 20.f };
+        Entity g3 = ui("G3", grid.getHandle()); g3.getComponent<UIRectComponent>().minSize = { 40.f, 15.f };
+        UI::layout(reg, { 1280.f, 720.f }, 1.f);
+        CHECK(nearly(grow.getComponent<UIRectComponent>().size().x, 300.f) &&
+              nearly(grow.getComponent<UIRectComponent>().rectMin.x, 540.f),
+              "yatay kutuda expandX artan genisligi alir");
+        const glm::vec2 gmin = UI::minimumSize(reg, grid.getHandle(), 1.f);
+        CHECK(nearly(gmin.x, 40.f + 4.f + 50.f) && nearly(gmin.y, 20.f + 4.f + 15.f), "izgara en kucuk boyutu");
+        CHECK(nearly(g3.getComponent<UIRectComponent>().rectMin.x, g1.getComponent<UIRectComponent>().rectMin.x) &&
+              g3.getComponent<UIRectComponent>().rectMax.y < g1.getComponent<UIRectComponent>().rectMin.y,
+              "izgarada ucuncu cocuk alt satirda");
+
+        // Etkileşim: fare, tıklama, olay
+        scene.destroyEntity(full);   // tam ekran (Ignore) kutu artık gerekmez
+        auto& button = centered.addComponent<UIButtonComponent>();
+        (void)button;
+        int clicks = 0;
+        scene.events().on<UIButtonPressed>([&](const UIButtonPressed& ev) {
+            if (ev.button == centered.getHandle()) ++clicks;
+        });
+        UI::layout(reg, { 1280.f, 720.f }, 1.f);
+        Input::setWindowSize({ 1280.f, 720.f });
+        Input::clearGameView();
+        auto mouseMove = [](float x, float y) {
+            SDL_Event e{};
+            e.type = SDL_MOUSEMOTION;
+            e.motion.x = static_cast<int>(x);
+            e.motion.y = static_cast<int>(y);
+            Input::processEvent(e);
+        };
+        auto mouseButton = [](bool down) {
+            SDL_Event e{};
+            e.type = down ? SDL_MOUSEBUTTONDOWN : SDL_MOUSEBUTTONUP;
+            e.button.button = SDL_BUTTON_LEFT;
+            Input::processEvent(e);
+        };
+        auto key = [](SDL_Keycode k, bool down) {
+            SDL_Event e{};
+            e.type = down ? SDL_KEYDOWN : SDL_KEYUP;
+            e.key.keysym.sym = k;
+            Input::processEvent(e);
+        };
+        auto click = [&](float x, float y) {   // pencere noktası (sol üst köken)
+            Input::beginFrame(); mouseMove(x, y); mouseButton(true); UI::update(scene);
+            Input::beginFrame(); mouseButton(false); UI::update(scene);
+        };
+        Input::beginFrame(); mouseMove(640.f, 360.f); UI::update(scene);
+        CHECK(centered.getComponent<UIButtonComponent>().hovered && UI::pointerOverUI(reg),
+              "fare dugmenin ustunde (y asagi pencere -> y yukari UI)");
+        click(640.f, 360.f);
+        CHECK(clicks == 1 && centered.getComponent<UIButtonComponent>().justPressed, "tiklama olay yayar");
+        Input::beginFrame(); UI::update(scene);
+        CHECK(!centered.getComponent<UIButtonComponent>().justPressed, "justPressed bir kare surer");
+        // Basıp dışarıda bırakmak tıklama değildir.
+        Input::beginFrame(); mouseMove(640.f, 360.f); mouseButton(true); UI::update(scene);
+        Input::beginFrame(); mouseMove(100.f, 100.f); mouseButton(false); UI::update(scene);
+        CHECK(clicks == 1, "disarida birakilan basis tiklama sayilmaz");
+        centered.getComponent<UIButtonComponent>().disabled = true;
+        click(640.f, 360.f);
+        CHECK(clicks == 1, "devre disi dugme basilmaz");
+        centered.getComponent<UIButtonComponent>().disabled = false;
+        // Üstteki panel (Stop) tıklamayı keser.
+        Entity cover = ui("Ortu");
+        cover.getComponent<UIRectComponent>().setFullRect();
+        cover.addComponent<UIPanelComponent>();
+        UI::layout(reg, { 1280.f, 720.f }, 1.f);
+        click(640.f, 360.f);
+        CHECK(clicks == 1 && UI::pointerOverUI(reg), "ustteki panel tiklamayi keser");
+        cover.getComponent<UIRectComponent>().mouseFilter = UIMouseFilter::Ignore;
+        click(640.f, 360.f);
+        CHECK(clicks == 2, "Ignore panel tiklamayi gecirir");
+        // Editörün Oynat görüntüsü: oyun pencerenin bir bölümünde.
+        Input::setGameView({ 100.f, 50.f }, { 640.f, 360.f });
+        click(100.f + 320.f, 50.f + 180.f);
+        CHECK(clicks == 3, "oyun gorunumu (editor paneli) eslemesi");
+        Input::clearGameView();
+
+        // Kaydırıcı: sürükleme ve adım
+        Entity sliderE = ui("Ses");
+        sliderE.getComponent<UIRectComponent>().setAnchored({ 0.5f, 0.f }, { 222.f, 22.f }, { 0.f, 100.f });
+        auto& slider = sliderE.addComponent<UISliderComponent>();
+        slider.minValue = 0.f; slider.maxValue = 10.f; slider.step = 1.f; slider.value = 5.f;
+        float lastValue = -1.f;
+        scene.events().on<UIValueChanged>([&](const UIValueChanged& ev) { lastValue = ev.value; });
+        UI::layout(reg, { 1280.f, 720.f }, 1.f);
+        const auto& sr = sliderE.getComponent<UIRectComponent>();
+        const float sy = 720.f - sr.center().y;
+        Input::beginFrame(); mouseMove(sr.rectMin.x + 1.f, sy); mouseButton(true); UI::update(scene);
+        CHECK(nearly(slider.value, 0.f) && nearly(lastValue, 0.f) && slider.dragging, "kaydirici basinca degisir");
+        Input::beginFrame(); mouseMove(sr.rectMax.x - 1.f, sy); UI::update(scene);
+        CHECK(nearly(slider.value, 10.f), "suruklerken izler");
+        Input::beginFrame(); mouseMove(sr.center().x + 3.f, sy); UI::update(scene);
+        CHECK(nearly(slider.value, 5.f), "adima yuvarlanir");
+        Input::beginFrame(); mouseButton(false); UI::update(scene);
+        CHECK(!slider.dragging, "birakinca surukleme biter");
+
+        // Onay kutusu
+        Entity checkE = ui("Tam ekran");
+        checkE.getComponent<UIRectComponent>().setAnchored({ 0.5f, 0.f }, { 200.f, 30.f }, { 0.f, 200.f });
+        checkE.addComponent<UICheckBoxComponent>();
+        bool toggledOn = false;
+        scene.events().on<UIToggled>([&](const UIToggled& ev) { toggledOn = ev.on; });
+        UI::layout(reg, { 1280.f, 720.f }, 1.f);
+        click(640.f, 720.f - 200.f);
+        CHECK(checkE.getComponent<UICheckBoxComponent>().checked && toggledOn, "onay kutusu isaretlenir");
+
+        // Klavye odağı: autoFocus, ok tuşu, Enter
+        UI::focus(reg, entt::null);
+        centered.getComponent<UIRectComponent>().autoFocus = true;
+        Input::beginFrame(); UI::update(scene);
+        CHECK(UI::state(reg).focused == centered.getHandle(), "acilinca odaklan");
+        Input::beginFrame(); key(SDLK_DOWN, true); UI::update(scene);
+        Input::beginFrame(); key(SDLK_DOWN, false); UI::update(scene);
+        CHECK(UI::state(reg).focused == checkE.getHandle(), "asagi ok en yakin alttaki kontrole gecer");
+        Input::beginFrame(); key(SDLK_RETURN, true); UI::update(scene);
+        Input::beginFrame(); key(SDLK_RETURN, false); UI::update(scene);
+        CHECK(!checkE.getComponent<UICheckBoxComponent>().checked, "Enter odaktaki kontrolu calistirir");
+        Input::beginFrame(); key(SDLK_DOWN, true); UI::update(scene);
+        Input::beginFrame(); key(SDLK_DOWN, false); UI::update(scene);
+        Input::beginFrame(); key(SDLK_RIGHT, true); UI::update(scene);
+        Input::beginFrame(); key(SDLK_RIGHT, false); UI::update(scene);
+        CHECK(UI::state(reg).focused == sliderE.getHandle() && nearly(slider.value, 6.f),
+              "kaydiricida sag ok degeri artirir");
+        checkE.getComponent<UIRectComponent>().visible = false;
+        UI::focus(reg, checkE.getHandle());
+        UI::layout(reg, { 1280.f, 720.f }, 1.f);
+        Input::beginFrame(); UI::update(scene);
+        CHECK(UI::state(reg).focused != checkE.getHandle(), "gizlenen kontrol odagi birakir");
+
+        // Kayıt gidiş-dönüşü
+        auto& lab = sliderE.addComponent<UILabelComponent>();
+        lab.text = "MENU_START"; lab.hAlign = UIAlign::End; lab.wrap = true;
+        box.getComponent<UIContainerComponent>().type = UIContainerComponent::Type::Grid;
+        centered.getComponent<UIButtonComponent>().normal.cornerRadius = 3.f;
+        centered.getComponent<UIButtonComponent>().toggleMode = true;
+        std::string text;
+        SceneSerializer::serializeToString(scene, text);
+        Scene copy("UI2");
+        SceneSerializer::deserializeFromString(copy, text);
+        bool ok = false;
+        copy.getRegistry().view<UIButtonComponent, UIRectComponent>().each(
+            [&](const UIButtonComponent& bb, const UIRectComponent& rr) {
+                ok = bb.toggleMode && nearly(bb.normal.cornerRadius, 3.f) && rr.autoFocus &&
+                     nearly(rr.offsetMax.x, 100.f);
+            });
+        int labels = 0, grids = 0, sliders = 0, hiddenCount = 0;
+        copy.getRegistry().view<UILabelComponent>().each([&](const UILabelComponent& l) {
+            labels += l.text == "MENU_START" && l.hAlign == UIAlign::End && l.wrap; });
+        copy.getRegistry().view<UIContainerComponent>().each([&](const UIContainerComponent& cc) {
+            grids += cc.type == UIContainerComponent::Type::Grid; });
+        copy.getRegistry().view<UISliderComponent>().each([&](const UISliderComponent& ss) {
+            sliders += nearly(ss.value, 6.f) && nearly(ss.step, 1.f); });
+        copy.getRegistry().view<UIRectComponent>().each([&](const UIRectComponent& rr) {
+            hiddenCount += !rr.visible; });
+        CHECK(ok && labels == 1 && grids >= 1 && sliders == 1 && hiddenCount == 2,
+              "arayuz bilesenleri kaydedilip yuklenir");
     }
 
     printf("\n=== SONUC: %d PASS / %d FAIL ===\n", g_pass, g_fail);

@@ -1,6 +1,7 @@
 #include "Renderer/SceneRenderer.h"
 #include "Systems/Navigation.h"
 #include "Core/Localization.h"
+#include "Renderer/UIRenderer.h"
 #include "Renderer/Renderer2D.h"
 #include "Renderer/DebugDraw.h"
 #include "Renderer/Font.h"
@@ -669,6 +670,9 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
             });
         Renderer2D::endScene();
     }
+
+    // ── Arayüz (UI) — en üstte, ışıksız, hedefin piksel uzayında ─────────
+    UIRenderer::render(reg, width, height);
 
     const auto cpuEnd = std::chrono::steady_clock::now();
     const double waited = dev ? dev->drawableWaitMs() - waitBefore : 0.0;

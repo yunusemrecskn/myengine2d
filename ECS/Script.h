@@ -8,6 +8,7 @@
 #include "Physics/PhysicsQuery.h"
 #include "Audio/AudioEngine.h"
 #include "Systems/Navigation.h"
+#include "Systems/UISystem.h"
 #include "Core/Input.h"
 #include "Core/Localization.h"
 #include "Core/MathUtils.h"
@@ -293,6 +294,54 @@ struct Script : NativeScriptComponent::ScriptBase {
     // Engeller değişti (kapı açıldı, duvar yıkıldı): ızgara yeniden kurulsun.
     void refreshNavigation() { if (scene) scene->invalidateNavigation(); }
 
+    // ── Arayüz (UI) ─────────────────────────────────────────────────────
+    // Düğme bu karede basıldı mı (fareyle ya da odaktayken Enter/gamepad A)?
+    //   if (buttonPressed("Basla")) loadScene("level1.json");
+    bool buttonPressed(const std::string& name) const {
+        const auto* b = uiComponent<UIButtonComponent>(name);
+        return b && b->justPressed;
+    }
+    // Her basışta çağrılır: onClick("Ayarlar", [this] { showUI("AyarPaneli"); });
+    void onClick(const std::string& name, std::function<void()> fn) {
+        const Entity b = find(name);
+        if (!scene || !b) return;
+        const entt::entity target = b.getHandle();
+        scene->events().on<UIButtonPressed>(
+            [target, fn = std::move(fn)](const UIButtonPressed& ev) { if (ev.button == target) fn(); });
+    }
+    // Kaydırıcı ve ilerleme çubuğunun değeri; onay kutusu ve açılır düğmede 0/1.
+    float uiValue(const std::string& name) const {
+        if (const auto* s = uiComponent<UISliderComponent>(name)) return s->value;
+        if (const auto* p = uiComponent<UIProgressBarComponent>(name)) return p->value;
+        if (const auto* c = uiComponent<UICheckBoxComponent>(name)) return c->checked ? 1.f : 0.f;
+        if (const auto* b = uiComponent<UIButtonComponent>(name)) return b->toggled ? 1.f : 0.f;
+        return 0.f;
+    }
+    void setUIValue(const std::string& name, float value) {
+        if (auto* s = uiComponent<UISliderComponent>(name)) s->value = value;
+        if (auto* p = uiComponent<UIProgressBarComponent>(name)) p->value = value;
+        if (auto* c = uiComponent<UICheckBoxComponent>(name)) c->checked = value > 0.5f;
+        if (auto* b = uiComponent<UIButtonComponent>(name)) b->toggled = value > 0.5f;
+    }
+    // Etiketin, düğmenin ya da onay kutusunun yazısı (çeviri anahtarı olabilir).
+    void setUIText(const std::string& name, const std::string& text) {
+        if (auto* l = uiComponent<UILabelComponent>(name)) l->text = text;
+        if (auto* b = uiComponent<UIButtonComponent>(name)) b->text = text;
+        if (auto* c = uiComponent<UICheckBoxComponent>(name)) c->text = text;
+    }
+    // Arayüz nesnesini (ve çocuklarını) gösterir / gizler: menü, duraklatma paneli.
+    void showUI(const std::string& name, bool visible = true) {
+        if (auto* r = uiComponent<UIRectComponent>(name)) r->visible = visible;
+    }
+    void hideUI(const std::string& name) { showUI(name, false); }
+    // Klavye/gamepad odağını verir (ok tuşları ve Enter o kontrolden başlar).
+    void focusUI(const std::string& name) {
+        const Entity e = find(name);
+        if (registry && e) UI::focus(*registry, e.getHandle());
+    }
+    // Fare bir arayüz panelinin/düğmesinin üstünde mi? (Tıklama oyuna gitmesin.)
+    bool pointerOverUI() const { return registry && UI::pointerOverUI(*registry); }
+
     // ── Çeviri (translations.csv) ───────────────────────────────────────
     // Anahtarın etkin dildeki metni; anahtar yoksa kendisi döner.
     // Metin bileşenine anahtarın kendisi yazılırsa çevirisi kendiliğinden görünür;
@@ -384,6 +433,11 @@ struct Script : NativeScriptComponent::ScriptBase {
     }
 
 private:
+    template <typename T> T* uiComponent(const std::string& name) const {
+        if (!registry) return nullptr;
+        const Entity e = find(name);
+        return e ? registry->try_get<T>(e.getHandle()) : nullptr;
+    }
     static bool boundsOf(entt::registry& reg, entt::entity e,
                          glm::vec2& outMin, glm::vec2& outMax) {
         const auto* t = reg.try_get<TransformComponent>(e);

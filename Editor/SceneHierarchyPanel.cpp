@@ -82,6 +82,7 @@ constexpr float kIndent = 16.f;       // derinlik başına girinti
 constexpr const char* kDragPayload = "HIER_ENTITY";
 
 EditorUI::Icon iconOf(const entt::registry& reg, entt::entity e) {
+    if (EditorUI::Icon ui; EntityTemplates::uiIcon(reg, e, ui)) return ui;
     if (reg.all_of<CameraComponent>(e))          return EditorUI::Icon::Camera;
     if (reg.all_of<TilemapComponent>(e))         return EditorUI::Icon::Grid;
     if (reg.all_of<Light2DComponent>(e))         return EditorUI::Icon::Light;
@@ -308,7 +309,7 @@ void SceneHierarchyPanel::draw(Scene* scene, entt::entity& selected, bool* struc
     auto drawCreateMenu = [&] {
         EntityTemplates::Kind kind{};
         if (EntityTemplates::drawMenu(kind)) {
-            selected = EntityTemplates::create(*scene, kind, spawnPosition);
+            selected = EntityTemplates::createFor(*scene, kind, spawnPosition, selected);
             markChanged();
         }
     };

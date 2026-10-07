@@ -20,6 +20,10 @@ std::unordered_map<std::string, bool> Input::s_actionPrev;
 glm::vec2 Input::s_mousePos   = {0.f, 0.f};
 glm::vec2 Input::s_mouseDelta = {0.f, 0.f};
 float     Input::s_scrollY    = 0.f;
+glm::vec2 Input::s_windowSize   = {0.f, 0.f};
+glm::vec2 Input::s_gameViewMin  = {0.f, 0.f};
+glm::vec2 Input::s_gameViewSize = {0.f, 0.f};
+bool      Input::s_gameViewSet  = false;
 
 // Kenar olaylarını ayrı kümelerde tutmak, aynı kare içinde basılıp bırakılan
 // bir tuşun hem pressed hem released olarak doğru raporlanmasını sağlar.
@@ -181,6 +185,29 @@ bool Input::isMouseButtonReleased(int btn) {
 }
 
 glm::vec2 Input::getMousePosition() { return s_mousePos;   }
+
+void Input::setWindowSize(const glm::vec2& size) { s_windowSize = size; }
+
+void Input::setGameView(const glm::vec2& topLeft, const glm::vec2& size) {
+    s_gameViewMin = topLeft;
+    s_gameViewSize = size;
+    s_gameViewSet = size.x > 0.f && size.y > 0.f;
+}
+
+void Input::clearGameView() { s_gameViewSet = false; }
+
+glm::vec2 Input::getGameMouse() {
+    const glm::vec2 origin = s_gameViewSet ? s_gameViewMin : glm::vec2(0.f);
+    const glm::vec2 size = s_gameViewSet ? s_gameViewSize : s_windowSize;
+    if (size.x <= 0.f || size.y <= 0.f) return { -1.f, -1.f };
+    const glm::vec2 local = (s_mousePos - origin) / size;
+    return { local.x, 1.f - local.y };
+}
+
+bool Input::isMouseInGameView() {
+    const glm::vec2 m = getGameMouse();
+    return m.x >= 0.f && m.y >= 0.f && m.x <= 1.f && m.y <= 1.f;
+}
 glm::vec2 Input::getMouseDelta()    { return s_mouseDelta;  }
 float     Input::getMouseScrollY()  { return s_scrollY;     }
 

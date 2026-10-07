@@ -16,6 +16,7 @@ C++17 ile geliştirilen, masaüstü odaklı bir 2D oyun motoru ve editörü. Mot
 - Godot 4 ile aynı makinede, aynı görüntüyle kıyas paketi (`tools/compare_godot.sh`)
 - Tilemap, parçacık, ses, animasyon ve bağlı prefab'lar (iç içe sahneler)
 - Çok dilli oyunlar: CSV çeviri tabloları, oyuncunun sistem diline göre açılış
+- Arayüz sistemi: çapalı yerleşim, kapsayıcılar, düğme, kaydırıcı, onay kutusu, ilerleme çubuğu; fare, klavye ve gamepad odağı
 - OpenGL, Apple Metal ve Vulkan RHI arka uçları
 - Son kullanıcıya hazır: indir-aç kurulum (macOS .dmg, Windows zip), açılış ekranında şablondan proje, projeler motordan ayrı (Belgeler/MyEngine Projeleri)
 - Projeye özel C++ script'leri ve anında yeniden yükleme: motorun kaynak kodu ya da CMake gerekmez, yalnız bir C++ derleyicisi (örnek proje hazır derlenmiş gelir)
@@ -265,6 +266,31 @@ refreshNavigation();                             // kapı açıldı: ızgarayı 
 ```
 
 Elle kurulan nokta ağları (yol ağı, duraklar, kilitli kapılar) için `Navigation::Graph`: `addPoint`, `connect`, `setDisabled`, `findPath`.
+
+## Arayüz (UI): menüler, HUD, ayar ekranları
+
+Godot'nun Control düğümlerine karşılık gelen arayüz nesneleri **Ekle → Arayüz** menüsündedir: hazır **Menü** (başlık ve üç düğme), Panel, Düğme, Etiket, Resim, İlerleme çubuğu, Kaydırıcı, Onay kutusu, Dikey kutu ve Yatay kutu. Bir panel ya da kutu seçiliyken eklenen arayüz nesnesi onun içine konur. **Yeni Sahne → Menü ekranı** da bu menüyle başlar.
+
+- **Yerleşim:** her arayüz nesnesi ebeveyninin (en üstte ekranın) kutusuna **çapa + kayma** ile tutunur. Inspector'daki **Hazır konum** onu bir köşeye, kenara, ortaya ya da tam ekrana yerleştirir; pencere büyüse de orada kalır. Arayüz oyunun çözünürlüğünde (project.json → game.width × height) tasarlanır ve ekrana en-boy oranı korunarak ölçeklenir. Yazılar o ölçekteki piksel boyutunda çizildiği için keskin kalır.
+- **Kapsayıcı:** içine konanları kendisi dizer: dikey kutu, yatay kutu, ızgara (sütun sayısı), ortala, kenar boşluğu. Aralık ve iç boşluk ayarlanır. Çocukların boyutu içeriklerinden (yazı, *En küçük boyut*) gelir; **Genişle** işaretli olan artan yeri paylaşır.
+- **Görünüm:** panel ve düğme durumları (normal, üzerinde, basılı, devre dışı) için renk, çerçeve, yuvarlak köşe ya da 9 dilimli resim seçilir. Yazılar çeviri anahtarı olabilir.
+- **Etkileşim:** fare (editörün Oynat görüntüsünde de), klavye ve gamepad. Ok tuşları ve Enter/A odaktaki kontrolü kullanır; **Açılınca odaklan** işaretli düğme menü açılınca odağı alır. Odak oyun tuşlarına kendiliğinden geçmez: HUD'daki bir düğme zıplama tuşuyla basılmaz. Üstteki panel (Fare: Yakala) altındakilere ve oyuna tıklama geçirmez.
+- **Sahnede:** arayüz nesneleri tıklanıp seçilir ve sürüklenerek taşınır. Kapsayıcının içindekileri kapsayıcı yerleştirir.
+
+```cpp
+void onCreate() override {
+    onClick("Başla",   [this] { loadScene("level1.json"); });
+    onClick("Ayarlar", [this] { showUI("Ayar Paneli"); });
+}
+void onUpdate(float) override {
+    setUIValue("Can", oyuncuCani);                  // ilerleme çubuğu
+    if (buttonPressed("Duraklat")) pushScene("Pause.json");
+    AudioEngine::setMasterVolume(uiValue("Ses") / 100.f);   // kaydırıcı
+    if (!pointerOverUI() && Input::isMouseButtonPressed(SDL_BUTTON_LEFT)) atesEt();
+}
+```
+
+`setUIText`, `hideUI`, `focusUI` de vardır. Olaylar `UIButtonPressed`, `UIValueChanged` ve `UIToggled` olarak da dinlenebilir (`on<UIToggled>(...)`).
 
 ## Çeviri (çok dilli oyun)
 
