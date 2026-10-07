@@ -34,7 +34,7 @@ int TiledImporter::importTMJ(Scene& scene, const std::string& path,
         return 0;
     }
 
-    const float cell = map.value("tilewidth", 32);
+    const float cell = map.value("tilewidth", 32.0f);
 
     // ── Tileset (ilk tileset kullanılır) ────────────────────────────────
     if (map["tilesets"].empty()) { fail(err, "Haritada tileset yok."); return 0; }

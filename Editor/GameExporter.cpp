@@ -204,7 +204,7 @@ bool makeIcns(const fs::path& png, const fs::path& icns, std::string& error) {
 
 #if defined(_WIN32)
 // Projenin PNG ikonunu çalıştırıcıya gömer: 256×256 PNG tek bir RT_ICON olur,
-// RT_GROUP_ICON 1 onu gösterir (cmake/app.rc'deki "1 ICON" yerine). Paket
+// RT_GROUP_ICON 1 onu gösterir (cmake/app.rc.in içindeki "1 ICON" yerine). Paket
 // .exe'nin sonuna eklenmeden ÖNCE yapılmalı: kaynak güncellemesi ek veriyi atar.
 bool setExeIcon(const fs::path& exe, const fs::path& png, std::string& error) {
     int w = 0, h = 0, n = 0;

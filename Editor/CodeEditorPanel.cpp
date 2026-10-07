@@ -1200,14 +1200,14 @@ void CodeEditorPanel::draw(bool* open) {
             // çarpıyı her sekmede kalıcı olarak görünür bırakıyoruz.
             const std::string label = (d.dirty ? d.title + " •" : d.title) +
                                       "###doc_" + std::to_string(d.uid);
-            bool open = true;
-            if (ImGui::BeginTabItem(label.c_str(), &open,
+            bool tabOpen = true;
+            if (ImGui::BeginTabItem(label.c_str(), &tabOpen,
                                     ImGuiTabItemFlags_None)) {
                 m_active = i;
                 drawDocument(d);
                 ImGui::EndTabItem();
             }
-            if (!open) {
+            if (!tabOpen) {
                 if (d.dirty) {
                     m_pendingCloseUid = d.uid;
                     m_openCloseConfirmation = true;

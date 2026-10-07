@@ -3,7 +3,9 @@
 
     Çift tıklama için kök klasördeki .bat dosyaları bu betiği çağırır:
         MyEngine.bat          → editörü derler ve açar (Debug)
-        Paketle-Windows.bat   → Release derler, dist\MyEngine2D-Windows-x64.zip üretir
+        Paketle-Windows.bat   → Release derler; dist\ altına kurulum programı
+                                (MyEngine2D-<sürüm>-Windows-x64-Setup.exe) ve
+                                taşınabilir zip üretir
 
     Komut isteminden:
         powershell -ExecutionPolicy Bypass -File tools\windows\MyEngine.ps1 -Mode run
@@ -90,6 +92,20 @@ function Invoke-Cli([string]$File, [string[]]$Arguments, [string]$What) {
 }
 
 # python / python3 / py -3 (dizi: komut + ön argümanlar).
+# Inno Setup derleyicisi (kurulum programı için). Yoksa $null.
+function Find-InnoSetup {
+    $onPath = Get-Command iscc -ErrorAction SilentlyContinue
+    if ($onPath) { return $onPath.Source }
+    foreach ($base in @(${env:ProgramFiles(x86)}, $env:ProgramFiles, (Join-Path $env:LOCALAPPDATA 'Programs'))) {
+        if (-not $base) { continue }
+        foreach ($dir in @('Inno Setup 6', 'Inno Setup 7')) {
+            $candidate = Join-Path $base "$dir\ISCC.exe"
+            if (Test-Path $candidate) { return $candidate }
+        }
+    }
+    return $null
+}
+
 function Find-Python {
     foreach ($name in @('python', 'python3')) {
         $cmd = Get-Command $name -ErrorAction SilentlyContinue
@@ -194,8 +210,13 @@ if (-not (Test-Path $toolchain)) {
     $git = Get-Command git -ErrorAction SilentlyContinue
     if ($git) {
         Write-Host "vcpkg $VcpkgTag indiriliyor (git)..."
-        Invoke-Native $git.Source @('clone', '--depth', '1', '--branch', $VcpkgTag,
-                                    'https://github.com/microsoft/vcpkg.git', $VcpkgRoot) 'vcpkg indirme'
+        # Yalnız etiketin kendisi (geçmişsiz); clone --branch <etiket> gereksiz
+        # "is not a commit" ve "detached HEAD" iletileri yazar.
+        Invoke-Native $git.Source @('init', '-q', $VcpkgRoot) 'vcpkg indirme'
+        Invoke-Native $git.Source @('-C', $VcpkgRoot, 'fetch', '-q', '--depth', '1',
+            'https://github.com/microsoft/vcpkg.git', "refs/tags/${VcpkgTag}:refs/tags/${VcpkgTag}") 'vcpkg indirme'
+        Invoke-Native $git.Source @('-C', $VcpkgRoot, '-c', 'advice.detachedHead=false',
+            'checkout', '-q', "tags/$VcpkgTag") 'vcpkg indirme'
     } else {
         Write-Host "vcpkg $VcpkgTag indiriliyor (zip)..."
         $zip = Join-Path $env:TEMP "vcpkg-$VcpkgTag.zip"
@@ -239,6 +260,9 @@ $configureArgs = @(
     "-DBUILD_TESTING=$withTests",
     "-DMYENGINE_BUILD_BENCH=$withTests"
 )
+# Windows paketi OpenGL ile çalışır; Vulkan SDK kurulu geliştirme makinesinde
+# Vulkan backend'i de derlenir.
+if (-not $env:VULKAN_SDK) { $configureArgs += '-DMYENGINE_ENABLE_VULKAN=OFF' }
 if ($generator) { $configureArgs = @('-G', $generator) + $configureArgs }
 Invoke-Native $cmake $configureArgs 'CMake yapılandırması'
 
@@ -326,18 +350,75 @@ switch ($Mode) {
         Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
         Write-Host '   örnek proje dışa aktarıldı (oyun, script modülü, DLL''ler, zip)'
 
-        $zip = Join-Path $DistDir "$PackageName-Windows-x64.zip"
-        if (Test-Path $zip) { Remove-Item -Force $zip }
+        # İsteğe bağlı Authenticode imzası (sertifika varsa): exe/dll'ler ve
+        # kurulum programı. Yoksa Windows SmartScreen ilk açılışta uyarır.
+        $signArgs = $null
+        if ($env:MYENGINE_SIGN_PFX) {
+            $signtool = Get-ChildItem -Path (Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin') `
+                -Recurse -Filter signtool.exe -ErrorAction SilentlyContinue |
+                Where-Object { $_.FullName -like '*\x64\*' } | Sort-Object FullName | Select-Object -Last 1
+            if (-not $signtool) { Stop-WithError 'signtool.exe bulunamadı (Windows SDK).' }
+            $signArgs = @('sign', '/fd', 'SHA256', '/tr', 'http://timestamp.digicert.com', '/td', 'SHA256',
+                          '/f', $env:MYENGINE_SIGN_PFX)
+            if ($env:MYENGINE_SIGN_PASSWORD) { $signArgs += @('/p', $env:MYENGINE_SIGN_PASSWORD) }
+            Write-Step 'İmzalanıyor'
+            $binaries = Get-ChildItem -Path $stage -Recurse -Include *.exe, *.dll |
+                Where-Object { $_.Name -notmatch '^(msvcp|vcruntime|concrt)' } | ForEach-Object { $_.FullName }
+            Invoke-Native $signtool.FullName ($signArgs + $binaries) 'İmzalama'
+        }
+
+        $version = (Select-String -Path (Join-Path $ProjectDir 'CMakeLists.txt') `
+            -Pattern 'project\(MyEngine2D VERSION ([0-9.]+)').Matches[0].Groups[1].Value
+
+        # Taşınabilir zip (kurulumsuz kullanım): içinde tek bir MyEngine2D klasörü.
+        $zip = Join-Path $DistDir "$PackageName-$version-Windows-x64.zip"
+        Get-ChildItem -Path $DistDir -Filter "$PackageName-*Windows-x64.zip" -ErrorAction SilentlyContinue |
+            Remove-Item -Force
         Add-Type -AssemblyName System.IO.Compression.FileSystem
-        # Zip içinde tek bir MyEngine2D klasörü olur: açınca dosyalar dağılmaz.
         [System.IO.Compression.ZipFile]::CreateFromDirectory(
             $stage, $zip, [System.IO.Compression.CompressionLevel]::Optimal, $true)
 
-        $sizeMb = [math]::Round((Get-Item $zip).Length / 1MB, 1)
+        # Kurulum programı (Başlat menüsü, masaüstü kısayolu, kaldırma, güncelleme).
+        Write-Step 'Kurulum programı'
+        $setup = Join-Path $DistDir "$PackageName-$version-Windows-x64-Setup.exe"
+        Get-ChildItem -Path $DistDir -Filter "$PackageName-*-Setup.exe" -ErrorAction SilentlyContinue |
+            Remove-Item -Force
+        $iscc = Find-InnoSetup
+        if (-not $iscc -and -not $NoPause) {
+            $winget = Get-Command winget -ErrorAction SilentlyContinue
+            if ($winget) {
+                $answer = Read-Host 'Kurulum programı için Inno Setup gerekiyor. Şimdi kurulsun mu? (E/H)'
+                if ($answer -match '^[EeYy]') {
+                    & winget install --id JRSoftware.InnoSetup -e --accept-package-agreements --accept-source-agreements
+                    $iscc = Find-InnoSetup
+                }
+            }
+        }
+        if ($iscc) {
+            $isccArgs = @('/Q', "/DAppVersion=$version", "/DSourceDir=$stage", "/DOutputDir=$DistDir")
+            if ($signArgs) {
+                $quotedSign = ($signArgs | ForEach-Object { if ($_ -match '\s') { '$q' + $_ + '$q' } else { $_ } }) -join ' '
+                # $q: tırnak, $f: imzalanacak dosya (Inno Setup imza aracı sözdizimi).
+                $isccArgs += @("/Smysign=`$q$($signtool.FullName)`$q $quotedSign `$f", '/DSignTool=mysign')
+            }
+            $isccArgs += (Join-Path $PSScriptRoot 'MyEngine2D.iss')
+            Invoke-Native $iscc $isccArgs 'Kurulum programı'
+            if (-not (Test-Path $setup)) { Stop-WithError "Kurulum programı üretilemedi: $setup" }
+        } else {
+            Write-Host 'Inno Setup bulunamadı; kurulum programı atlandı (yalnız zip üretildi).' -ForegroundColor Yellow
+            Write-Host 'Kurmak için: winget install JRSoftware.InnoSetup'
+        }
+
         Write-Host ''
-        Write-Host "Paket hazır: $zip ($sizeMb MB)" -ForegroundColor Green
-        Write-Host 'Zip''i açıp MyEngine2D\MyEngine.exe dosyasına çift tıklayın (ayrıntılar BENIOKU.txt).'
-        if (-not $NoPause) { Start-Process explorer.exe -ArgumentList "/select,`"$zip`"" }
+        foreach ($file in @($setup, $zip)) {
+            if (Test-Path $file) {
+                $sizeMb = [math]::Round((Get-Item $file).Length / 1MB, 1)
+                Write-Host "Hazır: $file ($sizeMb MB)" -ForegroundColor Green
+            }
+        }
+        Write-Host 'Setup.exe: kurulum programı (önerilen). Zip: kurulumsuz, klasörden çalışır.'
+        $shown = if (Test-Path $setup) { $setup } else { $zip }
+        if (-not $NoPause) { Start-Process explorer.exe -ArgumentList "/select,`"$shown`"" }
         Wait-ForUser
     }
 

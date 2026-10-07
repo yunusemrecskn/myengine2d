@@ -1,0 +1,37 @@
+// Windows kaynakları (CMake bu dosyadan derleme klasörüne app.rc üretir):
+// uygulama ikonu ve editörün sürüm bilgisi (Gezgin > Özellikler > Ayrıntılar,
+// Görev Yöneticisi). Dışa aktarılan oyunun ikonu projeden verilirse dışa
+// aktarma sırasında değiştirilir.
+#include <winver.h>
+
+1 ICON "@CMAKE_SOURCE_DIR@/cmake/AppIcon.ico"
+
+#if EDITOR_BUILD
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION    @PROJECT_VERSION_MAJOR@,@PROJECT_VERSION_MINOR@,@PROJECT_VERSION_PATCH@,0
+ PRODUCTVERSION @PROJECT_VERSION_MAJOR@,@PROJECT_VERSION_MINOR@,@PROJECT_VERSION_PATCH@,0
+ FILEFLAGSMASK  VS_FFI_FILEFLAGSMASK
+ FILEFLAGS      0
+ FILEOS         VOS_NT_WINDOWS32
+ FILETYPE       VFT_APP
+ FILESUBTYPE    VFT2_UNKNOWN
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "041F04B0"
+        BEGIN
+            VALUE "CompanyName",      "MyEngine"
+            VALUE "FileDescription",  "MyEngine 2D"
+            VALUE "FileVersion",      "@PROJECT_VERSION@"
+            VALUE "InternalName",     "MyEngine"
+            VALUE "OriginalFilename", "MyEngine.exe"
+            VALUE "ProductName",      "MyEngine 2D"
+            VALUE "ProductVersion",   "@PROJECT_VERSION@"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x041F, 1200
+    END
+END
+#endif

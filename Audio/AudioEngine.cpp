@@ -3,7 +3,14 @@
 // miniaudio tek header — STB gibi bir TU'da implementation tanımlanır.
 // NOT: miniaudio.h dosyasını stb_image.h'nin yanına koy (include path'te).
 #define MINIAUDIO_IMPLEMENTATION
+#if defined(_MSC_VER)
+#pragma warning(push)
+#pragma warning(disable : 4244)   // üçüncü taraf: miniaudio'nun kendi tür daraltmaları
+#endif
 #include "miniaudio.h"
+#if defined(_MSC_VER)
+#pragma warning(pop)
+#endif
 
 #include "Core/VirtualFS.h"
 #include <string>

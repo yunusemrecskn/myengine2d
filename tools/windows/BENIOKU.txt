@@ -1,15 +1,19 @@
 ﻿MyEngine 2D — Windows paketi
 ============================
 
-AÇMAK
-  1. Zip'e sağ tıklayıp "Tümünü ayıkla" deyin. Zip'in içinden çalıştırmayın:
-     Windows yalnız exe'yi çıkarır ve DLL'ler bulunamaz.
-  2. MyEngine2D klasöründeki MyEngine.exe dosyasına çift tıklayın.
-  3. Açılış ekranında bir şablonla yeni proje oluşturun ("Platform oyunu"
-     hazır bir örnek oyundur) ya da var olan bir projeyi açın.
+KURULUM
+  Önerilen: MyEngine2D-<sürüm>-Windows-x64-Setup.exe dosyasını çalıştırın.
+  Yönetici izni istemez; Başlat menüsüne (isterseniz masaüstüne) kısayol
+  ekler, Ayarlar > Uygulamalar'dan kaldırılabilir.
 
-  Kurulum gerekmez: gerekli bütün DLL'ler (SDL2, Box2D, motor ve Visual C++
-  çalışma zamanı) bu klasördedir.
+  Kurulumsuz kullanım: zip'e sağ tıklayıp "Tümünü ayıkla" deyin (zip'in
+  içinden çalıştırmayın; Windows yalnız exe'yi çıkarır ve DLL'ler bulunamaz),
+  sonra MyEngine2D klasöründeki MyEngine.exe dosyasına çift tıklayın.
+
+  Açılış ekranında bir şablonla yeni proje oluşturun ("Platform oyunu" hazır
+  bir örnek oyundur) ya da var olan bir projeyi açın. Gerekli bütün DLL'ler
+  (SDL2, Box2D, motor ve Visual C++ çalışma zamanı) pakettedir; başka bir şey
+  kurmanız gerekmez. Windows 10 (1903 ve sonrası) ya da Windows 11, 64 bit.
 
   Windows "Bilgisayarınız korundu" uyarısı gösterirse "Ek bilgi" ve ardından
   "Yine de çalıştır" deyin. Uygulama dijital olarak imzalı olmadığı için
@@ -32,9 +36,11 @@ OYUNU DAĞITMAK
   paylaşmak için <Oyun>-Windows.zip üretilir. Oynayan kişi hiçbir şey kurmaz.
 
 GÜNCELLEME
-  Yeni sürüm çıktığında editör haber verir. Yeni zip'i ayıklayıp bu klasörün
-  yerine koyun; projeleriniz ve ayarlarınız (%APPDATA%\MyEngine\MyEngine2D)
-  korunur.
+  Yeni sürüm çıktığında editör haber verir. Yeni sürümün Setup.exe'sini
+  çalıştırmanız yeterli: kurulu sürümün üstüne kurar (editör açıksa kapatmayı
+  önerir). Zip kullanıyorsanız yeni zip'i ayıklayıp eski klasörün yerine
+  koyun. Projeleriniz ve ayarlarınız (%APPDATA%\MyEngine\MyEngine2D) her iki
+  durumda da korunur; kaldırma da onlara dokunmaz.
 
 SORUN GİDERME
   - Günlükler: %LOCALAPPDATA%\MyEngine\MyEngine2D\Logs\editor.log

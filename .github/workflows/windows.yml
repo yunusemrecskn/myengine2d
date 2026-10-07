@@ -1,6 +1,6 @@
-# Windows'ta derler, testleri çalıştırır ve taşınabilir paketi üretir.
-# Paket, çalıştırmanın "Artifacts" bölümünden MyEngine2D-Windows-x64 olarak
-# indirilir. Elle başlatmak için: Actions > Windows paketi > Run workflow.
+# Windows'ta derler, testleri çalıştırır; kurulum programını (Setup.exe) ve
+# taşınabilir zip'i üretir, kurulum programını sessizce kurup dener.
+# Çıktılar çalıştırmanın "Artifacts" bölümündedir (MyEngine2D-Windows-x64).
 name: Windows paketi
 
 # Yalnız elle başlatılır (Actions > Windows paketi > Run workflow): paket,
@@ -13,11 +13,14 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      # vcpkg derlenmiş bağımlılıkları buraya yazar; sonraki çalıştırmalar hızlanır.
-      - name: vcpkg önbelleği
-        uses: actions/cache@v4
+      # vcpkg derlenmiş bağımlılıkları buraya yazar; sonraki çalıştırmalar
+      # hızlanır. Önbellek iş başarısız olsa da kaydedilir (bağımlılıklar
+      # derlendiyse bir sonraki denemede yeniden derlenmez).
+      - name: vcpkg önbelleği (geri yükle)
+        id: vcpkg-cache
+        uses: actions/cache/restore@v6
         with:
           path: ~/AppData/Local/vcpkg/archives
           key: vcpkg-${{ runner.os }}-${{ hashFiles('vcpkg.json', 'tools/windows/MyEngine.ps1') }}
@@ -27,13 +30,61 @@ jobs:
         shell: cmd
         run: powershell -NoProfile -ExecutionPolicy Bypass -File tools\windows\MyEngine.ps1 -Mode test -NoPause
 
+      - name: vcpkg önbelleği (kaydet)
+        if: always() && steps.vcpkg-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ~/AppData/Local/vcpkg/archives
+          key: vcpkg-${{ runner.os }}-${{ hashFiles('vcpkg.json', 'tools/windows/MyEngine.ps1') }}
+
+      - name: Inno Setup
+        shell: pwsh
+        run: |
+          $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") |
+            Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $iscc) { choco install innosetup -y --no-progress }
+
       - name: Paketle (Release)
         shell: cmd
         run: powershell -NoProfile -ExecutionPolicy Bypass -File tools\windows\MyEngine.ps1 -Mode package -NoPause
 
-      - name: Paketi yükle
-        uses: actions/upload-artifact@v4
+      # Kullanıcının yapacağı gibi: Setup.exe kurulur, kurulan editör örnek
+      # projeyi dışa aktarır, sonra kaldırılır.
+      - name: Kurulum programını dene
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem dist -Filter 'MyEngine2D-*-Setup.exe' | Select-Object -First 1
+          if (-not $setup) { throw 'Setup.exe yok' }
+          $dir = Join-Path $env:RUNNER_TEMP 'MyEngine Kurulum'
+          $p = Start-Process $setup.FullName -Wait -PassThru -ArgumentList @(
+            '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER', "/DIR=`"$dir`"", '/LOG=setup.log')
+          if ($p.ExitCode -ne 0) { Get-Content setup.log -Tail 40; throw "kurulum çıkış kodu $($p.ExitCode)" }
+          $exe = Join-Path $dir 'MyEngine.exe'
+          if (-not (Test-Path $exe)) { throw 'kurulan MyEngine.exe yok' }
+          $work = Join-Path $env:RUNNER_TEMP 'kurulum_deneme'
+          Copy-Item -Recurse (Join-Path $dir 'engine\templates\platformer') (Join-Path $work 'Örnek Proje')
+          Remove-Item (Join-Path $work 'Örnek Proje\template.json')
+          $p = Start-Process $exe -Wait -PassThru -NoNewWindow -RedirectStandardOutput export.log `
+            -ArgumentList @('--export', "`"$work\Örnek Proje`"", '--out', "`"$work\Çıktı`"", '--name', 'Deneme')
+          Get-Content export.log -Tail 15
+          if ($p.ExitCode -ne 0) { throw "dışa aktarma çıkış kodu $($p.ExitCode)" }
+          if (-not (Test-Path "$work\Çıktı\Deneme\Deneme.exe")) { throw 'dışa aktarılan oyun yok' }
+          $p = Start-Process (Join-Path $dir 'unins000.exe') -Wait -PassThru -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES')
+          if ($p.ExitCode -ne 0) { throw "kaldırma çıkış kodu $($p.ExitCode)" }
+          Start-Sleep -Seconds 3
+          if (Test-Path $exe) { throw 'kaldırma sonrası MyEngine.exe duruyor' }
+          Write-Host 'kuruldu, örnek proje dışa aktarıldı, kaldırıldı'
+
+      - name: Kurulum programını yükle
+        uses: actions/upload-artifact@v7
         with:
-          name: MyEngine2D-Windows-x64
-          path: dist/MyEngine2D/
+          name: MyEngine2D-Windows-x64-Setup
+          path: dist/MyEngine2D-*-Setup.exe
+          if-no-files-found: error
+
+      - name: Taşınabilir zip'i yükle
+        uses: actions/upload-artifact@v7
+        with:
+          name: MyEngine2D-Windows-x64-zip
+          path: dist/MyEngine2D-*-Windows-x64.zip
           if-no-files-found: error

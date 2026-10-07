@@ -24,6 +24,9 @@ if(MSVC)
     # Kaynaklar UTF-8'dir: /utf-8 olmadan Türkçe arayüz metinleri (ş, ğ, İ...)
     # sistemin kod sayfasıyla okunur ve bozulur. /MP proje içinde paralel derler.
     add_compile_options(/utf-8 /MP)
+    # getenv/sprintf "güvensiz" uyarıları (C4996): standart C işlevleri bilerek
+    # kullanılır; _s sürümleri taşınabilir değildir.
+    add_compile_definitions(_CRT_SECURE_NO_WARNINGS)
 endif()
 
 set(CMAKE_CXX_STANDARD 17)
@@ -266,6 +269,11 @@ if(MYENGINE_CORE_SHARED)
         PUBLIC  MYENGINE_CORE_DLL)
     # Dışa açık sınıflardaki STL üyeleri için (C4251/C4275) uyarılar.
     target_compile_options(MyEngineRuntime PUBLIC /wd4251 /wd4275)
+    # Sanal tablosu olan MYENGINE_API sınıfları (Application) hem dllexport
+    # hem otomatik .def ile dışa açılır; bağlayıcı aynı sembolün ikinci
+    # kaydını yok sayar (LNK4197). İki yol da gerekli: dllexport satır içi
+    # üyeleri de DLL'e koyar, .def geri kalan her şeyi.
+    target_link_options(MyEngineRuntime PRIVATE /IGNORE:4197)
 else()
     add_library(MyEngineRuntime STATIC ${MYENGINE_ALL_CPP} ${MYENGINE_BACKEND_SOURCES})
 endif()
@@ -425,9 +433,10 @@ if(MYENGINE_SCRIPT_HOST)
     # Windows: Türkçe karakterli yollar için UTF-8 kod sayfası (manifest).
     set(MYENGINE_HOST_EXTRA_SOURCES)
     if(WIN32)
+        configure_file(cmake/app.rc.in "${CMAKE_BINARY_DIR}/app.rc" @ONLY)
         list(APPEND MYENGINE_HOST_EXTRA_SOURCES
             "${CMAKE_SOURCE_DIR}/cmake/windows.manifest"
-            "${CMAKE_SOURCE_DIR}/cmake/app.rc")
+            "${CMAKE_BINARY_DIR}/app.rc")
     elseif(APPLE)
         list(APPEND MYENGINE_HOST_EXTRA_SOURCES "${CMAKE_SOURCE_DIR}/cmake/AppIcon.icns")
     endif()
@@ -685,6 +694,17 @@ if(BUILD_TESTING)
         TIMEOUT 60
         LABELS "headless"
     )
+
+    if(WIN32)
+        # Uygulamalarla aynı UTF-8 kod sayfası (Türkçe karakterli yollar) ve
+        # hata anında pencere açmadan çıkış (tests/windows_test_init.cpp).
+        foreach(_test IN ITEMS MyEngineCoreTests MyEngineExporterTests
+                MyEngineScriptBuilderTests MyEngineGameplayTests
+                MyEngineSceneCorrectnessTests MyEngineRhiParity MyEngineDemoGameTests)
+            target_sources(${_test} PRIVATE tests/windows_test_init.cpp
+                                            "${CMAKE_SOURCE_DIR}/cmake/windows.manifest")
+        endforeach()
+    endif()
 endif()
 
 # ---- Render ölçüm aracı -----------------------------------------------------
@@ -693,6 +713,9 @@ endif()
 if(MYENGINE_BUILD_BENCH)
     add_executable(MyEngineRenderBench tests/render_bench.cpp)
     target_link_libraries(MyEngineRenderBench PRIVATE MyEngineRuntime)
+    if(WIN32)
+        target_sources(MyEngineRenderBench PRIVATE "${CMAKE_SOURCE_DIR}/cmake/windows.manifest")
+    endif()
     if(APPLE)
         target_sources(MyEngineRenderBench PRIVATE tests/bench_front_mac.mm)
         set_source_files_properties(tests/bench_front_mac.mm PROPERTIES COMPILE_OPTIONS
@@ -707,3 +730,6 @@ endif()
 # üretilen GLSL 450 / GLSL 330 / MSL çıktısını gösterir (tools/shaderc.cpp).
 add_executable(MyEngineShaderc tools/shaderc.cpp)
 target_link_libraries(MyEngineShaderc PRIVATE MyEngineRuntime)
+if(WIN32)
+    target_sources(MyEngineShaderc PRIVATE "${CMAKE_SOURCE_DIR}/cmake/windows.manifest")
+endif()

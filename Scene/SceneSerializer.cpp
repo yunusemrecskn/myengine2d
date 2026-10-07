@@ -104,10 +104,11 @@ glm::vec<N, float, glm::defaultp> readVector(const json& value,
         if (!value[index].is_number())
             schemaError(context + "[" + std::to_string(index) + "]",
                         "expected a number");
-        result[index] = value[index].get<float>();
-        if (!std::isfinite(result[index]))
+        const float component = value[index].get<float>();
+        if (!std::isfinite(component))
             schemaError(context + "[" + std::to_string(index) + "]",
                         "must be finite");
+        result[static_cast<glm::length_t>(index)] = component;
     }
     return result;
 }
