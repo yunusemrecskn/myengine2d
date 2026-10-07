@@ -33,22 +33,26 @@ void touchLater(const fs::path& path, const std::string& text) {
 } // namespace
 
 int main() {
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
     std::puts("=== Script builder tests ===");
 
     std::puts("\n[1] SDK tanımı");
     {
         ScriptBuilder::Sdk sdk;
         std::string error;
+        // Platformun mutlak yolu (Windows'ta sürücü harfiyle).
+        const fs::path base = fs::temp_directory_path() / "sdk";
+        const fs::path absGlm = fs::temp_directory_path() / "abs" / "glm";
         const bool ok = ScriptBuilder::parseSdk(
             "# yorum\nversion 3.14.0\nstd c++17\ntarget 13.0\narch arm64\narch x86_64\n"
-            "include include\nsystem /abs/glm\ndefine A=1\ndefine B\noption \nlink -lfoo\n",
-            fs::path("/sdk"), sdk, error);
+            "include include\nsystem " + absGlm.string() + "\ndefine A=1\ndefine B\noption \nlink -lfoo\n",
+            base, sdk, error);
         CHECK(ok && sdk.version == "3.14.0" && sdk.deploymentTarget == "13.0" &&
               sdk.archs.size() == 2 && sdk.defines.size() == 2 && sdk.options.empty() &&
               sdk.linkOptions.size() == 1,
               "SDK satırları okunur, boş değerler atlanır");
-        CHECK(ok && fs::path(sdk.includeDirs.at(0)) == fs::path("/sdk/include") &&
-              sdk.systemDirs.at(0) == "/abs/glm",
+        CHECK(ok && fs::path(sdk.includeDirs.at(0)) == (base / "include").lexically_normal() &&
+              fs::path(sdk.systemDirs.at(0)) == absGlm.lexically_normal(),
               "göreli başlık klasörü SDK dosyasına göre çözülür");
         CHECK(!ScriptBuilder::parseSdk("include x\nbilinmeyen 1\n", "/", sdk, error) &&
               error.find("bilinmeyen") != std::string::npos,

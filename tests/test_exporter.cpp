@@ -18,6 +18,7 @@ static void writeFile(const fs::path& path, const char* contents = "test") {
 }
 
 int main(){
+    std::setvbuf(stdout, nullptr, _IONBF, 0);   // takılan test CI günlüğünde görünsün
     const fs::path originalCwd = fs::current_path();
     const auto stamp = std::chrono::high_resolution_clock::now()
                            .time_since_epoch().count();

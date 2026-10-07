@@ -39,6 +39,7 @@ static void advance(Scene& scene, float dt, int steps) {
 }
 
 int main() {
+    std::setvbuf(stdout, nullptr, _IONBF, 0);   // takılan test CI günlüğünde görünsün
     printf("=== Oyun katmani testleri ===\n");
 
     // ── 1) Matematik yardımcıları ───────────────────────────────────────

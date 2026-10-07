@@ -151,6 +151,9 @@ bool findMsvc(Toolchain& t, std::string& error) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
         if (line.find('=') != std::string::npos && line[0] != '=') t.environment.push_back(line);
     }
+    // Derleyici iletileri İngilizce: hata/uyarı ayıklama dile bağlı olmasın
+    // (Türkçe Visual Studio "hata C2065" yazar).
+    t.environment.push_back("VSLANG=1033");
     t.compiler = findInPath(t.environment, "cl.exe");
     t.linker = findInPath(t.environment, "link.exe");
     if (t.compiler.empty() || t.linker.empty()) { error = hint; return false; }
@@ -483,6 +486,21 @@ std::string shorten(const std::string& line, const std::string& rootPrefix) {
     return out;
 }
 
+// MSVC "Scripts\Oyuncu.cpp(12,5): error C2065: ..." → "Scripts/Oyuncu.cpp:12:5: error C2065: ..."
+// (clang ile aynı biçim: konsol ve kullanıcı tek biçim görür).
+std::string normalizeDiagnostic(const std::string& line) {
+    const size_t close = line.find("): ");
+    const size_t open = close == std::string::npos ? std::string::npos : line.rfind('(', close);
+    if (open == std::string::npos || open == 0) return line;
+    const std::string pos = line.substr(open + 1, close - open - 1);
+    if (pos.empty() || pos.find_first_not_of("0123456789,") != std::string::npos) return line;
+    std::string file = line.substr(0, open);
+    std::replace(file.begin(), file.end(), '\\', '/');
+    std::string where = pos;
+    std::replace(where.begin(), where.end(), ',', ':');
+    return file + ":" + where + ": " + line.substr(close + 3);
+}
+
 bool isErrorLine(const std::string& line) {
     return line.find(" error:") != std::string::npos || line.rfind("error:", 0) == 0 ||
            line.find("fatal error") != std::string::npos ||
@@ -555,7 +573,12 @@ Result build(const Request& req, const LineSink& sink) {
     }
     std::error_code ec;
     const std::string rootPrefix = (req.projectRoot / "").string();   // ayraçla biten kök
-    auto emit = [&](const std::string& line) { if (sink) sink(shorten(line, rootPrefix)); };
+    const bool msvc = plan.tool.msvc;
+    auto clean = [&](const std::string& line) {
+        const std::string shortLine = shorten(line, rootPrefix);
+        return msvc ? normalizeDiagnostic(shortLine) : shortLine;
+    };
+    auto emit = [&](const std::string& line) { if (sink) sink(clean(line)); };
 
     // Bayraklar/derleyici değiştiyse eski nesneler geçersiz.
     if (readStamp(plan) != plan.key) fs::remove_all(plan.objDir, ec);
@@ -604,7 +627,7 @@ Result build(const Request& req, const LineSink& sink) {
     for (size_t j = 0; j < todo.size(); ++j) {
         for (const std::string& line : outputs[j]) {
             emit(line);
-            if (result.error.empty() && isErrorLine(line)) result.error = shorten(line, rootPrefix);
+            if (result.error.empty() && isErrorLine(line)) result.error = clean(line);
         }
         if (codes[j] != 0) failed = true;
         else ++result.compiled;
@@ -671,7 +694,7 @@ Result build(const Request& req, const LineSink& sink) {
         for (const std::string& line : linkLines) {
             emit(line);
             if (code != 0 && result.error.empty() && isErrorLine(line))
-                result.error = shorten(line, rootPrefix);
+                result.error = clean(line);
         }
         if (code != 0) {
             fs::remove(temporary, ec);

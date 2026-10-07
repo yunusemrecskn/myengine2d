@@ -74,6 +74,7 @@ void moveOntoPlayer(Scene& scene, entt::entity target) {
 } // namespace
 
 int main() {
+    std::setvbuf(stdout, nullptr, _IONBF, 0);   // takılan test CI günlüğünde görünsün
     std::printf("=== Örnek oyun uçtan uca ===\n");
     InputMap::setupDefaults();   // ui_accept, pause, move_*, jump
 

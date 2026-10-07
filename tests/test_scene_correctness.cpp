@@ -78,6 +78,8 @@ std::size_t entityCount(Scene& scene) {
 } // namespace
 
 int main() {
+    // Tamponsuz çıktı: bir test takılırsa CI günlüğünde son satır görünsün.
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
     std::puts("=== Scene correctness tests ===");
     ScriptRegistry::registerScript<LifecycleA>("CorrectnessLifecycleA");
     ScriptRegistry::registerScript<LifecycleB>("CorrectnessLifecycleB");
@@ -587,7 +589,8 @@ int main() {
               "missing source keeps a placeholder and its reference");
 
         // Kendini içeren prefab sonsuz döngüye girmez.
-        const std::string selfPath = (dir / "self.prefab.json").string();
+        // generic_string: JSON'a yazılan Windows yolunda ters bölü kaçış ister.
+        const std::string selfPath = (dir / "self.prefab.json").generic_string();
         std::ofstream(selfPath) << R"({"entities":[{"Tag":{"name":"Self"},"Children":[)"
                                 << R"({"Tag":{"name":"Again"},"Prefab":{"source":")" << selfPath
                                 << R"("}}]}]})";

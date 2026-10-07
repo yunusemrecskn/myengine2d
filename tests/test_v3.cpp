@@ -48,6 +48,7 @@ static int countEntities(Scene& s) {
 }
 
 int main() {
+    std::setvbuf(stdout, nullptr, _IONBF, 0);   // takılan test CI günlüğünde görünsün
     printf("=== v3 cekirdek testleri ===\n");
     ScriptRegistry::registerScript<DummyScript>("Dummy");
 
