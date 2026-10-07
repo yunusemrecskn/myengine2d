@@ -1,5 +1,7 @@
 #pragma once
+#include <filesystem>
 #include <string>
+#include <vector>
 
 // ══════════════════════════════════════════════════════════════════════════════
 //  GameData — Sahneler arasında taşınan oyun verisi
@@ -14,6 +16,18 @@
 //
 //  Editörün Oynat modu her başlangıçta depoyu temizler (taze oyun). Dışa
 //  aktarılan oyunda uygulama kapanana kadar yaşar.
+//
+//  KAYIT / YÜKLEME — depo diske yazılır ve geri okunur (oyun kaydı, ayarlar):
+//
+//      GameData::save();                 // "kayit" yuvasına
+//      GameData::save("yuva2");          // birden çok kayıt yuvası
+//      if (GameData::saveExists()) GameData::load();   // "Devam et"
+//
+//  Kayıtlar dışa aktarılan oyunda oyuncunun kullanıcı klasörüne (macOS:
+//  ~/Library/Application Support/MyEngine/<Oyun>/saves, Windows:
+//  %APPDATA%\MyEngine\<Oyun>\saves), editörde oynarken projenin
+//  .myengine/saves klasörüne yazılır. Yazma tek adımdır: kapanma ya da
+//  elektrik kesintisi yarım kayıt bırakmaz.
 // ══════════════════════════════════════════════════════════════════════════════
 class GameData {
 public:
@@ -34,4 +48,22 @@ public:
     static bool        has(const std::string& key);
     static void        erase(const std::string& key);
     static void        clear();
+    // Depodaki bütün anahtarlar (sıralı).
+    static std::vector<std::string> keys();
+
+    // ── Kayıt / yükleme ─────────────────────────────────────────────────
+    // Yuva adı dosya adıdır: harf, rakam, '-' ve '_' dışındakiler '_' olur.
+    static bool save(const std::string& slot = "kayit");
+    // Depoyu kayıttakiyle DEĞİŞTİRİR (önceki değerler silinir). Kayıt yoksa
+    // ya da bozuksa false döner ve depo değişmez.
+    static bool load(const std::string& slot = "kayit");
+    static bool saveExists(const std::string& slot = "kayit");
+    static bool deleteSave(const std::string& slot = "kayit");
+    static std::vector<std::string> saveSlots();      // var olan yuvalar (sıralı)
+    // Kaydın yazıldığı an (Unix saniyesi; yoksa 0): "Devam et — 2 saat önce".
+    static long long saveTime(const std::string& slot = "kayit");
+
+    // Kayıt klasörü (motor ayarlar: oyunda kullanıcı klasörü, editörde proje).
+    static void setSaveDirectory(const std::filesystem::path& dir);
+    static const std::filesystem::path& saveDirectory();
 };

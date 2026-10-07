@@ -299,6 +299,14 @@ struct Script : NativeScriptComponent::ScriptBase {
     void popScene() { SceneManager::pop(); }
     void reloadScene(float fade = 0.35f) { SceneManager::reloadScene(fade); }
 
+    // ── Kayıt / yükleme ─────────────────────────────────────────────────
+    // GameData deposunu (skor, açılan bölümler, ayarlar...) diske yazar/okur.
+    //   if (hasSave()) loadGame();   ...   saveGame();
+    static bool saveGame(const std::string& slot = "kayit") { return GameData::save(slot); }
+    static bool loadGame(const std::string& slot = "kayit") { return GameData::load(slot); }
+    static bool hasSave(const std::string& slot = "kayit") { return GameData::saveExists(slot); }
+    static bool deleteSave(const std::string& slot = "kayit") { return GameData::deleteSave(slot); }
+
     // ── Ses & kamera ────────────────────────────────────────────────────
     void playSound(const std::string& path, float volume = 1.f) {
         AudioEngine::playSound(path, volume);

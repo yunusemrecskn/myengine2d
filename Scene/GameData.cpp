@@ -1,6 +1,14 @@
 #include "Scene/GameData.h"
+#include "Core/FileUtil.h"
+#include "Core/Log.h"
+#include "nlohmann/json.hpp"
+#include <algorithm>
+#include <cctype>
+#include <chrono>
 #include <unordered_map>
 #include <variant>
+
+namespace fs = std::filesystem;
 
 namespace {
 using Value = std::variant<int, float, bool, std::string>;
@@ -66,3 +74,124 @@ std::string GameData::getString(const std::string& key, const std::string& fallb
 bool GameData::has(const std::string& key) { return find(key) != nullptr; }
 void GameData::erase(const std::string& key) { store().erase(key); }
 void GameData::clear() { store().clear(); }
+
+std::vector<std::string> GameData::keys() {
+    std::vector<std::string> out;
+    out.reserve(store().size());
+    for (const auto& [key, value] : store()) out.push_back(key);
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+//  Kayıt / yükleme
+//  Biçim: {"format":1,"savedAt":<unix>,"values":{"coins":{"i":5},"hiz":{"f":1.5},
+//          "kazandi":{"b":true},"ad":{"s":"Ece"}}} — tür etiketi int/float ayrımını korur.
+// ════════════════════════════════════════════════════════════════════════════
+namespace {
+
+fs::path& saveDir() {
+    static fs::path dir;
+    return dir;
+}
+
+std::string slotFile(const std::string& slot) {
+    std::string name;
+    for (unsigned char c : slot)
+        name += (std::isalnum(c) || c == '-' || c == '_') ? static_cast<char>(c) : '_';
+    if (name.empty()) name = "kayit";
+    return name + ".json";
+}
+
+fs::path slotPath(const std::string& slot) {
+    return saveDir().empty() ? fs::path{} : saveDir() / slotFile(slot);
+}
+
+bool readSave(const std::string& slot, nlohmann::json& out) {
+    const fs::path path = slotPath(slot);
+    std::string text;
+    if (path.empty() || !FileUtil::readFile(path, text)) return false;
+    try {
+        out = nlohmann::json::parse(text);
+        return out.is_object() && out.value("format", 0) >= 1 && out.contains("values") &&
+               out["values"].is_object();
+    } catch (...) {
+        LOG_WARN("Kayıt okunamadı (bozuk): " << path.string());
+        return false;
+    }
+}
+
+} // namespace
+
+void GameData::setSaveDirectory(const fs::path& dir) { saveDir() = dir; }
+const fs::path& GameData::saveDirectory() { return saveDir(); }
+
+bool GameData::save(const std::string& slot) {
+    const fs::path path = slotPath(slot);
+    if (path.empty()) {
+        LOG_ERROR("Kayıt klasörü ayarlı değil; oyun kaydedilemedi.");
+        return false;
+    }
+    nlohmann::json values = nlohmann::json::object();
+    for (const auto& [key, value] : store()) {
+        if (const int* i = std::get_if<int>(&value)) values[key] = { { "i", *i } };
+        else if (const float* f = std::get_if<float>(&value)) values[key] = { { "f", *f } };
+        else if (const bool* b = std::get_if<bool>(&value)) values[key] = { { "b", *b } };
+        else values[key] = { { "s", std::get<std::string>(value) } };
+    }
+    const long long now = std::chrono::duration_cast<std::chrono::seconds>(
+        std::chrono::system_clock::now().time_since_epoch()).count();
+    const nlohmann::json doc = { { "format", 1 }, { "savedAt", now }, { "values", values } };
+    std::error_code ec;
+    fs::create_directories(path.parent_path(), ec);
+    if (!FileUtil::writeFileAtomically(path, doc.dump(2))) {
+        LOG_ERROR("Oyun kaydedilemedi: " << path.string());
+        return false;
+    }
+    return true;
+}
+
+bool GameData::load(const std::string& slot) {
+    nlohmann::json doc;
+    if (!readSave(slot, doc)) return false;
+    std::unordered_map<std::string, Value> loaded;
+    for (const auto& [key, entry] : doc["values"].items()) {
+        if (!entry.is_object() || entry.size() != 1) continue;
+        const auto& [type, v] = *entry.items().begin();
+        if (type == "i" && v.is_number_integer()) loaded[key] = v.get<int>();
+        else if (type == "f" && v.is_number()) loaded[key] = v.get<float>();
+        else if (type == "b" && v.is_boolean()) loaded[key] = v.get<bool>();
+        else if (type == "s" && v.is_string()) loaded[key] = v.get<std::string>();
+    }
+    store() = std::move(loaded);
+    return true;
+}
+
+bool GameData::saveExists(const std::string& slot) {
+    nlohmann::json doc;
+    return readSave(slot, doc);
+}
+
+bool GameData::deleteSave(const std::string& slot) {
+    const fs::path path = slotPath(slot);
+    std::error_code ec;
+    return !path.empty() && fs::remove(path, ec);
+}
+
+std::vector<std::string> GameData::saveSlots() {
+    std::vector<std::string> out;
+    std::error_code ec;
+    if (saveDir().empty() || !fs::is_directory(saveDir(), ec)) return out;
+    for (const auto& entry : fs::directory_iterator(saveDir(), ec)) {
+        if (!entry.is_regular_file() || entry.path().extension() != ".json") continue;
+        const std::string slot = entry.path().stem().u8string();
+        if (saveExists(slot)) out.push_back(slot);
+    }
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
+long long GameData::saveTime(const std::string& slot) {
+    nlohmann::json doc;
+    return readSave(slot, doc) ? doc.value("savedAt", 0LL) : 0LL;
+}

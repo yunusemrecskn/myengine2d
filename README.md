@@ -312,6 +312,18 @@ int coins = GameData::getInt("coins");     // sonuç ekranında
 GameData::setBool("won", true);
 ```
 
+**Oyun kaydı:** `GameData` deposu diske yazılıp geri okunabilir. Birden çok kayıt yuvası olabilir; yazma tek adımda yapılır, kapanma yarım kayıt bırakmaz.
+
+```cpp
+saveGame();                    // "kayit" yuvasına (GameData::save)
+saveGame("yuva2");
+if (hasSave()) loadGame();     // "Devam et": depo kayıttakiyle değişir
+deleteSave("yuva2");
+GameData::saveSlots();         // var olan yuvalar; GameData::saveTime(yuva) kaydın zamanı
+```
+
+Dışa aktarılan oyunda kayıtlar oyuncunun kullanıcı klasöründedir (macOS `~/Library/Application Support/MyEngine/<Oyun>/saves`, Windows `%APPDATA%\MyEngine\<Oyun>\saves`). Editörde oynarken projenin `.myengine/saves` klasörüne yazılır; **Oynat ▾ > Oyun kayıtlarını sil** onları temizler.
+
 Her sahnenin **yerçekimi** ve **müziği** sahne dosyasında saklanır. Hiçbir nesne seçili değilken Inspector sahnenin kendisini gösterir ve bu ayarlar orada düzenlenir. Müziği boş bir sahne açılınca çalan müzik susar; üste açılan sahneler (duraklatma menüsü gibi) müziğe dokunmaz. Skor, can ve süre gibi arayüz yazıları için metin bileşeninde **Ekrana sabit (HUD)** seçilir; metin kamerayla kaymaz, seçilen ekran köşesine tutunur.
 
 Editörde başlıktaki **sahne adı ▾** listesi (`Ctrl/⌘+O`) projedeki bütün sahneleri gösterir; buradan sahne değiştirilir, sahne farklı kaydedilir ve **başlangıç sahnesi** seçilir. Kaydedilmemiş değişiklik varken sahne değiştirmek "Kaydet ve geç / Kaydetmeden geç / İptal" diye sorar.

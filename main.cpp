@@ -32,6 +32,7 @@
 // Buraya script include'u EKLENMEZ. Scripts/ altındaki her .cpp otomatik
 // derlenir ve kendini MYENGINE_REGISTER_SCRIPT ile kaydeder.
 
+#include "Scene/GameData.h"
 #include "Scene/ProjectSettings.h"
 #include "ECS/ScriptModule.h"
 
@@ -343,6 +344,7 @@ int main(int argc, char** argv) {
         cfg.height     = info.game.height;
         cfg.fullscreen = info.game.fullscreen;
         Log::openFile((PlatformPaths::logDirectory() / "play.log").string());
+        GameData::setSaveDirectory(root / ".myengine" / "saves");
         GameRuntime game(cfg);
         const fs::path module = root / ".myengine" / "build" / "debug" / ScriptModule::defaultFileName();
         if (fs::is_regular_file(module, ec)) game.scriptModule = module;
@@ -359,6 +361,9 @@ int main(int argc, char** argv) {
         cfg.fullscreen = boot.fullscreen;
         if (const fs::path logs = PlatformPaths::logDirectory(boot.title); !logs.empty())
             Log::openFile((logs / "game.log").string());
+        // Oyun kayıtları oyuncunun kullanıcı klasöründe (günlüklerin yanında).
+        if (const fs::path data = PlatformPaths::userDataDirectory(boot.title); !data.empty())
+            GameData::setSaveDirectory(data / "saves");
         GameRuntime game(cfg);
         game.startScene = boot.scene;
         game.scriptModule = bundledScriptModule();
@@ -384,6 +389,7 @@ int main(int argc, char** argv) {
     EditorHost app(cfg);
 #else
     cfg.title = "MyEngine 2D — Oyun";
+    GameData::setSaveDirectory(fs::current_path() / ".myengine" / "saves");
     GameRuntime app(cfg);
 #endif
     app.run();

@@ -14,6 +14,7 @@
 #include "Physics/PhysicsQuery.h"
 #include "Physics/PhysicsWorld.h"
 #include "Scene/EventBus.h"
+#include "Scene/GameData.h"
 #include "Scene/Scene.h"
 #include "Scene/Timers.h"
 #include "Scene/TweenManager.h"
@@ -21,6 +22,8 @@
 #include <SDL2/SDL.h>
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
 #include <string>
 
 static int g_pass = 0, g_fail = 0;
@@ -443,6 +446,42 @@ int main() {
         advance(scene, 1.f / 60.f, 40);
         CHECK(cam.shakeTimer <= 0.f && nearly(cam.shakeStrength, 0.f),
               "sarsinti sure sonunda biter");
+    }
+
+    // ── 10) Kayıt / yükleme ─────────────────────────────────────────────
+    printf("\n[10] Kayit / yukleme\n");
+    {
+        namespace fs = std::filesystem;
+        const fs::path dir = fs::temp_directory_path() / "myengine_saves_test";
+        fs::remove_all(dir);
+        GameData::setSaveDirectory(dir);
+        GameData::clear();
+        CHECK(!GameData::saveExists() && !GameData::load(), "kayit yokken yukleme basarisiz");
+
+        GameData::setInt("altin", 42);
+        GameData::setFloat("hiz", 1.5f);
+        GameData::setBool("kazandi", true);
+        GameData::setString("ad", "Çağrı Öz");
+        CHECK(GameData::save() && GameData::saveExists() && GameData::saveTime() > 0,
+              "depo diske yazilir, zamani okunur");
+        GameData::clear();
+        GameData::setInt("gecici", 7);
+        CHECK(GameData::load() && GameData::getInt("altin") == 42 &&
+              nearly(GameData::getFloat("hiz"), 1.5f) && GameData::getBool("kazandi") &&
+              GameData::getString("ad") == "Çağrı Öz" && !GameData::has("gecici"),
+              "yukleme depoyu kayittakiyle degistirir (turler korunur)");
+        GameData::setInt("altin", 1);
+        CHECK(GameData::save("yuva 2/../x") && GameData::saveSlots().size() == 2 &&
+              fs::exists(dir / "yuva_2____x.json"),
+              "yuva adi guvenli dosya adina cevrilir, yuvalar listelenir");
+        std::ofstream(dir / "bozuk.json") << "{ bu json degil";
+        GameData::setInt("altin", 9);
+        CHECK(!GameData::load("bozuk") && GameData::getInt("altin") == 9,
+              "bozuk kayit depoyu bozmaz");
+        CHECK(GameData::deleteSave("yuva 2/../x") && !GameData::saveExists("yuva 2/../x"),
+              "kayit silinir");
+        GameData::clear();
+        fs::remove_all(dir);
     }
 
     printf("\n=== SONUC: %d PASS / %d FAIL ===\n", g_pass, g_fail);

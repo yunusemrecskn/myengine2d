@@ -2385,6 +2385,8 @@ void EditorApp::startPlay() {
     }
 
     GameData::clear();                         // her Oynat taze bir oyundur
+    // Oyun kayıtları (GameData::save) editörde projenin içinde kalır.
+    GameData::setSaveDirectory(std::filesystem::path(m_projectRoot) / ".myengine" / "saves");
     RuntimeScene::setMusicEnabled(m_playMusic);
     auto scene = std::make_shared<RuntimeScene>(playFile.string());
     if (!scene->isLoaded()) {
@@ -3766,6 +3768,19 @@ void EditorApp::drawToolbar() {
                 playInSeparateWindow();
             ImGui::Separator();
             ImGui::MenuItem("Oynarken müzik çal", nullptr, &m_playMusic);
+            {
+                // GameData::save kayıtları (editörde projenin .myengine/saves klasörü).
+                const std::filesystem::path saves =
+                    std::filesystem::path(m_projectRoot) / ".myengine" / "saves";
+                std::error_code ec;
+                const bool anySave = m_hasProject && std::filesystem::is_directory(saves, ec) &&
+                                     !std::filesystem::is_empty(saves, ec);
+                if (ImGui::MenuItem("Oyun kayıtlarını sil", nullptr, false, edit && anySave)) {
+                    std::filesystem::remove_all(saves, ec);
+                    m_status = ec ? "Oyun kayıtları silinemedi: " + ec.message()
+                                  : "Oyun kayıtları silindi; oyun sıfırdan başlar.";
+                }
+            }
             if (ImGui::MenuItem("Sahne ayarları", nullptr, false, edit)) showSceneSettings();
             ImGui::TextDisabled("Yerçekimi ve müzik sahnenin ayarlarıdır;\n"
                                 "dışa aktarılan oyunda da aynen geçerlidir.");
