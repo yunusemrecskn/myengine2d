@@ -20,6 +20,12 @@
 //          COLOR = texture(TEXTURE, uv) * renk;
 //      }
 //
+//  vertex() (isteğe bağlı): VERTEX (quad'da sprite'ın yerel konumu — merkeze
+//  göre, ölçekli, dönüşsüz, Y yukarı; çokgen/çizgide dünya konumu), UV, COLOR
+//  (köşe rengi), WORLD_POSITION (köşenin dünya konumu), TIME ve uniform'lar.
+//  Değiştirilen UV ve COLOR fragment'a geçer (fragment'ta VERTEX_COLOR).
+//  Her aşama yalnız kendi fonksiyonunu görür; diğer üst düzey kod ikisine de girer.
+//
 //  Yerleşikler (fragment):
 //      UV                  vec2   çizimin doku koordinatı
 //      COLOR               vec4   giriş: texture(TEXTURE, UV) · köşe rengi; çıkış: sonuç
@@ -69,9 +75,11 @@ struct ShaderInfo {
     BlendMode   blend       = BlendMode::Mix;
     bool        premulAlpha = false;       // blend_premul_alpha
     bool        hasFragment = false;
+    bool        hasVertex = false;         // vertex() var: kendi köşe aşaması
     bool        readsScreen = false;       // hint_screen_texture kullanılıyor
     int         textureParamCount = 0;
-    std::string glsl;                      // üretilen GLSL 450 (Vulkan anlamları)
+    std::string glsl;                      // üretilen GLSL 450 fragment (Vulkan anlamları)
+    std::string glslVertex[2];             // vertex() varsa köşe aşaması: [0] quad, [1] mesh
 
     const ShaderParam* find(const std::string& name) const {
         for (const ShaderParam& p : params)
@@ -86,12 +94,17 @@ struct CompiledShader {
     std::vector<std::uint32_t> spirv;      // Vulkan
     std::string                glsl330;    // OpenGL
     std::string                msl;        // Metal (giriş noktası kMslEntry)
+    // vertex() varsa köşe aşaması ([0] quad, [1] mesh); yoksa boş.
+    std::vector<std::uint32_t> spirvVertex[2];
+    std::string                glsl330Vertex[2];
+    std::string                mslVertex[2];   // giriş noktası kMslVertexEntry
 };
 
 namespace ShaderCompiler {
 
 inline constexpr int  kMaxTextureParams = 4;
 inline constexpr char kMslEntry[] = "fs_custom";
+inline constexpr char kMslVertexEntry[] = "vs_custom";
 
 // Derleyici bu derlemede var mı (glslang + SPIRV-Cross)?
 bool available();

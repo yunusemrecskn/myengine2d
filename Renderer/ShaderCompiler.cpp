@@ -356,7 +356,9 @@ void appendSlotFunctions(std::string& out) {
 
 // Sabit kısım: Renderer/RHI/shaders/batch.frag ile aynı arayüz ve aynı ışık
 // hesabı (varsayılan shader'la piksel piksel aynı sonuç).
-const char* const kPrelude = R"(#version 450
+// Fragment aşamasının girişleri: varsayılan köşe aşamalarının çıkışları
+// (Renderer/RHI/shaders/batch.vert, mesh.vert; GL/Metal eşleri) ile aynı.
+const char* const kFragmentIO = R"(#version 450
 layout(location = 0) in vec4 vColor;
 layout(location = 1) in vec2 vUV;
 layout(location = 2) flat in int vTexCode;
@@ -365,7 +367,42 @@ layout(location = 4) flat in vec4 vAxes;
 layout(location = 5) in vec2 vScreenUV;
 
 layout(location = 0) out vec4 _me_FragColor;
+)";
 
+// Kullanıcı köşe aşaması (vertex()): girişler QuadInstance / MeshVertex
+// düzeni (RHITypes.h), çıkışlar fragment girişleriyle aynı.
+const char* const kVertexQuadIO = R"(#version 450
+layout(location = 0) in vec3  iCenter;
+layout(location = 1) in float iTexIndex;
+layout(location = 2) in vec4  iAxes;
+layout(location = 3) in vec4  iUVRect;
+layout(location = 4) in vec4  iColor0;
+layout(location = 5) in vec4  iColor1;
+layout(location = 6) in vec4  iColor2;
+layout(location = 7) in vec4  iColor3;
+)";
+const char* const kVertexMeshIO = R"(#version 450
+layout(location = 0) in vec3  aPosition;
+layout(location = 1) in float aTexCode;
+layout(location = 2) in vec2  aUV;
+layout(location = 3) in vec4  aColor;
+)";
+const char* const kVertexOutputs = R"(
+layout(push_constant) uniform PushConstants {
+    mat4  viewProjection;
+    float flipY;
+} pc;
+
+layout(location = 0) out vec4 vColor;
+layout(location = 1) out vec2 vUV;
+layout(location = 2) flat out int vTexCode;
+layout(location = 3) out vec2 vWorldPos;
+layout(location = 4) flat out vec4 vAxes;
+layout(location = 5) out vec2 vScreenUV;
+)";
+
+// İki aşamada ortak: dokular, ışık/parametre bloğu, sabitler ve yerleşikler.
+const char* const kCommonPrelude = R"(
 layout(set = 0, binding = 0) uniform sampler2D u_Textures[16];
 
 layout(set = 1, binding = 0) uniform Lighting {
@@ -380,6 +417,7 @@ const float PI  = 3.14159265358979323846;
 const float TAU = 6.28318530717958647692;
 const float E   = 2.71828182845904523536;
 
+vec2  VERTEX;
 vec2  UV;
 vec4  COLOR;
 vec4  VERTEX_COLOR;
@@ -468,6 +506,10 @@ bool ShaderCompiler::parse(const std::string& source, ShaderInfo& out, std::stri
     // CRLF dosyalar: '\r' derleyicide boşluktur ama satır hesabını bozmaz.
     std::replace(code.begin(), code.end(), '\r', ' ');
 
+    // vertex() ve fragment() tanımlarının yeri: her aşama diğerinin
+    // fonksiyonunu görmez (yalnız ortak kod iki aşamaya da girer).
+    size_t vertexBegin = 0, vertexEnd = 0, fragmentBegin = 0, fragmentEnd = 0;
+
     // Üst düzey ifadeler: derinlik 0'da ';' ile ya da '}' ile biten parçalar.
     size_t i = 0;
     while (i < code.size()) {
@@ -548,68 +590,152 @@ bool ShaderCompiler::parse(const std::string& source, ShaderInfo& out, std::stri
             std::smatch m;
             if (std::regex_search(body, m, fnName)) {
                 const std::string name = m[1].str();
-                if (name == "vertex" || name == "light") {
-                    error = lineError(line, name + "() henüz desteklenmiyor (yalnız fragment())");
+                if (name == "light") {
+                    error = lineError(line, "light() desteklenmiyor (vertex() ve fragment())");
                     return false;
                 }
-                if (name == "fragment") {
-                    if (out.hasFragment) {
-                        error = lineError(line, "fragment() iki kez tanımlandı");
+                if (name == "fragment" || name == "vertex") {
+                    bool& seen = name == "fragment" ? out.hasFragment : out.hasVertex;
+                    if (seen) {
+                        error = lineError(line, name + "() iki kez tanımlandı");
                         return false;
                     }
-                    out.hasFragment = true;
+                    seen = true;
+                    (name == "fragment" ? fragmentBegin : vertexBegin) = begin;
+                    (name == "fragment" ? fragmentEnd : vertexEnd) = end;
                 }
             }
         }
     }
 
-    if (!rewriteTextureUses(code, "TEXTURE", "_me_slot", error)) return false;
-    for (const ShaderParam& p : out.params) {
-        if (p.type == ShaderParamType::Sampler &&
-            !rewriteTextureUses(code, p.name, "_me_tex_" + p.name, error))
-            return false;
-    }
-    const bool usesPixelSize = std::regex_search(code, std::regex("\\bTEXTURE_PIXEL_SIZE\\b"));
-
-    // ── GLSL 450 üretimi ─────────────────────────────────────────────────
-    std::string g = kPrelude;
-    for (const ShaderParam& p : out.params) {
-        if (p.type == ShaderParamType::Sampler) g += "int _me_tex_" + p.name + ";\n";
-        else g += std::string(glslTypeName(p.type)) + " " + p.name + ";\n";
-    }
-    appendSlotFunctions(g);
-    if (!out.unshaded) g += kShadowFunction;
-    // Kullanıcı kodu: hata satırları dosyadaki satırlarla aynı olsun.
-    g += "#line 1\n";
-    g += code;
-    g += "\n\nvoid main() {\n";
-    g += "    _me_slot = vTexCode & 15;\n";
-    g += "    UV = vUV;\n";
-    g += "    VERTEX_COLOR = vColor;\n";
-    g += "    TIME = _me_L.info.w;\n";
-    g += "    WORLD_POSITION = vWorldPos;\n";
-    g += "    SCREEN_UV = vScreenUV;\n";
-    g += "    SCREEN_PIXEL_SIZE = _me_L.screen.zw;\n";
-    if (usesPixelSize) g += "    TEXTURE_PIXEL_SIZE = 1.0 / vec2(max(_me_textureSize(_me_slot, 0), ivec2(1)));\n";
-    for (const ShaderParam& p : out.params) {
-        const std::string u = "_me_L.user[" + std::to_string(p.slot) + "]";
-        switch (p.type) {
-        case ShaderParamType::Float:   g += "    " + p.name + " = " + u + ".x;\n"; break;
-        case ShaderParamType::Vec2:    g += "    " + p.name + " = " + u + ".xy;\n"; break;
-        case ShaderParamType::Vec3:    g += "    " + p.name + " = " + u + ".xyz;\n"; break;
-        case ShaderParamType::Vec4:    g += "    " + p.name + " = " + u + ";\n"; break;
-        case ShaderParamType::Int:     g += "    " + p.name + " = int(round(" + u + ".x));\n"; break;
-        case ShaderParamType::Bool:    g += "    " + p.name + " = " + u + ".x > 0.5;\n"; break;
-        case ShaderParamType::Sampler: g += "    _me_tex_" + p.name + " = int(" + u + ".x + 0.5);\n"; break;
+    // Aşama başına kullanıcı kodu: diğer aşamanın fonksiyonu boşlukla
+    // silinir (satır numaraları korunur).
+    std::string fragCode = code, vertCode = code;
+    if (out.hasVertex) blank(fragCode, vertexBegin, vertexEnd);
+    if (out.hasFragment) blank(vertCode, fragmentBegin, fragmentEnd);
+    for (std::string* stage : { &fragCode, &vertCode }) {
+        if (!rewriteTextureUses(*stage, "TEXTURE", "_me_slot", error)) return false;
+        for (const ShaderParam& p : out.params) {
+            if (p.type == ShaderParamType::Sampler &&
+                !rewriteTextureUses(*stage, p.name, "_me_tex_" + p.name, error))
+                return false;
         }
     }
-    g += "    COLOR = _me_texture(_me_slot, vUV) * vColor;\n";
-    if (out.hasFragment) g += "    fragment();\n";
-    g += "    vec4 c = COLOR;\n";
-    if (!out.unshaded) g += kLighting;
-    g += out.premulAlpha ? "    _me_FragColor = c;\n" : "    _me_FragColor = vec4(c.rgb * c.a, c.a);\n";
-    g += "}\n";
-    out.glsl = std::move(g);
+
+    // Ortak başlangıç: blok, yerleşikler, uniform değişkenleri, doku fonksiyonları.
+    auto common = [&](std::string& g) {
+        g += kCommonPrelude;
+        for (const ShaderParam& p : out.params) {
+            if (p.type == ShaderParamType::Sampler) g += "int _me_tex_" + p.name + ";\n";
+            else g += std::string(glslTypeName(p.type)) + " " + p.name + ";\n";
+        }
+        appendSlotFunctions(g);
+    };
+    // main() başında yerleşiklerin ve uniform'ların ortak ataması.
+    auto setup = [&](std::string& g, const std::string& stageCode) {
+        g += "    TIME = _me_L.info.w;\n";
+        g += "    SCREEN_PIXEL_SIZE = _me_L.screen.zw;\n";
+        if (std::regex_search(stageCode, std::regex("\\bTEXTURE_PIXEL_SIZE\\b")))
+            g += "    TEXTURE_PIXEL_SIZE = 1.0 / vec2(max(_me_textureSize(_me_slot, 0), ivec2(1)));\n";
+        for (const ShaderParam& p : out.params) {
+            const std::string u = "_me_L.user[" + std::to_string(p.slot) + "]";
+            switch (p.type) {
+            case ShaderParamType::Float:   g += "    " + p.name + " = " + u + ".x;\n"; break;
+            case ShaderParamType::Vec2:    g += "    " + p.name + " = " + u + ".xy;\n"; break;
+            case ShaderParamType::Vec3:    g += "    " + p.name + " = " + u + ".xyz;\n"; break;
+            case ShaderParamType::Vec4:    g += "    " + p.name + " = " + u + ";\n"; break;
+            case ShaderParamType::Int:     g += "    " + p.name + " = int(round(" + u + ".x));\n"; break;
+            case ShaderParamType::Bool:    g += "    " + p.name + " = " + u + ".x > 0.5;\n"; break;
+            case ShaderParamType::Sampler: g += "    _me_tex_" + p.name + " = int(" + u + ".x + 0.5);\n"; break;
+            }
+        }
+    };
+
+    // ── Fragment (GLSL 450) ──────────────────────────────────────────────
+    {
+        std::string g = kFragmentIO;
+        common(g);
+        if (!out.unshaded) g += kShadowFunction;
+        g += "#line 1\n";   // hata satırları dosyadaki satırlarla aynı olsun
+        g += fragCode;
+        g += "\n\nvoid main() {\n";
+        g += "    _me_slot = vTexCode & 15;\n";
+        g += "    UV = vUV;\n";
+        g += "    VERTEX_COLOR = vColor;\n";
+        g += "    WORLD_POSITION = vWorldPos;\n";
+        g += "    SCREEN_UV = vScreenUV;\n";
+        setup(g, fragCode);
+        g += "    COLOR = _me_texture(_me_slot, vUV) * vColor;\n";
+        if (out.hasFragment) g += "    fragment();\n";
+        g += "    vec4 c = COLOR;\n";
+        if (!out.unshaded) g += kLighting;
+        g += out.premulAlpha ? "    _me_FragColor = c;\n" : "    _me_FragColor = vec4(c.rgb * c.a, c.a);\n";
+        g += "}\n";
+        out.glsl = std::move(g);
+    }
+
+    // ── Köşe aşaması (yalnız vertex() varsa; yoksa motorun hazır aşaması) ──
+    // VERTEX: quad'da sprite'ın yerel konumu (merkeze göre, ölçekli, dönüşsüz,
+    // Y yukarı); çokgen/çizgide dünya konumu. UV ve COLOR fragment'a geçer.
+    out.glslVertex[0].clear();
+    out.glslVertex[1].clear();
+    if (out.hasVertex) {
+        for (int mesh = 0; mesh < 2; ++mesh) {
+            std::string g = mesh ? kVertexMeshIO : kVertexQuadIO;
+            g += kVertexOutputs;
+            common(g);
+            if (!mesh) {
+                g += "const vec2 _me_local[4] = vec2[4](vec2(-0.5, -0.5), vec2(0.5, -0.5),\n"
+                     "                                  vec2(0.5, 0.5), vec2(-0.5, 0.5));\n";
+            }
+            g += "#line 1\n";
+            g += vertCode;
+            g += "\n\nvoid main() {\n";
+            if (mesh) {
+                g += "    const int code = int(aTexCode + 0.5);\n";
+                g += "    VERTEX = aPosition.xy;\n";
+                g += "    UV = aUV;\n";
+                g += "    COLOR = aColor;\n";
+            } else {
+                g += "    const int code = int(iTexIndex + 0.5);\n";
+                g += "    const int vid = gl_VertexIndex & 3;\n";
+                g += "    const vec2 local = _me_local[vid];\n";
+                g += "    const vec2 size = vec2(length(iAxes.xy), length(iAxes.zw));\n";
+                g += "    const vec2 ax = iAxes.xy / max(size.x, 1e-6);\n";
+                g += "    const vec2 ay = iAxes.zw / max(size.y, 1e-6);\n";
+                g += "    const vec4 colors[4] = vec4[4](iColor0, iColor1, iColor2, iColor3);\n";
+                g += "    VERTEX = local * size;\n";
+                g += "    UV = iUVRect.xy + iUVRect.zw * (local + 0.5);\n";
+                g += "    COLOR = colors[vid];\n";
+            }
+            g += "    _me_slot = code & 15;\n";
+            g += "    VERTEX_COLOR = COLOR;\n";
+            // Köşenin vertex()'ten önceki dünya konumu (komşu sprite'lar farklı
+            // fazda sallansın diye): quad'da merkez + yerel konum.
+            g += mesh ? "    WORLD_POSITION = aPosition.xy;\n"
+                      : "    WORLD_POSITION = iCenter.xy + ax * VERTEX.x + ay * VERTEX.y;\n";
+            setup(g, vertCode);
+            g += "    vertex();\n";
+            g += mesh ? "    const vec2 pos = VERTEX;\n"
+                      : "    const vec2 pos = iCenter.xy + ax * VERTEX.x + ay * VERTEX.y;\n";
+            g += "    vColor = COLOR;\n";
+            g += "    vUV = UV;\n";
+            g += "    vTexCode = code;\n";
+            g += "    vWorldPos = pos;\n";
+            g += mesh ? "    vAxes = vec4(1.0, 0.0, 0.0, 1.0);\n"
+                      : "    vAxes = vec4(ax * (iUVRect.z < 0.0 ? -1.0 : 1.0), ay * (iUVRect.w < 0.0 ? -1.0 : 1.0));\n";
+            g += mesh ? "    vec4 clip = pc.viewProjection * vec4(pos, aPosition.z, 1.0);\n"
+                      : "    vec4 clip = pc.viewProjection * vec4(pos, iCenter.z, 1.0);\n";
+            // Batch köşe aşamalarıyla aynı: ekran koordinatı çevirmeden önce,
+            // sonra Vulkan/Metal kırpma uzayı (GL'de flipY = 1, z aralığın içinde).
+            g += "    vScreenUV = clip.xy / clip.w * 0.5 + 0.5;\n";
+            g += "    clip.y *= pc.flipY;\n";
+            g += "    clip.z = (clip.z + clip.w) * 0.5;\n";
+            g += "    gl_Position = clip;\n";
+            g += "}\n";
+            out.glslVertex[mesh] = std::move(g);
+        }
+    }
     return true;
 }
 
@@ -639,6 +765,8 @@ const char* ShaderCompiler::newShaderTemplate() {
 //               hint_screen_texture (o ana kadar çizilmiş ekranın kopyası) ...
 // render_mode   unshaded (ışıktan etkilenmez),
 //               blend_mix / blend_add / blend_sub / blend_mul / blend_premul_alpha
+// vertex()      isteğe bağlı köşe aşaması: VERTEX (sprite'ta yerel konum, Y
+//               yukarı), UV, COLOR, WORLD_POSITION — örnek: shaders/salinim.shader
 
 uniform vec4 renk : source_color = vec4(1.0);
 uniform float hiz : hint_range(0.0, 10.0) = 2.0;
@@ -658,7 +786,8 @@ void fragment() {
 
 namespace {
 
-bool crossCompileGL(const std::vector<std::uint32_t>& spirv, std::string& out, std::string& error) {
+bool crossCompileGL(const std::vector<std::uint32_t>& spirv, std::string& out, std::string& error,
+                    bool vertex = false) {
     try {
         spirv_cross::CompilerGLSL compiler(spirv);
         spirv_cross::CompilerGLSL::Options options = compiler.get_common_options();
@@ -666,7 +795,13 @@ bool crossCompileGL(const std::vector<std::uint32_t>& spirv, std::string& out, s
         options.es = false;
         options.vulkan_semantics = false;
         options.enable_420pack_extension = false;   // macOS GL 4.1'de yok
+        // Köşe aşaması Vulkan kırpma uzayına (z ∈ [0, w]) çevirir; GL'de geri
+        // alınır (flipY uniform'u GL'de 1'dir).
+        if (vertex) options.vertex.fixup_clipspace = true;
         compiler.set_common_options(options);
+        // Yalnız kullanılan kaynaklar: köşe aşaması dokuya bakmıyorsa 16
+        // örnekleyici bildirmesin (GL köşe doku birimi sınırı).
+        if (vertex) compiler.set_enabled_interface_variables(compiler.get_active_interface_variables());
         // Işık/parametre bloğu düz "uniform vec4 X[N]" dizisine çevrilir
         // (GLDevice, varsayılan programdaki gibi glUniform4fv ile yükler).
         const spirv_cross::ShaderResources resources = compiler.get_shader_resources();
@@ -681,7 +816,8 @@ bool crossCompileGL(const std::vector<std::uint32_t>& spirv, std::string& out, s
 }
 
 #if MYENGINE_SHADER_MSL
-bool crossCompileMSL(const std::vector<std::uint32_t>& spirv, std::string& out, std::string& error) {
+bool crossCompileMSL(const std::vector<std::uint32_t>& spirv, std::string& out, std::string& error,
+                     bool vertex = false) {
     try {
         spirv_cross::CompilerMSL compiler(spirv);
         spirv_cross::CompilerMSL::Options options = compiler.get_msl_options();
@@ -690,9 +826,13 @@ bool crossCompileMSL(const std::vector<std::uint32_t>& spirv, std::string& out, 
         compiler.set_msl_options(options);
 
         // Bağlama noktaları MetalDevice'ın varsayılan shader'ıyla aynı:
-        // dokular/örnekleyiciler 0..15, ışık bloğu buffer(0).
+        // dokular/örnekleyiciler 0..15; fragment'ta ışık bloğu buffer(0).
+        // Köşe aşamasında buffer(0) instance'lar, buffer(1) VP + flipY (push
+        // constant), buffer(2) ışık/parametre bloğu (MetalDevice::bindDrawState).
+        const spv::ExecutionModel stage = vertex ? spv::ExecutionModelVertex
+                                                 : spv::ExecutionModelFragment;
         spirv_cross::MSLResourceBinding textures;
-        textures.stage = spv::ExecutionModelFragment;
+        textures.stage = stage;
         textures.desc_set = 0;
         textures.binding = 0;
         textures.count = 16;
@@ -700,14 +840,24 @@ bool crossCompileMSL(const std::vector<std::uint32_t>& spirv, std::string& out, 
         textures.msl_sampler = 0;
         compiler.add_msl_resource_binding(textures);
         spirv_cross::MSLResourceBinding lighting;
-        lighting.stage = spv::ExecutionModelFragment;
+        lighting.stage = stage;
         lighting.desc_set = 1;
         lighting.binding = 0;
         lighting.count = 1;
-        lighting.msl_buffer = 0;
+        lighting.msl_buffer = vertex ? 2 : 0;
         compiler.add_msl_resource_binding(lighting);
+        if (vertex) {
+            spirv_cross::MSLResourceBinding push;
+            push.stage = stage;
+            push.desc_set = spirv_cross::kPushConstDescSet;
+            push.binding = spirv_cross::kPushConstBinding;
+            push.count = 1;
+            push.msl_buffer = 1;
+            compiler.add_msl_resource_binding(push);
+        }
 
-        compiler.rename_entry_point("main", ShaderCompiler::kMslEntry, spv::ExecutionModelFragment);
+        compiler.rename_entry_point("main", vertex ? ShaderCompiler::kMslVertexEntry
+                                                   : ShaderCompiler::kMslEntry, stage);
         out = compiler.compile();
         return true;
     } catch (const std::exception& e) {
@@ -726,12 +876,27 @@ bool ShaderCompiler::compile(const std::string& source, RenderBackend backend, C
     out = CompiledShader{};
     if (!parse(source, out.info, error)) return false;
     if (!ShaderSpirv::compileFragment(out.info.glsl, out.spirv, error)) return false;
+    if (out.info.hasVertex) {
+        for (int mesh = 0; mesh < 2; ++mesh)
+            if (!ShaderSpirv::compileVertex(out.info.glslVertex[mesh], out.spirvVertex[mesh], error))
+                return false;
+    }
     switch (backend) {
     case RenderBackend::OpenGL:
-        return crossCompileGL(out.spirv, out.glsl330, error);
+        if (!crossCompileGL(out.spirv, out.glsl330, error)) return false;
+        if (out.info.hasVertex)
+            for (int mesh = 0; mesh < 2; ++mesh)
+                if (!crossCompileGL(out.spirvVertex[mesh], out.glsl330Vertex[mesh], error, true))
+                    return false;
+        return true;
     case RenderBackend::Metal:
 #if MYENGINE_SHADER_MSL
-        return crossCompileMSL(out.spirv, out.msl, error);
+        if (!crossCompileMSL(out.spirv, out.msl, error)) return false;
+        if (out.info.hasVertex)
+            for (int mesh = 0; mesh < 2; ++mesh)
+                if (!crossCompileMSL(out.spirvVertex[mesh], out.mslVertex[mesh], error, true))
+                    return false;
+        return true;
 #else
         error = "Metal çevirisi bu platformda yok";
         return false;

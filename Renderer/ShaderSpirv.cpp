@@ -35,17 +35,15 @@ std::string formatLog(const std::string& log) {
     return out;
 }
 
-}  // namespace
-
-bool ShaderSpirv::compileFragment(const std::string& glsl, std::vector<std::uint32_t>& spirv,
-                                  std::string& error) {
+bool compileStage(EShLanguage stage, const std::string& glsl, std::vector<std::uint32_t>& spirv,
+                  std::string& error) {
     static std::once_flag s_init;
     std::call_once(s_init, [] { glslang::InitializeProcess(); });
 
-    glslang::TShader shader(EShLangFragment);
+    glslang::TShader shader(stage);
     const char* text = glsl.c_str();
     shader.setStrings(&text, 1);
-    shader.setEnvInput(glslang::EShSourceGlsl, EShLangFragment, glslang::EShClientVulkan, 100);
+    shader.setEnvInput(glslang::EShSourceGlsl, stage, glslang::EShClientVulkan, 100);
     shader.setEnvClient(glslang::EShClientVulkan, glslang::EShTargetVulkan_1_0);
     shader.setEnvTarget(glslang::EShTargetSpv, glslang::EShTargetSpv_1_0);
     const auto messages = static_cast<EShMessages>(EShMsgSpvRules | EShMsgVulkanRules);
@@ -63,12 +61,24 @@ bool ShaderSpirv::compileFragment(const std::string& glsl, std::vector<std::uint
     options.disableOptimizer = true;
     options.validate = false;
     spirv.clear();
-    glslang::GlslangToSpv(*program.getIntermediate(EShLangFragment), spirv, &options);
+    glslang::GlslangToSpv(*program.getIntermediate(stage), spirv, &options);
     if (spirv.empty()) {
         error = "SPIR-V üretilemedi";
         return false;
     }
     return true;
+}
+
+}  // namespace
+
+bool ShaderSpirv::compileFragment(const std::string& glsl, std::vector<std::uint32_t>& spirv,
+                                  std::string& error) {
+    return compileStage(EShLangFragment, glsl, spirv, error);
+}
+
+bool ShaderSpirv::compileVertex(const std::string& glsl, std::vector<std::uint32_t>& spirv,
+                                std::string& error) {
+    return compileStage(EShLangVertex, glsl, spirv, error);
 }
 
 #else
@@ -78,6 +88,11 @@ bool ShaderSpirv::compileFragment(const std::string&, std::vector<std::uint32_t>
     spirv.clear();
     error = "shader derleyicisi bu derlemede yok (glslang)";
     return false;
+}
+
+bool ShaderSpirv::compileVertex(const std::string& glsl, std::vector<std::uint32_t>& spirv,
+                                std::string& error) {
+    return compileFragment(glsl, spirv, error);
 }
 
 #endif

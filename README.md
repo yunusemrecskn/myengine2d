@@ -358,15 +358,24 @@ void fragment() {
 | `SCREEN_UV`, `SCREEN_PIXEL_SIZE` | Pikselin ekrandaki yeri ve 1 / hedef boyutu |
 | `PI`, `TAU`, `E` | Sabitler |
 
+**Köşe aşaması (`vertex()`, isteğe bağlı):** çizimin köşelerini taşır. Sallanan çimen, dalgalanan bayrak ve esneyen nesneler bununla yazılır. `VERTEX` quad'da sprite'ın merkeze göre yerel konumudur (ölçekli, dönüşsüz, Y yukarı; üst kenar `VERTEX.y > 0`). Çokgen ve çizgide ise dünya konumudur. `UV` ve `COLOR` köşede değiştirilirse fragment'a geçer (`VERTEX_COLOR`). `WORLD_POSITION` köşenin dünya konumunu, `TIME` ve uniform'lar ise fragment'takiyle aynı değerleri verir.
+
+```glsl
+void vertex() {
+    float ust = step(0.0, VERTEX.y);                 // yalnız üst kenar
+    VERTEX.x += sin(TIME * 2.0 + WORLD_POSITION.x * 0.02) * 10.0 * ust;
+}
+```
+
 - **İpuçları:** `source_color`, `hint_range(min, max[, adım])`, `filter_nearest` / `filter_linear`, `repeat_enable` / `repeat_disable`, `hint_default_white` / `black` / `transparent`, `hint_normal`. Bir nesnede en çok 16 değer ve 4 doku kullanılabilir.
 - **Ekran okuma:** `uniform sampler2D ekran : hint_screen_texture;` o ana kadar çizilmiş sahnenin kopyasını verir; `texture(ekran, SCREEN_UV)` ile okunur. Buzlu cam, ısı titremesi ve şok dalgası gibi efektler bununla yazılır. Kopya karede ilk kullanımda bir kez alınır.
 - **render_mode:** `unshaded` (2D ışıklar uygulanmaz), `blend_mix` / `blend_add` / `blend_sub` / `blend_mul` / `blend_premul_alpha`.
 - **Sıcak yükleme:** dosya kaydedilince shader yeniden derlenir ve sahnede hemen görünür. Hatada eski sürüm çizilmeye devam eder; hata kullanıcının dosyasındaki satır numarasıyla ("satır 12: …") Inspector'da ve durum çubuğunda gösterilir.
 - **Script'ten:** `entity.getComponent<ShaderMaterialComponent>().setParam("miktar", t);` (`setTexture`, `resetParam`, `setShader` de vardır).
 
-`shaders/` klasöründe 10 örnek var: dalga, su, çözülme, kontur, vuruş parlaması, gri ton/sepya, hologram, buzlu cam, ısı titremesi ve şok dalgası. Hepsi `ornekler/shader_vitrini.json` sahnesinde yan yana görülebilir.
+`shaders/` klasöründe 11 örnek var: dalga, su, çözülme, kontur, vuruş parlaması, gri ton/sepya, hologram, buzlu cam, ısı titremesi, şok dalgası ve köşe aşamasıyla sallanma (`salinim.shader`). İlk on tanesi `ornekler/shader_vitrini.json` sahnesinde yan yana görülebilir.
 
-Shader, motorun batch fragment shader'ına eklenen GLSL 450 koduna çevrilir. glslang onu SPIR-V'ye (Vulkan), SPIRV-Cross da GLSL 330'a (OpenGL) ve MSL'ye (Metal) dönüştürür. Böylece üç backend aynı derlenmiş kodu çalıştırır; `tools/rhi_parity.sh` bunu "shader" sahnesiyle karşılaştırır. Aynı shader'ı ve aynı değerleri kullanan nesneler tek draw call'da birleşir. Komut satırında derlemeyi denemek ve üretilen kodu görmek için: `./build/mac-release/MyEngineShaderc shaders/su.shader --msl` (`--glsl450`, `--glsl330`).
+Shader, motorun batch fragment shader'ına eklenen GLSL 450 koduna çevrilir. glslang onu SPIR-V'ye (Vulkan), SPIRV-Cross da GLSL 330'a (OpenGL) ve MSL'ye (Metal) dönüştürür. Böylece üç backend aynı derlenmiş kodu çalıştırır; `tools/rhi_parity.sh` bunu "shader" sahnesiyle karşılaştırır. Aynı shader'ı ve aynı değerleri kullanan nesneler tek draw call'da birleşir. Komut satırında derlemeyi denemek ve üretilen kodu görmek için: `./build/mac-release/MyEngineShaderc shaders/su.shader --msl` (`--glsl450`, `--glsl330`; sona `--vertex` eklenirse köşe aşaması).
 
 ## Sahneler ve sahne geçişleri
 

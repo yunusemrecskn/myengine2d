@@ -495,7 +495,8 @@ GLDevice::ProgramState& GLDevice::programFor(ShaderHandle shader, bool mesh) {
 // ═══════════════════════════════════════════════════════════════════════════
 // Fragment kaynağı SPIRV-Cross'un GLSL 330 çıktısıdır: girişler varsayılan
 // köşe aşamalarının çıkışlarıyla aynı adları taşır; ışık/parametre bloğu düz
-// bir vec4 dizisine ("Lighting") açılmıştır.
+// bir vec4 dizisine ("Lighting") açılmıştır. vertex() varsa köşe aşaması da
+// SPIRV-Cross'tan gelir: VP push constant'ı "pc" yapısı olur (flipY GL'de 1).
 ShaderHandle GLDevice::createShader(const ShaderDesc& desc, std::string& error) {
     if (!desc.glsl || !*desc.glsl) {
         error = "OpenGL için GLSL kaynağı yok";
@@ -504,13 +505,16 @@ ShaderHandle GLDevice::createShader(const ShaderDesc& desc, std::string& error) 
     auto shader = std::make_unique<CustomShader>();
     for (const bool mesh : { false, true }) {
         ProgramState& program = mesh ? shader->mesh : shader->quad;
-        program.id = compileProgram(mesh ? kMeshVertexSrc : kVertexSrc, desc.glsl, &error);
+        const char* customVertex = desc.glslVertex[mesh ? 1 : 0];
+        const bool hasCustomVertex = customVertex && *customVertex;
+        program.id = compileProgram(hasCustomVertex ? customVertex : (mesh ? kMeshVertexSrc : kVertexSrc),
+                                    desc.glsl, &error);
         if (!program.id) {
             if (shader->quad.id) glDeleteProgram(shader->quad.id);
             m_boundProgram = kUnknownGL;
             return kDefaultShader;
         }
-        program.vpLocation = glGetUniformLocation(program.id, "u_VP");
+        program.vpLocation = glGetUniformLocation(program.id, hasCustomVertex ? "pc.viewProjection" : "u_VP");
         program.lightingLocation = glGetUniformLocation(program.id, "Lighting");
         if (program.lightingLocation < 0)
             program.lightingLocation = glGetUniformLocation(program.id, "_me_L");
@@ -520,6 +524,10 @@ ShaderHandle GLDevice::createShader(const ShaderDesc& desc, std::string& error) 
         for (int i = 0; i < static_cast<int>(RHI::kMaxBatchTextures); ++i) samplers[i] = i;
         glUniform1iv(glGetUniformLocation(program.id, "u_Textures"),
                      static_cast<GLsizei>(RHI::kMaxBatchTextures), samplers);
+        if (hasCustomVertex) {
+            if (const GLint flip = glGetUniformLocation(program.id, "pc.flipY"); flip >= 0)
+                glUniform1f(flip, 1.f);
+        }
     }
     m_boundProgram = kUnknownGL;
     for (size_t i = 0; i < m_shaders.size(); ++i) {

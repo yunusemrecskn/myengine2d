@@ -96,6 +96,16 @@ kullanıcı için hazır.
   yazılır. Editör tabloları değişince yeniden yükler; Inspector çeviriyi gösterir.
 - Script: `tr(anahtar)`, `tr(anahtar, {değerler})`, `setLanguage`, `language`.
 
+## 🎨 Shader köşe aşaması
+
+- `.shader` dosyalarında `vertex()`: `VERTEX` (quad'da yerel, çokgende dünya
+  konumu), `UV`, `COLOR`, `WORLD_POSITION`, `TIME`, uniform'lar. GLSL 450 →
+  SPIR-V → GLSL 330 / MSL; quad ve mesh için ayrı köşe aşaması. GL, Metal ve
+  Vulkan'da kullanıcı köşe aşaması; ışık bloğu ve dokular köşe aşamasına da
+  bağlanır. `tools/rhi_parity.sh` "shader" sahnesi üç backend'i karşılaştırır.
+- Örnek: `shaders/salinim.shader` (çimen/bayrak sallanması).
+- `MyEngineShaderc ... --vertex` / `--vertex-mesh`.
+
 ## 🛟 Dayanıklılık ve güncelleme
 
 - Otomatik kayıt (dakikada bir) ve çökme sonrası Geri yükle önerisi; oturum

@@ -541,7 +541,8 @@ bool VulkanDevice::createPipelineResources() {
     binding.binding = 0;
     binding.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     binding.descriptorCount = static_cast<uint32_t>(RHI::kMaxBatchTextures);
-    binding.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    // Köşe aşaması da görür: kullanıcı shader'ının vertex()'i dokuya bakabilir.
+    binding.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
 
     VkDescriptorSetLayoutCreateInfo dli{};
     dli.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
@@ -556,7 +557,8 @@ bool VulkanDevice::createPipelineResources() {
     lightingBinding.binding = 0;
     lightingBinding.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
     lightingBinding.descriptorCount = 1;
-    lightingBinding.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    // vertex() de TIME ve parametreleri bu bloktan okur.
+    lightingBinding.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
     VkDescriptorSetLayoutCreateInfo ldli{};
     ldli.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
     ldli.bindingCount = 1;
@@ -641,6 +643,11 @@ VkShaderModule VulkanDevice::fragmentModuleFor(ShaderHandle shader) const {
     return m_shaderModules[shader - 1];
 }
 
+VkShaderModule VulkanDevice::vertexModuleFor(ShaderHandle shader, bool mesh) const {
+    if (shader == kDefaultShader || shader > m_vertexModules.size()) return VK_NULL_HANDLE;
+    return m_vertexModules[shader - 1][mesh ? 1 : 0];
+}
+
 VkPipeline VulkanDevice::pipelineFor(VkFormat format, BlendMode blendMode, ShaderHandle shader) {
     for (const PipelineEntry& entry : m_pipelines)
         if (entry.format == format && entry.blend == blendMode && entry.shader == shader)
@@ -648,7 +655,8 @@ VkPipeline VulkanDevice::pipelineFor(VkFormat format, BlendMode blendMode, Shade
     const VkShaderModule fragment = fragmentModuleFor(shader);
     if (shader != kDefaultShader && !fragment) return pipelineFor(format, blendMode);
     VkPipeline pipeline =
-        createBatchPipeline(format, blendMode, false, fragment ? fragment : m_fragModule);
+        createBatchPipeline(format, blendMode, false, fragment ? fragment : m_fragModule,
+                            vertexModuleFor(shader, false));
     if (pipeline) m_pipelines.push_back({ format, blendMode, shader, pipeline });
     return pipeline;
 }
@@ -661,7 +669,8 @@ VkPipeline VulkanDevice::meshPipelineFor(VkFormat format, BlendMode blendMode,
     const VkShaderModule fragment = fragmentModuleFor(shader);
     if (shader != kDefaultShader && !fragment) return meshPipelineFor(format, blendMode);
     VkPipeline pipeline =
-        createBatchPipeline(format, blendMode, true, fragment ? fragment : m_fragModule);
+        createBatchPipeline(format, blendMode, true, fragment ? fragment : m_fragModule,
+                            vertexModuleFor(shader, true));
     if (pipeline) m_meshPipelines.push_back({ format, blendMode, shader, pipeline });
     return pipeline;
 }
@@ -684,16 +693,36 @@ ShaderHandle VulkanDevice::createShader(const ShaderDesc& desc, std::string& err
         error = "vkCreateShaderModule başarısız";
         return kDefaultShader;
     }
+    std::array<VkShaderModule, 2> vertex{ VK_NULL_HANDLE, VK_NULL_HANDLE };
+    if (desc.hasVertex()) {
+        for (int mesh = 0; mesh < 2; ++mesh) {
+            VkShaderModuleCreateInfo vci{};
+            vci.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
+            vci.codeSize = desc.spirvVertexWords[mesh] * sizeof(std::uint32_t);
+            vci.pCode = desc.spirvVertex[mesh];
+            if (!desc.spirvVertex[mesh] || desc.spirvVertexWords[mesh] == 0 ||
+                vkCreateShaderModule(m_device, &vci, nullptr, &vertex[mesh]) != VK_SUCCESS) {
+                for (VkShaderModule v : vertex)
+                    if (v) vkDestroyShaderModule(m_device, v, nullptr);
+                vkDestroyShaderModule(m_device, module, nullptr);
+                error = "vkCreateShaderModule (köşe aşaması) başarısız";
+                return kDefaultShader;
+            }
+        }
+    }
     ShaderHandle handle = kDefaultShader;
+    m_vertexModules.resize(m_shaderModules.size(), { VK_NULL_HANDLE, VK_NULL_HANDLE });
     for (size_t i = 0; i < m_shaderModules.size(); ++i) {
         if (!m_shaderModules[i]) {
             m_shaderModules[i] = module;
+            m_vertexModules[i] = vertex;
             handle = static_cast<ShaderHandle>(i + 1);
             break;
         }
     }
     if (handle == kDefaultShader) {
         m_shaderModules.push_back(module);
+        m_vertexModules.push_back(vertex);
         handle = static_cast<ShaderHandle>(m_shaderModules.size());
     }
     // Sürücü (MoltenVK: SPIR-V → MSL) hatası çizim anında değil şimdi çıksın.
@@ -730,17 +759,23 @@ void VulkanDevice::destroyShader(ShaderHandle shader) {
     // Modül yalnız pipeline kurarken gerekir; mevcut pipeline'ları etkilemez.
     vkDestroyShaderModule(m_device, m_shaderModules[shader - 1], nullptr);
     m_shaderModules[shader - 1] = VK_NULL_HANDLE;
+    if (shader <= m_vertexModules.size()) {
+        for (VkShaderModule& v : m_vertexModules[shader - 1]) {
+            if (v) vkDestroyShaderModule(m_device, v, nullptr);
+            v = VK_NULL_HANDLE;
+        }
+    }
     resetBindingState();
 }
 
 // Batch (instanced quad) ya da mesh (üçgen listesi) pipeline'ı: fragment
 // shader, set düzeni ve push constant ortak; köşe girdisi farklı.
 VkPipeline VulkanDevice::createBatchPipeline(VkFormat format, BlendMode blendMode, bool mesh,
-                                             VkShaderModule fragment) {
+                                             VkShaderModule fragment, VkShaderModule vertex) {
     VkPipelineShaderStageCreateInfo stages[2]{};
     stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
     stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
-    stages[0].module = mesh ? m_meshVertModule : m_vertModule;
+    stages[0].module = vertex ? vertex : (mesh ? m_meshVertModule : m_vertModule);
     stages[0].pName = "main";
     stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
     stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
@@ -1208,6 +1243,10 @@ void VulkanDevice::shutdown() {
     for (VkShaderModule module : m_shaderModules)
         if (module) vkDestroyShaderModule(m_device, module, nullptr);
     m_shaderModules.clear();
+    for (const auto& pair : m_vertexModules)
+        for (VkShaderModule module : pair)
+            if (module) vkDestroyShaderModule(m_device, module, nullptr);
+    m_vertexModules.clear();
     if (m_meshVertModule) vkDestroyShaderModule(m_device, m_meshVertModule, nullptr);
     m_meshVertModule = VK_NULL_HANDLE;
     if (m_postVertModule)     vkDestroyShaderModule(m_device, m_postVertModule, nullptr);

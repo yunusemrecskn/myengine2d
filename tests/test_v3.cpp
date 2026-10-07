@@ -1004,7 +1004,37 @@ int main() {
         CHECK(failsAt("uniform float a;\nuniform float a;", "satır 2: 'a' iki kez").empty(), "ayni ad iki kez");
         CHECK(failsAt("uniform float UV;", "ayrılmış").empty(), "yerlesik adlar ayrilmis");
         CHECK(failsAt("shader_type spatial;", "canvas_item").empty(), "yalniz canvas_item");
-        CHECK(failsAt("void vertex() { }", "vertex() henüz").empty(), "vertex() henuz yok");
+        CHECK(failsAt("void light() { }", "light() desteklenmiyor").empty(), "light() yok");
+        CHECK(failsAt("void vertex() { }\nvoid vertex() { }", "satır 2: vertex() iki kez").empty(),
+              "vertex() iki kez");
+        {
+            // vertex(): ayrı köşe aşaması; fragment aşaması onu görmez (ve tersi).
+            ShaderInfo vi;
+            std::string e;
+            const bool okv = ShaderCompiler::parse(
+                "uniform float egim = 4.0;\n"
+                "float kaydir(float y) { return step(0.0, y) * egim; }\n"
+                "void vertex() {\n"
+                "    VERTEX.x += kaydir(VERTEX.y) + WORLD_POSITION.x * 0.0;\n"
+                "    COLOR.a *= 0.5;\n"
+                "}\n"
+                "void fragment() { COLOR = texture(TEXTURE, UV) * VERTEX_COLOR; }\n", vi, e);
+            CHECK(okv && vi.hasVertex && vi.hasFragment, "vertex() + fragment() cozumlenir");
+            CHECK(vi.glsl.find("void vertex()") == std::string::npos &&
+                      vi.glsl.find("void fragment()") != std::string::npos &&
+                      vi.glslVertex[0].find("void fragment()") == std::string::npos &&
+                      vi.glslVertex[0].find("void vertex()") != std::string::npos &&
+                      vi.glslVertex[0].find("float kaydir(") != std::string::npos,
+                  "her asama yalniz kendi fonksiyonunu, ortak kodu ikisi de gorur");
+            CHECK(vi.glslVertex[0].find("gl_VertexIndex") != std::string::npos &&
+                      vi.glslVertex[1].find("aPosition") != std::string::npos &&
+                      vi.glslVertex[0].find("WORLD_POSITION = iCenter.xy") != std::string::npos,
+                  "quad ve mesh kose asamalari, WORLD_POSITION kose aşamasında da dolu");
+            ShaderInfo fi;
+            CHECK(ShaderCompiler::parse("void fragment() { }", fi, e) && !fi.hasVertex &&
+                      fi.glslVertex[0].empty() && fi.glslVertex[1].empty(),
+                  "vertex() yoksa motorun hazir kose asamasi");
+        }
         CHECK(failsAt("void fragment() { vec4 c = TEXTURE; }", "TEXTURE' yalnız").empty(),
               "TEXTURE yalniz ornekleme fonksiyonlarinda");
         CHECK(failsAt("uniform float x = vec2(1.0);", "varsayılan değer").empty(), "uyumsuz varsayilan");
@@ -1035,8 +1065,38 @@ int main() {
                 CHECK(compiled && output, (std::string("derlenir: ") + RHI::backendName(b) +
                                            (e.empty() ? "" : " — " + e)).c_str());
             }
+            const std::string vsrc =
+                "uniform float egim = 4.0;\n"
+                "void vertex() {\n"
+                "    VERTEX.x += step(0.0, VERTEX.y) * egim + TIME;\n"
+                "    UV *= 2.0;\n"
+                "}\n";
+            for (RenderBackend b : { RenderBackend::OpenGL, RenderBackend::Metal, RenderBackend::Vulkan }) {
+#if !defined(__APPLE__)
+                if (b == RenderBackend::Metal) continue;
+#endif
+                CompiledShader cs;
+                std::string e;
+                const bool compiled = ShaderCompiler::compile(vsrc, b, cs, e);
+                bool output = compiled && cs.spirvVertex[0].size() > 5 && cs.spirvVertex[1].size() > 5 &&
+                              cs.spirvVertex[0][0] == 0x07230203u;
+                if (b == RenderBackend::OpenGL)
+                    output = output && cs.glsl330Vertex[0].find("gl_VertexID") != std::string::npos &&
+                             cs.glsl330Vertex[0].find("PushConstants pc") != std::string::npos &&
+                             cs.glsl330Vertex[1].find("uniform vec4 Lighting[") != std::string::npos;
+                if (b == RenderBackend::Metal)
+                    output = output && cs.mslVertex[0].find(ShaderCompiler::kMslVertexEntry) != std::string::npos &&
+                             cs.mslVertex[0].find("[[buffer(1)]]") != std::string::npos &&
+                             cs.mslVertex[0].find("[[buffer(2)]]") != std::string::npos;
+                CHECK(output, (std::string("vertex() derlenir: ") + RHI::backendName(b) +
+                               (e.empty() ? "" : " — " + e)).c_str());
+            }
             CompiledShader cs;
             std::string e;
+            const bool badVertex = ShaderCompiler::compile(
+                "void fragment() { }\n\nvoid vertex() {\n    VERTEX = bilinmeyen;\n}\n",
+                RenderBackend::Vulkan, cs, e);
+            CHECK(!badVertex && e.find("satır 4:") == 0, "kose asamasi hatasi da kullanicinin satiriyla");
             const bool bad = ShaderCompiler::compile(
                 "void fragment() {\n    COLOR = vec4(1.0);\n    COLOR.rgb = bilinmeyen;\n}\n",
                 RenderBackend::Vulkan, cs, e);

@@ -72,6 +72,15 @@ bool rebuild(Entry& entry) {
         desc.msl        = compiled.msl.c_str();
         desc.mslEntry   = ShaderCompiler::kMslEntry;
         desc.debugName  = s.path.c_str();
+        if (compiled.info.hasVertex) {
+            for (int mesh = 0; mesh < 2; ++mesh) {
+                desc.spirvVertex[mesh]      = compiled.spirvVertex[mesh].data();
+                desc.spirvVertexWords[mesh] = compiled.spirvVertex[mesh].size();
+                desc.glslVertex[mesh]       = compiled.glsl330Vertex[mesh].c_str();
+                desc.mslVertex[mesh]        = compiled.mslVertex[mesh].c_str();
+            }
+            desc.mslVertexEntry = ShaderCompiler::kMslVertexEntry;
+        }
         handle = dev->createShader(desc, error);
         if (handle == kDefaultShader) {
             s.error = error.empty() ? "cihaz shader'ı oluşturulamadı" : error;

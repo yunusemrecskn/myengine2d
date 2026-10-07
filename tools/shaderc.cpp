@@ -6,6 +6,7 @@
 //      MyEngineShaderc dosya.shader --glsl330  OpenGL için çevrilmiş metin
 //      MyEngineShaderc dosya.shader --msl      Metal için çevrilmiş metin
 //      MyEngineShaderc dosya.shader --spirv x  SPIR-V ikilisini x dosyasına yazar
+//  Sona --vertex (quad) ya da --vertex-mesh eklenirse vertex() köşe aşaması yazılır.
 //
 //  Çıkış kodu: 0 = derlendi, 1 = hata (satır numarasıyla yazılır).
 // ══════════════════════════════════════════════════════════════════════════════
@@ -44,6 +45,11 @@ int main(int argc, char** argv) {
     std::stringstream ss;
     ss << file.rdbuf();
     const char* mode = argc > 2 ? argv[2] : "";
+    int vertexStage = -1;   // --vertex: quad, --vertex-mesh: mesh
+    for (int i = 2; i < argc; ++i) {
+        if (std::strcmp(argv[i], "--vertex") == 0) vertexStage = 0;
+        if (std::strcmp(argv[i], "--vertex-mesh") == 0) vertexStage = 1;
+    }
 
     RenderBackend backend = RenderBackend::Vulkan;
     if (std::strcmp(mode, "--glsl330") == 0) backend = RenderBackend::OpenGL;
@@ -64,6 +70,18 @@ int main(int argc, char** argv) {
         spv.write(reinterpret_cast<const char*>(shader.spirv.data()),
                   static_cast<std::streamsize>(shader.spirv.size() * sizeof(std::uint32_t)));
         return spv ? 0 : 1;
+    }
+    if (vertexStage >= 0) {
+        if (!shader.info.hasVertex) {
+            std::fprintf(stderr, "%s: vertex() yok (motorun köşe aşaması kullanılır)\n", argv[1]);
+            return 1;
+        }
+        const int v = vertexStage;
+        if (std::strcmp(mode, "--glsl450") == 0) std::fputs(shader.info.glslVertex[v].c_str(), stdout);
+        else if (backend == RenderBackend::OpenGL) std::fputs(shader.glsl330Vertex[v].c_str(), stdout);
+        else if (backend == RenderBackend::Metal) std::fputs(shader.mslVertex[v].c_str(), stdout);
+        else std::printf("%s: köşe aşaması derlendi (%zu SPIR-V sözcüğü)\n", argv[1], shader.spirvVertex[v].size());
+        return 0;
     }
     if (std::strcmp(mode, "--glsl450") == 0) {
         std::fputs(shader.info.glsl.c_str(), stdout);

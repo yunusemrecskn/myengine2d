@@ -35,8 +35,8 @@ using InstanceBufferHandle = unsigned int;
 inline constexpr InstanceBufferHandle kInvalidInstanceBuffer = 0;
 
 // Kullanıcı shader'ı (Renderer/ShaderCompiler.h çıktısından oluşturulur). Batch,
-// mesh ve kalıcı çizimlerin fragment aşamasını değiştirir; köşe aşaması ve
-// bağlama düzeni varsayılanla aynıdır. 0 = varsayılan batch shader'ı.
+// mesh ve kalıcı çizimlerin fragment aşamasını, vertex() varsa köşe aşamasını
+// da değiştirir; bağlama düzeni varsayılanla aynıdır. 0 = varsayılan batch shader'ı.
 using ShaderHandle = unsigned int;
 inline constexpr ShaderHandle kDefaultShader = 0;
 
@@ -48,6 +48,16 @@ struct ShaderDesc {
     const char*          msl        = nullptr;   // Metal: MSL kaynağı
     const char*          mslEntry   = "fs_custom";
     const char*          debugName  = "";
+    // vertex() varsa köşe aşamaları: [0] quad (QuadInstance), [1] mesh
+    // (MeshVertex). Boşsa motorun hazır köşe aşaması kullanılır.
+    const std::uint32_t* spirvVertex[2]      = { nullptr, nullptr };
+    size_t               spirvVertexWords[2] = { 0, 0 };
+    const char*          glslVertex[2]       = { nullptr, nullptr };   // GLSL 330
+    const char*          mslVertex[2]        = { nullptr, nullptr };   // ayrı MSL kaynakları
+    const char*          mslVertexEntry      = "vs_custom";
+    bool hasVertex() const {
+        return spirvVertexWords[0] || (glslVertex[0] && *glslVertex[0]) || (mslVertex[0] && *mslVertex[0]);
+    }
 };
 
 // Render hedefi (offscreen). 0 = pencerenin backbuffer'ı.

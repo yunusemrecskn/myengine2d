@@ -370,6 +370,23 @@ void fragment() {
 }
 )";
 
+// Köşe aşaması (vertex()): üst kenar kayar, TIME ile yükselir, renk ve UV
+// köşede değişir. Doğrusal işlemler: backend'ler arası köşe konumu birebir.
+const char* const kShaderSway = R"(
+shader_type canvas_item;
+uniform float egim = 14.0;
+void vertex() {
+    float ust = step(0.0, VERTEX.y);
+    VERTEX.x += egim * ust;
+    VERTEX.y += TIME * 4.0 * ust;
+    COLOR.rgb *= mix(0.55, 1.0, ust);
+    UV = UV * 2.0 - 0.5;
+}
+void fragment() {
+    COLOR = texture(TEXTURE, UV) * VERTEX_COLOR;
+}
+)";
+
 std::string writeTemp(const std::string& name, const std::string& text) {
     const std::filesystem::path dir =
         std::filesystem::temp_directory_path() / "myengine_rhi_parity";
@@ -406,7 +423,8 @@ void drawShaders() {
     static const std::string noisePath = writeNoisePng();
     static const std::string shockPath = writeTemp("sok.shader", kShaderShock);
     static const std::string blurPath = writeTemp("bulanik.shader", kShaderBlur);
-    for (const std::string& path : { tintPath, dissolvePath, stripesPath, shockPath, blurPath }) {
+    static const std::string swayPath = writeTemp("salinim.shader", kShaderSway);
+    for (const std::string& path : { tintPath, dissolvePath, stripesPath, shockPath, blurPath, swayPath }) {
         const ShaderLibrary::Shader* sh = ShaderLibrary::load(path);
         if (!sh || sh->handle == kDefaultShader)
             std::fprintf(stderr, "shader yuklenemedi: %s\n%s\n", path.c_str(),
@@ -459,6 +477,17 @@ void drawShaders() {
     pg.points = { { -60, -40 }, { 60, -40 }, { 80, 20 }, { 0, 50 }, { -80, 20 } };
     pg.color = { 0.9f, 0.5f, 0.3f, 1.f };
     poly.addComponent<ShaderMaterialComponent>().setShader(stripesPath);
+    // Köşe aşaması: quad yolu (döndürülmüş) ve mesh yolu (çokgen; VERTEX dünya konumu).
+    Entity sway = sprite("Salinim", { 214.f, 196.f, 0.f }, { 36.f, 48.f }, texA, 10.f);
+    sway.addComponent<ShaderMaterialComponent>().setShader(swayPath);
+    Entity swayPoly = scene.createEntity("SalinimCokgen");
+    swayPoly.getComponent<TransformComponent>().position = { 26.f, 34.f, 0.f };
+    auto& sp = swayPoly.addComponent<Polygon2DComponent>();
+    sp.points = { { -18, -16 }, { 16, -18 }, { 12, 16 }, { -14, 12 } };
+    sp.color = { 0.4f, 0.8f, 1.f, 1.f };
+    auto& spm = swayPoly.addComponent<ShaderMaterialComponent>();
+    spm.setShader(swayPath);
+    spm.setParam("egim", 6.f);
     // Işıklı kullanıcı shader'ı: ışık bloğunun TIME/parametrelerle birlikte
     // okunduğu yol (gölgeli ışık + engelleyici).
     Entity lit = sprite("Isikli", { 200.f, 40.f, 0.f }, { 70.f, 50.f }, texA);

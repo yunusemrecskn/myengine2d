@@ -183,9 +183,11 @@ private:
     VkPipeline pipelineFor(VkFormat format, BlendMode blend, ShaderHandle shader = kDefaultShader);
     VkPipeline meshPipelineFor(VkFormat format, BlendMode blend,
                                ShaderHandle shader = kDefaultShader);
+    // vertex ≠ 0: kullanıcı shader'ının köşe aşaması (yoksa motorun hazır aşaması).
     VkPipeline createBatchPipeline(VkFormat format, BlendMode blend, bool mesh,
-                                   VkShaderModule fragment);
+                                   VkShaderModule fragment, VkShaderModule vertex = VK_NULL_HANDLE);
     VkShaderModule fragmentModuleFor(ShaderHandle shader) const;
+    VkShaderModule vertexModuleFor(ShaderHandle shader, bool mesh) const;
     VkPipeline postPipelineFor(VkFormat format, bool additive);
     // Örnekleme kodu (≠ 0) için sampler (önbellekli).
     VkSampler  samplerFor(const Texture& tex, SamplerCode code);
@@ -277,6 +279,8 @@ private:
     };
     // Kullanıcı shader'larının fragment modülleri: handle = index + 1.
     std::vector<VkShaderModule> m_shaderModules;
+    // vertex() varsa köşe modülleri ([0] quad, [1] mesh); m_shaderModules ile aynı sıra.
+    std::vector<std::array<VkShaderModule, 2>> m_vertexModules;
     std::vector<PipelineEntry> m_pipelines;
     std::vector<PipelineEntry> m_meshPipelines;
     VkShaderModule        m_meshVertModule = VK_NULL_HANDLE;
