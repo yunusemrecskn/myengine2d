@@ -195,7 +195,15 @@ fragment half4 fs_batch(VSOut in [[stage_in]],
     const uint slot     = in.texCode & 15u;
     const int  nslot    = int((in.texCode >> 4) & 31u) - 1;
     const bool unshaded = (in.texCode & 512u) != 0u;
-    const half4 texColor = textures[slot].sample(samplers[slot], in.uv);
+    half4 texColor = textures[slot].sample(samplers[slot], in.uv);
+    // Mesafe alanlı yazı (SDF, bit 1024): kenar bir piksel genişliğinde yumuşar;
+    // genişlik tam hassasiyetli UV türevinden (GL/Vulkan ile aynı formül).
+    const float2 uvStep = fwidth(in.uv);
+    if ((in.texCode & 1024u) != 0u) {
+        const float2 size = float2(textures[slot].get_width(), textures[slot].get_height());
+        const float w = max(length(uvStep * size) * 0.0697, 1e-4);
+        texColor = half4(1.0h, 1.0h, 1.0h, half(smoothstep(0.5 - w, 0.5 + w, float(texColor.a))));
+    }
     half4 c = texColor * in.color;
 
     if (L.ambient.a > 0.5 && !unshaded) {

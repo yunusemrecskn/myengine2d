@@ -23,6 +23,7 @@
 // ══════════════════════════════════════════════════════════════════════════════
 #include "Core/Window.h"
 #include "Renderer/Renderer2D.h"
+#include "Renderer/Font.h"
 #include "Renderer/Framebuffer.h"
 #include "Renderer/RHI/GraphicsDevice.h"
 #include "Renderer/ScreenCapture.h"
@@ -277,6 +278,21 @@ void drawScene(const Lighting2D::Frame* lighting = nullptr,
                              glm::translate(glm::mat4(1.f), { 8.f, 236.f, 0.f }));
     Renderer2D::drawRetained(retained, 1, 2, 0, 0,
                              glm::translate(glm::mat4(1.f), { 8.f, 220.f, 0.f }));
+
+    // 12) Mesafe alanlı yazı (SDF): küçük, büyütülmüş ve renkli. Font araç
+    //     kapanana kadar yaşar (doku uçuştaki karede kullanılıyor olabilir).
+    {
+        static Font* font = [] {
+            auto* f = new Font();
+            if (!f->loadFromFile("templates/platformer/arial.ttf", 13.f)) { delete f; return (Font*)nullptr; }
+            return f;
+        }();
+        if (font) {
+            Renderer2D::drawText(*font, "SDF: A\xC4\x9F\xC4\xB1\xC5\x9F 123", { 6.f, 333.f },
+                                 { 1.f, 1.f, 1.f, 1.f }, 1.f);
+            Renderer2D::drawText(*font, "Byk", { 150.f, 335.f }, { 1.f, 0.8f, 0.3f, 1.f }, 2.4f);
+        }
+    }
 
     // 11) Aydınlatma: normal map'li iki sprite ve ışıktan etkilenmeyen bir quad
     if (lighting) {

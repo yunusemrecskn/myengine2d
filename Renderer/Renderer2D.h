@@ -256,6 +256,7 @@ private:
     static SamplerCode s_sampler;
     static unsigned int s_normalMap;
     static bool         s_unshaded;
+    static bool         s_sdf;          // drawText: mesafe alanlı font atlası
     static const LightingUniforms* s_lighting;
     static std::uint64_t s_lightingRevision;
     // Bütün uniform blok revizyonları tek sayaçtan: backend önbelleği

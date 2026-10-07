@@ -18,6 +18,7 @@ C++17 ile geliştirilen, masaüstü odaklı bir 2D oyun motoru ve editörü. Mot
 - Çok dilli oyunlar: CSV çeviri tabloları, oyuncunun sistem diline göre açılış
 - Arayüz sistemi: çapalı yerleşim, kapsayıcılar, düğme, kaydırıcı, onay kutusu, ilerleme çubuğu; fare, klavye ve gamepad odağı
 - Anahtar kareli animasyon (AnimationPlayer) ve editörde zaman çizelgesi: geçiş eğrileri, olay izleri, önizleme
+- Mesafe alanlı (SDF) yazı: her boyutta, yakınlaştırmada ve döndürmede keskin; bütün puntolar tek atlası paylaşır
 - OpenGL, Apple Metal ve Vulkan RHI arka uçları
 - Son kullanıcıya hazır: indir-aç kurulum (macOS .dmg, Windows zip), açılış ekranında şablondan proje, projeler motordan ayrı (Belgeler/MyEngine Projeleri)
 - Projeye özel C++ script'leri ve anında yeniden yükleme: motorun kaynak kodu ya da CMake gerekmez, yalnız bir C++ derleyicisi (örnek proje hazır derlenmiş gelir)

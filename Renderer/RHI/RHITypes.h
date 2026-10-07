@@ -246,10 +246,12 @@ static_assert(sizeof(LightingUniforms) == 48 + 48 * RHI::kMaxLights + 16 * RHI::
 
 // Instance'ın texIndex alanı bir koddur (tam sayı, float'ta kesin):
 //   bit 0-3 doku yuvası, bit 4-8 normal map yuvası + 1 (0 = yok),
-//   bit 9  ışıktan etkilenmez (unshaded).
-inline float packTexCode(int slot, int normalSlot, bool unshaded) {
+//   bit 9  ışıktan etkilenmez (unshaded),
+//   bit 10 mesafe alanlı yazı (SDF): alfa kenara uzaklıktır, kenar piksel
+//          genişliğinde yumuşatılır (Renderer/Font.h).
+inline float packTexCode(int slot, int normalSlot, bool unshaded, bool sdf = false) {
     return static_cast<float>((slot & 15) | (((normalSlot + 1) & 31) << 4) |
-                              (unshaded ? 512 : 0));
+                              (unshaded ? 512 : 0) | (sdf ? 1024 : 0));
 }
 // ── Genel üçgen çizimi (mesh) ──────────────────────────────────────────────
 // Quad'la ifade edilemeyen geometri: Polygon2D (çokgen), Line2D (kalın çizgi,

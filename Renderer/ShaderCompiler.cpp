@@ -665,7 +665,14 @@ bool ShaderCompiler::parse(const std::string& source, ShaderInfo& out, std::stri
         g += "    WORLD_POSITION = vWorldPos;\n";
         g += "    SCREEN_UV = vScreenUV;\n";
         setup(g, fragCode);
-        g += "    COLOR = _me_texture(_me_slot, vUV) * vColor;\n";
+        // Varsayılan renk batch.frag ile aynı (mesafe alanlı yazı dahil).
+        g += "    vec4 _me_tex = _me_texture(_me_slot, vUV);\n";
+        g += "    vec2 _me_uvStep = fwidth(vUV);\n";
+        g += "    if ((vTexCode & 1024) != 0) {\n";
+        g += "        float _me_w = max(length(_me_uvStep * vec2(_me_textureSize(_me_slot, 0))) * 0.0697, 1e-4);\n";
+        g += "        _me_tex = vec4(1.0, 1.0, 1.0, smoothstep(0.5 - _me_w, 0.5 + _me_w, _me_tex.a));\n";
+        g += "    }\n";
+        g += "    COLOR = _me_tex * vColor;\n";
         if (out.hasFragment) g += "    fragment();\n";
         g += "    vec4 c = COLOR;\n";
         if (!out.unshaded) g += kLighting;

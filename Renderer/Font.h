@@ -8,7 +8,13 @@
 #include "Core/Types.h"
 
 // ══════════════════════════════════════════════════════════════════════════════
-//  Font — stb_truetype ile TTF dosyasından bitmap atlas üretir
+//  Font — stb_truetype ile TTF dosyasından mesafe alanlı (SDF) atlas üretir
+//
+//  Atlas her font dosyası için bir kez, 40 piksellik taban boyutta kurulur ve
+//  bütün puntolar onu paylaşır. Her piksel harfin kenarına uzaklığı tutar;
+//  parça shader'ı kenarı ekrandaki piksel genişliğinde yumuşatır (doku kodu
+//  biti 1024, RHITypes.h). Yazı büyütülse, döndürülse ya da kamera yaklaşsa da
+//  keskin kalır; puntolar arasında atlas yeniden üretilmez.
 //
 //  Atlasa ASCII'nin yanında Latin-1 ve Latin Genişletilmiş-A (Türkçe ş ğ ı İ,
 //  Almanca ä ö ü ß, Fransızca é è ç ...) ile yaygın noktalama (– — “ ” … €)
@@ -50,7 +56,8 @@ public:
     // Fontta bu harf gerçekten var mı ("?" yedeğine düşmeden)?
     bool hasGlyph(uint32_t codepoint) const;
 
-    unsigned int getAtlasTexture() const { return m_atlasTexture; }
+    unsigned int getAtlasTexture() const;
+    bool         isSdf() const { return m_sdf != nullptr; }
     float        getLineHeight()   const { return m_lineHeight; }
     float        getAscent()       const { return m_ascent; }
     int          getAtlasSize()    const { return m_atlasSize; }
@@ -74,6 +81,9 @@ private:
     // başlığa sızmasın diye Font.cpp'de tanımlı); sonuçlar önbellekte.
     struct StbFont;
     std::unique_ptr<StbFont> m_stb;
-    std::vector<unsigned char> m_atlasPixels;   // tek kanal; GPU'ya yüklenene kadar
+    struct SdfAtlas;                        // dosya başına paylaşılan atlas (Font.cpp)
+    std::shared_ptr<SdfAtlas> m_sdf;
+    static std::shared_ptr<SdfAtlas> sharedAtlas(const std::string& path, const StbFont& stb,
+                                                 const std::vector<int>& codepoints);
     mutable std::unordered_map<uint64_t, float> m_kernCache;
 };

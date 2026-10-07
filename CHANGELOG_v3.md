@@ -96,6 +96,16 @@ kullanıcı için hazır.
   yazılır. Editör tabloları değişince yeniden yükler; Inspector çeviriyi gösterir.
 - Script: `tr(anahtar)`, `tr(anahtar, {değerler})`, `setLanguage`, `language`.
 
+## 🔤 Keskin yazı (mesafe alanı / SDF)
+
+- Font atlası her dosya için bir kez, 40 piksellik taban boyutta mesafe alanı
+  olarak kurulur (stb_truetype SDF, raf paketleme) ve bütün puntolar paylaşır.
+  Yazı büyütülse, kamera yaklaşsa ya da arayüz ölçeklense de keskin kalır.
+- Doku kodunda yeni bit (1024): GL, Metal, Vulkan ve kullanıcı shader'larında
+  kenar, UV türevinden hesaplanan bir piksel genişliğinde yumuşatılır (Metal'in
+  yarım hassasiyetli örneklemesi pariteyi bozmasın diye). `rhi_parity` "batch"
+  sahnesinde küçük ve büyütülmüş yazı.
+
 ## 🎞️ Animasyon (AnimationPlayer)
 
 - `ECS/AnimationComponents.h`: animasyonlar (süre, döngü/ileri-geri), iz'ler

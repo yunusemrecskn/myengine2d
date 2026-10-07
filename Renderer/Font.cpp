@@ -3,6 +3,8 @@
 #include "Renderer/Renderer2D.h"
 #include "Core/Utf8.h"
 #include <algorithm>
+#include <cstring>
+#include <mutex>
 #include <fstream>
 #include <vector>
 
@@ -13,6 +15,18 @@
 struct Font::StbFont {
     std::vector<unsigned char> data;   // stbtt_fontinfo bu belleğe işaret eder
     stbtt_fontinfo info{};
+};
+
+// Mesafe alanı atlası: taban boyuttaki glyph'ler (piksel konumu ve kayması).
+struct Font::SdfAtlas {
+    struct Glyph { int x = 0, y = 0, w = 0, h = 0; float xoff = 0.f, yoff = 0.f; };
+    int width = 0, height = 0;
+    std::vector<unsigned char> pixels;   // tek kanal; GPU'ya yüklenene kadar
+    unsigned int texture = 0;
+    std::unordered_map<uint32_t, Glyph> glyphs;
+    ~SdfAtlas() {
+        if (texture) Renderer2D::destroyTexture(texture);
+    }
 };
 
 namespace {
@@ -36,6 +50,11 @@ std::vector<int> wantedCodepoints() {
     return cps;
 }
 
+constexpr float kSdfBase = 40.f;                  // atlas glyph yüksekliği (piksel)
+constexpr int   kSdfPad = 5;                      // kenar dışında kalan uzaklık payı
+constexpr unsigned char kSdfOnEdge = 128;         // kenar = 0.5
+constexpr float kSdfDistScale = 127.f / kSdfPad;  // piksel başına uzaklık adımı
+
 } // namespace
 
 Font::Font() = default;
@@ -45,6 +64,70 @@ Font::~Font() {
         Renderer2D::destroyTexture(m_atlasTexture);
         m_atlasTexture = 0;
     }
+}
+
+// Dosyanın mesafe alanı atlası: önbellekte varsa paylaşılır, yoksa kurulur.
+std::shared_ptr<Font::SdfAtlas> Font::sharedAtlas(const std::string& path, const StbFont& stb,
+                                                  const std::vector<int>& codepoints) {
+    static std::mutex mutex;
+    static std::unordered_map<std::string, std::weak_ptr<SdfAtlas>> cache;
+    std::lock_guard<std::mutex> lock(mutex);
+    if (auto existing = cache[path].lock()) return existing;
+
+    struct Item { int cp; unsigned char* bitmap; int w, h, xoff, yoff; };
+    const float scale = stbtt_ScaleForPixelHeight(&stb.info, kSdfBase);
+    std::vector<Item> items;
+    items.reserve(codepoints.size());
+    for (int cp : codepoints) {
+        Item it{ cp, nullptr, 0, 0, 0, 0 };
+        it.bitmap = stbtt_GetCodepointSDF(&stb.info, scale, cp, kSdfPad, kSdfOnEdge, kSdfDistScale,
+                                          &it.w, &it.h, &it.xoff, &it.yoff);
+        items.push_back(it);
+    }
+    // Raf paketleme: yüksekten kısaya, satır satır (1 piksel boşlukla).
+    std::vector<size_t> order(items.size());
+    for (size_t i = 0; i < order.size(); ++i) order[i] = i;
+    std::sort(order.begin(), order.end(), [&](size_t a, size_t b) { return items[a].h > items[b].h; });
+    auto atlas = std::make_shared<SdfAtlas>();
+    std::vector<std::pair<int, int>> pos(items.size());
+    for (int width = 512; width <= 4096; width *= 2) {
+        int x = 1, y = 1, rowH = 0;
+        for (size_t i : order) {
+            if (!items[i].bitmap) continue;
+            if (x + items[i].w + 1 > width) { x = 1; y += rowH + 1; rowH = 0; }
+            pos[i] = { x, y };
+            x += items[i].w + 1;
+            rowH = std::max(rowH, items[i].h);
+        }
+        const int used = y + rowH + 1;
+        if (used <= width) {   // kareye yakın atlas
+            atlas->width = width;
+            atlas->height = 64;
+            while (atlas->height < used) atlas->height *= 2;
+            break;
+        }
+    }
+    if (atlas->width == 0) {
+        for (Item& it : items) stbtt_FreeSDF(it.bitmap, nullptr);
+        LOG_ERROR("Font atlası 4096 pikseli aştı: " << path);
+        return nullptr;
+    }
+    atlas->pixels.assign(static_cast<size_t>(atlas->width) * atlas->height, 0);
+    for (size_t i = 0; i < items.size(); ++i) {
+        const Item& it = items[i];
+        SdfAtlas::Glyph g;
+        if (it.bitmap) {
+            g = { pos[i].first, pos[i].second, it.w, it.h,
+                  static_cast<float>(it.xoff), static_cast<float>(it.yoff) };
+            for (int row = 0; row < it.h; ++row)
+                std::memcpy(&atlas->pixels[static_cast<size_t>(g.y + row) * atlas->width + g.x],
+                            it.bitmap + static_cast<size_t>(row) * it.w, static_cast<size_t>(it.w));
+            stbtt_FreeSDF(it.bitmap, nullptr);
+        }
+        atlas->glyphs[static_cast<uint32_t>(it.cp)] = g;
+    }
+    cache[path] = atlas;
+    return atlas;
 }
 
 bool Font::buildFromFile(const std::string& path, float pixelHeight) {
@@ -65,33 +148,14 @@ bool Font::buildFromFile(const std::string& path, float pixelHeight) {
         return false;
     }
 
-    // Yalnız fontta gerçekten bulunan harfler paketlenir.
+    // Yalnız fontta gerçekten bulunan harfler atlasa girer.
     std::vector<int> codepoints;
     for (int cp : wantedCodepoints())
         if (cp == '?' || stbtt_FindGlyphIndex(&stb->info, cp) != 0) codepoints.push_back(cp);
 
-    // Atlas, bütün harfler sığana kadar büyür (büyük puntolar daha çok yer ister).
-    std::vector<stbtt_packedchar> packed(codepoints.size());
-    int atlasSize = 256;
-    for (;; atlasSize *= 2) {
-        if (atlasSize > 4096) {
-            LOG_ERROR("Font atlası 4096 pikseli aştı: " << path << " (" << pixelHeight << "px)");
-            return false;
-        }
-        m_atlasPixels.assign(static_cast<std::size_t>(atlasSize) * atlasSize, 0);
-        stbtt_pack_context pc;
-        if (!stbtt_PackBegin(&pc, m_atlasPixels.data(), atlasSize, atlasSize, 0, 1, nullptr))
-            return false;
-        stbtt_pack_range range{};
-        range.font_size = pixelHeight;
-        range.array_of_unicode_codepoints = codepoints.data();
-        range.num_chars = static_cast<int>(codepoints.size());
-        range.chardata_for_range = packed.data();
-        const int ok = stbtt_PackFontRanges(&pc, stb->data.data(), 0, &range, 1);
-        stbtt_PackEnd(&pc);
-        if (ok) break;
-    }
-    m_atlasSize = atlasSize;
+    m_sdf = sharedAtlas(path, *stb, codepoints);
+    if (!m_sdf) return false;
+    m_atlasSize = std::max(m_sdf->width, m_sdf->height);
 
     int ascent = 0, descent = 0, lineGap = 0;
     stbtt_GetFontVMetrics(&stb->info, &ascent, &descent, &lineGap);
@@ -99,18 +163,25 @@ bool Font::buildFromFile(const std::string& path, float pixelHeight) {
     m_ascent = ascent * m_scale;
     m_lineHeight = (ascent - descent + lineGap) * m_scale;
 
+    // Glyph ölçüleri taban boyuttan istenen puntoya ölçeklenir (mesafe payı dahil).
     m_glyphs.clear();
     m_kernCache.clear();
-    const float inv = 1.f / static_cast<float>(atlasSize);
-    for (std::size_t i = 0; i < codepoints.size(); ++i) {
-        const stbtt_packedchar& pc = packed[i];
+    const float k = pixelHeight / kSdfBase;
+    const float invW = 1.f / static_cast<float>(m_sdf->width);
+    const float invH = 1.f / static_cast<float>(m_sdf->height);
+    for (int cp : codepoints) {
+        const auto it = m_sdf->glyphs.find(static_cast<uint32_t>(cp));
+        if (it == m_sdf->glyphs.end()) continue;
+        const SdfAtlas::Glyph& a = it->second;
         GlyphInfo g;
-        g.uv0 = { pc.x0 * inv, pc.y0 * inv };
-        g.uv1 = { pc.x1 * inv, pc.y1 * inv };
-        g.size = { static_cast<float>(pc.x1 - pc.x0), static_cast<float>(pc.y1 - pc.y0) };
-        g.offset = { pc.xoff, pc.yoff };
-        g.advance = pc.xadvance;
-        m_glyphs[static_cast<uint32_t>(codepoints[i])] = g;
+        g.uv0 = { a.x * invW, a.y * invH };
+        g.uv1 = { (a.x + a.w) * invW, (a.y + a.h) * invH };
+        g.size = { a.w * k, a.h * k };
+        g.offset = { a.xoff * k, a.yoff * k };
+        int advance = 0, bearing = 0;
+        stbtt_GetCodepointHMetrics(&stb->info, cp, &advance, &bearing);
+        g.advance = advance * m_scale;
+        m_glyphs[static_cast<uint32_t>(cp)] = g;
     }
     // Map elemanlarının adresleri sabittir (yeniden boyutlanmada da).
     for (auto& ptr : m_ascii) ptr = nullptr;
@@ -125,33 +196,31 @@ bool Font::buildFromFile(const std::string& path, float pixelHeight) {
 
 bool Font::loadFromFile(const std::string& path, float pixelHeight) {
     if (!buildFromFile(path, pixelHeight)) return false;
-
-    // Atlas'ı RGBA'ya genişlet — her piksel (255, 255, 255, alpha).
-    // Swizzle kullanmak yerine bu yaklaşım tüm sürücülerde çalışır.
-    const std::size_t count = static_cast<std::size_t>(m_atlasSize) * m_atlasSize;
-    std::vector<unsigned char> rgbaPixels(count * 4);
-    for (std::size_t i = 0; i < count; i++) {
-        rgbaPixels[i * 4 + 0] = 255;
-        rgbaPixels[i * 4 + 1] = 255;
-        rgbaPixels[i * 4 + 2] = 255;
-        rgbaPixels[i * 4 + 3] = m_atlasPixels[i];   // alpha = stb'nin ürettiği gri ton
+    if (m_sdf->texture == 0) {
+        // RGBA: renk beyaz, alfa = kenara uzaklık (0.5 = kenar). Mipmap yok;
+        // büyütmede de küçültmede de doğrusal örnekleme (SDF bunu ister).
+        const std::size_t count = m_sdf->pixels.size();
+        std::vector<unsigned char> rgba(count * 4);
+        for (std::size_t i = 0; i < count; ++i) {
+            rgba[i * 4 + 0] = rgba[i * 4 + 1] = rgba[i * 4 + 2] = 255;
+            rgba[i * 4 + 3] = m_sdf->pixels[i];
+        }
+        m_sdf->texture = Renderer2D::createTexture(rgba.data(), m_sdf->width, m_sdf->height, 4,
+                                                   TextureFilter::Linear);
+        if (!m_sdf->texture) {
+            LOG_ERROR("Font atlası GPU'ya yüklenemedi: " << path);
+            return false;
+        }
+        m_sdf->pixels.clear();
+        m_sdf->pixels.shrink_to_fit();
+        LOG_INFO("Font loaded: " << path << " (SDF, " << m_glyphs.size() << " glyph, atlas "
+                 << m_sdf->width << "x" << m_sdf->height << ")");
     }
-    m_atlasPixels.clear();
-    m_atlasPixels.shrink_to_fit();
-
-    // GPU dokusu — RGBA8. Glyph kenarlarının bulanmaması için mipmap yok,
-    // iki yönde de bilinear filtreleme kullanılır.
-    m_atlasTexture = Renderer2D::createTexture(rgbaPixels.data(),
-                                               m_atlasSize, m_atlasSize, 4,
-                                               TextureFilter::Linear);
-    if (!m_atlasTexture) {
-        LOG_ERROR("Font atlası GPU'ya yüklenemedi: " << path);
-        return false;
-    }
-
-    LOG_INFO("Font loaded: " << path << " (size " << pixelHeight << "px, "
-             << m_glyphs.size() << " glyph, atlas " << m_atlasSize << "x" << m_atlasSize << ")");
     return true;
+}
+
+unsigned int Font::getAtlasTexture() const {
+    return m_sdf ? m_sdf->texture : m_atlasTexture;
 }
 
 const GlyphInfo* Font::getGlyph(uint32_t codepoint) const {

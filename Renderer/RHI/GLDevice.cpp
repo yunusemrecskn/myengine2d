@@ -120,6 +120,25 @@ static const char* kFragmentSrc = R"(
         return texture(u_Textures[15], uv);
     }
 
+    vec2 slotSize(int s) {
+        if (s ==  0) return vec2(textureSize(u_Textures[0], 0));
+        else if (s ==  1) return vec2(textureSize(u_Textures[1], 0));
+        else if (s ==  2) return vec2(textureSize(u_Textures[2], 0));
+        else if (s ==  3) return vec2(textureSize(u_Textures[3], 0));
+        else if (s ==  4) return vec2(textureSize(u_Textures[4], 0));
+        else if (s ==  5) return vec2(textureSize(u_Textures[5], 0));
+        else if (s ==  6) return vec2(textureSize(u_Textures[6], 0));
+        else if (s ==  7) return vec2(textureSize(u_Textures[7], 0));
+        else if (s ==  8) return vec2(textureSize(u_Textures[8], 0));
+        else if (s ==  9) return vec2(textureSize(u_Textures[9], 0));
+        else if (s == 10) return vec2(textureSize(u_Textures[10], 0));
+        else if (s == 11) return vec2(textureSize(u_Textures[11], 0));
+        else if (s == 12) return vec2(textureSize(u_Textures[12], 0));
+        else if (s == 13) return vec2(textureSize(u_Textures[13], 0));
+        else if (s == 14) return vec2(textureSize(u_Textures[14], 0));
+        return vec2(textureSize(u_Textures[15], 0));
+    }
+
     float shadowFactor(float row, vec2 d, float dist, float soft) {
         float u = atan(d.y, d.x) * 0.15915494 + 0.5;
         float v = (row + 0.5) / max(u_Lighting[1].z, 1.0);
@@ -137,7 +156,16 @@ static const char* kFragmentSrc = R"(
         int  slot     = vTexCode & 15;
         int  nslot    = ((vTexCode >> 4) & 31) - 1;
         bool unshaded = (vTexCode & 512) != 0;
-        vec4 c = sampleSlot(slot, vUV) * vColor;
+        vec4 tex = sampleSlot(slot, vUV);
+        // Mesafe alanlı yazı (SDF, bit 1024): alfa kenara uzaklıktır (atlas
+        // pikseli başına 0.0996). Kenar ekrandaki bir piksel genişliğinde
+        // yumuşatılır; genişlik UV türevinden (tekdüze akışta) hesaplanır.
+        vec2 uvStep = fwidth(vUV);
+        if ((vTexCode & 1024) != 0) {
+            float w = max(length(uvStep * slotSize(slot)) * 0.0697, 1e-4);
+            tex = vec4(1.0, 1.0, 1.0, smoothstep(0.5 - w, 0.5 + w, tex.a));
+        }
+        vec4 c = tex * vColor;
 
         if (u_Lighting[0].a > 0.5 && !unshaded) {
             vec3 n = vec3(0.0, 0.0, 1.0);

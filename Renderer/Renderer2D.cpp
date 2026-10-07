@@ -38,6 +38,7 @@ BlendMode     Renderer2D::s_blend   = BlendMode::Mix;
 SamplerCode   Renderer2D::s_sampler = 0;
 unsigned int  Renderer2D::s_normalMap = 0;
 bool          Renderer2D::s_unshaded  = false;
+bool          Renderer2D::s_sdf       = false;
 const LightingUniforms* Renderer2D::s_lighting = nullptr;
 std::uint64_t Renderer2D::s_lightingRevision = 0;
 std::uint64_t Renderer2D::s_revisionCounter = 0;
@@ -370,7 +371,7 @@ int Renderer2D::reserveTextureCode(unsigned int textureID) {
         slot = getTextureSlot(textureID);
         normalSlot = s_normalMap ? getTextureSlot(s_normalMap) : -1;
     }
-    return (slot & 15) | (((normalSlot + 1) & 31) << 4) | (s_unshaded ? 512 : 0);
+    return (slot & 15) | (((normalSlot + 1) & 31) << 4) | (s_unshaded ? 512 : 0) | (s_sdf ? 1024 : 0);
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -541,6 +542,7 @@ void Renderer2D::drawText(const Font& font,
     float scale) {
     unsigned int atlas = font.getAtlasTexture();
     if (!atlas) return;
+    s_sdf = font.isSdf();   // harf quad'ları mesafe alanıyla çizilir
 
     float cursorX = position.x;
     float baselineY = position.y - font.getAscent() * scale;
@@ -577,11 +579,13 @@ void Renderer2D::drawText(const Font& font,
         glm::vec2 uvSize = { g->uv1.x - g->uv0.x,
                               -(g->uv1.y - g->uv0.y) };
 
-        drawSpriteFast({glyphLeft + w * 0.5f, glyphBottom + h * 0.5f, 0.f},
-                       {w, h}, atlas, color, uvOffset, uvSize);
+        if (w > 0.f && h > 0.f)   // boşluk gibi şekilsiz harfler çizilmez
+            drawSpriteFast({glyphLeft + w * 0.5f, glyphBottom + h * 0.5f, 0.f},
+                           {w, h}, atlas, color, uvOffset, uvSize);
 
         cursorX += g->advance * scale;
     }
+    s_sdf = false;
 }
 
 void Renderer2D::drawTextScreen(const Font& font, const std::string& text,
