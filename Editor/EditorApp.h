@@ -14,6 +14,8 @@
 #include "Editor/EntityTemplates.h"
 #include "Editor/ScriptHotReload.h"
 #include "Editor/ProjectManager.h"
+#include "Editor/UpdateChecker.h"
+#include <chrono>
 #include "Physics/PhysicsWorld.h"
 #include <entt/entt.hpp>
 #include <glm/glm.hpp>
@@ -110,6 +112,16 @@ private:
     // Proje panelinden gelen kök değişimi için aynı denetim (açmadan).
     bool checkProjectRoot(const std::string& root, std::string& error, std::string& note);
     void showProjectManager();
+    void openUrl(const std::string& url);
+
+    // ── Otomatik kayıt ve kurtarma ───────────────────────────────────────
+    // Kaydedilmemiş sahne değişiklikleri aralıklarla .myengine/autosave'e
+    // yazılır; editör çökerse sahne yeniden açılınca geri yükleme önerilir.
+    void autosaveTick();
+    std::filesystem::path autosavePath(const std::string& scenePath) const;
+    void clearAutosave();
+    void checkAutosave();
+    void drawRecoverPopup();
 
     // ── Play / Stop ──────────────────────────────────────────────────────
     void startPlay();
@@ -182,6 +194,13 @@ private:
     Gizmo               m_gizmo;
     ScriptHotReload     m_hotReload;
     ProjectManagerPanel m_projectManager;
+    UpdateChecker       m_updates;
+    bool                m_checkUpdates = true;
+    long long           m_lastUpdateCheck = 0;
+    std::chrono::steady_clock::time_point m_lastAutosave = std::chrono::steady_clock::now();
+    std::string         m_recoverPath;           // önerilen otomatik kayıt
+    bool                m_openRecoverPopup = false;
+    std::filesystem::path m_sessionLock;         // çökme tespiti (kapanışta silinir)
     bool                m_hasProject = false;          // bir proje açık mı
     bool                m_showProjectManager = false;  // açılış ekranı görünüyor
     entt::entity        m_selected = entt::null;

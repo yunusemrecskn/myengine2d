@@ -78,6 +78,10 @@ struct EditorPreferences {
     int         codeTheme = static_cast<int>(CodeTheme::Id::OneDark);
     std::string codeFontName;
     float       codeFontSize = 14.f;
+    // Güncelleme denetimi
+    bool        checkUpdates = true;
+    long long   lastUpdateCheck = 0;      // Unix saniyesi
+    std::string knownVersion, knownPage;  // bilinen en yeni sürüm (çevrimdışı da göster)
 };
 
 std::filesystem::path editorPreferencesPath() {
@@ -114,6 +118,10 @@ bool loadEditorPreferences(EditorPreferences& preferences) {
         preferences.codeTheme = data.value("codeTheme", preferences.codeTheme);
         preferences.codeFontName = data.value("codeFontName", std::string{});
         preferences.codeFontSize = data.value("codeFontSize", 14.f);
+        preferences.checkUpdates = data.value("checkUpdates", true);
+        preferences.lastUpdateCheck = data.value("lastUpdateCheck", 0LL);
+        preferences.knownVersion = data.value("knownVersion", std::string{});
+        preferences.knownPage = data.value("knownPage", std::string{});
         return true;
     } catch (...) {
         return false;
@@ -138,6 +146,10 @@ void saveEditorPreferences(const EditorPreferences& preferences) {
         {"codeTheme", preferences.codeTheme},
         {"codeFontName", preferences.codeFontName},
         {"codeFontSize", preferences.codeFontSize},
+        {"checkUpdates", preferences.checkUpdates},
+        {"lastUpdateCheck", preferences.lastUpdateCheck},
+        {"knownVersion", preferences.knownVersion},
+        {"knownPage", preferences.knownPage},
     };
     std::ofstream stream(temporary, std::ios::binary | std::ios::trunc);
     if (!stream) return;
@@ -308,6 +320,31 @@ void EditorApp::onInit() {
         m_projectManager.onClose = [this] {
             if (m_hasProject) m_showProjectManager = false;
         };
+        m_projectManager.onUpdateClicked = [this] { openUrl(m_updates.releasePage()); };
+    }
+
+    // ── Güncelleme denetimi (günde en çok bir kez, arka planda) ─────────
+    m_checkUpdates = preferences.checkUpdates;
+    m_lastUpdateCheck = preferences.lastUpdateCheck;
+    m_updates.setKnown(preferences.knownVersion, preferences.knownPage);
+    if (m_checkUpdates && m_updates.enabled() && !editorPreferencesPath().empty()) {
+        const long long now = std::chrono::duration_cast<std::chrono::seconds>(
+            std::chrono::system_clock::now().time_since_epoch()).count();
+        if (now - m_lastUpdateCheck > 20 * 3600) {
+            m_lastUpdateCheck = now;
+            m_updates.start();
+        }
+    }
+
+    // ── Çökme tespiti: kilit dosyası temiz kapanışta silinir ─────────────
+    if (const std::filesystem::path prefsFile = editorPreferencesPath(); !prefsFile.empty()) {
+        m_sessionLock = prefsFile.parent_path() / "session.lock";
+        std::error_code ec;
+        if (std::filesystem::exists(m_sessionLock, ec))
+            LOG_WARN("Önceki editör oturumu beklenmedik şekilde kapandı. Kaydedilmemiş sahne "
+                     "değişiklikleri varsa sahne açılınca geri yükleme önerilir. Günlük: "
+                     << (PlatformPaths::logDirectory() / "editor.log.1").string());
+        FileUtil::writeFileAtomically(m_sessionLock, "editor\n");
     }
 
     // Görsel doğrulama: temayı ada ya da sıraya göre zorla (kalıcı değildir;
@@ -495,6 +532,7 @@ void EditorApp::onInit() {
     // v3: geçmişin tabanı = az önce yüklenen sahne
     m_history.reset(*m_editScene);
     markDirty(false);
+    if (m_hasProject) checkAutosave();
 
     // Görsel doğrulama: adı verilen nesne seçili açılır.
     if (const char* pick = std::getenv("MYENGINE_EDITOR_SELECT"); pick && pick[0]) {
@@ -729,6 +767,10 @@ void EditorApp::onShutdown() {
     if (m_exportJob && m_exportJob->thread.joinable()) m_exportJob->thread.join();
     m_hotReload.wait();
     persistEditorPreferences();
+    if (!m_sessionLock.empty()) {
+        std::error_code ec;
+        std::filesystem::remove(m_sessionLock, ec);
+    }
     m_console.detach();
     // Oynarken kapanırsa: oyun sahneleri ve gizli oynatma klasörü de gider.
     if (m_playing) stopPlay();
@@ -773,6 +815,15 @@ bool EditorApp::onEvent(const SDL_Event& e) {
 // ════════════════════════════════════════════════════════════════════════════
 void EditorApp::onUpdate(float) {
     m_console.drainPending();
+    m_updates.poll();
+    if (m_updates.available()) {
+        const std::string text = "Yeni sürüm " + m_updates.latestVersion() + " — indir";
+        if (m_projectManager.updateText != text) {
+            m_projectManager.updateText = text;
+            persistEditorPreferences();   // bilinen sürüm çevrimdışı da gösterilsin
+        }
+    }
+    autosaveTick();
     // Script değişti mi? Derleme arka planda; bitince reloadScripts.
     m_hotReload.update();
     // .shader dosyaları (dış editörde de değişebilir): yarım saniyede bir.
@@ -1361,6 +1412,7 @@ void EditorApp::onRender() {
     drawCommandPalette();
     drawAboutPopup();
     drawQuitConfirmPopup();
+    drawRecoverPopup();
 
     // v3: profiler örneği (bu frame'in ölçümleri)
     {
@@ -2078,6 +2130,11 @@ void EditorApp::drawActivityBar(float statusBarHeight) {
         drawThemeGallery();
         ImGui::Separator();
         if (ImGui::MenuItem("Yerleşimi sıfırla")) m_resetLayout = true;
+        if (m_updates.enabled() &&
+            ImGui::MenuItem("Güncellemeleri denetle", nullptr, &m_checkUpdates)) {
+            if (m_checkUpdates) m_updates.start();
+            persistEditorPreferences();
+        }
         ImGui::Separator();
         if (ImGui::MenuItem("Hızlı Komut...", "Ctrl/⌘+K")) m_openCommandPalette = true;
         if (ImGui::MenuItem("Kısayollar ve Hakkında")) m_openAboutPopup = true;
@@ -2362,6 +2419,7 @@ void EditorApp::drawQuitConfirmPopup() {
         }
         ImGui::SameLine();
         if (ImGui::Button("Kaydetmeden Çık", ImVec2(140, 0))) {
+            clearAutosave();   // değişiklikler bilerek atıldı: kurtarma önerilmesin
             ImGui::CloseCurrentPopup();
             quit();
         }
@@ -2471,6 +2529,7 @@ void EditorApp::focusSelected() {
 void EditorApp::saveScene() {
     if (m_playing || !m_editScene) return;
     if (SceneSerializer::serialize(*m_editScene, m_scenePath)) {
+        clearAutosave();
         markDirty(false);
         m_status = "Kaydedildi: " + m_scenePath;
         persistEditorPreferences();
@@ -2502,6 +2561,7 @@ void EditorApp::openScene(const std::string& path, bool force) {
             ? "Prefab düzenleniyor: " + rel + " — kaydedince bütün örnekler güncellenir"
             : "Açıldı: " + rel;
         persistEditorPreferences();
+        checkAutosave();
     } else {
         m_status = "Açılamadı: " + relativeToProject(path) + " (Konsol'a bakın)";
     }
@@ -2920,6 +2980,108 @@ bool EditorApp::openProject(const std::string& root, std::string& error) {
     return true;
 }
 
+void EditorApp::openUrl(const std::string& url) {
+    if (url.empty()) return;
+    if (SDL_OpenURL(url.c_str()) != 0) m_status = "Bağlantı açılamadı: " + url;
+}
+
+std::filesystem::path EditorApp::autosavePath(const std::string& scenePath) const {
+    std::string rel = relativeToProject(scenePath);
+    if (rel.empty()) return {};
+    for (char& c : rel) if (c == '/' || c == '\\' || c == ':') c = '_';
+    return std::filesystem::path(m_projectRoot) / ".myengine" / "autosave" / rel;
+}
+
+void EditorApp::autosaveTick() {
+    using Clock = std::chrono::steady_clock;
+    if (!m_hasProject || !m_dirty || m_playing || !m_editScene || m_scenePath.empty()) {
+        if (!m_dirty) m_lastAutosave = Clock::now();
+        return;
+    }
+    if (Clock::now() - m_lastAutosave < std::chrono::seconds(60)) return;
+    m_lastAutosave = Clock::now();
+    const std::filesystem::path path = autosavePath(m_scenePath);
+    std::string text;
+    if (path.empty() || !SceneSerializer::serializeToString(*m_editScene, text)) return;
+    std::error_code ec;
+    std::filesystem::create_directories(path.parent_path(), ec);
+    if (FileUtil::writeFileAtomically(path, text))
+        m_status = "Otomatik kaydedildi (kurtarma kopyası)";
+}
+
+void EditorApp::clearAutosave() {
+    const std::filesystem::path path = autosavePath(m_scenePath);
+    std::error_code ec;
+    if (!path.empty()) std::filesystem::remove(path, ec);
+}
+
+void EditorApp::checkAutosave() {
+    namespace fs = std::filesystem;
+    const fs::path path = autosavePath(m_scenePath);
+    std::error_code ec;
+    if (path.empty() || !fs::is_regular_file(path, ec)) return;
+    const auto saved = fs::last_write_time(path, ec);
+    const auto scene = fs::last_write_time(m_scenePath, ec);
+    if (!ec && saved > scene) {
+        m_recoverPath = path.string();
+        m_openRecoverPopup = true;
+    } else {
+        fs::remove(path, ec);   // sahne daha yeni: kopya eskidi
+    }
+}
+
+void EditorApp::drawRecoverPopup() {
+    const char* kTitle = "Kaydedilmemiş değişiklikler";
+    if (m_openRecoverPopup) {
+        ImGui::OpenPopup(kTitle);
+        m_openRecoverPopup = false;
+    }
+    ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing,
+                            ImVec2(0.5f, 0.5f));
+    if (!ImGui::BeginPopupModal(kTitle, nullptr,
+                                ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings))
+        return;
+    const auto& pal = EditorTheme::pal();
+    const float W = 460.f;
+    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + W);
+    ImGui::Text("%s için otomatik kaydedilmiş, son kayıttan daha yeni bir kopya var.",
+                relativeToProject(m_scenePath).c_str());
+    ImGui::TextColored(pal.textDim, "Editör beklenmedik şekilde kapanmış ya da değişiklikler "
+                                    "kaydedilmeden çıkılmış olabilir.");
+    ImGui::PopTextWrapPos();
+    ImGui::Spacing();
+    const float bw = 140.f;
+    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + W - bw * 2.f - 8.f);
+    if (ImGui::Button("Yok say", ImVec2(bw, 0))) {
+        std::error_code ec;
+        std::filesystem::remove(m_recoverPath, ec);
+        m_recoverPath.clear();
+        ImGui::CloseCurrentPopup();
+    }
+    ImGui::SameLine(0.f, 8.f);
+    ImGui::PushStyleColor(ImGuiCol_Button, pal.accent);
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, pal.accentHi);
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, pal.accentLo);
+    ImGui::PushStyleColor(ImGuiCol_Text, EditorTheme::onAccent());
+    if (ImGui::Button("Geri yükle", ImVec2(bw, 0))) {
+        std::string text;
+        auto scene = std::make_shared<Scene>("Editor");
+        if (FileUtil::readFile(m_recoverPath, text) &&
+            SceneSerializer::deserializeFromString(*scene, text)) {
+            m_editScene = scene;
+            m_selected = entt::null;
+            m_history.reset(*m_editScene);
+            markDirty(true);   // diske yazılmadı: kullanıcı kaydedince kalıcı olur
+            m_status = "Kurtarma kopyası geri yüklendi — kaydetmeyi unutmayın";
+        } else {
+            m_status = "Kurtarma kopyası okunamadı";
+        }
+        ImGui::CloseCurrentPopup();
+    }
+    ImGui::PopStyleColor(4);
+    ImGui::EndPopup();
+}
+
 void EditorApp::showProjectManager() {
     m_projectManager.setMessage({}, false);
     m_showProjectManager = true;
@@ -2943,6 +3105,10 @@ void EditorApp::persistEditorPreferences() const {
     preferences.codeTheme    = static_cast<int>(m_code.theme());
     preferences.codeFontName = m_code.fontName();
     preferences.codeFontSize = EditorUI::CodeFontSize();
+    preferences.checkUpdates = m_checkUpdates;
+    preferences.lastUpdateCheck = m_lastUpdateCheck;
+    preferences.knownVersion = m_updates.latestVersion();
+    preferences.knownPage = m_updates.releasePage();
     saveEditorPreferences(preferences);
 }
 
@@ -3610,6 +3776,19 @@ void EditorApp::drawStatusBar() {
                 m_showConsole = true;
                 m_focusRequest = "Konsol";
             }
+        }
+    }
+
+    if (m_updates.available()) {
+        ImGui::SameLine(0.f, 8.f);
+        ImGui::SetCursorPosY(badgeY);
+        const ImVec2 at = ImGui::GetCursorScreenPos();
+        EditorUI::Badge("GÜNCELLEME", EditorTheme::U32(EditorTheme::alpha(pal.accent2, 0.22f)),
+                        EditorTheme::U32(pal.accent2));
+        const ImVec2 end(ImGui::GetItemRectMax());
+        if (ImGui::IsMouseHoveringRect(at, end)) {
+            ImGui::SetTooltip("MyEngine %s çıktı.\nTıkla: indirme sayfası", m_updates.latestVersion().c_str());
+            if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) openUrl(m_updates.releasePage());
         }
     }
 

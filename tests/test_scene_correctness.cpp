@@ -7,6 +7,7 @@
 #include "Scene/ProjectSettings.h"
 #include "Editor/EntityTemplates.h"
 #include "Editor/ProjectManager.h"
+#include "Editor/UpdateChecker.h"
 #include "Core/FileUtil.h"
 #include "Scene/Hierarchy.h"
 #include "ECS/Components.h"
@@ -759,6 +760,17 @@ int main() {
               reloaded.items().front().lastOpened > 0,
               "recent projects are most-recent-first, capped and persisted");
         fs::remove_all(dir);
+
+        std::string latest, page, notes;
+        CHECK(UpdateChecker::parse(R"({"tag_name":"v99.1.0","html_url":"https://x/r","body":"Yenilikler"})",
+                                   "3.14.0", latest, page, notes) &&
+              latest == "99.1.0" && page == "https://x/r" && notes == "Yenilikler",
+              "update: newer release is reported with its page");
+        CHECK(!UpdateChecker::parse(R"({"tag_name":"v3.14.0"})", "3.14.0", latest, page, notes) &&
+              !UpdateChecker::parse(R"({"tag_name":"3.2.0"})", "3.14.0", latest, page, notes) &&
+              !UpdateChecker::parse(R"({"tag_name":"v99.0","draft":true})", "3.14.0", latest, page, notes) &&
+              !UpdateChecker::parse("<html>404</html>", "3.14.0", latest, page, notes),
+              "update: same/older, draft and non-JSON responses are ignored");
     }
 
     std::printf("\nResult: %d passed, %d failed\n", passes, failures);

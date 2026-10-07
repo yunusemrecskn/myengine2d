@@ -241,6 +241,13 @@ endif()
 
 add_library(MyEngineRuntime STATIC ${MYENGINE_ALL_CPP} ${MYENGINE_BACKEND_SOURCES})
 
+# Güncelleme denetimi: yayın sayfasının JSON adresi (GitHub releases/latest
+# biçimi). Boşsa editör güncelleme denetlemez.
+set(MYENGINE_UPDATE_URL "https://api.github.com/repos/MemoryHearth/MyEngine2D/releases/latest"
+    CACHE STRING "Yeni sürüm denetimi için yayın JSON adresi (boş = kapalı)")
+set_property(SOURCE Editor/UpdateChecker.cpp APPEND PROPERTY COMPILE_DEFINITIONS
+    MYENGINE_UPDATE_URL="${MYENGINE_UPDATE_URL}")
+
 # Dağıtım derlemesi (paketlenmiş uygulama): motor verileri yalnız uygulamanın
 # içinden okunur; geliştiricinin kaynak ağacına giden yol ikili dosyaya girmez.
 option(MYENGINE_DIST "Dağıtım derlemesi (kaynak ağacı yolu gömülmez)" OFF)
