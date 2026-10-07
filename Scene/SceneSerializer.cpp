@@ -3,6 +3,7 @@
 #include "ECS/Components.h"
 #include "ECS/ScriptRegistry.h"
 #include "Assets/AssetManager.h"
+#include "Core/VirtualFS.h"
 #include "Core/Types.h"
 #include "nlohmann/json.hpp"
 #include <fstream>
@@ -1275,12 +1276,12 @@ static Entity instantiateSource(Scene& scene, const std::string& source,
 
     json in;
     {
-        std::ifstream file(source);
-        if (!file) {
+        std::string text;
+        if (!VirtualFS::readFile(source, text)) {
             LOG_WARN("Prefab kaynağı bulunamadı: " << source);
             return makePlaceholder(scene, source, fallbackName);
         }
-        try { file >> in; }
+        try { in = json::parse(text); }
         catch (const std::exception& ex) {
             LOG_ERROR("Prefab okunamadı: " << source << " (" << ex.what() << ")");
             return makePlaceholder(scene, source, fallbackName);
@@ -1397,13 +1398,13 @@ bool SceneSerializer::serialize(Scene& scene, const std::string& path) {
 }
 
 bool SceneSerializer::deserialize(Scene& scene, const std::string& path) {
-    std::ifstream file(path);
-    if (!file) {
+    std::string text;
+    if (!VirtualFS::readFile(path, text)) {
         LOG_ERROR("Scene file not found: " << path);
         return false;
     }
     json in;
-    try { file >> in; }
+    try { in = json::parse(text); }
     catch (const std::exception& ex) {
         LOG_ERROR("JSON parse error: " << ex.what());
         return false;

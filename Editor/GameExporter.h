@@ -1,48 +1,69 @@
 #pragma once
+#include <cstdint>
+#include <filesystem>
+#include <functional>
 #include <string>
+#include <vector>
 
 // ══════════════════════════════════════════════════════════════════════════════
-//  GameExporter — "Oyunu Dışa Aktar" (tek tıkla dağıtılabilir klasör)
+//  GameExporter — "Oyunu Dışa Aktar" (tek dosya oyun)
 //
-//  Endüstri motorlarının (Godot, GameMaker...) kullandığı runtime-kopyalama
-//  yaklaşımı: yeni bir exe DERLENMEZ — çalışan motor exe'sinin kendisi zaten
-//  oyunun runtime'ıdır. Dışa aktarma şunları yapar:
+//  Endüstri motorlarının (Godot, GameMaker...) yaklaşımı: oyun için yeni bir
+//  motor DERLENMEZ; motorla gelen hazır oyun çalıştırıcısı (MyEnginePlayer)
+//  kopyalanır ve projenin içeriği ona eklenir:
 //
-//    1. Çalışan runtime'ı hedefe kopyalar: Windows .exe, Linux yürütülebilir,
-//       macOS'ta ise bağımlılıkları ve Resources'ı içeren gerçek bir .app.
-//    2. Exe'nin yanındaki .dll'leri kopyalar (Windows: SDL2.dll, glew32.dll).
-//    3. Proje kökündeki OYUN VARLIKLARINI (json/tmj/png/wav/ttf...) klasör
-//       yapısını koruyarak kopyalar — build/, vendor/, docs/ gibi geliştirme
-//       klasörleri atlanır.
-//    4. game_boot.json yazar: başlangıç sahnesi, pencere başlığı, çözünürlük,
-//       tam ekran, menüyü atlama.
+//    macOS   Oyun.app (tek dosya gibi taşınır) + paylaşım için Oyun-macOS.zip
+//              Contents/MacOS/Oyun                 çalıştırıcı (editörsüz)
+//              Contents/Resources/game.pak         bütün varlıklar + açılış ayarı
+//              Contents/Frameworks/GameScripts.dylib  projenin script'leri (Release)
+//              Contents/Resources/AppIcon.icns     projenin ikonu (varsa)
+//              Info.plist (ad, kimlik, sürüm), ad-hoc imza
+//    Windows Oyun.exe (paket .exe'nin sonuna eklenir) + yanında DLL'ler
 //
-//  main.cpp açılışta game_boot.json görürse EDİTÖRÜ DEĞİL OYUNU başlatır —
-//  aynı exe, iki kimlik. Kullanıcı klasörü zip'leyip dağıtır; oynayan kişi
-//  exe'ye çift tıklar, oyun açılır. Editör asla açılmaz (boot dosyası kimlik
-//  belirler, EDITOR_BUILD makrosuna bakılmaz).
+//  Varlıklar: proje kökündeki oyun dosyaları (json/tmj/png/wav/ttf/shader...)
+//  klasör yapısını koruyarak pakete girer; build/, export/, .myengine/ gibi
+//  klasörler ve kaynak kod girmez. Başlangıç sahnesi proje içinde olmalıdır.
 // ══════════════════════════════════════════════════════════════════════════════
 
 struct ExportOptions {
     // Boşsa geriye dönük uyumluluk için process çalışma dizini kullanılır.
-    // Editör seçili proje kökünü açıkça geçirir; böylece panelde proje
-    // değiştirmek dışa aktarmayı eski/motor dizinine bağlamaz.
     std::string projectRoot;
-    std::string outDir   = "export/Oyunum";  // hedef klasör (göreli/mutlak)
-    std::string exeName  = "Oyunum";         // exe adı (uzantısız)
-    std::string scene    = "level1.json";    // başlangıç bölümü
+    std::string outDir   = "export/Oyunum";  // hedef klasör (göreli: proje köküne göre)
+    std::string exeName  = "Oyunum";         // uygulama/dosya adı (uzantısız)
+    std::string scene    = "level1.json";    // başlangıç sahnesi
     std::string title    = "Oyunum";         // pencere başlığı
     int  width  = 1600;
     int  height = 900;
     bool fullscreen = false;
+    std::string version  = "1.0.0";          // oyunun sürümü
+    std::string bundleId;                    // boşsa com.myengine.<ad>
+    std::string icon;                        // proje içi PNG (boşsa motorun ikonu)
+    bool zip = true;                         // macOS: paylaşım için .zip de üret
+    // İlerleme ve derleme çıktısı (arka plan iş parçacığından çağrılabilir).
+    std::function<void(const std::string&)> onLine;
+};
+
+struct ExportReport {
+    std::filesystem::path app;     // oynanacak dosya (.app / .exe)
+    std::filesystem::path zip;     // paylaşılacak dosya (boşsa yok)
+    int           assets = 0;
+    std::uint64_t packBytes = 0;
+    bool          scripts = false; // script modülü eklendi
 };
 
 class GameExporter {
 public:
     // Başarıda true; summary insan-okur özet, err hata açıklaması alır.
-    static bool run(const ExportOptions& opt,
-                    std::string& summary, std::string& err);
+    static bool run(const ExportOptions& opt, std::string& summary, std::string& err,
+                    ExportReport* report = nullptr);
+
+    // Pakete girecek varlıklar: (paketteki yol, diskteki dosya).
+    static std::vector<std::pair<std::string, std::filesystem::path>>
+    collectAssets(const std::filesystem::path& projectRoot,
+                  const std::filesystem::path& excludeDir = {});
 
     // Çalışan yürütülebilirin platformdan bağımsız tam yolu.
     static std::string selfExePath();
+    // Motorla gelen oyun çalıştırıcısı (macOS: MyEnginePlayer.app). Yoksa boş.
+    static std::filesystem::path playerTemplate();
 };

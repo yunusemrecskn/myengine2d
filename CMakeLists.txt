@@ -424,6 +424,31 @@ link $<JOIN:$<TARGET_PROPERTY:MyEngineRuntime,INTERFACE_LINK_OPTIONS>,\nlink >
         set_property(SOURCE Editor/ScriptBuilder.cpp APPEND PROPERTY COMPILE_DEFINITIONS
             MYENGINE_DEV_SCRIPT_SDK="${CMAKE_BINARY_DIR}/script_sdk.txt")
     endif()
+
+    # Oyun çalıştırıcısı: editörsüz main (EDITOR_BUILD=0), aynı motor. Dışa
+    # aktarma bunu kopyalayıp projenin paketini, script'lerini ve ikonunu ekler.
+    add_executable(MyEnginePlayer main.cpp)
+    target_link_libraries(MyEnginePlayer PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,MyEngineRuntime>")
+    set_target_properties(MyEnginePlayer PROPERTIES
+        ENABLE_EXPORTS ON
+        MACOSX_BUNDLE TRUE
+        MACOSX_BUNDLE_BUNDLE_NAME "MyEngine Player"
+        MACOSX_BUNDLE_GUI_IDENTIFIER "com.myengine.player"
+        MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}"
+        MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
+        MACOSX_BUNDLE_INFO_PLIST "${CMAKE_SOURCE_DIR}/cmake/Info.plist.in"
+        BUILD_RPATH "/opt/homebrew/lib"
+        INSTALL_RPATH "@executable_path/../Frameworks")
+    target_link_options(MyEnginePlayer PRIVATE "LINKER:-export_dynamic")
+    target_compile_definitions(MyEnginePlayer PRIVATE EDITOR_BUILD=0)
+    if(MYENGINE_IPO_SUPPORTED)
+        set_property(TARGET MyEnginePlayer PROPERTY INTERPROCEDURAL_OPTIMIZATION_RELEASE TRUE)
+    endif()
+    if(NOT MYENGINE_DIST)
+        set_property(SOURCE Editor/GameExporter.cpp APPEND PROPERTY COMPILE_DEFINITIONS
+            MYENGINE_DEV_PLAYER="$<TARGET_BUNDLE_DIR:MyEnginePlayer>")
+    endif()
+    add_dependencies(MyEngine MyEnginePlayer)
 else()
     add_executable(MyEngine main.cpp ${MYENGINE_GAME_SCRIPTS})
     target_link_libraries(MyEngine PRIVATE MyEngineRuntime)

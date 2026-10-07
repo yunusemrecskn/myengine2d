@@ -20,6 +20,10 @@
 #include <memory>
 #include <string>
 #include <vector>
+#include <atomic>
+#include <mutex>
+#include <thread>
+#include "Editor/GameExporter.h"
 
 class Scene;
 
@@ -91,6 +95,9 @@ private:
     void drawStatusBar();                     // v3.5: alt durum çubuğu
     void drawGameView();                      // v3.5: Oyun Önizleme paneli
     void drawExportPopup();                   // v3.5: exe dışa aktarma
+    void startExport();
+    // Oyunu editörsüz, ayrı pencerede çalıştırır (MyEnginePlayer --project).
+    void playInSeparateWindow();
     void drawAboutPopup();
     void drawCommandPalette();
     void requestQuit();
@@ -261,12 +268,27 @@ private:
     bool m_openCommandPalette = false;
     int  m_commandSelection = 0;
     char m_commandFilter[128]{};
-    char m_expDir[260]  = "export/Oyunum";
-    char m_expName[64]  = "Oyunum";
-    char m_expTitle[96] = "Harika Oyunum";
+    char m_expDir[512]  = "export";
+    char m_expName[96]  = "Oyunum";
+    char m_expTitle[128] = "Oyunum";
     char m_expScene[260] = "";
-    int  m_expW = 1600, m_expH = 900;
+    char m_expVersion[32] = "1.0.0";
+    char m_expIcon[260] = "";
+    int  m_expW = 1280, m_expH = 720;
     bool m_expFull = false;
+    bool m_expZip = true;
+    // Dışa aktarma arka planda (script derleme saniyeler sürebilir).
+    struct ExportJob {
+        std::thread       thread;
+        std::atomic<bool> done{ false };
+        std::mutex        mutex;
+        std::string       progress;     // son ilerleme satırı
+        bool              ok = false;
+        std::string       summary, error;
+        ExportReport      report;
+    };
+    std::unique_ptr<ExportJob> m_exportJob;
+    bool m_exportFinished = false;      // pencere sonuç görünümünde
 
     // Ayarlar
     bool        m_playMusic    = false;   // Oynat modunda sahne müziği çalsın mı

@@ -1,5 +1,8 @@
 // GameExporter dosya-sistemi testi (GL'siz, kendi gecici projesini kurar)
 #include "Editor/GameExporter.h"
+#include "Core/VirtualFS.h"
+#include <iterator>
+#include <string>
 #include "nlohmann/json.hpp"
 #include <chrono>
 #include <filesystem>
@@ -31,6 +34,7 @@ int main(){
     writeFile(project/"Muzik.mp3");
     writeFile(project/"build/should_not_ship.json");
     writeFile(project/"kod.cpp");
+    writeFile(project/".myengine/yedek/x.json", "{}");
     writeFile(foreignCwd/"Scenes/Main.json", "{\"wrong_project\":true}");
     writeFile(foreignCwd/"decoy.png");
     writeFile(outsideScene, "{\"outside\":true}");
@@ -46,48 +50,67 @@ int main(){
     // proje-göreli bir yola çevirmelidir.
     o.scene=(project/"Scenes/Main.json").string(); o.title="Deneme Oyunu";
     o.width=800; o.height=600; o.fullscreen=true;
+    o.version="2.1.0"; o.bundleId="com.ornek.deneme";
     std::string sum,err;
     bool ok = GameExporter::run(o,sum,err);
     printf("run: %d  sum='%s'  err='%s'\n",(int)ok,sum.c_str(),err.c_str());
     CK(ok, "disari aktarma basarili");
     fs::path out=project/"export/Denemem";
     fs::path runtime = out/"Denemem";
-    fs::path assetRoot = out;
+    fs::path pak = runtime;          // Windows/Linux: paket exe'nin sonunda
 #if defined(_WIN32)
     runtime += ".exe";
+    pak = runtime;
 #elif defined(__APPLE__)
-    const fs::path self = GameExporter::selfExePath();
-    const bool runningFromBundle = self.parent_path().filename() == "MacOS" &&
-        self.parent_path().parent_path().filename() == "Contents";
-    if (runningFromBundle) {
-        runtime += ".app";
-        assetRoot = runtime/"Contents/Resources";
+    runtime += ".app";
+    pak = runtime/"Contents/Resources/game.pak";
+    CK(fs::exists(runtime/"Contents/MacOS/Denemem"), "calistirici uygulama adiyla");
+    CK(fs::exists(out/"Denemem-macOS.zip"), "paylasim zip'i uretilir");
+    {
+        std::string plist;
+        std::ifstream in(runtime/"Contents/Info.plist");
+        plist.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+        CK(plist.find("<string>Deneme Oyunu</string>") != std::string::npos &&
+           plist.find("<string>2.1.0</string>") != std::string::npos &&
+           plist.find("<string>com.ornek.deneme</string>") != std::string::npos &&
+           plist.find("<string>Denemem</string>") != std::string::npos,
+           "Info.plist: ad, surum, kimlik, calistirici");
     }
+    CK(!fs::exists(runtime/"Contents/Frameworks/GameScripts.dylib"),
+       "script'i olmayan projede modul eklenmez");
 #endif
-    CK(fs::exists(runtime), "runtime kopyalandi");
+    CK(fs::exists(runtime), "uygulama uretildi");
     if (runtime.extension() != ".app") {
         auto pr = fs::status(runtime).permissions();
         CK((pr & fs::perms::owner_exec)!=fs::perms::none, "exe calistirma izni var");
     }
-    CK(fs::exists(assetRoot/"Scenes/Main.json"), "sahne dosyasi kopyalandi");
-    CK(fs::exists(assetRoot/"assets/hero.png"), "alt klasor yapisi korunur");
-    CK(fs::exists(assetRoot/"ornekler/harita.tmj"), "tmj kopyalanir");
-    CK(fs::exists(assetRoot/"Muzik.mp3"), "ses kopyalanir");
-    CK(!fs::exists(assetRoot/"decoy.png"), "process CWD varlik kaynagi olarak kullanilmaz");
-    CK(!fs::exists(out/"build"), "build/ ATLANIR");
-    CK(!fs::exists(out/"kod.cpp"), "kaynak kod ATLANIR");
+    std::string mountErr;
+    CK(VirtualFS::mount(pak, mountErr), "paket baglanir");
+    CK(VirtualFS::inPack("Scenes/Main.json"), "sahne pakette");
+    CK(VirtualFS::inPack("assets/hero.png"), "alt klasor yapisi korunur");
+    CK(VirtualFS::inPack("ornekler/harita.tmj"), "tmj pakette");
+    CK(VirtualFS::inPack("Muzik.mp3"), "ses pakette");
+    CK(!VirtualFS::inPack("decoy.png"), "process CWD varlik kaynagi olarak kullanilmaz");
+    CK(!VirtualFS::inPack("build/should_not_ship.json"), "build/ ATLANIR");
+    CK(!VirtualFS::inPack("kod.cpp"), "kaynak kod ATLANIR");
+    CK(!VirtualFS::inPack(".myengine/yedek/x.json"), ".myengine ATLANIR");
     CK(!fs::exists(out/"export/Denemem"), "kendi ciktisina OZYINELEMEZ");
     CK(!fs::exists(foreignCwd/"export/Denemem"),
        "goreli hedef secili proje kokune gore cozulur");
-    CK(fs::exists(out/"BENIOKU.txt"), "BENIOKU yazilir");
+    std::string text;
+    CK(VirtualFS::readFile("Scenes/Main.json", text) && text == "{\"scene\":true}",
+       "paketten okunan icerik ayni");
     // boot json icerigi
-    nlohmann::json j; std::ifstream(assetRoot/"game_boot.json") >> j;
+    std::string bootText;
+    VirtualFS::readFile("game_boot.json", bootText);
+    nlohmann::json j = nlohmann::json::parse(bootText);
     CK(j["scene"]=="Scenes/Main.json" && j["title"]=="Deneme Oyunu",
        "boot: mutlak sahne yolu proje-goreli yazilir");
     CK(!fs::path(j["scene"].get<std::string>()).is_absolute(),
        "boot: gelistirici makinesinin mutlak yolu sizmaz");
     CK(j["width"]==800 && j["height"]==600, "boot: cozunurluk");
     CK(j["fullscreen"]==true && !j.contains("skipMenu"), "boot: bayraklar (oyuna özgü alan yok)");
+    VirtualFS::unmount();
     // ikinci calistirma (uzerine yazma) sorunsuz mu
     CK(GameExporter::run(o,sum,err), "ikinci aktarim (overwrite) sorunsuz");
 

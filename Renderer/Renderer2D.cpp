@@ -1,4 +1,5 @@
 #include "Renderer/Renderer2D.h"
+#include "Core/VirtualFS.h"
 #include "Core/Utf8.h"
 #include "Renderer/Font.h"
 #include "Renderer/QuadMath.h"
@@ -628,7 +629,15 @@ unsigned int Renderer2D::loadTexture(const std::string& path) {
 
     int w = 0, h = 0, ch = 0;
     stbi_set_flip_vertically_on_load(true);
-    unsigned char* data = stbi_load(path.c_str(), &w, &h, &ch, 0);
+    // Dışa aktarılan oyunda doku paketten (game.pak), aksi halde diskten.
+    std::string bytes;
+    unsigned char* data = nullptr;
+    if (!VirtualFS::readFile(path, bytes)) {
+        LOG_ERROR("Texture load failed: " << path << " (can't fopen)");
+        return kInvalidTexture;
+    }
+    data = stbi_load_from_memory(reinterpret_cast<const stbi_uc*>(bytes.data()),
+                                 static_cast<int>(bytes.size()), &w, &h, &ch, 0);
     if (!data) {
         const char* reason = stbi_failure_reason();
         LOG_ERROR("Texture load failed: " << path

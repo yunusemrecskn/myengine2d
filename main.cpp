@@ -26,6 +26,7 @@
 #include <vector>
 #include "nlohmann/json.hpp"
 #include "Core/PlatformPaths.h"
+#include "Core/VirtualFS.h"
 
 // ── Scriptler ────────────────────────────────────────────────────────────
 // Buraya script include'u EKLENMEZ. Scripts/ altındaki her .cpp otomatik
@@ -36,6 +37,7 @@
 
 #if EDITOR_BUILD
 #include "Editor/EditorApp.h"
+#include "Editor/GameExporter.h"
 #endif
 
 namespace fs = std::filesystem;
@@ -101,18 +103,18 @@ public:
     using Application::Application;
 
     std::string startScene;   // boşsa project.json ya da projedeki ilk sahne
+    fs::path    scriptModule; // boşsa script modülü yok (script'ler gömülü ya da hiç yok)
 
     void onInit() override {
-        // Script host derlemesinde oyunun script'leri ayrı modüldedir: dışa
-        // aktarılan oyunda içerik kökünün yanında (Resources) durur.
-        if (ScriptModule::enabled()) {
-            std::error_code ec;
-            const fs::path module = fs::current_path(ec) / ScriptModule::defaultFileName();
-            if (fs::is_regular_file(module, ec)) {
-                ScriptModule::setModulePath(module);
-                std::string error;
-                if (!ScriptModule::load(error))
-                    LOG_ERROR("Script modülü yüklenemedi: " << error);
+        // Script host derlemesinde oyunun script'leri ayrı modüldedir (dışa
+        // aktarılan .app: Contents/Frameworks/GameScripts.dylib).
+        if (ScriptModule::enabled() && !scriptModule.empty()) {
+            ScriptModule::setModulePath(scriptModule);
+            std::string error;
+            if (!ScriptModule::load(error)) {
+                LOG_ERROR("Script modülü yüklenemedi: " << error);
+                fail("Oyunun kodu yüklenemedi.\n\n" + error);
+                return;
             }
         }
         registerContent();
@@ -120,10 +122,25 @@ public:
         if (startScene.empty()) {
             LOG_ERROR("Oynatılacak sahne yok: project.json'da \"startScene\" "
                       "tanımlayın ya da projeye bir sahne dosyası ekleyin.");
+            fail("Oynatılacak sahne bulunamadı.");
             return;
         }
         LOG_INFO("Başlangıç sahnesi: " << startScene);
         SceneManager::loadScene(startScene);
+        SceneManager::processPending();
+        if (!SceneManager::getCurrent())
+            fail("Başlangıç sahnesi açılamadı: " + startScene);
+    }
+
+private:
+    // Oynayan kişi terminal görmez: hata bir pencereyle söylenir, günlük yeri eklenir.
+    void fail(const std::string& message) {
+        std::string text = message;
+        if (const fs::path logs = PlatformPaths::logDirectory(getConfig().title); !logs.empty())
+            text += "\n\nAyrıntılar: " + (logs / "game.log").string();
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, getConfig().title.c_str(), text.c_str(),
+                                 getWindow().getSDLWindow());
+        quit();
     }
 };
 
@@ -152,10 +169,10 @@ struct GameBoot {
 };
 
 static bool loadGameBoot(GameBoot& out) {
-    std::ifstream f("game_boot.json");
-    if (!f) return false;
+    std::string text;
+    if (!VirtualFS::readFile("game_boot.json", text)) return false;
     try {
-        nlohmann::json j; f >> j;
+        const nlohmann::json j = nlohmann::json::parse(text);
         out.scene      = j.value("scene", out.scene);
         out.title      = j.value("title", out.title);
         out.width      = j.value("width", out.width);
@@ -168,8 +185,84 @@ static bool loadGameBoot(GameBoot& out) {
     } catch (...) { return false; }
 }
 
+// Dışa aktarılan oyunun paketi: macOS .app'te Resources/game.pak, Windows'ta
+// .exe'nin yanında ya da sonuna eklenmiş. Bulunursa çalışma dizini paketin
+// klasörü olur (paketten okunmayan göreli yollar da oraya göre çözülür).
+static bool mountGamePack() {
+    std::vector<fs::path> candidates;
+    if (const char* pak = std::getenv("MYENGINE_GAME_PAK"); pak && pak[0]) candidates.emplace_back(pak);
+    candidates.push_back(PlatformPaths::resourceDirectory() / "game.pak");
+    candidates.push_back(PlatformPaths::executablePath());   // sonuna eklenmiş paket
+    for (const fs::path& candidate : candidates) {
+        std::error_code ec;
+        if (candidate.empty() || !fs::is_regular_file(candidate, ec)) continue;
+        std::string error;
+        if (!VirtualFS::mount(candidate, error)) continue;
+        fs::current_path(candidate.parent_path(), ec);
+        LOG_INFO("Oyun paketi: " << candidate.string() << " (" << VirtualFS::entryCount() << " dosya)");
+        return true;
+    }
+    return false;
+}
+
+// Dışa aktarılan oyunun script modülü (uygulamanın içinde).
+static fs::path bundledScriptModule() {
+    const fs::path exeDir = PlatformPaths::executableDirectory();
+    std::error_code ec;
+    for (const fs::path& candidate : { exeDir / ".." / "Frameworks" / ScriptModule::defaultFileName(),
+                                       exeDir / ScriptModule::defaultFileName() })
+        if (fs::is_regular_file(candidate, ec)) return candidate.lexically_normal();
+    return {};
+}
+
+#if EDITOR_BUILD
+// Komut satırından dışa aktarma (pencere açılmaz):
+//   MyEngine --export <proje> [--out <klasör>] [--name <ad>] [--no-zip]
+// Ayarlar projenin project.json dosyasından (game bölümü) gelir.
+static int exportFromCommandLine(int argc, char** argv) {
+    std::string project, outDir = "export", name;
+    bool zip = true;
+    for (int i = 1; i < argc; ++i) {
+        const std::string a = argv[i];
+        if (a == "--export" && i + 1 < argc) project = argv[++i];
+        else if (a == "--out" && i + 1 < argc) outDir = argv[++i];
+        else if (a == "--name" && i + 1 < argc) name = argv[++i];
+        else if (a == "--no-zip") zip = false;
+    }
+    if (project.empty() || !ProjectSettings::isProject(project)) {
+        std::fprintf(stderr, "Proje bulunamadı (project.json yok): %s\n", project.c_str());
+        return 2;
+    }
+    ProjectInfo info;
+    ProjectSettings::load(project, info);
+    ExportOptions o;
+    o.projectRoot = project;
+    o.outDir = outDir;
+    o.exeName = name.empty() ? info.name : name;
+    o.scene = ProjectSettings::resolveStartScene(project);
+    o.title = info.game.title.empty() ? info.name : info.game.title;
+    o.width = info.game.width;
+    o.height = info.game.height;
+    o.fullscreen = info.game.fullscreen;
+    o.version = info.game.version;
+    o.bundleId = info.game.bundleId;
+    o.icon = info.game.icon;
+    o.zip = zip;
+    o.onLine = [](const std::string& line) { std::printf("%s\n", line.c_str()); };
+    std::string summary, error;
+    ExportReport report;
+    if (!GameExporter::run(o, summary, error, &report)) {
+        std::fprintf(stderr, "Dışa aktarma başarısız: %s\n", error.c_str());
+        return 1;
+    }
+    std::printf("Hazır: %s\n", report.app.string().c_str());
+    if (!report.zip.empty()) std::printf("Paylaşım: %s\n", report.zip.string().c_str());
+    return 0;
+}
+#endif
+
 // ══════════════════════════════════════════════════════════════════════════
-int main() {
+int main(int argc, char** argv) {
     // Günlük bir dosyaya yönlendirildiğinde (MyEngine.command motoru böyle
     // başlatır) stdout blok tamponlu olur ve satırlar ancak tampon dolunca
     // görünürdü; `tail -f` ile canlı izlemek imkânsız olurdu. Satır tamponu
@@ -177,7 +270,19 @@ int main() {
     std::setvbuf(stdout, nullptr, _IOLBF, 0);
 
     SDL_SetMainReady();
-    selectContentRoot();
+#if EDITOR_BUILD
+    for (int i = 1; i < argc; ++i)
+        if (std::string(argv[i]) == "--export") return exportFromCommandLine(argc, argv);
+#endif
+
+    // --project <klasör>: oyunu proje klasöründen, editörsüz çalıştır (editörün
+    // "Ayrı pencerede oyna" komutu; dışa aktarmadan son halini denemek için).
+    std::string projectArg;
+    for (int i = 1; i + 1 < argc; ++i)
+        if (std::string(argv[i]) == "--project") projectArg = argv[i + 1];
+
+    const bool packed = projectArg.empty() && mountGamePack();
+    if (!packed && projectArg.empty()) selectContentRoot();
 
 
     AppConfig cfg;
@@ -197,6 +302,25 @@ int main() {
         cfg.vsync = !(value == "0" || value == "false" || value == "off");
     }
 
+    // ── Proje klasöründen oyun (editörün "Ayrı pencerede oyna") ──────────
+    if (!projectArg.empty()) {
+        std::error_code ec;
+        const fs::path root = fs::weakly_canonical(fs::u8path(projectArg), ec);
+        fs::current_path(root, ec);
+        ProjectInfo info;
+        ProjectSettings::load(root.string(), info);
+        cfg.title      = info.game.title.empty() ? info.name : info.game.title;
+        cfg.width      = info.game.width;
+        cfg.height     = info.game.height;
+        cfg.fullscreen = info.game.fullscreen;
+        Log::openFile((PlatformPaths::logDirectory() / "play.log").string());
+        GameRuntime game(cfg);
+        const fs::path module = root / ".myengine" / "build" / "debug" / ScriptModule::defaultFileName();
+        if (fs::is_regular_file(module, ec)) game.scriptModule = module;
+        game.run();
+        return 0;
+    }
+
     // ── Dışa aktarılmış oyun modu? ──────────────────────────────────────
     GameBoot boot;
     if (loadGameBoot(boot)) {
@@ -204,13 +328,26 @@ int main() {
         cfg.width      = boot.width;
         cfg.height     = boot.height;
         cfg.fullscreen = boot.fullscreen;
+        if (const fs::path logs = PlatformPaths::logDirectory(boot.title); !logs.empty())
+            Log::openFile((logs / "game.log").string());
         GameRuntime game(cfg);
         game.startScene = boot.scene;
+        game.scriptModule = bundledScriptModule();
         game.run();
         return 0;
     }
+#if !EDITOR_BUILD
+    if (packed || !ProjectSettings::isProject(".")) {
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "MyEngine 2D",
+            "Oyun verisi bulunamadı (game.pak). Oyunu yeniden indirin ya da "
+            "editörde yeniden dışa aktarın.", nullptr);
+        return 1;
+    }
+#endif
 
 #if EDITOR_BUILD
+    if (const fs::path logs = PlatformPaths::logDirectory(); !logs.empty())
+        Log::openFile((logs / "editor.log").string());
     cfg.title = "MyEngine 2D";
     // Ana araç çubuğu, dock başlıkları ve modal düğmeleri üst üste binmesin.
     cfg.minWidth = 900;

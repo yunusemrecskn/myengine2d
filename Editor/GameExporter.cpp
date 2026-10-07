@@ -1,20 +1,20 @@
 #include "Editor/GameExporter.h"
+#include "Core/FileUtil.h"
 #include "Core/Log.h"
 #include "Core/PlatformPaths.h"
+#include "Core/Process.h"
+#include "Core/VirtualFS.h"
+#include "ECS/ScriptModule.h"
+#include "Editor/ScriptBuilder.h"
+#include "Scene/ProjectSettings.h"
 #include "nlohmann/json.hpp"
-#include <filesystem>
-#include <fstream>
-#include <set>
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <set>
 #include <sstream>
-
-#if defined(__APPLE__)
-  #include <spawn.h>
-  #include <sys/wait.h>
-  extern char** environ;
-#endif
 
 namespace fs = std::filesystem;
 using json = nlohmann::json;
@@ -24,27 +24,51 @@ std::string GameExporter::selfExePath() {
     return PlatformPaths::executablePath().string();
 }
 
+fs::path GameExporter::playerTemplate() {
+    std::error_code ec;
+    if (const char* overridden = std::getenv("MYENGINE_PLAYER"); overridden && overridden[0])
+        return overridden;
+#if defined(__APPLE__)
+    const fs::path name = "MyEnginePlayer.app";
+#elif defined(_WIN32)
+    const fs::path name = "MyEnginePlayer.exe";
+#else
+    const fs::path name = "MyEnginePlayer";
+#endif
+    if (const fs::path data = PlatformPaths::engineDataDirectory(); !data.empty()) {
+        const fs::path packaged = data / "player" / name;
+        if (fs::exists(packaged, ec)) return packaged;
+    }
+#ifdef MYENGINE_DEV_PLAYER
+    if (fs::exists(MYENGINE_DEV_PLAYER, ec)) return MYENGINE_DEV_PLAYER;
+#endif
+    return {};
+}
+
+namespace {
+
 // ── kopyalanacak varlık uzantıları (küçük harf) ─────────────────────────────
-static bool isAssetExt(std::string ext) {
+bool isAssetExt(std::string ext) {
     std::transform(ext.begin(), ext.end(), ext.begin(),
                    [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     static const std::set<std::string> ok = {
         ".json", ".tmj", ".tsj",
         ".png", ".jpg", ".jpeg", ".bmp",
-        ".wav", ".mp3", ".ogg",
+        ".wav", ".mp3", ".ogg", ".flac",
         ".ttf", ".otf", ".glsl", ".metal", ".metallib", ".spv", ".shader",
+        ".txt", ".csv",
     };
     return ok.count(ext) > 0;
 }
 
 // ── atlanacak geliştirme klasörleri ─────────────────────────────────────────
-static bool isSkippedDir(const std::string& name) {
+bool isSkippedDir(const std::string& name) {
     static const std::set<std::string> skip = {
         "build", "x64", "debug", "release", ".vs", ".git", ".vscode",
         "vendor", "docs", "tests", "export", "node_modules", "__pycache__",
         ".editor_play",   // editörün Oynat modu geçici klasörü
         ".myengine",      // script derleme çıktısı ve yedekler
-        "dist", ".github", "tools",
+        "dist", ".github", "tools", "scripts",
     };
     std::string lower = name;
     std::transform(lower.begin(), lower.end(), lower.begin(),
@@ -52,89 +76,164 @@ static bool isSkippedDir(const std::string& name) {
     return skip.count(lower) > 0;
 }
 
-static bool isInside(const fs::path& child, const fs::path& parent) {
-    if (child.empty() || parent.empty()) return false;
-    if (child == parent) return true;
-    const fs::path rel = child.lexically_relative(parent);
-    // Windows'ta farklı sürücüler lexically_relative için boş sonuç
-    // üretebilir; boşluk hiçbir zaman "içeride" anlamına gelmemelidir.
-    if (rel.empty() || rel.is_absolute()) return false;
-    const auto first = *rel.begin();
-    return first != "..";
+bool isSkippedFile(const std::string& name) {
+    static const std::set<std::string> skip = {
+        "game_boot.json", "imgui.ini", ".editor_play_tmp.json",
+        "vcpkg.json", "vcpkg-configuration.json", "CMakePresets.json",
+        "CMakeUserPresets.json", "compile_commands.json", "CMakeLists.txt",
+    };
+    return skip.count(name) > 0 || (!name.empty() && name[0] == '.');
 }
 
-static bool writeTextAtomically(const fs::path& destination,
-                                const std::string& contents,
-                                std::string& err) {
-    const fs::path temporary = destination.string() + ".tmp";
-    {
-        std::ofstream stream(temporary, std::ios::binary | std::ios::trunc);
-        if (!stream) {
-            err = destination.filename().string() + " yazılamadı.";
-            return false;
-        }
-        stream << contents;
-        stream.flush();
-        if (!stream) {
-            err = destination.filename().string() + " tamamlanamadı.";
-            return false;
+std::string xmlEscape(const std::string& s) {
+    std::string out;
+    for (char c : s) {
+        switch (c) {
+            case '&': out += "&amp;"; break;
+            case '<': out += "&lt;"; break;
+            case '>': out += "&gt;"; break;
+            case '"': out += "&quot;"; break;
+            default: out += c;
         }
     }
+    return out;
+}
+
+// Dosya adı olarak güvenli: yol ayraçları ve denetim karakterleri atılır.
+std::string safeFileName(const std::string& name) {
+    std::string out;
+    for (char c : name) {
+        if (c == '/' || c == '\\' || c == ':' || c == '*' || c == '?' || c == '"' ||
+            c == '<' || c == '>' || c == '|' || static_cast<unsigned char>(c) < 0x20)
+            continue;
+        out += c;
+    }
+    while (!out.empty() && (out.back() == ' ' || out.back() == '.')) out.pop_back();
+    while (!out.empty() && (out.front() == ' ' || out.front() == '.')) out.erase(out.begin());
+    return out;
+}
+
+void progress(const ExportOptions& opt, const std::string& line) {
+    LOG_INFO("Dışa aktarma: " << line);
+    if (opt.onLine) opt.onLine(line);
+}
+
+#if defined(__APPLE__)
+std::string readPlistValue(const fs::path& plist, const char* key) {
+    std::string out;
+    Process::capture({ "/usr/libexec/PlistBuddy", "-c", std::string("Print :") + key,
+                       plist.string() }, out);
+    return out;
+}
+
+std::string makeInfoPlist(const std::string& executable, const std::string& name,
+                          const std::string& bundleId, const std::string& version,
+                          const std::string& minSystem, bool hasIcon) {
+    std::ostringstream p;
+    p << "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+      << "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" "
+         "\"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
+      << "<plist version=\"1.0\">\n<dict>\n";
+    auto kv = [&](const char* k, const std::string& v) {
+        p << "    <key>" << k << "</key>\n    <string>" << xmlEscape(v) << "</string>\n";
+    };
+    kv("CFBundleDevelopmentRegion", "tr");
+    kv("CFBundleDisplayName", name);
+    kv("CFBundleName", name);
+    kv("CFBundleExecutable", executable);
+    kv("CFBundleIdentifier", bundleId);
+    kv("CFBundleInfoDictionaryVersion", "6.0");
+    kv("CFBundlePackageType", "APPL");
+    kv("CFBundleShortVersionString", version);
+    kv("CFBundleVersion", version);
+    if (!minSystem.empty()) kv("LSMinimumSystemVersion", minSystem);
+    kv("LSApplicationCategoryType", "public.app-category.games");
+    kv("NSPrincipalClass", "NSApplication");
+    if (hasIcon) kv("CFBundleIconFile", "AppIcon");
+    p << "    <key>NSHighResolutionCapable</key>\n    <true/>\n"
+      << "    <key>NSSupportsAutomaticGraphicsSwitching</key>\n    <true/>\n"
+      << "</dict>\n</plist>\n";
+    return p.str();
+}
+
+// PNG → AppIcon.icns (macOS'un kendi sips ve iconutil araçlarıyla).
+bool makeIcns(const fs::path& png, const fs::path& icns, std::string& error) {
     std::error_code ec;
-    fs::rename(temporary, destination, ec);
-    if (ec) {
-        // Windows rename mevcut dosyanın üstüne yazmaz.
-        fs::remove(destination, ec);
-        ec.clear();
-        fs::rename(temporary, destination, ec);
+    const fs::path work = fs::temp_directory_path(ec) / ("myengine_icon_" +
+        std::to_string(std::hash<std::string>{}(icns.string())) + ".iconset");
+    fs::remove_all(work, ec);
+    fs::create_directories(work, ec);
+    struct Size { int px; const char* name; };
+    const Size sizes[] = {
+        { 16, "icon_16x16.png" }, { 32, "icon_16x16@2x.png" }, { 32, "icon_32x32.png" },
+        { 64, "icon_32x32@2x.png" }, { 128, "icon_128x128.png" }, { 256, "icon_128x128@2x.png" },
+        { 256, "icon_256x256.png" }, { 512, "icon_256x256@2x.png" }, { 512, "icon_512x512.png" },
+        { 1024, "icon_512x512@2x.png" },
+    };
+    for (const Size& s : sizes) {
+        const std::string px = std::to_string(s.px);
+        std::string out;
+        if (Process::capture({ "/usr/bin/sips", "-s", "format", "png", "-z", px, px, png.string(),
+                               "--out", (work / s.name).string() }, out) != 0) {
+            error = "ikon ölçeklenemedi (PNG mi?): " + png.filename().string();
+            fs::remove_all(work, ec);
+            return false;
+        }
     }
-    if (ec) {
-        fs::remove(temporary, ec);
-        err = destination.filename().string() + " yerleştirilemedi.";
+    std::string out;
+    const int code = Process::capture({ "/usr/bin/iconutil", "-c", "icns", work.string(), "-o",
+                                        icns.string() }, out);
+    fs::remove_all(work, ec);
+    if (code != 0) {
+        error = "ikon dosyası oluşturulamadı: " + out;
         return false;
     }
     return true;
 }
-
-#if defined(__APPLE__)
-static fs::path containingAppBundle(const fs::path& executable) {
-    const fs::path macOS = executable.parent_path();
-    const fs::path contents = macOS.parent_path();
-    const fs::path app = contents.parent_path();
-    if (macOS.filename() == "MacOS" && contents.filename() == "Contents" &&
-        app.extension() == ".app") return app;
-    return {};
-}
-
-static bool adHocSign(const fs::path& bundle) {
-    std::string path = bundle.string();
-    char tool[] = "/usr/bin/codesign";
-    char force[] = "--force";
-    char deep[] = "--deep";
-    char sign[] = "--sign";
-    char identity[] = "-";
-    char timestamp[] = "--timestamp=none";
-    char* argv[] = { tool, force, deep, sign, identity, timestamp,
-                     path.data(), nullptr };
-    pid_t pid = 0;
-    if (posix_spawn(&pid, tool, nullptr, nullptr, argv, environ) != 0) return false;
-    int status = 0;
-    return waitpid(pid, &status, 0) == pid && WIFEXITED(status) &&
-           WEXITSTATUS(status) == 0;
-}
 #endif
 
+} // namespace
+
 // ════════════════════════════════════════════════════════════════════════════
-bool GameExporter::run(const ExportOptions& opt,
-                       std::string& summary, std::string& err) {
+std::vector<std::pair<std::string, fs::path>>
+GameExporter::collectAssets(const fs::path& projectRoot, const fs::path& excludeDir) {
+    std::vector<std::pair<std::string, fs::path>> out;
+    std::error_code ec;
+    for (auto it = fs::recursive_directory_iterator(
+             projectRoot, fs::directory_options::skip_permission_denied, ec);
+         !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
+        const fs::path& p = it->path();
+        std::error_code typeEc;
+        if (it->is_directory(typeEc)) {
+            const std::string dname = p.filename().string();
+            const fs::path pc = fs::weakly_canonical(p, typeEc);
+            const bool insideOut = !excludeDir.empty() && FileUtil::isInside(pc, excludeDir);
+            if (isSkippedDir(dname) || (!dname.empty() && dname[0] == '.') || insideOut)
+                it.disable_recursion_pending();
+            continue;
+        }
+        if (!it->is_regular_file(typeEc)) continue;
+        const std::string fname = p.filename().string();
+        if (isSkippedFile(fname) || !isAssetExt(p.extension().string())) continue;
+        const fs::path rel = p.lexically_relative(projectRoot);
+        if (rel.empty()) continue;
+        out.emplace_back(rel.generic_string(), p);
+    }
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+bool GameExporter::run(const ExportOptions& opt, std::string& summary, std::string& err,
+                       ExportReport* report) {
     err.clear(); summary.clear();
+    ExportReport rep;
     std::error_code ec;
 
     if (opt.scene.empty()) { err = "Başlangıç sahnesi boş."; return false; }
-    const fs::path requestedName(opt.exeName);
-    if (opt.exeName.empty() || requestedName.filename() != requestedName ||
-        opt.exeName == "." || opt.exeName == "..") {
-        err = "Runtime adı boş veya geçersiz.";
+    const std::string appName = safeFileName(opt.exeName);
+    if (appName.empty() || appName != opt.exeName) {
+        err = "Uygulama adı boş ya da geçersiz karakter içeriyor ( / \\ : * ? \" < > | ).";
         return false;
     }
     if (opt.width < 320 || opt.height < 240 ||
@@ -145,140 +244,65 @@ bool GameExporter::run(const ExportOptions& opt,
 
     // ── 0) Yollar ───────────────────────────────────────────────────────
     fs::path requestedRoot = opt.projectRoot.empty()
-                           ? fs::current_path(ec) : fs::path(opt.projectRoot);
+                           ? fs::current_path(ec) : fs::u8path(opt.projectRoot);
     if (ec) { err = "Proje klasörü belirlenemedi."; return false; }
     requestedRoot = fs::absolute(requestedRoot, ec);
-    fs::path projectRoot = ec ? fs::path{} : fs::weakly_canonical(requestedRoot, ec);
+    const fs::path projectRoot = ec ? fs::path{} : fs::weakly_canonical(requestedRoot, ec);
     if (ec || projectRoot.empty() || !fs::is_directory(projectRoot, ec)) {
         err = "Proje klasörü bulunamadı.";
         return false;
     }
-
-    const fs::path requestedOut(opt.outDir);
-    fs::path out = requestedOut.is_absolute()
-                 ? requestedOut : projectRoot / requestedOut;
+    const fs::path requestedOut = fs::u8path(opt.outDir);
+    fs::path out = requestedOut.is_absolute() ? requestedOut : projectRoot / requestedOut;
     out = fs::absolute(out, ec);
     if (ec) { err = "Hedef yol geçersiz."; return false; }
 
-    // Boot dosyasına geliştirici makinesinin mutlak yolu yazılmaz. Sahne
-    // proje kökünün içinde ve mevcut olmalı; pakette göreli POSIX yol tutulur.
-    const fs::path requestedScene(opt.scene);
-    fs::path scenePath = requestedScene.is_absolute()
-                       ? requestedScene : projectRoot / requestedScene;
+    // Paketteki sahne yolu proje-göreli ve taşınabilir olmalı.
+    const fs::path requestedScene = fs::u8path(opt.scene);
+    fs::path scenePath = requestedScene.is_absolute() ? requestedScene : projectRoot / requestedScene;
     scenePath = fs::weakly_canonical(scenePath, ec);
-    if (ec || !fs::is_regular_file(scenePath, ec) ||
-        !isInside(scenePath, projectRoot)) {
+    if (ec || !fs::is_regular_file(scenePath, ec) || !FileUtil::isInside(scenePath, projectRoot)) {
         err = "Başlangıç sahnesi proje içinde bulunamadı.";
         return false;
     }
-    const std::string bootScene = fs::relative(scenePath, projectRoot, ec)
-                                      .generic_string();
-    if (ec || bootScene.empty()) {
-        err = "Başlangıç sahnesi yolu hesaplanamadı.";
-        return false;
+    const std::string bootScene = scenePath.lexically_relative(projectRoot).generic_string();
+
+    fs::path iconPng;
+    if (!opt.icon.empty()) {
+        const fs::path requested = fs::u8path(opt.icon);
+        iconPng = fs::weakly_canonical(requested.is_absolute() ? requested : projectRoot / requested, ec);
+        if (ec || !fs::is_regular_file(iconPng, ec)) {
+            err = "İkon dosyası bulunamadı: " + opt.icon;
+            return false;
+        }
     }
 
-    std::string self = selfExePath();
-    if (self.empty()) {
-        err = "Çalışan uygulama yolu belirlenemedi.";
-        return false;
+    // ── 1) Script'ler (Release) ─────────────────────────────────────────
+    fs::path scriptModule;
+    if (ScriptBuilder::supported() && !ScriptBuilder::findSources(projectRoot).empty()) {
+        progress(opt, "Script'ler derleniyor (Release)...");
+        ScriptBuilder::Request request;
+        request.projectRoot = projectRoot;
+        request.config = ScriptBuilder::Config::Release;
+        const ScriptBuilder::Result built = ScriptBuilder::build(request, opt.onLine);
+        if (!built.ok) {
+            err = built.toolchainMissing ? built.error
+                                         : "Script'ler derlenemedi: " + built.error;
+            return false;
+        }
+        scriptModule = built.module;
+        rep.scripts = true;
     }
 
     fs::create_directories(out, ec);
     if (ec) { err = "Hedef klasör oluşturulamadı: " + out.string(); return false; }
+    const fs::path outCanon = fs::weakly_canonical(out, ec);
 
-    // Hedef, proje kökünün İÇİNDEyse asset tarayıcısı onu atlamalı
-    // (kendi çıktımızı yeniden kopyalama döngüsü olmasın).
-    fs::path outCanon = fs::weakly_canonical(out, ec);
-
-    int copiedAssets = 0, copiedDlls = 0;
-
-    // ── 1) Runtime exe ──────────────────────────────────────────────────
-    fs::path selfP(self);
-    fs::path runtimeRoot = out;
-    fs::path exeDst;
-#if defined(__APPLE__)
-    const fs::path sourceBundle = containingAppBundle(selfP);
-    fs::path destinationBundle;
-    if (!sourceBundle.empty()) {
-        destinationBundle = out / (opt.exeName + ".app");
-        fs::remove_all(destinationBundle, ec);
-        if (ec) { err = "Eski .app kaldırılamadı: " + ec.message(); return false; }
-        fs::copy(sourceBundle, destinationBundle,
-                 fs::copy_options::recursive | fs::copy_options::overwrite_existing, ec);
-        if (ec) { err = ".app kopyalanamadı: " + ec.message(); return false; }
-        runtimeRoot = destinationBundle / "Contents" / "Resources";
-        fs::create_directories(runtimeRoot, ec);
-        exeDst = destinationBundle;
-    } else {
-        exeDst = out / opt.exeName;
-        fs::copy_file(selfP, exeDst, fs::copy_options::overwrite_existing, ec);
-    }
-#elif defined(_WIN32)
-    exeDst = out / (opt.exeName + ".exe");
-    fs::copy_file(selfP, exeDst, fs::copy_options::overwrite_existing, ec);
-#else
-    exeDst = out / opt.exeName;
-    fs::copy_file(selfP, exeDst, fs::copy_options::overwrite_existing, ec);
-#endif
-    if (ec) { err = "Runtime kopyalanamadı: " + ec.message(); return false; }
-#if !defined(_WIN32)
-    if (exeDst.extension() != ".app") {
-        fs::permissions(exeDst,
-            fs::perms::owner_exec | fs::perms::group_exec | fs::perms::others_exec,
-            fs::perm_options::add, ec);
-        if (ec) { err = "Çalıştırma izni ayarlanamadı: " + ec.message(); return false; }
-    }
-#endif
-
-    // ── 2) Exe'nin yanindaki DLL'ler (SDL2.dll, glew32.dll ...) ────────
-    for (auto& e : fs::directory_iterator(selfP.parent_path(), ec)) {
-        if (!e.is_regular_file()) continue;
-        std::string x = e.path().extension().string();
-        std::transform(x.begin(), x.end(), x.begin(), ::tolower);
-        if (x != ".dll") continue;
-        fs::copy_file(e.path(), out / e.path().filename(),
-                      fs::copy_options::overwrite_existing, ec);
-        if (!ec) copiedDlls++;
-    }
-
-    // ── 3) Oyun varlıkları (klasör yapısı korunarak) ────────────────────
-    for (auto it = fs::recursive_directory_iterator(
-             projectRoot, fs::directory_options::skip_permission_denied, ec);
-         it != fs::recursive_directory_iterator(); ++it) {
-
-        const fs::path& p = it->path();
-
-        if (it->is_directory()) {
-            std::string dname = p.filename().string();
-            fs::path pc = fs::weakly_canonical(p, ec);
-            bool insideOut = !outCanon.empty() && isInside(pc, outCanon);
-            if (isSkippedDir(dname) || insideOut) {
-                it.disable_recursion_pending();
-                continue;
-            }
-            continue;
-        }
-        if (!it->is_regular_file()) continue;
-
-        std::string fname = p.filename().string();
-        if (fname == "game_boot.json" || fname == "imgui.ini" ||
-            fname == ".editor_play_tmp.json") continue;
-        // Derleme sisteminin JSON'ları oyun varlığı değildir.
-        if (fname == "vcpkg.json" || fname == "vcpkg-configuration.json" ||
-            fname == "CMakePresets.json" || fname == "CMakeUserPresets.json" ||
-            fname == "compile_commands.json") continue;
-        if (!isAssetExt(p.extension().string())) continue;
-
-        fs::path rel = fs::relative(p, projectRoot, ec);
-        if (ec || rel.empty()) continue;
-        fs::path dst = runtimeRoot / rel;
-        fs::create_directories(dst.parent_path(), ec);
-        fs::copy_file(p, dst, fs::copy_options::overwrite_existing, ec);
-        if (!ec) copiedAssets++;
-    }
-
-    // ── 4) game_boot.json — exe'nin "oyun kimliği" ──────────────────────
+    // ── 2) Varlıklar + açılış ayarı → paket girdileri ───────────────────
+    std::vector<PakWriter::Entry> entries;
+    for (const auto& [name, source] : collectAssets(projectRoot, outCanon))
+        entries.push_back(PakWriter::Entry{ name, source, {} });
+    rep.assets = static_cast<int>(entries.size());
     {
         json boot;
         boot["scene"]      = bootScene;
@@ -286,45 +310,144 @@ bool GameExporter::run(const ExportOptions& opt,
         boot["width"]      = opt.width;
         boot["height"]     = opt.height;
         boot["fullscreen"] = opt.fullscreen;
-        if (!writeTextAtomically(runtimeRoot / "game_boot.json",
-                                 boot.dump(2), err)) return false;
-    }
-
-    // ── 5) Oynayan kişi için kısa not ───────────────────────────────────
-    {
-        std::ostringstream readme;
-        readme << "===========================================\n"
-               << "  " << opt.title << "\n"
-               << "===========================================\n\n"
-               << "Oynamak için: " << opt.exeName
-#ifdef _WIN32
-               << ".exe"
-#elif defined(__APPLE__)
-               << ".app"
-#endif
-               << " dosyasına çift tıklayın.\n\n"
-               << "Bu klasördeki TÜM dosyalar gereklidir (varlıklar +\n"
-               << "game_boot.json). Klasörü olduğu gibi taşıyın/zipleyin.\n\n"
-               << "Kontroller: A/D veya ok tuşları = hareket, Space = zıpla,\n"
-               << "ESC = duraklat.\n";
-        if (!writeTextAtomically(out / "BENIOKU.txt", readme.str(), err)) return false;
+        boot["version"]    = opt.version;
+        entries.push_back(PakWriter::Entry{ "game_boot.json", {}, boot.dump(2) });
     }
 
 #if defined(__APPLE__)
-    if (exeDst.extension() == ".app" && !adHocSign(exeDst)) {
-        err = "macOS .app oluşturuldu fakat codesign başarısız oldu.";
+    // ── 3) macOS: oyun çalıştırıcısından .app ───────────────────────────
+    const fs::path player = playerTemplate();
+    if (player.empty()) {
+        err = "Oyun çalıştırıcısı (MyEnginePlayer.app) bulunamadı; MyEngine kurulumu eksik.";
         return false;
     }
+    const fs::path app = out / fs::u8path(appName + ".app");
+    if (fs::exists(app, ec)) {
+        // Yalnız daha önce bizim ürettiğimiz bir uygulamanın üstüne yazılır.
+        if (!fs::exists(app / "Contents" / "Info.plist", ec)) {
+            err = "Hedefte aynı adlı başka bir dosya var: " + app.string();
+            return false;
+        }
+        fs::remove_all(app, ec);
+        if (ec) { err = "Eski uygulama silinemedi: " + ec.message(); return false; }
+    }
+    progress(opt, "Uygulama hazırlanıyor...");
+    fs::copy(player, app, fs::copy_options::recursive | fs::copy_options::copy_symlinks, ec);
+    if (ec) { err = "Oyun çalıştırıcısı kopyalanamadı: " + ec.message(); return false; }
+
+    const fs::path contents = app / "Contents";
+    fs::create_directories(contents / "Resources", ec);
+    const std::string templateExe = readPlistValue(player / "Contents" / "Info.plist",
+                                                   "CFBundleExecutable");
+    const std::string minSystem = readPlistValue(player / "Contents" / "Info.plist",
+                                                 "LSMinimumSystemVersion");
+    const fs::path exeFrom = contents / "MacOS" / (templateExe.empty() ? "MyEnginePlayer" : templateExe);
+    const fs::path exeTo = contents / "MacOS" / fs::u8path(appName);
+    if (exeFrom != exeTo) {
+        fs::rename(exeFrom, exeTo, ec);
+        if (ec) { err = "Çalıştırıcı adlandırılamadı: " + ec.message(); return false; }
+    }
+
+    bool hasIcon = fs::exists(contents / "Resources" / "AppIcon.icns", ec);
+    if (!iconPng.empty()) {
+        progress(opt, "İkon hazırlanıyor...");
+        std::string iconError;
+        if (!makeIcns(iconPng, contents / "Resources" / "AppIcon.icns", iconError)) {
+            err = iconError;
+            return false;
+        }
+        hasIcon = true;
+    }
+    const std::string bundleId = opt.bundleId.empty()
+        ? "com.myengine." + ProjectSettings::slug(appName) : opt.bundleId;
+    if (!FileUtil::writeFileAtomically(contents / "Info.plist",
+            makeInfoPlist(appName, opt.title.empty() ? appName : opt.title, bundleId,
+                          opt.version.empty() ? "1.0.0" : opt.version, minSystem, hasIcon), &err))
+        return false;
+
+    progress(opt, "Varlıklar paketleniyor (" + std::to_string(rep.assets) + " dosya)...");
+    if (!PakWriter::write(contents / "Resources" / "game.pak", entries, err, false, &rep.packBytes)) {
+        err = "Paket yazılamadı: " + err;
+        return false;
+    }
+    if (!scriptModule.empty()) {
+        fs::create_directories(contents / "Frameworks", ec);
+        fs::copy_file(scriptModule, contents / "Frameworks" / ScriptModule::defaultFileName(),
+                      fs::copy_options::overwrite_existing, ec);
+        if (ec) { err = "Script modülü kopyalanamadı: " + ec.message(); return false; }
+    }
+
+    // Ad-hoc imza: Apple Silicon imzasız kodu çalıştırmaz; içerik değişti.
+    progress(opt, "İmzalanıyor...");
+    {
+        std::string signOut;
+        const int code = Process::capture({ "/usr/bin/codesign", "--force", "--deep", "--sign", "-",
+                                            "--timestamp=none", app.string() }, signOut);
+        if (code != 0) {
+            err = "Uygulama imzalanamadı: " + signOut;
+            return false;
+        }
+    }
+    rep.app = app;
+
+    if (opt.zip) {
+        progress(opt, "Paylaşım dosyası (.zip) hazırlanıyor...");
+        const fs::path zip = out / fs::u8path(appName + "-macOS.zip");
+        fs::remove(zip, ec);
+        std::string zipOut;
+        if (Process::capture({ "/usr/bin/ditto", "-c", "-k", "--sequesterRsrc", "--keepParent",
+                               app.string(), zip.string() }, zipOut) != 0) {
+            err = "Zip oluşturulamadı: " + zipOut;
+            return false;
+        }
+        rep.zip = zip;
+    }
+#else
+    // ── 3) Windows / Linux: çalıştırıcı + sonuna eklenmiş paket ─────────
+    const fs::path selfP = fs::u8path(selfExePath());
+    fs::path runtimeSource = playerTemplate();
+    if (runtimeSource.empty()) runtimeSource = selfP;   // script'leri gömülü motor
+#if defined(_WIN32)
+    const fs::path exeDst = out / fs::u8path(appName + ".exe");
+#else
+    const fs::path exeDst = out / fs::u8path(appName);
+#endif
+    progress(opt, "Uygulama hazırlanıyor...");
+    fs::copy_file(runtimeSource, exeDst, fs::copy_options::overwrite_existing, ec);
+    if (ec) { err = "Çalıştırıcı kopyalanamadı: " + ec.message(); return false; }
+#if !defined(_WIN32)
+    fs::permissions(exeDst, fs::perms::owner_exec | fs::perms::group_exec | fs::perms::others_exec,
+                    fs::perm_options::add, ec);
+#endif
+    // Çalıştırıcının yanındaki DLL'ler (SDL2.dll, glew32.dll...).
+    for (const auto& e : fs::directory_iterator(runtimeSource.parent_path(), ec)) {
+        if (!e.is_regular_file()) continue;
+        std::string x = e.path().extension().string();
+        std::transform(x.begin(), x.end(), x.begin(), ::tolower);
+        if (x != ".dll") continue;
+        std::error_code copyEc;
+        fs::copy_file(e.path(), out / e.path().filename(), fs::copy_options::overwrite_existing, copyEc);
+    }
+    progress(opt, "Varlıklar paketleniyor (" + std::to_string(rep.assets) + " dosya)...");
+    if (!PakWriter::write(exeDst, entries, err, /*append=*/true, &rep.packBytes)) {
+        err = "Paket yazılamadı: " + err;
+        return false;
+    }
+    if (!scriptModule.empty()) {
+        fs::copy_file(scriptModule, out / ScriptModule::defaultFileName(),
+                      fs::copy_options::overwrite_existing, ec);
+        if (ec) { err = "Script modülü kopyalanamadı: " + ec.message(); return false; }
+    }
+    rep.app = exeDst;
 #endif
 
-    char buf[256];
-    std::snprintf(buf, sizeof(buf),
-        "%d varlık + runtime%s kopyalandı → %s",
-        copiedAssets,
-        copiedDlls ? (" + " + std::to_string(copiedDlls) + " dll").c_str() : "",
-        out.string().c_str());
+    char buf[512];
+    std::snprintf(buf, sizeof(buf), "%s — %d varlık (%.1f MB)%s",
+                  rep.app.filename().string().c_str(), rep.assets,
+                  static_cast<double>(rep.packBytes) / (1024.0 * 1024.0),
+                  rep.scripts ? ", script'ler derlendi" : "");
     summary = buf;
-
-    LOG_INFO("Disa aktarma tamam: " << summary);
+    if (report) *report = rep;
+    LOG_INFO("Dışa aktarma tamam: " << rep.app.string());
     return true;
 }

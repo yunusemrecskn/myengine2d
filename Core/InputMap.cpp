@@ -1,4 +1,5 @@
 #include "Core/InputMap.h"
+#include "Core/VirtualFS.h"
 #include "Core/Log.h"
 #include "nlohmann/json.hpp"
 
@@ -271,11 +272,11 @@ bool save(const std::string& path) {
 }
 
 bool load(const std::string& path) {
-    std::ifstream file(path);
-    if (!file) return false;   // dosya yoksa sessizce varsayılanlarda kal
+    std::string text;
+    if (!VirtualFS::readFile(path, text)) return false;   // dosya yoksa varsayılanlarda kal
 
     json in;
-    try { file >> in; }
+    try { in = json::parse(text); }
     catch (const std::exception& ex) {
         LOG_ERROR("Girdi haritası okunamadı (" << path << "): " << ex.what());
         return false;

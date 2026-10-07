@@ -1,5 +1,6 @@
 #include "Scene/ProjectSettings.h"
 #include "Core/FileUtil.h"
+#include "Core/VirtualFS.h"
 #include "Core/Types.h"
 #include "nlohmann/json.hpp"
 #include <algorithm>
@@ -23,10 +24,10 @@ fs::path settingsFile(const std::string& projectRoot) {
 }
 
 nlohmann::json readSettings(const std::string& projectRoot) {
-    std::ifstream in(settingsFile(projectRoot));
-    if (!in) return nlohmann::json::object();
+    std::string text;
+    if (!VirtualFS::readFile(settingsFile(projectRoot).string(), text)) return nlohmann::json::object();
     try {
-        nlohmann::json j = nlohmann::json::parse(in);
+        nlohmann::json j = nlohmann::json::parse(text);
         return j.is_object() ? j : nlohmann::json::object();
     } catch (...) {
         LOG_WARN("project.json okunamadı; varsayılanlar kullanılacak");

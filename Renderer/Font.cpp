@@ -1,4 +1,5 @@
 #include "Renderer/Font.h"
+#include "Core/VirtualFS.h"
 #include "Renderer/Renderer2D.h"
 #include "Core/Utf8.h"
 #include <algorithm>
@@ -47,16 +48,14 @@ Font::~Font() {
 }
 
 bool Font::buildFromFile(const std::string& path, float pixelHeight) {
-    std::ifstream file(path, std::ios::binary | std::ios::ate);
-    if (!file) {
+    std::string bytes;
+    if (!VirtualFS::readFile(path, bytes)) {
         LOG_ERROR("Font file not found: " << path);
         return false;
     }
-    const std::streamsize size = file.tellg();
-    file.seekg(0, std::ios::beg);
     auto stb = std::make_unique<StbFont>();
-    stb->data.resize(static_cast<std::size_t>(size));
-    if (size <= 0 || !file.read(reinterpret_cast<char*>(stb->data.data()), size)) {
+    stb->data.assign(bytes.begin(), bytes.end());
+    if (stb->data.empty()) {
         LOG_ERROR("Failed to read font file: " << path);
         return false;
     }

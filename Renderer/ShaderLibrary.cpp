@@ -1,6 +1,7 @@
 #include "Renderer/ShaderLibrary.h"
 #include "Assets/AssetManager.h"
 #include "Core/Log.h"
+#include "Core/VirtualFS.h"
 #include "ECS/Components.h"
 #include "Renderer/RHI/GraphicsDevice.h"
 #include <chrono>
@@ -38,12 +39,7 @@ std::uint64_t g_generation = 1;
 std::unordered_map<std::uint32_t, TextureHandle> g_fallbackTextures;
 
 bool readFile(const std::string& path, std::string& out) {
-    std::ifstream file(path, std::ios::binary);
-    if (!file) return false;
-    std::stringstream ss;
-    ss << file.rdbuf();
-    out = ss.str();
-    return true;
+    return VirtualFS::readFile(path, out);   // paket (dışa aktarılan oyun) ya da disk
 }
 
 // Kaynağı derler ve cihaz shader'ını kurar. Başarılıysa eski cihaz shader'ı

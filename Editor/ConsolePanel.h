@@ -1,6 +1,9 @@
 #pragma once
 #include "Core/Log.h"
 #include <deque>
+#include <mutex>
+#include <utility>
+#include <vector>
 #include <string>
 
 // ══════════════════════════════════════════════════════════════════════════════
@@ -17,6 +20,10 @@ public:
     void draw(bool* open = nullptr);
     void clear();
 
+public:
+    // Diğer iş parçacıklarından biriken satırları panele aktarır (her kare).
+    void drainPending();
+
 private:
     struct Entry {
         Log::Level  lvl;
@@ -27,6 +34,11 @@ private:
     void add(Log::Level lvl, const std::string& msg);
 
     std::deque<Entry> m_items;
+    // Başka iş parçacıklarından gelen satırlar (derleme, dışa aktarma, fizik):
+    // kilitle kuyruğa girer, panel çizilirken ana iş parçacığında eklenir.
+    std::mutex m_pendingMutex;
+    std::vector<std::pair<Log::Level, std::string>> m_pending;
+
     int  m_counts[3] = { 0, 0, 0 };     // Info / Warn / Error
     bool m_show[3]   = { true, true, true };
     bool m_autoScroll = true;

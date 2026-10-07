@@ -25,6 +25,11 @@ namespace Log {
 
     // Editör konsolu gibi bir dinleyici bağla/çöz (nullptr = çöz).
     void setSink(Sink s);
+
+    // Satırları ayrıca bir dosyaya yazar (saatli). Varsa önceki dosya ".1"
+    // olarak saklanır. Son kullanıcının günlüğü: PlatformPaths::logDirectory().
+    bool openFile(const std::string& path);
+    void closeFile();
 }
 
 #define LOG_INFO(msg)  do { std::ostringstream _log_ss; _log_ss << msg; ::Log::write(::Log::Level::Info,  _log_ss.str()); } while(0)

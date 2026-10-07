@@ -9,12 +9,22 @@
 // ════════════════════════════════════════════════════════════════════════════
 void ConsolePanel::attach() {
     Log::setSink([this](Log::Level lvl, const std::string& msg) {
-        add(lvl, msg);
+        std::lock_guard<std::mutex> lock(m_pendingMutex);
+        m_pending.emplace_back(lvl, msg);
     });
     add(Log::Level::Info, "Konsol bağlı — motor logları burada görünür.");
 }
 
 void ConsolePanel::detach() { Log::setSink(nullptr); }
+
+void ConsolePanel::drainPending() {
+    std::vector<std::pair<Log::Level, std::string>> pending;
+    {
+        std::lock_guard<std::mutex> lock(m_pendingMutex);
+        pending.swap(m_pending);
+    }
+    for (auto& [lvl, msg] : pending) add(lvl, msg);
+}
 
 void ConsolePanel::clear() {
     m_items.clear();
@@ -32,6 +42,7 @@ void ConsolePanel::add(Log::Level lvl, const std::string& msg) {
 
 // ════════════════════════════════════════════════════════════════════════════
 void ConsolePanel::draw(bool* open) {
+    drainPending();
     if (open && !*open) return;
     EditorUI::BeginPanel("Konsol", open);
 
