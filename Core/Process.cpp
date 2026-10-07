@@ -1,0 +1,213 @@
+#include "Core/Process.h"
+
+#if defined(_WIN32)
+  #ifndef NOMINMAX
+    #define NOMINMAX
+  #endif
+  #define WIN32_LEAN_AND_MEAN
+  #include <windows.h>
+#else
+  #include <cerrno>
+  #include <fcntl.h>
+  #include <spawn.h>
+  #include <sys/wait.h>
+  #include <unistd.h>
+  extern char** environ;
+#endif
+
+namespace Process {
+
+namespace {
+
+// Gelen baytları satırlara böler; satır sonundaki \r atılır.
+struct LineSplitter {
+    const std::function<void(const std::string&)>& sink;
+    std::string partial;
+    void feed(const char* data, size_t size) {
+        for (size_t i = 0; i < size; ++i) {
+            if (data[i] == '\n') flushLine();
+            else partial += data[i];
+        }
+    }
+    void flushLine() {
+        if (!partial.empty() && partial.back() == '\r') partial.pop_back();
+        if (sink) sink(partial);
+        partial.clear();
+    }
+    void finish() {
+        if (!partial.empty()) flushLine();
+    }
+};
+
+} // namespace
+
+#if defined(_WIN32)
+
+namespace {
+
+std::wstring widen(const std::string& s) {
+    if (s.empty()) return {};
+    const int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), nullptr, 0);
+    std::wstring out(static_cast<size_t>(n), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), out.data(), n);
+    return out;
+}
+
+// CommandLineToArgvW kurallarına göre tek argümanı tırnaklar.
+std::wstring quoteArgument(const std::wstring& arg) {
+    if (!arg.empty() && arg.find_first_of(L" \t\n\v\"") == std::wstring::npos) return arg;
+    std::wstring out = L"\"";
+    for (size_t i = 0;; ++i) {
+        size_t backslashes = 0;
+        while (i < arg.size() && arg[i] == L'\\') { ++i; ++backslashes; }
+        if (i == arg.size()) {
+            out.append(backslashes * 2, L'\\');
+            break;
+        }
+        if (arg[i] == L'"') {
+            out.append(backslashes * 2 + 1, L'\\');
+            out += L'"';
+        } else {
+            out.append(backslashes, L'\\');
+            out += arg[i];
+        }
+    }
+    out += L'"';
+    return out;
+}
+
+} // namespace
+
+int run(const std::vector<std::string>& argv, const Options& options, std::string* error) {
+    if (argv.empty()) {
+        if (error) *error = "boş komut";
+        return -1;
+    }
+    std::wstring commandLine;
+    for (const std::string& a : argv) {
+        if (!commandLine.empty()) commandLine += L' ';
+        commandLine += quoteArgument(widen(a));
+    }
+
+    SECURITY_ATTRIBUTES sa{ sizeof(sa), nullptr, TRUE };
+    HANDLE readPipe = nullptr, writePipe = nullptr;
+    if (!CreatePipe(&readPipe, &writePipe, &sa, 0)) {
+        if (error) *error = "boru açılamadı";
+        return -1;
+    }
+    SetHandleInformation(readPipe, HANDLE_FLAG_INHERIT, 0);
+
+    STARTUPINFOW si{};
+    si.cb = sizeof(si);
+    si.dwFlags = STARTF_USESTDHANDLES;
+    si.hStdOutput = writePipe;
+    si.hStdError = writePipe;
+    si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+    PROCESS_INFORMATION pi{};
+    const std::wstring cwd = widen(options.workingDirectory);
+    std::vector<wchar_t> mutableCommand(commandLine.begin(), commandLine.end());
+    mutableCommand.push_back(L'\0');
+    const BOOL started = CreateProcessW(nullptr, mutableCommand.data(), nullptr, nullptr, TRUE,
+                                        CREATE_NO_WINDOW, nullptr,
+                                        cwd.empty() ? nullptr : cwd.c_str(), &si, &pi);
+    CloseHandle(writePipe);
+    if (!started) {
+        CloseHandle(readPipe);
+        if (error) *error = "başlatılamadı: " + argv[0] + " (hata " + std::to_string(GetLastError()) + ")";
+        return -1;
+    }
+    LineSplitter splitter{ options.onLine, {} };
+    char buffer[4096];
+    DWORD got = 0;
+    while (ReadFile(readPipe, buffer, sizeof(buffer), &got, nullptr) && got > 0)
+        splitter.feed(buffer, got);
+    splitter.finish();
+    CloseHandle(readPipe);
+    WaitForSingleObject(pi.hProcess, INFINITE);
+    DWORD code = 1;
+    GetExitCodeProcess(pi.hProcess, &code);
+    CloseHandle(pi.hProcess);
+    CloseHandle(pi.hThread);
+    return static_cast<int>(code);
+}
+
+#else
+
+int run(const std::vector<std::string>& argv, const Options& options, std::string* error) {
+    if (argv.empty()) {
+        if (error) *error = "boş komut";
+        return -1;
+    }
+    int fds[2];
+    if (pipe(fds) != 0) {
+        if (error) *error = "boru açılamadı";
+        return -1;
+    }
+    // Paralel çağrılarda başka bir çocuğun bu borunun yazma ucunu miras
+    // almaması için uçlar exec'te kapanır (yoksa okuma o çocuk bitene dek sürer).
+    fcntl(fds[0], F_SETFD, FD_CLOEXEC);
+    fcntl(fds[1], F_SETFD, FD_CLOEXEC);
+    posix_spawn_file_actions_t actions;
+    posix_spawn_file_actions_init(&actions);
+    posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0);
+    posix_spawn_file_actions_adddup2(&actions, fds[1], STDOUT_FILENO);
+    posix_spawn_file_actions_adddup2(&actions, fds[1], STDERR_FILENO);
+    posix_spawnattr_t attr;
+    posix_spawnattr_init(&attr);
+#if defined(__APPLE__)
+    // Yalnız 0/1/2 çocuğa geçer: eşzamanlı başka borular sızmaz.
+    posix_spawnattr_setflags(&attr, POSIX_SPAWN_CLOEXEC_DEFAULT);
+#endif
+#if defined(__APPLE__)
+    if (!options.workingDirectory.empty())
+        posix_spawn_file_actions_addchdir_np(&actions, options.workingDirectory.c_str());
+#endif
+
+    std::vector<char*> args;
+    args.reserve(argv.size() + 1);
+    for (const std::string& a : argv) args.push_back(const_cast<char*>(a.c_str()));
+    args.push_back(nullptr);
+
+    pid_t pid = 0;
+    // Yol içeren komut doğrudan, içermeyen PATH'te aranır.
+    const bool hasSlash = argv[0].find('/') != std::string::npos;
+    const int rc = hasSlash
+        ? posix_spawn(&pid, argv[0].c_str(), &actions, &attr, args.data(), environ)
+        : posix_spawnp(&pid, argv[0].c_str(), &actions, &attr, args.data(), environ);
+    posix_spawn_file_actions_destroy(&actions);
+    posix_spawnattr_destroy(&attr);
+    close(fds[1]);
+    if (rc != 0) {
+        close(fds[0]);
+        if (error) *error = "başlatılamadı: " + argv[0];
+        return -1;
+    }
+    LineSplitter splitter{ options.onLine, {} };
+    char buffer[4096];
+    for (;;) {
+        const ssize_t n = read(fds[0], buffer, sizeof(buffer));
+        if (n > 0) splitter.feed(buffer, static_cast<size_t>(n));
+        else if (n == 0) break;
+        else if (errno != EINTR) break;
+    }
+    splitter.finish();
+    close(fds[0]);
+    int status = 0;
+    while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
+    if (WIFEXITED(status)) return WEXITSTATUS(status);
+    return -1;
+}
+
+#endif
+
+int capture(const std::vector<std::string>& argv, std::string& output) {
+    output.clear();
+    Options options;
+    options.onLine = [&output](const std::string& line) {
+        if (!output.empty()) output += '\n';
+        output += line;
+    };
+    return run(argv, options);
+}
+
+} // namespace Process

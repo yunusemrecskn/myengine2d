@@ -5,12 +5,13 @@
 // ══════════════════════════════════════════════════════════════════════════════
 //  ScriptModule — yeniden yüklenebilir oyun script'leri (C++ hot reload)
 //
-//  Geliştirme derlemelerinde (MYENGINE_HOT_RELOAD) Scripts/ klasörü motorun
-//  içine değil, çalıştırılabilir dosyanın yanındaki ayrı bir modüle derlenir.
-//  Motor açılışta modülü yükler; modülün statik kayıt nesneleri
-//  (MYENGINE_REGISTER_SCRIPT) script'leri ScriptRegistry'ye bu sırada ekler.
+//  "Script host" derlemelerinde (MYENGINE_SCRIPT_HOST; şimdilik macOS) motor
+//  çalıştırılabilir dosyanın içindedir ve sembollerini dışa açar. Projenin
+//  Scripts/ klasörü ayrı bir modüle derlenir (Editor/ScriptBuilder); motor
+//  modülü yükler, modülün statik kayıt nesneleri (MYENGINE_REGISTER_SCRIPT)
+//  script'leri ScriptRegistry'ye bu sırada ekler.
 //
-//  Editör bir script değişince yalnız modülü yeniden derler ve:
+//  Editör bir script değişince modülü yeniden derler ve:
 //    1) bütün sahnelerde ScriptRegistry::releaseBindings (örnekler + fabrika
 //       kopyaları bırakılır; script adları kalır),
 //    2) unload (kayıtlar silinir, modül kapanır),
@@ -18,14 +19,18 @@
 //
 //  Modül her yüklemede benzersiz bir geçici kopyadan açılır: derleme asıl
 //  dosyanın üstüne yazabilir ve işletim sistemi eski kopyayı önbellekten
-//  vermez. Hot reload kapalı derlemelerde (Release, Windows) script'ler
+//  vermez. Host olmayan derlemelerde (Windows, Linux) script'ler
 //  çalıştırılabilir dosyanın içindedir ve bu fonksiyonlar etkisizdir.
 // ══════════════════════════════════════════════════════════════════════════════
 namespace ScriptModule {
 
 // Bu derlemede script'ler ayrı bir modül mü?
 bool enabled();
-// Modül dosyası (çalıştırılabilir dosyanın yanında).
+// Yüklenecek modül dosyası (editör: projenin derleme klasörü; dışa aktarılan
+// oyun: uygulamanın içi). Boşsa load başarısız olur.
+void setModulePath(const std::filesystem::path& path);
+// Modül dosyasının platforma göre adı (GameScripts.dylib / .dll / .so).
+const char* defaultFileName();
 std::filesystem::path modulePath();
 
 // Modülü yükler. Başarısızsa error doldurulur (kayıtlı script olmaz).

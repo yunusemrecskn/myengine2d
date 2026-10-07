@@ -29,6 +29,7 @@
 #include "Systems/ParticleSystem.h"
 #include "Editor/EditorWidgets.h"
 #include "ECS/ScriptModule.h"
+#include "Editor/ScriptBuilder.h"
 #include "ECS/ScriptRegistry.h"
 #include "Editor/GameExporter.h"
 #include "nlohmann/json.hpp"
@@ -453,6 +454,9 @@ void EditorApp::onInit() {
     // ── Editör sahnesi (SceneManager DIŞINDA) ───────────────────────────
     // Son açılan sahne yoksa projenin başlangıç sahnesiyle (project.json ya
     // da projedeki ilk sahne) açılır; motor belirli bir oyunu varsaymaz.
+    // Projenin script'leri: güncel modül hemen yüklenir (sahne script adlarını
+    // bağlayabilsin), değilse arka planda derlenir.
+    if (m_hasProject) switchScriptProject(m_projectRoot);
     if (m_hasProject) {
         std::error_code ec;
         m_startScene = ProjectSettings::startScene(m_projectRoot);
@@ -565,6 +569,7 @@ void EditorApp::onInit() {
             // Play geçicisi ve export aynı kökten çözülür.
             std::filesystem::current_path(nextRoot, ec);
             m_code.closeAll();
+            switchScriptProject(nextRoot.string());
 
             m_startScene = ProjectSettings::startScene(nextRoot.string());
             m_sceneListDirty = true;
@@ -621,7 +626,13 @@ void EditorApp::onInit() {
     // sahnenin JSON'u ise sahneyi diskten yeniden yükle (görsel tazelik).
     // Script (.cpp/.h) kaydı hot reload açıksa modülü derleyip yeniden yükler;
     // kapalıysa (Release, Windows) motor yeniden derlenmelidir.
-    m_hotReload.onBuildSucceeded = [this] { reloadScripts(); };
+    m_hotReload.onBuildSucceeded = [this](bool relinked) {
+        // Derleme "güncel" çıktıysa ve aynı modül zaten yüklüyse yeniden yükleme yok.
+        if (relinked || !ScriptModule::loaded() ||
+            ScriptModule::modulePath() != m_hotReload.moduleFile())
+            reloadScripts();
+    };
+    m_hotReload.onNoScripts = [this] { unloadScripts(); };
     m_code.onFontSelected = [this](int index) { m_pendingCodeFont = index; };
     m_code.onFontSizeSelected = [this](float size) {
         // Punto değişimi atlasın YAPISINI değiştirmez (ImGui 1.92 glifi istenen
@@ -659,8 +670,7 @@ void EditorApp::onInit() {
                            " — script'ler derleniyor, bitince yeni kod yüklenecek";
             } else {
                 m_status = "Kaydedildi: " + p +
-                    (script ? "  (script'ler bu derlemede motora gömülü: motoru yeniden derleyin)"
-                            : "");
+                    (script ? "  (bu platformda script'ler motora gömülü)" : "");
             }
         }
     };
@@ -2124,7 +2134,33 @@ void EditorApp::setupDockLayout(unsigned int dockspaceId) {
 //  yüklendikten sonra script'ler adlarıyla yeniden bağlanır ve oyun
 //  yeniden başlatılır.
 // ════════════════════════════════════════════════════════════════════════════
-void EditorApp::reloadScripts() {
+void EditorApp::unloadScripts() {
+    if (!ScriptModule::loaded()) return;
+    if (m_playing) stopPlay();
+    SceneManager::processPending();
+    if (m_editScene) ScriptRegistry::releaseBindings(m_editScene->getRegistry());
+    ScriptModule::unload();
+}
+
+void EditorApp::switchScriptProject(const std::string& root) {
+    if (!m_hotReload.enabled()) return;
+    unloadScripts();
+    m_hotReload.setProject(root.empty() ? std::filesystem::path{} : std::filesystem::path(root));
+    if (root.empty()) return;
+    // Güncel modül varsa beklemeden yüklenir; arka plandaki derleme yine doğrular.
+    ScriptBuilder::Request request;
+    request.projectRoot = root;
+    if (ScriptBuilder::upToDate(request)) reloadScripts(/*announce=*/false);
+}
+
+void EditorApp::installScriptCompiler() {
+    ScriptBuilder::requestToolchainInstall();
+    m_status = "Xcode Komut Satırı Araçları kurulumu açıldı. Kurulum bitince script'ler "
+               "kendiliğinden derlenir.";
+    LOG_INFO(m_status);
+}
+
+void EditorApp::reloadScripts(bool announce) {
     const bool wasPlaying = m_playing;
     if (wasPlaying) stopPlay();
     // Durdur, oyun sahnelerini bir sonraki karede siler; modül kapanmadan ÖNCE
@@ -2135,6 +2171,7 @@ void EditorApp::reloadScripts() {
     ScriptModule::unload();
 
     std::string error;
+    ScriptModule::setModulePath(m_hotReload.moduleFile());
     if (!ScriptModule::load(error)) {
         m_status = "Script modülü yüklenemedi: " + error;
         LOG_ERROR(m_status);
@@ -2150,6 +2187,7 @@ void EditorApp::reloadScripts() {
     }
     ScriptRegistry::logRegistered();
     if (wasPlaying) startPlay();
+    if (!announce) return;
     char secs[32];
     std::snprintf(secs, sizeof(secs), "%.1f", m_hotReload.lastBuildSeconds());
     m_status = std::string("Script'ler güncellendi (") + secs + " sn)" +
@@ -3313,6 +3351,12 @@ void EditorApp::drawToolbar() {
         case 3:   // Yardım
             if (ImGui::MenuItem("Hızlı komut...", "Ctrl/⌘+K")) m_openCommandPalette = true;
             if (ImGui::MenuItem("Kısayollar ve hakkında")) m_openAboutPopup = true;
+#if defined(__APPLE__)
+            if (m_hotReload.enabled()) {
+                ImGui::Separator();
+                if (ImGui::MenuItem("Script derleyicisini kur...")) installScriptCompiler();
+            }
+#endif
             break;
         default: break;
         }
@@ -3536,6 +3580,17 @@ void EditorApp::drawStatusBar() {
         ImGui::SetCursorPosY(badgeY);
         EditorUI::Badge("SCRIPT DERLENİYOR", EditorTheme::U32(EditorTheme::alpha(pal.accent2, 0.22f)),
                         EditorTheme::U32(pal.accent2), /*pulsing*/ true);
+    } else if (m_hotReload.state() == ScriptHotReload::State::NoCompiler) {
+        ImGui::SameLine(0.f, 8.f);
+        ImGui::SetCursorPosY(badgeY);
+        const ImVec2 at = ImGui::GetCursorScreenPos();
+        EditorUI::Badge("DERLEYİCİ YOK", EditorTheme::U32(EditorTheme::alpha(pal.accent2, 0.22f)),
+                        EditorTheme::U32(pal.accent2));
+        const ImVec2 end(ImGui::GetItemRectMax());
+        if (ImGui::IsMouseHoveringRect(at, end)) {
+            ImGui::SetTooltip("%s\nTıkla: kurulumu başlat", m_hotReload.lastError().c_str());
+            if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) installScriptCompiler();
+        }
     } else if (m_hotReload.state() == ScriptHotReload::State::Failed) {
         ImGui::SameLine(0.f, 8.f);
         ImGui::SetCursorPosY(badgeY);
@@ -3948,7 +4003,7 @@ void EditorApp::drawCommandPalette() {
             break;
         case RebuildScripts:
             if (m_hotReload.enabled()) m_hotReload.requestBuild();
-            else m_status = "Bu derlemede script'ler motora gömülü; hot reload yok.";
+            else m_status = "Bu platformda script'ler motora gömülü; hot reload yok.";
             break;
         case ExportGame:
             m_openExportPopup = true;

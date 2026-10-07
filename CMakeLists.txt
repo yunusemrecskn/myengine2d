@@ -381,48 +381,49 @@ if(MYENGINE_GAME_SCRIPTS)
     message(STATUS "Örnek oyun scriptleri: ${MYENGINE_GAME_SCRIPT_COUNT} dosya")
 endif()
 
-# ---- Script hot reload (C++ Live Coding) --------------------------------------
-# Geliştirme (Debug) editör derlemelerinde Scripts/ ayrı bir modüle derlenir
-# (ECS/ScriptModule.h). Editör bir script değişince yalnız modülü yeniden
-# derleyip çalışırken yükler; oynarken değiştiyse oyun yeni kodla baştan
-# başlar. Release, paket ve Windows derlemelerinde script'ler
-# çalıştırılabilir dosyanın içindedir.
-set(_myengine_hot_reload_default OFF)
-if(MYENGINE_BUILD_EDITOR AND NOT WIN32 AND CMAKE_BUILD_TYPE STREQUAL "Debug"
-   AND CMAKE_VERSION VERSION_GREATER_EQUAL 3.27)
-    set(_myengine_hot_reload_default ON)
-endif()
-option(MYENGINE_HOT_RELOAD "Script'leri yeniden yüklenebilir modül olarak derle"
-       ${_myengine_hot_reload_default})
-if(MYENGINE_HOT_RELOAD AND (WIN32 OR CMAKE_VERSION VERSION_LESS 3.27))
-    message(WARNING "Script hot reload bu platformda/CMake sürümünde desteklenmiyor; kapatılıyor.")
-    set(MYENGINE_HOT_RELOAD OFF CACHE BOOL "" FORCE)
+# ---- Script'ler: projeye özel modül (C++ hot reload) -------------------------
+# macOS'ta editör ve oyun çalıştırıcısı "script host"tur: motorun tamamı
+# çalıştırılabilir dosyada kalır ve sembolleri dışa açılır. Projenin Scripts/
+# klasörü ayrı bir modüle derlenir (Editor/ScriptBuilder, CMake gerekmez) ve
+# çalışırken yüklenir/yeniden yüklenir (ECS/ScriptModule). Diğer
+# platformlarda şimdilik örnek oyunun script'leri uygulamaya gömülür.
+set(MYENGINE_SCRIPT_HOST OFF)
+if(APPLE AND CMAKE_VERSION VERSION_GREATER_EQUAL 3.24)
+    set(MYENGINE_SCRIPT_HOST ON)
 endif()
 
-if(MYENGINE_HOT_RELOAD)
-    message(STATUS "Script hot reload: AÇIK (Scripts/ -> GameScripts modülü)")
+if(MYENGINE_SCRIPT_HOST)
+    message(STATUS "Script'ler: proje modülü (macOS script host)")
     add_executable(MyEngine main.cpp)
-    # Motorun tamamı çalıştırılabilir dosyada kalır ve sembolleri dışa açılır;
-    # modül bunları çalışırken oradan kullanır (motor durumunun tek kopyası).
+    # WHOLE_ARCHIVE: kullanılmayan motor nesneleri de girer (script'ler
+    # çağırabilir). export_dynamic: IPO/LTO dışa açık sembolleri silmesin.
     target_link_libraries(MyEngine PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,MyEngineRuntime>")
     set_target_properties(MyEngine PROPERTIES ENABLE_EXPORTS ON)
+    target_link_options(MyEngine PRIVATE "LINKER:-export_dynamic")
+    target_compile_definitions(MyEngineRuntime PUBLIC MYENGINE_SCRIPT_HOST=1)
 
-    add_library(GameScripts MODULE ${MYENGINE_GAME_SCRIPTS})
-    # Yalnız başlıklar ve tanımlar: motor modüle ikinci kez bağlanmaz.
-    target_link_libraries(GameScripts PRIVATE "$<COMPILE_ONLY:MyEngineRuntime>")
-    if(APPLE)
-        target_link_options(GameScripts PRIVATE -undefined dynamic_lookup)
+    # Script SDK tanımı (geliştirme): başlık klasörleri, tanımlar ve bayraklar
+    # motorun kendi derlemesinden alınır. Paketlenmiş uygulama aynı biçimde
+    # Resources/engine/sdk/script_sdk.txt taşır (tools/package_mac.sh).
+    string(REGEX REPLACE "([][+.*()^$?|\\\\])" "\\\\\\1" _myengine_src_regex "${CMAKE_SOURCE_DIR}")
+    set(_sdk_inc "$<TARGET_PROPERTY:MyEngineRuntime,INTERFACE_INCLUDE_DIRECTORIES>")
+    set(_sdk_sys "$<REMOVE_DUPLICATES:$<FILTER:${_sdk_inc},EXCLUDE,^${_myengine_src_regex}$>>")
+    file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/script_sdk.txt" CONTENT
+"# MyEngine script SDK (geliştirme derlemesi; CMake üretir)
+version ${PROJECT_VERSION}
+std c++17
+target ${CMAKE_OSX_DEPLOYMENT_TARGET}
+arch $<JOIN:${CMAKE_OSX_ARCHITECTURES},\narch >
+include ${CMAKE_SOURCE_DIR}
+system $<JOIN:${_sdk_sys},\nsystem >
+define $<JOIN:$<REMOVE_DUPLICATES:$<TARGET_PROPERTY:MyEngineRuntime,INTERFACE_COMPILE_DEFINITIONS>>,\ndefine >
+option $<JOIN:$<TARGET_PROPERTY:MyEngineRuntime,INTERFACE_COMPILE_OPTIONS>,\noption >
+link $<JOIN:$<TARGET_PROPERTY:MyEngineRuntime,INTERFACE_LINK_OPTIONS>,\nlink >
+")
+    if(NOT MYENGINE_DIST)
+        set_property(SOURCE Editor/ScriptBuilder.cpp APPEND PROPERTY COMPILE_DEFINITIONS
+            MYENGINE_DEV_SCRIPT_SDK="${CMAKE_BINARY_DIR}/script_sdk.txt")
     endif()
-    set_target_properties(GameScripts PROPERTIES
-        LIBRARY_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:MyEngine>")
-    add_dependencies(MyEngine GameScripts)
-
-    target_compile_definitions(MyEngineRuntime PUBLIC
-        MYENGINE_HOT_RELOAD=1
-        MYENGINE_SCRIPTS_MODULE_NAME="$<TARGET_FILE_NAME:GameScripts>"
-        MYENGINE_SCRIPTS_DIR="${MYENGINE_DEMO_PROJECT_DIR}/Scripts"
-        MYENGINE_BUILD_DIR="${CMAKE_BINARY_DIR}"
-        MYENGINE_CMAKE_COMMAND="${CMAKE_COMMAND}")
 else()
     add_executable(MyEngine main.cpp ${MYENGINE_GAME_SCRIPTS})
     target_link_libraries(MyEngine PRIVATE MyEngineRuntime)
@@ -532,6 +533,10 @@ if(BUILD_TESTING)
     target_link_libraries(MyEngineExporterTests PRIVATE MyEngineRuntime)
     add_test(NAME game_exporter COMMAND MyEngineExporterTests)
 
+    add_executable(MyEngineScriptBuilderTests tests/test_scripts.cpp)
+    target_link_libraries(MyEngineScriptBuilderTests PRIVATE MyEngineRuntime)
+    add_test(NAME script_builder COMMAND MyEngineScriptBuilderTests)
+
     add_executable(MyEngineGameplayTests tests/test_gameplay.cpp)
     target_link_libraries(MyEngineGameplayTests PRIVATE MyEngineRuntime)
     add_test(NAME gameplay_layer COMMAND MyEngineGameplayTests)
@@ -554,8 +559,9 @@ if(BUILD_TESTING)
     add_test(NAME demo_game COMMAND MyEngineDemoGameTests)
     set_tests_properties(demo_game PROPERTIES WORKING_DIRECTORY "${MYENGINE_DEMO_PROJECT_DIR}")
 
-    set_tests_properties(engine_core game_exporter gameplay_layer scene_correctness demo_game PROPERTIES
-        TIMEOUT 30
+    set_tests_properties(engine_core game_exporter gameplay_layer scene_correctness demo_game
+        script_builder PROPERTIES
+        TIMEOUT 60
         LABELS "headless"
     )
 endif()

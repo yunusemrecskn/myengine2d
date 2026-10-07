@@ -64,6 +64,7 @@ const char* kindLabel(const AssetPanel::Entry& entry) {
     if (entry.directory) return "klasör";
     if (entry.prefab) return "prefab";
     if (entry.extension == ".tmj" || entry.extension == ".tsj") return "tilemap";
+    if (entry.name == "project.json") return "proje ayarı";
     if (entry.extension == ".json") return "sahne";
     if (isImage(entry.extension)) return "görsel";
     if (isAudio(entry.extension)) return "ses";

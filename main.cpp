@@ -103,6 +103,18 @@ public:
     std::string startScene;   // boşsa project.json ya da projedeki ilk sahne
 
     void onInit() override {
+        // Script host derlemesinde oyunun script'leri ayrı modüldedir: dışa
+        // aktarılan oyunda içerik kökünün yanında (Resources) durur.
+        if (ScriptModule::enabled()) {
+            std::error_code ec;
+            const fs::path module = fs::current_path(ec) / ScriptModule::defaultFileName();
+            if (fs::is_regular_file(module, ec)) {
+                ScriptModule::setModulePath(module);
+                std::string error;
+                if (!ScriptModule::load(error))
+                    LOG_ERROR("Script modülü yüklenemedi: " << error);
+            }
+        }
         registerContent();
         if (startScene.empty()) startScene = ProjectSettings::resolveStartScene(".");
         if (startScene.empty()) {
@@ -167,12 +179,6 @@ int main() {
     SDL_SetMainReady();
     selectContentRoot();
 
-    // Geliştirme derlemesinde script'ler ayrı bir modüldedir (hot reload).
-    if (ScriptModule::enabled()) {
-        std::string error;
-        if (!ScriptModule::load(error))
-            LOG_ERROR("Script modülü yüklenemedi: " << error);
-    }
 
     AppConfig cfg;
     cfg.width = 1280;

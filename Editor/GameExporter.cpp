@@ -43,6 +43,7 @@ static bool isSkippedDir(const std::string& name) {
         "build", "x64", "debug", "release", ".vs", ".git", ".vscode",
         "vendor", "docs", "tests", "export", "node_modules", "__pycache__",
         ".editor_play",   // editörün Oynat modu geçici klasörü
+        ".myengine",      // script derleme çıktısı ve yedekler
         "dist", ".github", "tools",
     };
     std::string lower = name;

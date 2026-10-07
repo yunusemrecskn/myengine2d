@@ -1,10 +1,9 @@
 #include "ECS/ScriptModule.h"
 #include "ECS/ScriptRegistry.h"
-#include "Core/PlatformPaths.h"
 #include "Core/Log.h"
 #include <system_error>
 
-#if defined(MYENGINE_HOT_RELOAD) && MYENGINE_HOT_RELOAD
+#if defined(MYENGINE_SCRIPT_HOST) && MYENGINE_SCRIPT_HOST
   #if defined(_WIN32)
     #ifndef NOMINMAX
       #define NOMINMAX
@@ -21,7 +20,17 @@ namespace fs = std::filesystem;
 
 namespace ScriptModule {
 
-#if defined(MYENGINE_HOT_RELOAD) && MYENGINE_HOT_RELOAD
+const char* defaultFileName() {
+#if defined(_WIN32)
+    return "GameScripts.dll";
+#elif defined(__APPLE__)
+    return "GameScripts.dylib";
+#else
+    return "GameScripts.so";
+#endif
+}
+
+#if defined(MYENGINE_SCRIPT_HOST) && MYENGINE_SCRIPT_HOST
 namespace {
 
 void* s_handle = nullptr;
@@ -78,15 +87,21 @@ long processId() {
 
 } // namespace
 
+fs::path s_modulePath;
+
 bool enabled() { return true; }
 
-fs::path modulePath() {
-    return PlatformPaths::executableDirectory() / MYENGINE_SCRIPTS_MODULE_NAME;
-}
+void setModulePath(const fs::path& path) { s_modulePath = path; }
+
+fs::path modulePath() { return s_modulePath; }
 
 bool load(std::string& error) {
     if (s_handle) unload();
     const fs::path source = modulePath();
+    if (source.empty()) {
+        error = "Script modülü belirtilmedi.";
+        return false;
+    }
     std::error_code ec;
     if (!fs::is_regular_file(source, ec)) {
         error = "Script modülü bulunamadı: " + source.string();
@@ -139,6 +154,7 @@ int generation() { return s_generation; }
 #else   // hot reload kapalı: script'ler çalıştırılabilir dosyanın içinde
 
 bool enabled() { return false; }
+void setModulePath(const fs::path&) {}
 fs::path modulePath() { return {}; }
 bool load(std::string& error) { error.clear(); return true; }
 void unload() {}

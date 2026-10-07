@@ -1,4 +1,5 @@
 #pragma once
+#include "Editor/ScriptBuilder.h"
 #include <atomic>
 #include <chrono>
 #include <filesystem>
@@ -12,33 +13,45 @@
 // ══════════════════════════════════════════════════════════════════════════════
 //  ScriptHotReload — script değişince derle ve yeniden yükle (Live Coding)
 //
-//  Scripts/ klasöründeki .cpp/.h dosyalarını yarım saniyede bir yoklar.
-//  Bir dosya kaydedilince (editörün kendi kod editöründe ya da harici bir
-//  editörde) kısa bir bekleme sonrası yalnız script modülü arka planda
-//  derlenir (cmake --build --target GameScripts). Derleme başarılıysa
-//  onBuildSucceeded ANA iş parçacığında çağrılır; editör modülü yeniden
-//  yükler. Derleme çıktısındaki hata ve uyarılar Konsol'a yazılır.
+//  Açık projenin Scripts/ klasöründeki .cpp/.h dosyalarını yarım saniyede bir
+//  yoklar. Bir dosya kaydedilince (editörün kendi kod editöründe ya da harici
+//  bir editörde) kısa bir bekleme sonrası script modülü arka planda derlenir
+//  (ScriptBuilder). Derleme bitince onBuildSucceeded ANA iş parçacığında
+//  çağrılır; editör modülü yeniden yükler. Derleyici çıktısındaki hata ve
+//  uyarılar Konsol'a yazılır.
 //
-//  Script'ler ayrı bir modülde derlenmiyorsa (Release, Windows) etkisizdir.
+//  Script'ler ayrı bir modülde derlenmiyorsa (script host olmayan
+//  platformlar) etkisizdir.
 // ══════════════════════════════════════════════════════════════════════════════
 class ScriptHotReload {
 public:
-    enum class State { Idle, Building, Failed };
+    enum class State { Idle, Building, Failed, NoCompiler };
 
     ~ScriptHotReload();
 
     bool enabled() const;
+    // İzlenecek proje (boş = yok). Proje değişince ilk derleme hemen başlar.
+    void setProject(const std::filesystem::path& root);
+    const std::filesystem::path& project() const { return m_root; }
     // Her karede ana iş parçacığında çağrılır.
     void update();
     // Değişiklik beklemeden derle (menü, komut paleti).
     void requestBuild();
+    // Süren derlemenin bitmesini bekler (proje değişimi, kapanış).
+    void wait();
 
     State state() const { return m_state; }
     const std::string& lastError() const { return m_lastError; }
     float lastBuildSeconds() const { return m_lastSeconds; }
     float buildingSeconds() const;
+    bool  hasScripts() const { return m_hasScripts; }
+    // Projenin (editör yapısı) modül dosyası.
+    std::filesystem::path moduleFile() const;
 
-    std::function<void()> onBuildSucceeded;
+    // relinked: modül dosyası bu derlemede yeniden yazıldı.
+    std::function<void(bool relinked)> onBuildSucceeded;
+    // Projede script yok: yüklü modül bırakılmalı.
+    std::function<void()> onNoScripts;
 
 private:
     bool scanChanged();
@@ -46,18 +59,21 @@ private:
     void finishBuild();
 
     using Clock = std::chrono::steady_clock;
+    std::filesystem::path m_root;
     std::map<std::string, std::filesystem::file_time_type> m_snapshot;
     bool  m_scanned = false;
     Clock::time_point m_lastScan{};
     Clock::time_point m_changeSeen{};
     bool  m_pending = false;       // değişiklik görüldü, kısa bekleme sonrası derlenecek
     State m_state = State::Idle;
+    bool  m_hasScripts = false;
+    bool  m_noCompilerReported = false;   // derleyici yok uyarısı bir kez
 
     std::thread       m_worker;
     std::mutex        m_mutex;
     std::vector<std::string> m_lines;   // derleme çıktısı (ana iş parçacığında günlüğe)
     std::atomic<bool> m_done{ false };
-    int               m_exitCode = 0;
+    ScriptBuilder::Result m_result;
     Clock::time_point m_buildStart{};
     float             m_lastSeconds = 0.f;
     std::string       m_lastError;

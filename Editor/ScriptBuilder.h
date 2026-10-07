@@ -1,0 +1,97 @@
+#pragma once
+#include <filesystem>
+#include <functional>
+#include <string>
+#include <vector>
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  ScriptBuilder — projenin C++ script'lerini derler (CMake gerekmez)
+//
+//  <proje>/Scripts/**/*.cpp → <proje>/.myengine/build/<yapı>/GameScripts.dylib
+//
+//  Derleyici doğrudan çağrılır (macOS: Xcode Komut Satırı Araçları'nın
+//  clang++'ı). Başlıklar ve bayraklar motorun "script SDK"sından gelir:
+//  geliştirmede kaynak ağacı (CMake'in yazdığı script_sdk.txt), paketlenmiş
+//  uygulamada Resources/engine/sdk. Böylece son kullanıcı motorun kaynak
+//  kodu olmadan kendi script'lerini yazar.
+//
+//  Artımlı: yalnız kaynağı ya da include ettiği bir başlık değişen dosyalar
+//  yeniden derlenir (derleyicinin -MD bağımlılık dosyaları); bayraklar ya da
+//  derleyici değişirse hepsi. Dosyalar paralel derlenir.
+//
+//  Modül motor sembollerini çalışan uygulamadan alır (editör ve dışa
+//  aktarılan oyun motoru dışa açık sembollerle içerir).
+// ══════════════════════════════════════════════════════════════════════════════
+namespace ScriptBuilder {
+
+enum class Config { Debug, Release };
+
+struct Sdk {
+    std::filesystem::path   file;             // okunduğu dosya
+    std::string             version;
+    std::string             std = "c++17";
+    std::string             deploymentTarget; // macOS: -mmacosx-version-min
+    std::vector<std::string> archs;           // macOS: -arch (boşsa derleyicinin varsayılanı)
+    std::vector<std::string> includeDirs;     // -I
+    std::vector<std::string> systemDirs;      // -isystem
+    std::vector<std::string> defines;         // -D
+    std::vector<std::string> options;         // ek derleme bayrakları
+    std::vector<std::string> linkOptions;
+};
+
+struct Toolchain {
+    std::string compiler;   // mutlak yol
+    std::string sysroot;    // macOS SDK
+    std::string version;    // "Apple clang version 17..."
+};
+
+// SDK dosyasının yeri ve okunması. Bulunamazsa false + error.
+std::filesystem::path sdkFile();
+bool loadSdk(Sdk& out, std::string& error);
+// Satır biçimi (test ve paketleme için): "anahtar değer" satırları.
+bool parseSdk(const std::string& text, const std::filesystem::path& baseDir, Sdk& out,
+              std::string& error);
+
+// Derleyiciyi bulur (sonuç önbelleğe alınır; bulunamazsa her çağrıda yeniden
+// denenir — kullanıcı kurulumdan sonra editörü kapatmak zorunda kalmaz).
+bool findToolchain(Toolchain& out, std::string& error);
+// macOS: Xcode Komut Satırı Araçları kurulum penceresini açar.
+void requestToolchainInstall();
+// Bu platformda script derlenebilir mi (uygulama modül yükleyebiliyor mu)?
+bool supported();
+
+// Projedeki script kaynakları (Scripts/ altında, köke göreli değil mutlak).
+std::vector<std::filesystem::path> findSources(const std::filesystem::path& projectRoot);
+std::filesystem::path buildDirectory(const std::filesystem::path& projectRoot, Config config);
+std::filesystem::path defaultModulePath(const std::filesystem::path& projectRoot, Config config);
+// Modül dosyasının adı (GameScripts.dylib / .dll / .so).
+const char* moduleFileName();
+
+struct Request {
+    std::filesystem::path projectRoot;
+    Config                config = Config::Debug;
+    std::filesystem::path output;            // boşsa defaultModulePath
+    std::vector<std::string> archs;          // boşsa SDK'nınki
+};
+
+struct Result {
+    bool ok = false;
+    bool noScripts = false;        // projede .cpp yok (modül de yok)
+    bool toolchainMissing = false;
+    int  sourceCount = 0;
+    int  compiled = 0;             // bu derlemede derlenen dosya sayısı
+    bool linked = false;
+    std::filesystem::path module;
+    std::string error;             // kısa özet (ilk hata satırı)
+};
+
+using LineSink = std::function<void(const std::string&)>;
+
+// Derler (bloklar; arka plan iş parçacığında çağrılır). Satırlar sink'e
+// proje köküne göreli yollarla gelir: "Scripts/Oyuncu.cpp:12:5: error: ...".
+Result build(const Request& request, const LineSink& sink = {});
+
+// Hiçbir şey derlemeden: modül güncel mi? (Proje açılırken beklemeden yüklemek için.)
+bool upToDate(const Request& request);
+
+} // namespace ScriptBuilder

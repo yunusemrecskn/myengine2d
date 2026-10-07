@@ -108,7 +108,14 @@ private:
     void startPlay();
     void stopPlay();
     // Derlenen script modülünü yükler (oynuyorsa oyunu yeni kodla yeniden başlatır).
-    void reloadScripts();
+    void reloadScripts(bool announce = true);
+    // Yüklü modülü bırakır (önce sahnelerdeki script örnekleri).
+    void unloadScripts();
+    // Açılan projenin script'lerine geçer: eski modül bırakılır, yenisi
+    // güncelse hemen yüklenir, değilse arka planda derlenir.
+    void switchScriptProject(const std::string& root);
+    // macOS: Xcode Komut Satırı Araçları kurulumunu başlatır.
+    void installScriptCompiler();
 
     // ── v3: düzenleme eylemleri ──────────────────────────────────────────
     bool pushHistory(bool force = false);     // sahneyi geçmişe kaydet (+dirty)

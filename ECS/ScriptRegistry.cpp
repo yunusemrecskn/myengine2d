@@ -1,4 +1,5 @@
 #include "ECS/ScriptRegistry.h"
+#include "ECS/ScriptModule.h"
 #include <algorithm>
 #include <exception>
 #include <utility>
@@ -22,8 +23,10 @@ std::vector<std::string> ScriptRegistry::getNames() {
 void ScriptRegistry::logRegistered() {
     const std::vector<std::string> names = getNames();
     if (names.empty()) {
-        LOG_WARN("Kayıtlı script yok. Scripts/ altına bir .cpp ekleyip "
-                 "MYENGINE_REGISTER_SCRIPT(...) yazın.");
+        // Script host'ta (editör) script'ler proje açılınca modülden gelir.
+        if (!ScriptModule::enabled())
+            LOG_WARN("Kayıtlı script yok. Scripts/ altına bir .cpp ekleyip "
+                     "MYENGINE_REGISTER_SCRIPT(...) yazın.");
         return;
     }
     std::string joined;
