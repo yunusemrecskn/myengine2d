@@ -295,7 +295,13 @@ int main(int argc, char** argv) {
     // başlatır) stdout blok tamponlu olur ve satırlar ancak tampon dolunca
     // görünürdü; `tail -f` ile canlı izlemek imkânsız olurdu. Satır tamponu
     // terminalde de aynı davranışı verir, kaybı yoktur.
+#if defined(_WIN32)
+    // MSVC'de _IOLBF tam tamponla aynıdır ve 0 boyut GEÇERSİZ parametredir:
+    // süreç anında kapanır (0xC0000409). Windows'ta tamponsuz.
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
+#else
     std::setvbuf(stdout, nullptr, _IOLBF, 0);
+#endif
 
     SDL_SetMainReady();
 #if EDITOR_BUILD
