@@ -22,8 +22,13 @@ project(MyEngine2D VERSION 4.0.1 LANGUAGES CXX C)
 
 if(MSVC)
     # Kaynaklar UTF-8'dir: /utf-8 olmadan Türkçe arayüz metinleri (ş, ğ, İ...)
-    # sistemin kod sayfasıyla okunur ve bozulur. /MP proje içinde paralel derler.
-    add_compile_options(/utf-8 /MP)
+    # sistemin kod sayfasıyla okunur ve bozulur.
+    add_compile_options(/utf-8)
+    # /MP: Visual Studio üretecinde proje içinde paralel derleme. Ninja zaten
+    # dosya başına paralel derler; derleme önbelleği (sccache, CI) /MP'yi kaldırmaz.
+    if(CMAKE_GENERATOR MATCHES "Visual Studio")
+        add_compile_options(/MP)
+    endif()
     # getenv/sprintf "güvensiz" uyarıları (C4996): standart C işlevleri bilerek
     # kullanılır; _s sürümleri taşınabilir değildir.
     add_compile_definitions(_CRT_SECURE_NO_WARNINGS)

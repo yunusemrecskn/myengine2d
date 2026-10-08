@@ -17,6 +17,12 @@
   bütün dosyalarla açıldığını denetler.
 - README: indirilen dosyanın SHA-256 ile doğrulanması, editörün ağ kullanımı,
   başkasından gelen projeler.
+- Windows CI hızlandı: testler (Debug) ve paket (Release) iki ayrı makinede
+  aynı anda; derleme Ninja ve sccache ile (GitHub Actions önbelleği), değişmeyen
+  dosyalar yeniden derlenmez. `MyEngine.ps1` bunu `MYENGINE_SCCACHE` verilince
+  yapar (Visual Studio ortamını alır, `build\windows-ninja`, hata ayıklama
+  bilgisi `/Z7`); `/MP` yalnız Visual Studio üretecinde. Paket denetimi Visual
+  C++ çalışma zamanı DLL'lerini de arar.
 
 ---
 

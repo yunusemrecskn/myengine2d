@@ -1,6 +1,10 @@
 # Windows'ta derler, testleri çalıştırır; kurulum programını (Setup.exe) ve
 # taşınabilir zip'i üretir, kurulum programını sessizce kurup dener.
 # Çıktılar çalıştırmanın "Artifacts" bölümündedir (MyEngine2D-Windows-x64).
+#
+# İki iş aynı anda koşar: testler (Debug) ve paket (Release). İkisi de derleme
+# önbelleği (sccache, GitHub Actions önbelleğinde) kullanır: değişmeyen
+# dosyalar yeniden derlenmez. Bağımlılıklar vcpkg önbelleğinden gelir.
 name: Windows paketi
 
 # Yalnız elle başlatılır (Actions > Windows paketi > Run workflow): paket,
@@ -8,16 +12,20 @@ name: Windows paketi
 on:
   workflow_dispatch:
 
+env:
+  SCCACHE_GHA_ENABLED: "true"
+
 jobs:
-  windows:
+  test:
+    name: Testler (Debug)
     runs-on: windows-latest
-    timeout-minutes: 120
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
 
       # vcpkg derlenmiş bağımlılıkları buraya yazar; sonraki çalıştırmalar
       # hızlanır. Önbellek iş başarısız olsa da kaydedilir (bağımlılıklar
-      # derlendiyse bir sonraki denemede yeniden derlenmez).
+      # derlendiyse bir sonraki denemede yeniden derlenmez). Yalnız bu iş kaydeder.
       - name: vcpkg önbelleği (geri yükle)
         id: vcpkg-cache
         uses: actions/cache/restore@v6
@@ -26,9 +34,16 @@ jobs:
           key: vcpkg-${{ runner.os }}-${{ hashFiles('vcpkg.json', 'tools/windows/MyEngine.ps1') }}
           restore-keys: vcpkg-${{ runner.os }}-
 
+      - name: Derleme önbelleği (sccache)
+        uses: mozilla-actions/sccache-action@v0.0.11
+        with:
+          version: "v0.18.0"
+
       - name: Derle ve test et (Debug)
         shell: cmd
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File tools\windows\MyEngine.ps1 -Mode test -NoPause
+        run: |
+          set "MYENGINE_SCCACHE=%SCCACHE_PATH%"
+          powershell -NoProfile -ExecutionPolicy Bypass -File tools\windows\MyEngine.ps1 -Mode test -NoPause
 
       - name: vcpkg önbelleği (kaydet)
         if: always() && steps.vcpkg-cache.outputs.cache-hit != 'true'
@@ -36,6 +51,25 @@ jobs:
         with:
           path: ~/AppData/Local/vcpkg/archives
           key: vcpkg-${{ runner.os }}-${{ hashFiles('vcpkg.json', 'tools/windows/MyEngine.ps1') }}
+
+  package:
+    name: Paket (Release)
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: vcpkg önbelleği (geri yükle)
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/AppData/Local/vcpkg/archives
+          key: vcpkg-${{ runner.os }}-${{ hashFiles('vcpkg.json', 'tools/windows/MyEngine.ps1') }}
+          restore-keys: vcpkg-${{ runner.os }}-
+
+      - name: Derleme önbelleği (sccache)
+        uses: mozilla-actions/sccache-action@v0.0.11
+        with:
+          version: "v0.18.0"
 
       - name: Inno Setup
         shell: pwsh
@@ -46,7 +80,9 @@ jobs:
 
       - name: Paketle (Release)
         shell: cmd
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File tools\windows\MyEngine.ps1 -Mode package -NoPause
+        run: |
+          set "MYENGINE_SCCACHE=%SCCACHE_PATH%"
+          powershell -NoProfile -ExecutionPolicy Bypass -File tools\windows\MyEngine.ps1 -Mode package -NoPause
 
       # Kullanıcının yapacağı gibi: Setup.exe kurulur, kurulan editör örnek
       # projeyi dışa aktarır, sonra kaldırılır.

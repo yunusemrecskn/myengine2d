@@ -18,6 +18,10 @@
     İlk çalıştırmada bağımlılıklar (SDL2, GLEW, GLM, Box2D) sabit sürümlü vcpkg
     ile %LOCALAPPDATA%\MyEngine\vcpkg altına kurulur; bu birkaç dakika sürer.
     Sonraki açılışlar yalnız değişen dosyaları derler.
+
+    MYENGINE_SCCACHE ortam değişkeni sccache.exe'nin yolunu verirse (CI) derleme
+    Ninja ile ve derleme önbelleğiyle yapılır: değişmeyen dosyalar yeniden
+    derlenmez. Klasör build\windows-ninja.
 #>
 [CmdletBinding()]
 param(
@@ -154,6 +158,33 @@ function Find-CMake($vs) {
     return $null
 }
 
+# vcvars64 ortamını bu sürece alır (Ninja üreteci cl.exe'yi PATH'te bekler).
+function Import-VsEnvironment($vs) {
+    $vcvars = Join-Path $vs.installationPath 'VC\Auxiliary\Build\vcvars64.bat'
+    if (-not (Test-Path $vcvars)) { Stop-WithError "vcvars64.bat bulunamadı: $vcvars" }
+    $bat = Join-Path $env:TEMP 'myengine_vcvars_env.bat'
+    Set-Content -Path $bat -Encoding ASCII -Value "@call `"$vcvars`" >nul 2>&1`r`n@set"
+    $lines = & $env:ComSpec /d /c $bat
+    Remove-Item -Force $bat -ErrorAction SilentlyContinue
+    foreach ($line in $lines) {
+        $i = $line.IndexOf('=')
+        if ($i -gt 0) {
+            [Environment]::SetEnvironmentVariable($line.Substring(0, $i), $line.Substring($i + 1), 'Process')
+        }
+    }
+    if (-not (Get-Command cl.exe -ErrorAction SilentlyContinue)) {
+        Stop-WithError 'Visual Studio ortamı alınamadı (cl.exe PATH''te yok).'
+    }
+}
+
+function Find-Ninja($vs) {
+    $bundled = Join-Path $vs.installationPath 'Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja\ninja.exe'
+    if (Test-Path $bundled) { return $bundled }
+    $onPath = Get-Command ninja -ErrorAction SilentlyContinue
+    if ($onPath) { return $onPath.Source }
+    return $null
+}
+
 # ── 1) Visual Studio C++ araçları ──────────────────────────────────────────
 Set-Location $ProjectDir
 Write-Host "MyEngine 2D — $Mode ($Config)" -ForegroundColor White
@@ -187,6 +218,18 @@ if (-not $cmake) {
                     'bileşenini ekleyin ya da https://cmake.org adresinden CMake kurun.')
 }
 $generator = Get-Generator $vs
+$compilerCache = $env:MYENGINE_SCCACHE
+$ninja = $null
+if ($compilerCache) {
+    if (-not (Test-Path $compilerCache)) { Stop-WithError "MYENGINE_SCCACHE bulunamadı: $compilerCache" }
+    $ninja = Find-Ninja $vs
+    if (-not $ninja) { Stop-WithError 'Ninja bulunamadı (Visual Studio "C++ CMake tools" bileşeni).' }
+    Import-VsEnvironment $vs
+    # Ninja Multi-Config, Visual Studio gibi <klasör>\<Config>\ altına yazar.
+    $generator = 'Ninja Multi-Config'
+    $BuildDir = Join-Path $ProjectDir 'build\windows-ninja'
+    Write-Host "Derleme önbelleği: $compilerCache (Ninja)"
+}
 
 # ── 2) vcpkg (bağımlılık yöneticisi) ───────────────────────────────────────
 Write-Step 'Bağımlılık yöneticisi (vcpkg) hazırlanıyor'
@@ -257,7 +300,7 @@ $withTests = if ($Mode -eq 'test') { 'ON' } else { 'OFF' }
 # CMAKE_TOOLCHAIN_FILE kullanılmaz; CMake bunun için uyarı yazmasın.
 $configureArgs = @(
     '--no-warn-unused-cli',
-    '-S', $ProjectDir, '-B', $BuildDir, '-A', 'x64',
+    '-S', $ProjectDir, '-B', $BuildDir,
     "-DCMAKE_TOOLCHAIN_FILE=$toolchain",
     '-DVCPKG_TARGET_TRIPLET=x64-windows',
     '-DMYENGINE_BUILD_EDITOR=ON',
@@ -267,6 +310,19 @@ $configureArgs = @(
 # Windows paketi OpenGL ile çalışır; Vulkan SDK kurulu geliştirme makinesinde
 # Vulkan backend'i de derlenir.
 if (-not $env:VULKAN_SDK) { $configureArgs += '-DMYENGINE_ENABLE_VULKAN=OFF' }
+if ($compilerCache) {
+    # Hata ayıklama bilgisi nesnenin içinde (/Z7): ortak .pdb'ye yazan /Zi
+    # önbelleğe alınamaz.
+    $configureArgs += @(
+        "-DCMAKE_MAKE_PROGRAM=$ninja",
+        "-DCMAKE_C_COMPILER_LAUNCHER=$compilerCache",
+        "-DCMAKE_CXX_COMPILER_LAUNCHER=$compilerCache",
+        '-DCMAKE_POLICY_DEFAULT_CMP0141=NEW',
+        '-DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=$<$<CONFIG:Debug,RelWithDebInfo>:Embedded>'
+    )
+} else {
+    $configureArgs += @('-A', 'x64')
+}
 if ($generator) { $configureArgs = @('-G', $generator) + $configureArgs }
 Invoke-Native $cmake $configureArgs 'CMake yapılandırması'
 
@@ -309,8 +365,12 @@ switch ($Mode) {
         $stage = Join-Path $DistDir $PackageName
         if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
         Invoke-Native $cmake @('--install', $BuildDir, '--config', $Config, '--prefix', $stage) 'Paket kurulumu'
+        # Visual C++ çalışma zamanı da aranır: derleme makinesinde sistemde kurulu
+        # olduğundan eksikliği orada fark edilmez, kullanıcının bilgisayarında açılmaz.
         foreach ($required in @('MyEngine.exe', 'MyEngineCore.dll', 'SDL2.dll',
+                                'vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll',
                                 'engine\player\MyEnginePlayer.exe', 'engine\player\MyEngineCore.dll',
+                                'engine\player\vcruntime140.dll', 'engine\player\msvcp140.dll',
                                 'engine\templates\platformer\project.json', 'engine\Assets\fonts\Inter.ttf')) {
             if (-not (Test-Path (Join-Path $stage $required))) {
                 Stop-WithError "Pakette $required eksik; kurulum kurallarını kontrol edin."
