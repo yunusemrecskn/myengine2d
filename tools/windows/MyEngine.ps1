@@ -221,7 +221,12 @@ $generator = Get-Generator $vs
 $compilerCache = $env:MYENGINE_SCCACHE
 $ninja = $null
 if ($compilerCache) {
-    if (-not (Test-Path $compilerCache)) { Stop-WithError "MYENGINE_SCCACHE bulunamadı: $compilerCache" }
+    # sccache-action yolu uzantısız ve '/' ile verir (…\x64/sccache).
+    $compilerCache = $compilerCache.Replace('/', '\')
+    if (-not (Test-Path $compilerCache -PathType Leaf) -and (Test-Path "$compilerCache.exe" -PathType Leaf)) {
+        $compilerCache = "$compilerCache.exe"
+    }
+    if (-not (Test-Path $compilerCache -PathType Leaf)) { Stop-WithError "MYENGINE_SCCACHE bulunamadı: $compilerCache" }
     $ninja = Find-Ninja $vs
     if (-not $ninja) { Stop-WithError 'Ninja bulunamadı (Visual Studio "C++ CMake tools" bileşeni).' }
     Import-VsEnvironment $vs
@@ -314,9 +319,9 @@ if ($compilerCache) {
     # Hata ayıklama bilgisi nesnenin içinde (/Z7): ortak .pdb'ye yazan /Zi
     # önbelleğe alınamaz.
     $configureArgs += @(
-        "-DCMAKE_MAKE_PROGRAM=$ninja",
-        "-DCMAKE_C_COMPILER_LAUNCHER=$compilerCache",
-        "-DCMAKE_CXX_COMPILER_LAUNCHER=$compilerCache",
+        "-DCMAKE_MAKE_PROGRAM=$($ninja.Replace('\', '/'))",
+        "-DCMAKE_C_COMPILER_LAUNCHER=$($compilerCache.Replace('\', '/'))",
+        "-DCMAKE_CXX_COMPILER_LAUNCHER=$($compilerCache.Replace('\', '/'))",
         '-DCMAKE_POLICY_DEFAULT_CMP0141=NEW',
         '-DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=$<$<CONFIG:Debug,RelWithDebInfo>:Embedded>'
     )
