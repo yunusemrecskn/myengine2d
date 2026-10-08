@@ -212,7 +212,7 @@ void thickLine(glm::vec2 a, glm::vec2 b, float width, const glm::vec4& color) {
 
 }  // namespace
 
-bool UIRenderer::render(entt::registry& reg, int width, int height) {
+bool UIRenderer::render(entt::registry& reg, int width, int height, unsigned int excludeTexture) {
     if (reg.view<UIRectComponent>().empty() || width <= 0 || height <= 0) return false;
     const glm::vec2 target{ static_cast<float>(width), static_cast<float>(height) };
     const float scale = UI::scaleFor(target);
@@ -237,9 +237,9 @@ bool UIRenderer::render(entt::registry& reg, int width, int height) {
         if (auto* p = reg.try_get<UIPanelComponent>(e)) styledBox(p->style, mn, mx, scale);
 
         if (auto* img = reg.try_get<UIImageComponent>(e)) {
-            if (!img->texturePath.empty() && img->textureID == 0)
+            if (!img->texturePath.empty() && img->textureID == 0 && img->texturePath.rfind("viewport:", 0) != 0)
                 img->textureID = AssetManager::loadTexture(img->texturePath);
-            if (img->textureID != 0) {
+            if (img->textureID != 0 && img->textureID != excludeTexture) {
                 glm::vec2 size = mx - mn;
                 if (img->keepAspect) {
                     const glm::vec2 tex = textureSize(img->textureID);

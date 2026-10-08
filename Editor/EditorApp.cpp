@@ -1460,6 +1460,11 @@ void EditorApp::onRender() {
     m_hierarchy.onOpenPrefab = [this](const std::string& source) { openPrefab(source); };
     m_inspector.onOpenPrefab = [this](const std::string& source) { openPrefab(source); };
     m_inspector.onOpenAnimation = [this] { m_focusAnimationPanel = true; };
+    m_inspector.onCreated = [this](entt::entity created) {
+        if (m_playing) return;
+        m_selected = created;
+        pushHistory();
+    };
     m_inspector.onOpenText = [this](const std::string& p) {
         m_code.openFile(p);
         m_showCode = true;

@@ -12,6 +12,7 @@
 namespace UIRenderer {
 
 // Arayüz nesnesi yoksa hiçbir şey yapmaz. Çizim varsa true.
-bool render(entt::registry& reg, int width, int height);
+// excludeTexture: bu dokuyu gösteren resimler atlanır (alt görüntü kendini çizmesin).
+bool render(entt::registry& reg, int width, int height, unsigned int excludeTexture = 0);
 
 }  // namespace UIRenderer

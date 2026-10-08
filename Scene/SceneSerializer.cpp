@@ -671,6 +671,17 @@ static json entityToJson(entt::registry& reg, entt::entity e) {
             {"disabled", cb->disabled},
         };
     }
+    if (const auto* sv = reg.try_get<SubViewportComponent>(e)) {
+        static const char* updates[] = { "always", "once", "disabled" };
+        static const char* backgrounds[] = { "scene", "transparent", "color" };
+        ej["SubViewport"] = {
+            {"size", json::array({ sv->size.x, sv->size.y })}, {"camera", sv->camera}, {"zoom", sv->zoom},
+            {"update", updates[static_cast<int>(sv->update)]},
+            {"background", backgrounds[static_cast<int>(sv->background)]},
+            {"clearColor", vec4ToJson(sv->clearColor)}, {"postEffects", sv->postEffects},
+            {"drawUI", sv->drawUI},
+        };
+    }
     if (const auto* gp = reg.try_get<GPUParticlesComponent>(e)) {
         static const char* shapes[] = { "point", "circle", "box" };
         ej["GPUParticles"] = {
@@ -1263,6 +1274,27 @@ static Entity entityFromJson(Scene& scene, const json& ej) {
         cb.checkColor = readOptionalVector<4>(*jc, "checkColor", cb.checkColor, ctx);
         cb.checked = readBool(*jc, "checked", cb.checked, ctx);
         cb.disabled = readBool(*jc, "disabled", cb.disabled, ctx);
+    }
+    if (const auto* jv = optionalObject(ej, "SubViewport", "entity")) {
+        auto& sv = e.addComponent<SubViewportComponent>();
+        const std::string ctx = "entity.SubViewport";
+        const glm::vec2 size = readOptionalVector<2>(*jv, "size", glm::vec2(sv.size), ctx);
+        sv.size = glm::clamp(glm::ivec2(size), glm::ivec2(1), glm::ivec2(4096));
+        sv.camera = readString(*jv, "camera", sv.camera, ctx);
+        sv.zoom = std::max(0.001f, readFloat(*jv, "zoom", sv.zoom, ctx));
+        const std::string update = readString(*jv, "update", "always", ctx);
+        if (update == "always") sv.update = SubViewportComponent::Update::Always;
+        else if (update == "once") sv.update = SubViewportComponent::Update::Once;
+        else if (update == "disabled") sv.update = SubViewportComponent::Update::Disabled;
+        else schemaError(ctx + ".update", "unknown update mode '" + update + "'");
+        const std::string bg = readString(*jv, "background", "scene", ctx);
+        if (bg == "scene") sv.background = SubViewportComponent::Background::Scene;
+        else if (bg == "transparent") sv.background = SubViewportComponent::Background::Transparent;
+        else if (bg == "color") sv.background = SubViewportComponent::Background::Color;
+        else schemaError(ctx + ".background", "unknown background '" + bg + "'");
+        sv.clearColor = readOptionalVector<4>(*jv, "clearColor", sv.clearColor, ctx);
+        sv.postEffects = readBool(*jv, "postEffects", sv.postEffects, ctx);
+        sv.drawUI = readBool(*jv, "drawUI", sv.drawUI, ctx);
     }
     if (const auto* jg = optionalObject(ej, "GPUParticles", "entity")) {
         auto& gp = e.addComponent<GPUParticlesComponent>();

@@ -36,6 +36,8 @@ public:
         // Kullanıcı shader'larının TIME değeri; < 0 → ShaderLibrary saati.
         // (Testler ve ölçümler sabit verir: her backend'de aynı kare.)
         float shaderTime = -1.f;
+        // Arayüz (UI) çizilsin mi (alt görüntülerde ayarlanır).
+        bool drawUI = true;
     };
 
     // Çizim yapıldıysa true (kamera bulunamadıysa false). Ekrana sabit

@@ -757,3 +757,6 @@ struct ParticleEmitterComponent {
 
 // GPU parçacıkları (GPUParticles2D)
 #include "ECS/GPUParticlesComponent.h"
+
+// Alt görüntü (SubViewport)
+#include "ECS/SubViewportComponent.h"

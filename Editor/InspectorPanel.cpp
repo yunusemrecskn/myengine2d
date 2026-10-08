@@ -8,6 +8,7 @@
 #include "ECS/ScriptRegistry.h"
 #include "Assets/AssetManager.h"
 #include "Core/Localization.h"
+#include "Systems/SubViewports.h"
 #include "Renderer/Renderer2D.h"
 #include "Renderer/Font.h"
 #include "Renderer/ShaderLibrary.h"
@@ -1374,6 +1375,83 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
                     ParticleSystem::burstInto(p, { tr->position.x, tr->position.y }, 40);
             });
     }
+
+    // ── Alt görüntü ─────────────────────────────────────────────────────
+    componentCard<SubViewportComponent>(reg, e, "subvp", Icon::Monitor, "Alt Görüntü", true,
+        [&reg](SubViewportComponent& v) {
+            Property("Boyut", "Dokunun piksel boyutu.");
+            ImGui::DragInt2("##vsize", &v.size.x, 1.f, 16, 4096);
+            // Kamera: sahnedeki kameralar ya da bu nesnenin kendisi.
+            Property("Kamera", "Seçilen kameranın konumundan ve yakınlığından bakar.\n"
+                               "Boşsa bu nesnenin konumundan (oyuncunun çocuğu yapılırsa onu izler).");
+            if (EditorUI::BeginCombo("##vcam", v.camera.empty() ? "Bu nesne" : v.camera.c_str())) {
+                if (ImGui::Selectable("Bu nesne", v.camera.empty())) v.camera.clear();
+                reg.view<CameraComponent, TagComponent>().each(
+                    [&](const CameraComponent&, const TagComponent& tag) {
+                        if (ImGui::Selectable(tag.name.c_str(), v.camera == tag.name)) v.camera = tag.name;
+                    });
+                ImGui::EndCombo();
+            }
+            if (v.camera.empty()) {
+                Property("Yakınlık", "1 = oyun kamerası kadar; küçük değer daha geniş alan (mini harita).");
+                ImGui::DragFloat("##vzoom", &v.zoom, 0.005f, 0.01f, 10.f, "%.2f");
+            }
+            static const char* kUpdates[] = { "Her kare", "Bir kez", "Kapalı" };
+            Property("Çizim", "Bir kez: sabit görüntüler için (Script'te refresh ile yenilenir).");
+            if (EditorUI::BeginCombo("##vupd", kUpdates[static_cast<int>(v.update)])) {
+                for (int i = 0; i < 3; ++i)
+                    if (ImGui::Selectable(kUpdates[i], static_cast<int>(v.update) == i)) {
+                        v.update = static_cast<SubViewportComponent::Update>(i);
+                        v.rendered = false;
+                    }
+                ImGui::EndCombo();
+            }
+            static const char* kBackgrounds[] = { "Sahnenin rengi", "Saydam", "Renk" };
+            Property("Arka plan");
+            if (EditorUI::BeginCombo("##vbg", kBackgrounds[static_cast<int>(v.background)])) {
+                for (int i = 0; i < 3; ++i)
+                    if (ImGui::Selectable(kBackgrounds[i], static_cast<int>(v.background) == i))
+                        v.background = static_cast<SubViewportComponent::Background>(i);
+                ImGui::EndCombo();
+            }
+            if (v.background == SubViewportComponent::Background::Color) {
+                Property("Renk"); EditorUI::ColorField("##vclear", &v.clearColor.x);
+            }
+            Property("Ekran efektleri"); ImGui::Checkbox("##vpost", &v.postEffects);
+            Property("Arayüzü çiz", "Mini haritada kapalı: HUD haritanın içinde görünmesin.");
+            ImGui::Checkbox("##vui", &v.drawUI);
+        },
+        [&](SubViewportComponent& v) {
+            const auto* tag = reg.try_get<TagComponent>(e);
+            const std::string path = std::string(SubViewports::kPrefix) + (tag ? tag->name : std::string());
+            const float half = (ImGui::GetContentRegionAvail().x - 4.f) * 0.5f;
+            const float aspect = v.size.y > 0 ? static_cast<float>(v.size.x) / static_cast<float>(v.size.y) : 1.f;
+            if (ImGui::Button("Arayüzde göster", ImVec2(half, 0.f)) && scene) {
+                // Sağ üst köşede çerçeveli resim (mini harita gibi).
+                Entity frame = scene->createEntity((tag ? tag->name : std::string("Görüntü")) + " Ekranı");
+                auto& r = frame.addComponent<UIRectComponent>();
+                const glm::vec2 sz{ 280.f, 280.f / aspect };
+                r.setAnchored({ 1.f, 1.f }, sz, { -16.f - sz.x * 0.5f, -16.f - sz.y * 0.5f });
+                r.mouseFilter = UIMouseFilter::Ignore;
+                auto& im = frame.addComponent<UIImageComponent>();
+                im.texturePath = path;
+                im.keepAspect = false;
+                if (onCreated) onCreated(frame.getHandle());
+            }
+            ImGui::SameLine(0.f, 4.f);
+            if (ImGui::Button("Sahnede göster", ImVec2(half, 0.f)) && scene) {
+                Entity screen = scene->createEntity((tag ? tag->name : std::string("Görüntü")) + " Perdesi");
+                const auto* t = reg.try_get<TransformComponent>(e);
+                if (t) screen.getComponent<TransformComponent>().position = t->position + glm::vec3(220.f, 0.f, 0.f);
+                auto& sp = screen.addComponent<SpriteComponent>();
+                sp.texturePath = path;
+                sp.size = { 200.f, 200.f / aspect };
+                if (onCreated) onCreated(screen.getHandle());
+            }
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("Bir sprite ya da arayüz resminin görseli \"%s\" yapılarak da gösterilir.",
+                                  path.c_str());
+        });
 
     // ── GPU parçacıkları ────────────────────────────────────────────────
     componentCard<GPUParticlesComponent>(reg, e, "gpup", Icon::Spark, "GPU Parçacıkları", true,

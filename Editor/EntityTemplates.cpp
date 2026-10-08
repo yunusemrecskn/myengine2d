@@ -261,6 +261,34 @@ entt::entity create(Scene& scene, Kind kind, const glm::vec2& at) {
             g.colorEnd = { 1.f, 0.35f, 0.1f, 0.f };
             return e.getHandle();
         }
+        case Kind::MiniMap: {
+            // Alt görüntü (geniş bakış) + sağ üst köşede çerçeveli ekranı.
+            // Görüntü nesnesi oyuncunun çocuğu yapılırsa harita onu izler.
+            auto& reg = scene.getRegistry();
+            Entity view = placed("Mini Harita");
+            auto& v = view.addComponent<SubViewportComponent>();
+            v.size = { 384, 216 };
+            v.zoom = 0.22f;
+            v.background = SubViewportComponent::Background::Color;
+            // Çerçeve 300 × 169 (16:9) + 6 birim kenar; sağ üstten 16 birim içeride.
+            const glm::vec2 frameSize{ 312.f, 181.f };
+            Entity frame = uiNode(scene, "Mini Harita Çerçevesi", frameSize, UIMouseFilter::Ignore);
+            frame.getComponent<UIRectComponent>().setAnchored(
+                { 1.f, 1.f }, frameSize, { -16.f - frameSize.x * 0.5f, -16.f - frameSize.y * 0.5f });
+            auto& panel = frame.addComponent<UIPanelComponent>().style;
+            panel.cornerRadius = 10.f;
+            panel.borderWidth = 2.f;
+            panel.borderColor = { 1.f, 1.f, 1.f, 0.35f };
+            auto& c = frame.addComponent<UIContainerComponent>();
+            c.type = UIContainerComponent::Type::Margin;
+            c.padding = { 6.f, 6.f, 6.f, 6.f };
+            Entity image = uiNode(scene, "Mini Harita Ekranı", { 0.f, 0.f }, UIMouseFilter::Ignore);
+            auto& im = image.addComponent<UIImageComponent>();
+            im.texturePath = "viewport:Mini Harita";
+            im.keepAspect = false;
+            Hierarchy::setParent(reg, image.getHandle(), frame.getHandle());
+            return view.getHandle();
+        }
         case Kind::Tilemap: {
             Entity e = placed("Tilemap");
             auto& tm = e.addComponent<TilemapComponent>();
@@ -404,6 +432,8 @@ bool drawMenu(Kind& chosen) {
         { Kind::GPUFire,   "GPU ateş",        Icon::Spark, "GPU parçacıkları: binlerce parçacıklı ateş." },
         { Kind::GPURain,   "GPU yağmur",      Icon::Spark, "Ekran boyu yağmur (6000 damla, dolu başlar)." },
         { Kind::GPUBurst,  "GPU patlama",     Icon::Spark, "Tek seferlik patlama; Inspector'da Baştan ile yeniden." },
+        { Kind::MiniMap,   "Mini harita",     Icon::Monitor, "Alt görüntü + sağ üst köşede ekranı. Görüntü nesnesini\n"
+                                                             "oyuncunun çocuğu yap: harita onu izler." },
         { Kind::Tilemap,   "Tilemap",         Icon::Grid,  "Karolarla boyanan harita (Tile Paleti)." },
     };
     static const Item kUI[] = {
@@ -432,7 +462,7 @@ bool drawMenu(Kind& chosen) {
     };
     group("Temel", kBasic, 7);
     group("Fizik", kPhysics, 5);
-    group("Efekt ve harita", kEffects, 5);
+    group("Efekt ve harita", kEffects, 6);
     group("Işık", kLights, 2);
     group("Arayüz", kUI, 10);
     return picked;

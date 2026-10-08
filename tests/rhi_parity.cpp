@@ -493,6 +493,19 @@ void drawShaders() {
     pg.points = { { -60, -40 }, { 60, -40 }, { 80, 20 }, { 0, 50 }, { -80, 20 } };
     pg.color = { 0.9f, 0.5f, 0.3f, 1.f };
     poly.addComponent<ShaderMaterialComponent>().setShader(stripesPath);
+    // Alt görüntü: sahnenin sol üst bölgesi kendi hedefine çizilir (hedef
+    // değiştirip geri dönme), sağ alttaki sprite o dokuyu gösterir.
+    Entity eye = scene.createEntity("Goz");
+    eye.getComponent<TransformComponent>().position = { 60.f, 250.f, 0.f };
+    auto& sv = eye.addComponent<SubViewportComponent>();
+    sv.size = { 96, 64 };
+    sv.zoom = 0.9f;
+    sv.background = SubViewportComponent::Background::Color;
+    sv.clearColor = { 0.1f, 0.05f, 0.15f, 1.f };
+    Entity screen = sprite("Perde", { 214.f, 112.f, 0.f }, { 72.f, 48.f }, 0);
+    screen.getComponent<SpriteComponent>().texturePath = "viewport:Goz";
+    screen.getComponent<SpriteComponent>().unshaded = true;
+
     // GPU parçacıkları: yerleşik shader'ın vertex()'i, sabit saatte (0.8 sn).
     Entity gpu = scene.createEntity("GPU");
     gpu.getComponent<TransformComponent>().position = { 214.f, 296.f, 0.f };

@@ -26,6 +26,8 @@ void AssetManager::shutdown() {
 
 // ─── Texture ────────────────────────────────────────────────────────────────
 unsigned int AssetManager::loadTexture(const std::string& path) {
+    // "viewport:<ad>": alt görüntünün dokusu, dosya değil (çizimde bağlanır).
+    if (path.rfind("viewport:", 0) == 0) return 0;
     auto it = s_textures.find(path);
     if (it != s_textures.end()) return it->second;
     unsigned int id = Renderer2D::loadTexture(path);

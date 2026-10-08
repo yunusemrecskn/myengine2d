@@ -3,6 +3,7 @@
 #include "Core/Localization.h"
 #include "Renderer/UIRenderer.h"
 #include "Systems/GPUParticles.h"
+#include "Systems/SubViewports.h"
 #include "Renderer/Renderer2D.h"
 #include "Renderer/DebugDraw.h"
 #include "Renderer/Font.h"
@@ -124,6 +125,12 @@ float shapeRadius(const std::vector<glm::vec2>& points, float pad) {
 }  // namespace
 
 bool SceneRenderer::render(Scene& scene, int width, int height, const Options& options) {
+    // Alt görüntüler ana sahneden önce kendi hedeflerine çizilir (çağıranın
+    // hedefi sonra geri bağlanır); gösteren sprite/arayüz resimlerine doku yazılır.
+    if (!SubViewports::rendering()) SubViewports::renderAll(scene);
+    SubViewports::bindDisplays(scene.getRegistry());
+    const unsigned int excludedTexture = SubViewports::excludedTexture();
+
     const auto cpuStart = std::chrono::steady_clock::now();
     auto& reg = scene.getRegistry();
 
@@ -542,6 +549,8 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
             }
             const TransformComponent& t = *ref.t;
             const SpriteComponent&    s = *ref.s;
+            // Çizilmekte olan alt görüntünün kendi dokusu (geri besleme olmasın).
+            if (excludedTexture != 0 && s.textureID == excludedTexture) continue;
 
             // Malzeme: karışım modu değişirse batch bölünür; örnekleme kodu,
             // normal map ve ışıktan etkilenmeme instance'a gider (bölmez).
@@ -674,7 +683,7 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
     }
 
     // ── Arayüz (UI) — en üstte, ışıksız, hedefin piksel uzayında ─────────
-    UIRenderer::render(reg, width, height);
+    if (options.drawUI) UIRenderer::render(reg, width, height, excludedTexture);
 
     const auto cpuEnd = std::chrono::steady_clock::now();
     const double waited = dev ? dev->drawableWaitMs() - waitBefore : 0.0;

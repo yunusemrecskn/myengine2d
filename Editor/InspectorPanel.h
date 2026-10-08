@@ -38,6 +38,7 @@ public:
     // Metin dosyasını (ör. .shader) editörün kod panelinde aç.
     std::function<void(const std::string&)> onOpenText;
     std::function<void()> onOpenAnimation;   // Animasyon panelini aç
+    std::function<void(entt::entity)> onCreated;   // karttaki düğme yeni nesne kurdu (seç + geçmiş)
 
 private:
     void drawScene(Scene& scene, const SceneInspectorInfo* info);
