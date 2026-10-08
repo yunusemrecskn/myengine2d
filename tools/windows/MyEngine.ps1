@@ -378,9 +378,20 @@ switch ($Mode) {
         $zip = Join-Path $DistDir "$PackageName-$version-Windows-x64.zip"
         Get-ChildItem -Path $DistDir -Filter "$PackageName-*Windows-x64.zip" -ErrorAction SilentlyContinue |
             Remove-Item -Force
-        Add-Type -AssemblyName System.IO.Compression.FileSystem
-        [System.IO.Compression.ZipFile]::CreateFromDirectory(
-            $stage, $zip, [System.IO.Compression.CompressionLevel]::Optimal, $true)
+        # Girdiler tek tek, '/' ayırıcıyla yazılır: Windows PowerShell 5.1'in
+        # CreateFromDirectory'si '\' yazar, zip başka sistemlerde bozuk açılır.
+        Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+        $archive = [System.IO.Compression.ZipFile]::Open($zip, [System.IO.Compression.ZipArchiveMode]::Create)
+        try {
+            $base = (Split-Path $stage -Parent).TrimEnd('\').Length + 1
+            Get-ChildItem -LiteralPath $stage -Recurse -File -Force | ForEach-Object {
+                $entry = $_.FullName.Substring($base).Replace('\', '/')
+                [void][System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
+                    $archive, $_.FullName, $entry, [System.IO.Compression.CompressionLevel]::Optimal)
+            }
+        } finally {
+            $archive.Dispose()
+        }
 
         # Kurulum programı (Başlat menüsü, masaüstü kısayolu, kaldırma, güncelleme).
         Write-Step 'Kurulum programı'

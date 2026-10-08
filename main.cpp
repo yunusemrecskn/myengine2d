@@ -26,6 +26,7 @@
 #include <vector>
 #include "nlohmann/json.hpp"
 #include "Core/PlatformPaths.h"
+#include "Core/Process.h"
 #include "Core/VirtualFS.h"
 #include "Core/Localization.h"
 #include "Systems/UISystem.h"
@@ -317,6 +318,7 @@ int main(int argc, char** argv) {
     std::setvbuf(stdout, nullptr, _IOLBF, 0);
 #endif
 
+    Process::hardenSearchPaths();
     SDL_SetMainReady();
 #if EDITOR_BUILD
     for (int i = 1; i < argc; ++i) {

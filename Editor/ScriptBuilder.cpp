@@ -111,7 +111,8 @@ std::string findInPath(const std::vector<std::string>& env, const char* exe) {
         std::stringstream dirs(e.substr(5));
         std::string dir;
         while (std::getline(dirs, dir, ';')) {
-            if (dir.empty()) continue;
+            // Göreli girdiler (ör. ".") çalışma klasörünü, yani açık projeyi gösterir: atlanır.
+            if (dir.empty() || !fs::u8path(dir).is_absolute()) continue;
             std::error_code ec;
             const fs::path candidate = fs::u8path(dir) / exe;
             if (fs::is_regular_file(candidate, ec)) return candidate.string();

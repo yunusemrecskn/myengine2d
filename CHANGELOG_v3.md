@@ -2,6 +2,24 @@
 
 ---
 
+# v4.0.1 — GÜVENLİK SIKILAŞTIRMASI (Windows)
+
+- Editörün çalışma klasörü açık projedir. Windows'ta yalın adla çağrılan
+  sistem araçları (`curl.exe`, `cmd.exe`, `explorer.exe`, `winget`) artık
+  yalnız sistem klasörlerinde ve PATH'in mutlak klasörlerinde aranır; projeye
+  konmuş sahte bir program çalışmaz. DLL'ler çalışma klasöründe aranmaz
+  (`SetDllDirectoryW("")`), cmd'nin başlattığı komutlar da
+  (`NoDefaultCurrentDirectoryInExePath`). Derleyici aranırken PATH'teki göreli
+  girdiler atlanır. Windows testi sahte programları gerçekten projeye koyup
+  çalışmadıklarını doğrular.
+- Kurulumsuz zip'in girdileri `/` ayırıcıyla yazılır (Windows PowerShell 5.1
+  `\` yazıyordu; zip başka sistemlerde bozuk açılırdı). CI bunu ve zip'in
+  bütün dosyalarla açıldığını denetler.
+- README: indirilen dosyanın SHA-256 ile doğrulanması, editörün ağ kullanımı,
+  başkasından gelen projeler.
+
+---
+
 # v4.0 — SON KULLANICI SÜRÜMÜ: KURULUM, PROJELER, SCRIPT'LER, TEK DOSYA OYUN
 
 MyEngine artık kaynak kodu olmadan indirilip kullanılabilir: proje oluşturma,

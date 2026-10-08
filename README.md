@@ -39,6 +39,8 @@ C++17 ile geliştirilen, masaüstü odaklı bir 2D oyun motoru ve editörü. Mot
 
 **İlk açılış uyarısı:** Uygulama Apple'a kayıtlı (notarize) ve Windows'ta dijital olarak imzalı olmadığı için işletim sistemi ilk seferde uyarır. macOS'ta **Sistem Ayarları > Gizlilik ve Güvenlik** sayfasının altındaki **Yine de Aç** düğmesine basın (macOS 14 ve öncesinde uygulamaya sağ tıklayıp **Aç** da olur). Windows'ta **Ek bilgi > Yine de çalıştır** deyin. Bu yalnız bir kez gerekir.
 
+**Güvenlik:** Dosyayı birinden aldıysanız, gönderenin ayrıca ilettiği SHA-256 özetiyle karşılaştırın: Windows'ta PowerShell'de `Get-FileHash .\MyEngine2D-<sürüm>-Windows-x64-Setup.exe`, macOS'ta Terminal'de `shasum -a 256 MyEngine2D-<sürüm>-macOS.dmg`. Editör internete yalnız güncelleme denetimi için çıkar (GitHub'dan sürüm numarasını okur, hiçbir şey indirip çalıştırmaz) ve dışarıdan bağlantı kabul etmez. Bir projenin C++ script'leri derlenip sizin yetkilerinizle çalışır: başkasından gelen projeyi, programını çalıştırır gibi, yalnız güvendiğiniz kişiden açın.
+
 **C++ derleyicisi (isteğe bağlı):** Örnek projenin script'leri hazır derlenmiş gelir; motoru denemek ve oyun dışa aktarmak için derleyici gerekmez. Kendi script'lerinizi yazmak için bir kez kurun:
 
 - **macOS:** Xcode Komut Satırı Araçları (`xcode-select --install`). Editör gerektiğinde kurulumu kendisi önerir.

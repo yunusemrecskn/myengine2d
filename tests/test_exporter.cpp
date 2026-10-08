@@ -1,6 +1,7 @@
 // GameExporter dosya-sistemi testi (GL'siz, kendi gecici projesini kurar)
 #include "Editor/GameExporter.h"
 #include "Core/VirtualFS.h"
+#include "Core/Process.h"
 #include <iterator>
 #include <string>
 #include <vector>
@@ -180,6 +181,39 @@ int main(){
         CK(!cec && std::system(cmd.c_str()) == 0, "sistemin zip aracı arsivi gecerli sayar (CRC dahil)");
         fs::remove(ascii, cec);
     }
+
+#if defined(_WIN32)
+    // Editörün çalışma klasörü açık projedir. Projeye konmuş sahte bir
+    // "curl.exe" ya da "cmd.exe" çalışmamalı; cmd'nin başlattığı yalın adlı
+    // komutlar da çalışma klasöründe aranmamalı. (Sahteler findstr'nin
+    // kopyası: çalışırsa çıktıları ve çıkış kodları belli olur.)
+    {
+        const fs::path planted = sandbox/"sahte_proje";
+        fs::create_directories(planted);
+        wchar_t sys[MAX_PATH];
+        const UINT n = GetSystemDirectoryW(sys, MAX_PATH);
+        const fs::path findstr = fs::path(std::wstring(sys, n))/"findstr.exe";
+        std::error_code cec;
+        for (const char* name : { "curl.exe", "cmd.exe", "hostname.exe" })
+            fs::copy_file(findstr, planted/name, fs::copy_options::overwrite_existing, cec);
+        CK(!cec, "sahte programlar proje klasorune kondu");
+        fs::current_path(planted);
+        Process::hardenSearchPaths();
+        std::string out;
+        int code = Process::capture({ "curl.exe", "--version" }, out);
+        CK(code == 0 && out.rfind("curl ", 0) == 0, "calisma klasorundeki sahte curl.exe calismaz");
+        out.clear();
+        code = Process::capture({ "cmd.exe", "/d", "/c", "echo", "gercek" }, out);
+        CK(code == 0 && out == "gercek", "calisma klasorundeki sahte cmd.exe calismaz");
+        out.clear();
+        code = Process::capture({ "cmd.exe", "/d", "/c", "hostname" }, out);
+        CK(code == 0 && !out.empty() && out.find("FINDSTR") == std::string::npos,
+           "cmd'nin cagirdigi yalin ad da calisma klasorunde aranmaz");
+        out.clear();
+        code = Process::capture({ "yok_boyle_bir_program_123" }, out);
+        CK(code == -1, "bulunamayan program -1 dondurur");
+    }
+#endif
 
     fs::current_path(originalCwd);
     std::error_code ec;

@@ -77,17 +77,78 @@ std::wstring quoteArgument(const std::wstring& arg) {
     return out;
 }
 
+std::wstring windowsDirectory(UINT (WINAPI* query)(LPWSTR, UINT)) {
+    wchar_t buffer[MAX_PATH];
+    const UINT n = query(buffer, MAX_PATH);
+    return (n > 0 && n < MAX_PATH) ? std::wstring(buffer, n) : std::wstring();
+}
+
+bool isAbsoluteDirectory(const std::wstring& dir) {
+    return (dir.size() >= 3 && dir[1] == L':' && (dir[2] == L'\\' || dir[2] == L'/')) ||
+           (dir.size() >= 2 && dir[0] == L'\\' && dir[1] == L'\\');
+}
+
+// Yalın adla verilen programı ("curl.exe", "cmd.exe", "winget") tam yola
+// çevirir. CreateProcess yalın adı sistem klasöründen ÖNCE çalışma klasöründe
+// arar; editörün çalışma klasörü açık projedir ve içine konmuş bir "curl.exe"
+// çalışmamalı. Burada yalnız Windows'un sistem klasörü, Windows klasörü ve
+// PATH'teki mutlak klasörler aranır. Bulunamazsa boş döner.
+std::wstring resolveProgram(const std::wstring& name) {
+    if (name.find_first_of(L"\\/:") != std::wstring::npos) return name;
+    std::wstring dirs = windowsDirectory(GetSystemDirectoryW);
+    const std::wstring windows = windowsDirectory(GetWindowsDirectoryW);
+    if (!windows.empty()) dirs += L';' + windows;
+    if (const DWORD size = GetEnvironmentVariableW(L"PATH", nullptr, 0)) {
+        std::wstring path(size, L'\0');
+        path.resize(GetEnvironmentVariableW(L"PATH", path.data(), size));
+        size_t start = 0;
+        while (start < path.size()) {
+            size_t end = path.find(L';', start);
+            if (end == std::wstring::npos) end = path.size();
+            std::wstring dir = path.substr(start, end - start);
+            if (dir.size() >= 2 && dir.front() == L'"' && dir.back() == L'"') dir = dir.substr(1, dir.size() - 2);
+            if (isAbsoluteDirectory(dir)) dirs += L';' + dir;
+            start = end + 1;
+        }
+    }
+    std::wstring found(MAX_PATH, L'\0');
+    DWORD n = SearchPathW(dirs.c_str(), name.c_str(), L".exe", static_cast<DWORD>(found.size()),
+                          found.data(), nullptr);
+    if (n >= found.size()) {
+        found.assign(n, L'\0');
+        n = SearchPathW(dirs.c_str(), name.c_str(), L".exe", static_cast<DWORD>(found.size()),
+                        found.data(), nullptr);
+    }
+    if (n == 0 || n >= found.size()) return {};
+    found.resize(n);
+    return found;
+}
+
 } // namespace
+
+void hardenSearchPaths() {
+    // DLL'ler çalışma klasöründe (açık projede) aranmaz; uygulama klasörü ve
+    // sistem klasörleri yine aranır. Script modülü tam yolla yüklenir.
+    SetDllDirectoryW(L"");
+    // cmd.exe (ve onun başlattığı vcvars betikleri) yalın adla çağrılan
+    // programları çalışma klasöründe aramaz; çocuk süreçler bunu miras alır.
+    SetEnvironmentVariableW(L"NoDefaultCurrentDirectoryInExePath", L"1");
+}
 
 int run(const std::vector<std::string>& argv, const Options& options, std::string* error) {
     if (argv.empty()) {
         if (error) *error = "boş komut";
         return -1;
     }
-    std::wstring commandLine;
-    for (const std::string& a : argv) {
-        if (!commandLine.empty()) commandLine += L' ';
-        commandLine += quoteArgument(widen(a));
+    const std::wstring program = resolveProgram(widen(argv[0]));
+    if (program.empty()) {
+        if (error) *error = "bulunamadı: " + argv[0];
+        return -1;
+    }
+    std::wstring commandLine = quoteArgument(program);
+    for (size_t i = 1; i < argv.size(); ++i) {
+        commandLine += L' ';
+        commandLine += quoteArgument(widen(argv[i]));
     }
 
     SECURITY_ATTRIBUTES sa{ sizeof(sa), nullptr, TRUE };
@@ -112,7 +173,12 @@ int run(const std::vector<std::string>& argv, const Options& options, std::strin
     std::vector<wchar_t> envBlock;
     if (!options.environment.empty()) {
         std::vector<std::wstring> vars;
-        for (const std::string& e : options.environment) vars.push_back(widen(e));
+        bool noCurrentDirectory = false;
+        for (const std::string& e : options.environment) {
+            vars.push_back(widen(e));
+            noCurrentDirectory |= _wcsnicmp(vars.back().c_str(), L"NoDefaultCurrentDirectoryInExePath=", 35) == 0;
+        }
+        if (!noCurrentDirectory) vars.push_back(L"NoDefaultCurrentDirectoryInExePath=1");
         std::sort(vars.begin(), vars.end(), [](const std::wstring& a, const std::wstring& b) {
             return _wcsicmp(a.c_str(), b.c_str()) < 0;
         });
@@ -148,6 +214,8 @@ int run(const std::vector<std::string>& argv, const Options& options, std::strin
 }
 
 #else
+
+void hardenSearchPaths() {}
 
 int run(const std::vector<std::string>& argv, const Options& options, std::string* error) {
     if (argv.empty()) {
