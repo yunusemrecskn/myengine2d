@@ -37,6 +37,64 @@ void ScriptRegistry::logRegistered() {
     LOG_INFO("Kayıtlı scriptler (" << names.size() << "): " << joined);
 }
 
+// ── Çalışan script koruması ─────────────────────────────────────────────────
+namespace {
+using ScriptBase = NativeScriptComponent::ScriptBase;
+struct Deferred {
+    ScriptBase* instance = nullptr;
+    ScriptRegistry::ScriptDeleter deleter;
+    std::string name;
+};
+std::vector<ScriptBase*>& runningStack() {
+    static std::vector<ScriptBase*> stack;
+    return stack;
+}
+std::vector<Deferred>& deferredDeletes() {
+    static std::vector<Deferred> list;
+    return list;
+}
+bool isRunning(const ScriptBase* instance) {
+    const auto& stack = runningStack();
+    return std::find(stack.begin(), stack.end(), instance) != stack.end();
+}
+void deleteInstance(ScriptBase* instance, const ScriptRegistry::ScriptDeleter& deleter,
+                    const std::string& scriptName) noexcept {
+    try {
+        if (deleter) deleter(instance);
+        else delete instance;   // ScriptBase'in destructor'u virtual'dır.
+    }
+    catch (const std::exception& ex) {
+        LOG_ERROR("Script deleter failed (" << scriptName << "): " << ex.what());
+    }
+    catch (...) {
+        LOG_ERROR("Script deleter failed (" << scriptName << "): unknown exception");
+    }
+}
+} // namespace
+
+ScriptRegistry::RunningScope::RunningScope(NativeScriptComponent::ScriptBase* script) {
+    runningStack().push_back(script);
+}
+
+ScriptRegistry::RunningScope::~RunningScope() {
+    auto& stack = runningStack();
+    if (!stack.empty()) stack.pop_back();
+    if (stack.empty()) flushDeferred();
+}
+
+void ScriptRegistry::flushDeferred() {
+    // Silinen script'in yıkıcısı yeni bir silme erteleyebilir: liste boşalana dek.
+    for (int guard = 0; guard < 8 && !deferredDeletes().empty(); ++guard) {
+        std::vector<Deferred> list;
+        list.swap(deferredDeletes());
+        for (Deferred& d : list) {
+            if (isRunning(d.instance)) { deferredDeletes().push_back(std::move(d)); continue; }
+            deleteInstance(d.instance, d.deleter, d.name);
+        }
+        if (!runningStack().empty()) break;
+    }
+}
+
 void ScriptRegistry::destroyInstance(NativeScriptComponent& component) noexcept {
     // Önce null'a çekmek onDestroy içinden dolaylı bir remove/destroy gelirse
     // aynı instance'ın ikinci kez sonlandırılmasını engeller.
@@ -57,22 +115,75 @@ void ScriptRegistry::destroyInstance(NativeScriptComponent& component) noexcept 
                   << "): unknown exception");
     }
 
+    // onDestroy component'i yeniden bind edebilir veya entity'yi silebilir;
+    // bu yüzden callback'ten önce kopyalanan eski deleter kullanılır. Örneğin
+    // kendi geri çağrısı hâlâ sürüyorsa bellek, geri çağrı bitince bırakılır.
+    if (isRunning(instance)) {
+        try { deferredDeletes().push_back({ instance, deleter, scriptName }); }
+        catch (...) { deleteInstance(instance, deleter, scriptName); }
+        return;
+    }
+    deleteInstance(instance, deleter, scriptName);
+}
+
+// ── Script ayarları ──────────────────────────────────────────────────────────
+namespace {
+std::unordered_map<std::string, std::vector<ScriptProperties::Info>>& describeCache() {
+    static std::unordered_map<std::string, std::vector<ScriptProperties::Info>> cache;
+    return cache;
+}
+} // namespace
+
+const std::vector<ScriptProperties::Info>& ScriptRegistry::describe(const std::string& name) {
+    static const std::vector<ScriptProperties::Info> empty;
+    auto& cache = describeCache();
+    if (const auto it = cache.find(name); it != cache.end()) return it->second;
+    const auto factory = factories().find(name);
+    if (factory == factories().end() || !factory->second.instantiate) return empty;
+    std::vector<ScriptProperties::Info> list;
+    NativeScriptComponent::ScriptBase* probe = nullptr;
     try {
-        // onDestroy component'i yeniden bind edebilir veya entity'yi silebilir;
-        // bu yüzden callback'ten önce kopyalanan eski deleter kullanılır.
-        if (deleter)
-            deleter(instance);
-        else
-            delete instance; // ScriptBase'in destructor'u virtual'dır.
+        // Varsayılanlar için geçici örnek: sahneye bağlanmaz, onCreate çalışmaz.
+        probe = factory->second.instantiate();
+        if (probe) {
+            ScriptProperties p = ScriptProperties::describer(list);
+            probe->properties(p);
+        }
     }
     catch (const std::exception& ex) {
-        LOG_ERROR("Script deleter failed (" << scriptName
-                  << "): " << ex.what());
+        LOG_ERROR("Script ayarları okunamadı (" << name << "): " << ex.what());
+        list.clear();
     }
     catch (...) {
-        LOG_ERROR("Script deleter failed (" << scriptName
-                  << "): unknown exception");
+        list.clear();
     }
+    if (probe) deleteInstance(probe, factory->second.destroy, name);
+    return cache.emplace(name, std::move(list)).first->second;
+}
+
+void ScriptRegistry::applyProperties(NativeScriptComponent& component) {
+    if (!component.instance || component.propertyValues.empty()) return;
+    try {
+        ScriptProperties p = ScriptProperties::applier(component.propertyValues);
+        component.instance->properties(p);
+    }
+    catch (const std::exception& ex) {
+        LOG_ERROR("Script ayarları uygulanamadı (" << component.scriptName << "): " << ex.what());
+    }
+    catch (...) {}
+}
+
+std::vector<ScriptProperties::Info> ScriptRegistry::readProperties(const NativeScriptComponent& component) {
+    std::vector<ScriptProperties::Info> list;
+    if (!component.instance) return list;
+    try {
+        ScriptProperties p = ScriptProperties::reader(list);
+        component.instance->properties(p);
+    }
+    catch (...) {
+        list.clear();
+    }
+    return list;
 }
 
 bool ScriptRegistry::bindTo(entt::registry& reg, entt::entity e,
@@ -136,6 +247,8 @@ void ScriptRegistry::endModule() { moduleSlot() = 0; }
 int  ScriptRegistry::currentModule() { return moduleSlot(); }
 
 void ScriptRegistry::unregisterModule(int moduleId) {
+    flushDeferred();
+    describeCache().clear();   // ayar listeleri modülün koduyla okundu
     auto& map = factories();
     for (auto it = map.begin(); it != map.end();) {
         if (it->second.module == moduleId) it = map.erase(it);
@@ -161,5 +274,6 @@ int ScriptRegistry::releaseBindings(entt::registry& reg) {
         ns->destroy = {};
         ++released;
     }
+    flushDeferred();
     return released;
 }

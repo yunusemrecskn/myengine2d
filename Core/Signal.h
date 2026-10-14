@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <cstdint>
 #include <functional>
 #include <utility>
@@ -55,13 +56,21 @@ public:
 
     void emit(Args... args) const {
         // Dinleyici listesi yayın sırasında değişebilir; kopya üzerinde çalış.
+        // Bu yayında daha önce çağrılan bir dinleyici başka birini sökebilir
+        // (ör. nesnesini silerek): sökülen artık çağrılmaz.
         const std::vector<Slot> snapshot = m_slots;
         for (const Slot& slot : snapshot) {
-            if (!slot.alive || !slot.handler) continue;
-            slot.handler(args...);
+            if (!slot.alive || !slot.handler || !connected(slot.id)) continue;
             if (slot.once) const_cast<Signal*>(this)->disconnect(slot.id);
+            slot.handler(args...);
         }
         const_cast<Signal*>(this)->compact();
+    }
+
+    bool connected(SignalConnection id) const {
+        for (const Slot& slot : m_slots)
+            if (slot.id == id) return slot.alive;
+        return false;
     }
 
 private:

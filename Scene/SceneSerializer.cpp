@@ -13,6 +13,7 @@
 #include <chrono>
 #include <cmath>
 #include <filesystem>
+#include <unordered_map>
 #include <stdexcept>
 #include <system_error>
 #include <unordered_set>
@@ -858,11 +859,26 @@ static json entityToJson(entt::registry& reg, entt::entity e) {
         };
     }
 
-    // NativeScript — sadece isim serialize edilir
+    // NativeScript — ad ve nesneye özel ayarlar (script henüz seçilmemişse ad boş)
     if (reg.all_of<NativeScriptComponent>(e)) {
         auto& ns = reg.get<NativeScriptComponent>(e);
-        if (!ns.scriptName.empty())
-            ej["Script"] = { {"name", ns.scriptName} };
+        json script = { {"name", ns.scriptName} };
+        if (!ns.propertyValues.empty()) {
+            json props = json::object();
+            for (const auto& [key, value] : ns.propertyValues) {
+                switch (value.kind) {
+                case ScriptValue::Kind::Bool:   props[key] = value.number.x > 0.5f; break;
+                case ScriptValue::Kind::Number: props[key] = value.number.x; break;
+                case ScriptValue::Kind::String: props[key] = value.text; break;
+                case ScriptValue::Kind::Vec2:   props[key] = { value.number.x, value.number.y }; break;
+                case ScriptValue::Kind::Vec4:
+                    props[key] = { value.number.x, value.number.y, value.number.z, value.number.w };
+                    break;
+                }
+            }
+            script["properties"] = std::move(props);
+        }
+        ej["Script"] = std::move(script);
     }
 
     // Tilemap (v3)
@@ -1550,13 +1566,39 @@ static Entity entityFromJson(Scene& scene, const json& ej) {
                         "must be inside frameCount");
     }
 
-    // NativeScript — ScriptRegistry üzerinden isimle rebind
+    // NativeScript — ScriptRegistry üzerinden isimle rebind (ad boşsa script
+    // henüz seçilmemiştir: bileşen boş durur).
     if (const auto* js = optionalObject(ej, "Script", "entity")) {
         if (!js->contains("name"))
             schemaError("entity.Script", "missing script name");
         const std::string sname = readString(*js, "name", {}, "entity.Script");
-        if (sname.empty()) schemaError("entity.Script.name", "must not be empty");
-        ScriptRegistry::bindTo(reg, e.getHandle(), sname);
+        if (sname.empty()) reg.emplace_or_replace<NativeScriptComponent>(e.getHandle());
+        else ScriptRegistry::bindTo(reg, e.getHandle(), sname);
+        if (const auto it = js->find("properties"); it != js->end()) {
+            if (!it->is_object()) schemaError("entity.Script.properties", "expected an object");
+            auto& ns = reg.get_or_emplace<NativeScriptComponent>(e.getHandle());
+            for (const auto& [key, value] : it->items()) {
+                ScriptValue v;
+                if (value.is_boolean()) {
+                    v.kind = ScriptValue::Kind::Bool;
+                    v.number.x = value.get<bool>() ? 1.f : 0.f;
+                } else if (value.is_number()) {
+                    v.kind = ScriptValue::Kind::Number;
+                    v.number.x = value.get<float>();
+                } else if (value.is_string()) {
+                    v.kind = ScriptValue::Kind::String;
+                    v.text = value.get<std::string>();
+                } else if (value.is_array() && (value.size() == 2 || value.size() == 4) &&
+                           std::all_of(value.begin(), value.end(),
+                                       [](const json& n) { return n.is_number(); })) {
+                    v.kind = value.size() == 2 ? ScriptValue::Kind::Vec2 : ScriptValue::Kind::Vec4;
+                    for (std::size_t i = 0; i < value.size(); ++i) v.number[static_cast<int>(i)] = value[i].get<float>();
+                } else {
+                    continue;   // bilinmeyen biçim: o ayar varsayılanda kalır
+                }
+                ns.propertyValues[key] = std::move(v);
+            }
+        }
     }
 
     // Tilemap (v3)
@@ -1854,19 +1896,37 @@ static Entity instantiateSource(Scene& scene, const std::string& source,
         return makePlaceholder(scene, source, fallbackName);
     }
 
-    json in;
-    {
+    // Ayrıştırılmış prefab önbellekte: oyunda aynı prefab sık örneklenir
+    // (mermi, efekt). Paketli oyunda dosya değişmez; editörde değişiklik
+    // zamanı farklıysa yeniden okunur.
+    struct CachedSource { json doc; std::filesystem::file_time_type stamp{}; bool stamped = false; };
+    static std::unordered_map<std::string, CachedSource> cache;
+    std::error_code stampEc;
+    const bool packed = VirtualFS::mounted();
+    const auto stamp = packed ? std::filesystem::file_time_type{}
+                              : std::filesystem::last_write_time(std::filesystem::u8path(source), stampEc);
+    auto cached = cache.find(source);
+    const bool fresh = cached != cache.end() &&
+                       (packed || (!stampEc && cached->second.stamped && cached->second.stamp == stamp));
+    if (!fresh) {
         std::string text;
         if (!VirtualFS::readFile(source, text)) {
             LOG_WARN("Prefab kaynağı bulunamadı: " << source);
+            if (cached != cache.end()) cache.erase(cached);
             return makePlaceholder(scene, source, fallbackName);
         }
-        try { in = json::parse(text); }
+        CachedSource entry;
+        try { entry.doc = json::parse(text); }
         catch (const std::exception& ex) {
             LOG_ERROR("Prefab okunamadı: " << source << " (" << ex.what() << ")");
+            if (cached != cache.end()) cache.erase(cached);
             return makePlaceholder(scene, source, fallbackName);
         }
+        entry.stamp = stamp;
+        entry.stamped = !packed && !stampEc;
+        cached = cache.insert_or_assign(source, std::move(entry)).first;
     }
+    const json& in = cached->second.doc;
 
     auto& reg = scene.getRegistry();
     const auto before = captureEntities(reg);
@@ -1876,10 +1936,10 @@ static Entity instantiateSource(Scene& scene, const std::string& source,
         const json* rootJson = nullptr;
         const json* entities = nullptr;
         requireObject(in, "prefab");
-        if (in.contains("entity")) rootJson = &in["entity"];          // eski biçim
+        if (in.contains("entity")) rootJson = &in.at("entity");       // eski biçim
         else if (in.contains("entities")) {
-            if (!in["entities"].is_array()) schemaError("prefab.entities", "expected an array");
-            entities = &in["entities"];
+            if (!in.at("entities").is_array()) schemaError("prefab.entities", "expected an array");
+            entities = &in.at("entities");
             if (entities->size() == 1) rootJson = &(*entities)[0];
         } else rootJson = &in;
 
@@ -2137,7 +2197,7 @@ bool SceneSerializer::saveEntityAsPrefab(Scene& scene, entt::entity e,
     return true;
 }
 
-entt::entity SceneSerializer::instantiatePrefab(Scene& scene, const std::string& path) {
+entt::entity SceneSerializer::instantiatePrefab(Scene& scene, const std::string& path, bool announce) {
     const json input = { {"Prefab", { {"source", projectRelative(path)} }} };
     const entt::entity entity = addEntityTransactional(scene, input, "Prefab");
     if (entity == entt::null) return entt::null;
@@ -2147,7 +2207,7 @@ entt::entity SceneSerializer::instantiatePrefab(Scene& scene, const std::string&
         LOG_ERROR("Prefab açılamadı: " << path);
         return entt::null;
     }
-    LOG_INFO("Prefab örneği oluşturuldu: " << path);
+    if (announce) LOG_INFO("Prefab örneği oluşturuldu: " << path);
     return entity;
 }
 

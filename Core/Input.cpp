@@ -196,6 +196,8 @@ void Input::setGameView(const glm::vec2& topLeft, const glm::vec2& size) {
 
 void Input::clearGameView() { s_gameViewSet = false; }
 
+glm::vec2 Input::getGameViewSize() { return s_gameViewSet ? s_gameViewSize : s_windowSize; }
+
 glm::vec2 Input::getGameMouse() {
     const glm::vec2 origin = s_gameViewSet ? s_gameViewMin : glm::vec2(0.f);
     const glm::vec2 size = s_gameViewSet ? s_gameViewSize : s_windowSize;

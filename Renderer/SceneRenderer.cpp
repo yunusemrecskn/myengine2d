@@ -123,6 +123,25 @@ float shapeRadius(const std::vector<glm::vec2>& points, float pad) {
 
 }  // namespace
 
+bool SceneRenderer::cameraViewProjection(Scene& scene, float width, float height, glm::mat4& out) {
+    auto& reg = scene.getRegistry();
+    const entt::entity camEnt = scene.getPrimaryCamera();
+    if (camEnt == entt::null) return false;
+    const auto& cam = reg.get<CameraComponent>(camEnt);
+    // Ağaçtaki kamera (ör. oyuncunun çocuğu) dünya konumundan bakar; kendi
+    // açısı ve ölçeği yereldir (Godot Camera2D gibi ebeveynin dönüşünü almaz).
+    TransformComponent camTrans = reg.get<TransformComponent>(camEnt);
+    if (Hierarchy::hasParent(reg, camEnt)) {
+        const Hierarchy::World w = Hierarchy::world(reg, camEnt);
+        camTrans.position = { w.position.x, w.position.y, w.z };
+    }
+    // Sarsıntı yalnız görüntüye eklenir; kameranın konumu değişmez.
+    camTrans.position.x += cam.shakeOffset.x;
+    camTrans.position.y += cam.shakeOffset.y;
+    out = cam.getProjection(width, height) * glm::inverse(camTrans.getMatrix());
+    return true;
+}
+
 bool SceneRenderer::render(Scene& scene, int width, int height, const Options& options) {
     const auto cpuStart = std::chrono::steady_clock::now();
     auto& reg = scene.getRegistry();
@@ -130,20 +149,9 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
     glm::mat4 viewProj;
     if (options.overrideViewProj) {
         viewProj = *options.overrideViewProj;
-    } else {
-        auto camEnt = scene.getPrimaryCamera();
-        if (camEnt == entt::null) return false;
-        auto& cam      = reg.get<CameraComponent>(camEnt);
-        // Ağaçtaki kamera (ör. oyuncunun çocuğu) dünya konumundan bakar; kendi
-        // açısı ve ölçeği yereldir (Godot Camera2D gibi ebeveynin dönüşünü almaz).
-        TransformComponent camTrans = reg.get<TransformComponent>(camEnt);
-        if (Hierarchy::hasParent(reg, camEnt)) {
-            const Hierarchy::World w = Hierarchy::world(reg, camEnt);
-            camTrans.position = { w.position.x, w.position.y, w.z };
-        }
-        glm::mat4 proj = cam.getProjection((float)width, (float)height);
-        glm::mat4 view = glm::inverse(camTrans.getMatrix());
-        viewProj = proj * view;
+    } else if (!cameraViewProjection(scene, static_cast<float>(width), static_cast<float>(height),
+                                     viewProj)) {
+        return false;
     }
 
     // Ortam efektleri: dünya HDR ara hedefe çizilir, sonra birleştirilir.

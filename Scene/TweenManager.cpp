@@ -185,15 +185,18 @@ void TweenManager::update(float dt, entt::registry& registry) {
         // Hedef entity yok edildiyse tween'in yapacak bir şeyi kalmaz.
         if (!registry.valid(track.entity)) { track.alive = false; continue; }
 
+        // Bu tween'in bu karedeki ilerlemesi (ortak dt'ye dokunulmaz: gecikmesi
+        // biten tween sonraki tween'lerin süresini değiştirmemeli).
+        float step = dt;
         if (track.delay > 0.f) {
             track.delay -= dt;
             if (track.delay > 0.f) continue;
-            dt = -track.delay;      // gecikmeden artan süreyi tween'e aktar
+            step = -track.delay;    // gecikmeden artan süreyi tween'e aktar
             track.delay = 0.f;
         }
         if (!track.started) captureFrom(track, registry);
 
-        track.elapsed += dt;
+        track.elapsed += step;
         float t = Tween::clamp01(track.elapsed / track.duration);
         applyValue(track, registry, track.reversed ? 1.f - t : t);
 

@@ -49,7 +49,9 @@ public:
     // Prefab (ya da herhangi bir sahne) dosyasından BAĞLI bir örnek kurar.
     // Sahneye yalnız referans yazılır; kaynak değişince örnekler de değişir.
     // Birden çok köklü sahnede kökler dosya adında ortak bir kökün altına girer.
-    static entt::entity instantiatePrefab(Scene& scene, const std::string& path);
+    // announce=false: günlüğe yazmaz (oyunda sık üretilen mermi, efekt).
+    static entt::entity instantiatePrefab(Scene& scene, const std::string& path,
+                                          bool announce = true);
 
     // Örneğin bağlantısını koparır: alt ağaç sıradan nesnelere döner ve
     // bundan sonra sahneye olduğu gibi yazılır. İç içe örnekler örnek kalır.

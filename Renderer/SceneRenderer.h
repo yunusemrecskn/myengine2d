@@ -43,6 +43,10 @@ public:
     // sahnenin üstüne çizilir.
     static bool render(Scene& scene, int width, int height, const Options& options);
 
+    // Sahnenin ana kamerasının görüntü-izdüşüm matrisi (sarsıntı dahil) —
+    // çizimle aynı hesap. Kamera yoksa false.
+    static bool cameraViewProjection(Scene& scene, float width, float height, glm::mat4& out);
+
     // Sahne geçişinin kararma perdesi: hedefin tamamını alpha opaklıkta siyahla
     // örter (SceneManager::transitionAlpha). alpha <= 0 ise hiçbir şey yapmaz.
     static void drawFadeOverlay(float alpha);

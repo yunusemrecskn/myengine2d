@@ -77,6 +77,12 @@ struct NavigationSettings {
     bool operator!=(const NavigationSettings& o) const { return !(*this == o); }
 };
 
+// ── Fizik temas olayları (scene.events()) ────────────────────────────────
+// Katı temas başladı/bitti ya da bir Tetik alanına girildi/çıkıldı. Script'te
+// onCollision / onCollisionEnd bunları bu nesneye süzer.
+struct CollisionStarted { entt::entity a; entt::entity b; };
+struct CollisionEnded   { entt::entity a; entt::entity b; };
+
 struct SceneSettings {
     glm::vec2   gravity = { 0.f, -800.f };  // px/s² (25 m/s² × 32 px/m)
     std::string music;                     // boş → sahne açılınca müzik susar
@@ -118,8 +124,13 @@ public:
     // parent'ın çocuğu olarak oluşturur; yerel (0,0) ebeveynin konumudur.
     // Ağaç işlemleri (ebeveyn değiştirme, dünya konumu): Scene/Hierarchy.h
     Entity createChild(entt::entity parent, const std::string& name = "Entity");
-    // Nesneyi bütün çocuklarıyla birlikte yok eder.
+    // Nesneyi bütün çocuklarıyla birlikte HEMEN yok eder.
     void   destroyEntity(Entity entity);
+    // Kare sonunda yok eder (Godot queue_free): bu karenin geri kalanında
+    // nesne hâlâ geçerlidir. Script'ler kendini ya da başkasını silerken bunu
+    // kullanır; döngünün ortasında silmenin bütün tehlikelerini önler.
+    void   queueDestroy(entt::entity e);
+    bool   isQueuedForDestroy(entt::entity e) const;
 
     // Güncelleme
     virtual void onUpdate(float dt);
@@ -201,6 +212,9 @@ public:
     using CollisionHandler = std::function<void(Scene&, const CollisionInfo&)>;
     void setOnCollisionBegin(CollisionHandler h);
     void setOnCollisionEnd(CollisionHandler h);
+    // Temasları CollisionStarted / CollisionEnded olayı olarak yayınlar
+    // (Script::onCollision açar; kimse dinlemiyorsa fizik olay okumaz).
+    void enableCollisionEvents();
 
     template<typename... Components, typename Func>
     void forEach(Func fn) {
@@ -210,6 +224,9 @@ public:
 protected:
     // Kamera takibi/sınırları/sarsıntısı — CameraComponent alanlarına göre.
     void updateCameras(float dt);
+    void updateScripts(float dt);
+    void flushDestroyQueue();
+    void bindCollisionDispatch();
 
     std::string    m_name;
     entt::registry m_registry;
@@ -224,6 +241,10 @@ protected:
 
     CollisionHandler m_onBegin;
     CollisionHandler m_onEnd;
+    bool m_collisionEvents = false;
+
+    std::vector<entt::entity> m_destroyQueue;   // queueDestroy: kare sonunda
+    std::vector<entt::entity> m_scriptOrder;    // updateScripts'in kare listesi
 
     friend class Entity;
 };

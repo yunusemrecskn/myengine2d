@@ -62,6 +62,8 @@ public:
     // aralığın dışında). Arayüz ve dünya tıklamaları buradan hesaplanır.
     static glm::vec2 getGameMouse();
     static bool      isMouseInGameView();
+    // Oyun görüntüsünün boyutu (pencere noktası): dünya dönüşümleri için.
+    static glm::vec2 getGameViewSize();
 
     // ── Oyun kolu (gamepad) ──────────────────────────────────────────────
     static bool  isPadConnected();

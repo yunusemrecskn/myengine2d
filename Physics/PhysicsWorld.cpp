@@ -99,6 +99,12 @@ PhysicsWorld::~PhysicsWorld() {
     // Heap'te tuttuğumuz b2BodyId/b2ShapeId handle'larını temizle
     if (m_scene) {
         auto& reg = m_scene->getRegistry();
+        reg.on_construct<RigidBodyComponent>().disconnect(this);
+        reg.on_construct<BoxColliderComponent>().disconnect(this);
+        reg.on_construct<CircleColliderComponent>().disconnect(this);
+        reg.on_construct<CapsuleColliderComponent>().disconnect(this);
+        reg.on_construct<PolygonColliderComponent>().disconnect(this);
+        reg.on_construct<ChainColliderComponent>().disconnect(this);
         reg.view<RigidBodyComponent>().each([](auto& rb) {
             if (rb.runtimeBody) {
                 delete static_cast<b2BodyId*>(rb.runtimeBody);
@@ -177,7 +183,68 @@ void PhysicsWorld::bindScene(Scene* scene) {
     m_binding = false;
     createPendingJoints();
 
+    // Oyun sırasında eklenen gövde ve çarpıştırıcılar (spawn edilen mermi,
+    // script'in eklediği Fizik Gövdesi) bir sonraki adımda kurulur.
+    reg.on_construct<RigidBodyComponent>().connect<&PhysicsWorld::onBodyComponentAdded>(*this);
+    reg.on_construct<BoxColliderComponent>().connect<&PhysicsWorld::onBodyComponentAdded>(*this);
+    reg.on_construct<CircleColliderComponent>().connect<&PhysicsWorld::onBodyComponentAdded>(*this);
+    reg.on_construct<CapsuleColliderComponent>().connect<&PhysicsWorld::onBodyComponentAdded>(*this);
+    reg.on_construct<PolygonColliderComponent>().connect<&PhysicsWorld::onBodyComponentAdded>(*this);
+    reg.on_construct<ChainColliderComponent>().connect<&PhysicsWorld::onBodyComponentAdded>(*this);
+
     LOG_INFO("PhysicsWorld bound to scene: " << scene->getName());
+}
+
+namespace {
+// Gövdesi kurulduktan sonra eklenmiş (şekli olmayan) çarpıştırıcı var mı?
+bool hasUnbuiltCollider(const entt::registry& reg, entt::entity e) {
+    if (const auto* c = reg.try_get<BoxColliderComponent>(e); c && !c->runtimeFixture) return true;
+    if (const auto* c = reg.try_get<CircleColliderComponent>(e); c && !c->runtimeFixture) return true;
+    if (const auto* c = reg.try_get<CapsuleColliderComponent>(e); c && !c->runtimeFixture) return true;
+    if (const auto* c = reg.try_get<PolygonColliderComponent>(e); c && !c->runtimeShapes) return true;
+    if (const auto* c = reg.try_get<ChainColliderComponent>(e); c && !c->runtimeShapes) return true;
+    return false;
+}
+} // namespace
+
+void PhysicsWorld::onBodyComponentAdded(entt::registry&, entt::entity e) {
+    if (m_pendingBodies.empty() || m_pendingBodies.back() != e) m_pendingBodies.push_back(e);
+}
+
+void PhysicsWorld::createPendingBodies() {
+    if (!m_scene || m_pendingBodies.empty()) return;
+    auto& reg = m_scene->getRegistry();
+    std::vector<entt::entity> pending;
+    pending.swap(m_pendingBodies);
+    std::sort(pending.begin(), pending.end());
+    pending.erase(std::unique(pending.begin(), pending.end()), pending.end());
+    bool created = false;
+    for (const entt::entity e : pending) {
+        if (!reg.valid(e) || !reg.all_of<TransformComponent, RigidBodyComponent>(e)) continue;
+        auto& rb = reg.get<RigidBodyComponent>(e);
+        const bool hasBody = rb.runtimeBody && b2Body_IsValid(*static_cast<b2BodyId*>(rb.runtimeBody));
+        if (hasBody && !hasUnbuiltCollider(reg, e)) continue;   // kod zaten kurmuş
+        if (hasBody) {
+            // Gövdesi olan nesneye çarpıştırıcı eklendi: şekil gövdeyle birlikte
+            // kurulduğundan gövde yeniden kurulur; hızı korunur.
+            const b2BodyId old = *static_cast<b2BodyId*>(rb.runtimeBody);
+            const b2Vec2 v = b2Body_GetLinearVelocity(old);
+            const float w = b2Body_GetAngularVelocity(old);
+            destroyBody(e);
+            createBodyForEntity(e);
+            if (auto* again = reg.try_get<RigidBodyComponent>(e); again && again->runtimeBody) {
+                const b2BodyId body = *static_cast<b2BodyId*>(again->runtimeBody);
+                if (b2Body_IsValid(body)) {
+                    b2Body_SetLinearVelocity(body, v);
+                    b2Body_SetAngularVelocity(body, w);
+                }
+            }
+        } else {
+            createBodyForEntity(e);
+        }
+        created = true;
+    }
+    if (created) createPendingJoints();
 }
 
 // ──────────────────────────────────────────────────────────────────────────────
@@ -566,6 +633,7 @@ bool PhysicsWorld::createJoint(entt::entity e) {
 // ──────────────────────────────────────────────────────────────────────────────
 void PhysicsWorld::step(float dt) {
     if (!m_scene) return;
+    createPendingBodies();
 
     // "Spiral of death" koruması
     if (!std::isfinite(dt) || dt <= 0.f) return;

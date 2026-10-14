@@ -1,4 +1,5 @@
 #pragma once
+#include "ECS/ScriptProperties.h"
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <string>
@@ -320,6 +321,9 @@ struct CameraComponent {
     float shakeStrength = 0.f;   // piksel genlik
     float shakeTimer    = 0.f;   // kalan süre
     float shakeDuration = 0.f;
+    // Bu karenin sarsıntı sapması: çizimde kameranın konumuna eklenir,
+    // konuma yazılmaz (sarsıntı bitince kamera tam yerindedir).
+    glm::vec2 shakeOffset = { 0.f, 0.f };
 
     // Kamerayı sarsar (hasar, patlama). Daha güçlü istek devam edeni ezer.
     void shake(float strength, float duration) {
@@ -611,10 +615,15 @@ struct NativeScriptComponent {
         virtual void onUpdate(float /*dt*/) {}
         virtual void onDestroy() {}
         virtual ~ScriptBase() = default;
+        // Inspector'da düzenlenen değişkenler (ECS/ScriptProperties.h).
+        virtual void properties(ScriptProperties& /*p*/) {}
     };
 
     ScriptBase* instance = nullptr;
     std::string scriptName;   // Serialization + registry lookup için
+    // Bu nesneye özel script ayarları (Inspector'da değiştirilenler; sahne
+    // dosyasına yazılır, script başlarken değişkenlere konur).
+    ScriptValueMap propertyValues;
 
     std::function<ScriptBase* ()>     instantiate;
     std::function<void(ScriptBase*)> destroy;

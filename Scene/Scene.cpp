@@ -113,38 +113,58 @@ void Scene::enablePhysics(const glm::vec2& gravity) {
     m_physicsWorld->bindScene(this);
     m_navigationDirty = true;   // engeller artık fizik şekillerinden okunur
 
-    // Kayıtlı collision handler'ları physics world'e bağla
-    if (m_onBegin) {
-        auto handler = m_onBegin; // copy
-        m_physicsWorld->onCollisionBegin([this, handler](const CollisionInfo& info) {
-            handler(*this, info);
-            });
-    }
-    if (m_onEnd) {
-        auto handler = m_onEnd;
-        m_physicsWorld->onCollisionEnd([this, handler](const CollisionInfo& info) {
-            handler(*this, info);
-            });
-    }
+    // Kayıtlı collision handler'ları ve olay yayınını physics world'e bağla
+    if (m_onBegin || m_onEnd || m_collisionEvents) bindCollisionDispatch();
+}
+
+// Box2D temasları: önce sahnenin (varsa) eski tip handler'ı, sonra olay
+// yayını. Handler kopyalanarak çağrılır: geri çağrı yeni handler kurarsa
+// çalışmakta olan std::function silinmesin.
+void Scene::bindCollisionDispatch() {
+    if (!m_physicsWorld) return;
+    m_physicsWorld->onCollisionBegin([this](const CollisionInfo& info) {
+        if (CollisionHandler handler = m_onBegin) handler(*this, info);
+        m_events.emit(CollisionStarted{ info.a, info.b });
+    });
+    m_physicsWorld->onCollisionEnd([this](const CollisionInfo& info) {
+        if (CollisionHandler handler = m_onEnd) handler(*this, info);
+        m_events.emit(CollisionEnded{ info.a, info.b });
+    });
 }
 
 void Scene::setOnCollisionBegin(CollisionHandler h) {
     m_onBegin = std::move(h);
-    if (m_physicsWorld && m_onBegin) {
-        auto handler = m_onBegin;
-        m_physicsWorld->onCollisionBegin([this, handler](const CollisionInfo& info) {
-            handler(*this, info);
-            });
-    }
+    if (m_onBegin) bindCollisionDispatch();
 }
 
 void Scene::setOnCollisionEnd(CollisionHandler h) {
     m_onEnd = std::move(h);
-    if (m_physicsWorld && m_onEnd) {
-        auto handler = m_onEnd;
-        m_physicsWorld->onCollisionEnd([this, handler](const CollisionInfo& info) {
-            handler(*this, info);
-            });
+    if (m_onEnd) bindCollisionDispatch();
+}
+
+void Scene::enableCollisionEvents() {
+    if (m_collisionEvents) return;
+    m_collisionEvents = true;
+    bindCollisionDispatch();
+}
+
+// ──────────────────────────────────────────────────────────────────────────────
+void Scene::queueDestroy(entt::entity e) {
+    if (!m_registry.valid(e) || isQueuedForDestroy(e)) return;
+    m_destroyQueue.push_back(e);
+}
+
+bool Scene::isQueuedForDestroy(entt::entity e) const {
+    return std::find(m_destroyQueue.begin(), m_destroyQueue.end(), e) != m_destroyQueue.end();
+}
+
+void Scene::flushDestroyQueue() {
+    // Silinen nesnenin onDestroy'u yeni silme isteyebilir: kuyruk boşalana dek.
+    for (int guard = 0; guard < 8 && !m_destroyQueue.empty(); ++guard) {
+        std::vector<entt::entity> queue;
+        queue.swap(m_destroyQueue);
+        for (const entt::entity e : queue)
+            if (m_registry.valid(e)) destroyEntity(Entity{ e, this });
     }
 }
 
@@ -169,73 +189,7 @@ void Scene::onUpdate(float dt) {
     });
 
     // 2) Native scripts (registry'den veya elle bind'den gelenler)
-    m_registry.view<NativeScriptComponent>().each([&](auto entity, auto& ns) {
-        // Sahne yüklenirken henüz kayıtlı olmayan script daha sonra kayıt
-        // edilmiş olabilir. Saklanan adı kaybetmeden gecikmeli resolve et.
-        if (!ns.instance && !ns.instantiate && !ns.scriptName.empty()
-            && ScriptRegistry::has(ns.scriptName)) {
-            ScriptRegistry::bindTo(m_registry, entity, ns.scriptName);
-        }
-
-        if (!ns.instance && ns.instantiate) {
-            NativeScriptComponent::ScriptBase* created = nullptr;
-            const std::string scriptName = ns.scriptName;
-            try {
-                created = ns.instantiate();
-                if (!created) {
-                    LOG_ERROR("Script factory returned null: " << scriptName);
-                    return;
-                }
-                ns.instance = created;
-                created->entity = entity;
-                created->registry = &m_registry;
-                created->scene = this;
-                created->onCreate();
-            }
-            catch (const std::exception& ex) {
-                LOG_ERROR("Script onCreate failed (" << scriptName
-                          << "): " << ex.what());
-                if (m_registry.valid(entity)) {
-                    if (auto* current = m_registry.try_get<NativeScriptComponent>(entity);
-                        current && current->instance == created) {
-                        ScriptRegistry::destroyInstance(*current);
-                    }
-                }
-                return;
-            }
-            catch (...) {
-                LOG_ERROR("Script onCreate failed (" << scriptName
-                          << "): unknown exception");
-                if (m_registry.valid(entity)) {
-                    if (auto* current = m_registry.try_get<NativeScriptComponent>(entity);
-                        current && current->instance == created) {
-                        ScriptRegistry::destroyInstance(*current);
-                    }
-                }
-                return;
-            }
-        }
-
-        // onCreate entity/component'i silebilir ya da yeniden bind edebilir.
-        // Callback sonrası eski referansa dokunmadan güncel component'i edin.
-        if (!m_registry.valid(entity)) return;
-        auto* current = m_registry.try_get<NativeScriptComponent>(entity);
-        if (current && current->instance) {
-            auto* instance = current->instance;
-            const std::string scriptName = current->scriptName;
-            try {
-                instance->onUpdate(dt);
-            }
-            catch (const std::exception& ex) {
-                LOG_ERROR("Script onUpdate failed (" << scriptName
-                          << "): " << ex.what());
-            }
-            catch (...) {
-                LOG_ERROR("Script onUpdate failed (" << scriptName
-                          << "): unknown exception");
-            }
-        }
-        });
+    updateScripts(dt);
 
     // 2b) Yol bulma ajanları (script'lerin verdiği hedeflere)
     Navigation::updateAgents(*this, dt);
@@ -244,6 +198,9 @@ void Scene::onUpdate(float dt) {
     m_registry.view<SpriteAnimationComponent, SpriteComponent>().each(
         [dt](auto& anim, auto& sprite) {
             if (anim.frameCount <= 1 || anim.columns < 1 || anim.rows < 1) return;
+            // Kare sayısı Inspector'dan küçültülmüş olabilir: sayfanın dışına taşma.
+            anim.currentFrame = std::clamp(anim.currentFrame, 0,
+                                           std::min(anim.frameCount, anim.columns * anim.rows) - 1);
 
             if (anim.playing && anim.fps > 0.f) {
                 const float frameTime = 1.f / anim.fps;
@@ -288,6 +245,98 @@ void Scene::onUpdate(float dt) {
 
     // 6) Kamera takibi/sınırları/sarsıntısı
     updateCameras(dt);
+
+    // 7) Bu karede queueDestroy ile silinmesi istenenler
+    flushDestroyQueue();
+}
+
+// Script'ler: önce bu karenin listesi alınır. Bir script başka bir nesneyi
+// (ya da kendini) silerse, ya da yeni script'li nesne yaratırsa EnTT'nin
+// görünümü üzerinde dönerken bu tanımsız davranıştır; listede dönmek güvenli.
+// Bu karede yaratılan nesnelerin script'leri bir sonraki karede başlar.
+void Scene::updateScripts(float dt) {
+    std::vector<entt::entity> order;
+    order.swap(m_scriptOrder);   // önceki karenin belleğini kullan
+    {
+        auto view = m_registry.view<NativeScriptComponent>();
+        order.assign(view.begin(), view.end());
+    }
+    for (const entt::entity entity : order) {
+        if (!m_registry.valid(entity)) continue;
+        auto* ns = m_registry.try_get<NativeScriptComponent>(entity);
+        if (!ns) continue;
+
+        // Sahne yüklenirken henüz kayıtlı olmayan script daha sonra kayıt
+        // edilmiş olabilir. Saklanan adı kaybetmeden gecikmeli resolve et.
+        if (!ns->instance && !ns->instantiate && !ns->scriptName.empty()
+            && ScriptRegistry::has(ns->scriptName)) {
+            ScriptRegistry::bindTo(m_registry, entity, ns->scriptName);
+            ns = m_registry.try_get<NativeScriptComponent>(entity);
+            if (!ns) continue;
+        }
+
+        if (!ns->instance && ns->instantiate) {
+            NativeScriptComponent::ScriptBase* created = nullptr;
+            const std::string scriptName = ns->scriptName;
+            try {
+                created = ns->instantiate();
+                if (!created) {
+                    LOG_ERROR("Script factory returned null: " << scriptName);
+                    continue;
+                }
+                ns->instance = created;
+                created->entity = entity;
+                created->registry = &m_registry;
+                created->scene = this;
+                ScriptRegistry::applyProperties(*ns);
+                ScriptRegistry::RunningScope running(created);
+                created->onCreate();
+            }
+            catch (const std::exception& ex) {
+                LOG_ERROR("Script onCreate failed (" << scriptName
+                          << "): " << ex.what());
+                if (m_registry.valid(entity)) {
+                    if (auto* current = m_registry.try_get<NativeScriptComponent>(entity);
+                        current && current->instance == created) {
+                        ScriptRegistry::destroyInstance(*current);
+                    }
+                }
+                continue;
+            }
+            catch (...) {
+                LOG_ERROR("Script onCreate failed (" << scriptName
+                          << "): unknown exception");
+                if (m_registry.valid(entity)) {
+                    if (auto* current = m_registry.try_get<NativeScriptComponent>(entity);
+                        current && current->instance == created) {
+                        ScriptRegistry::destroyInstance(*current);
+                    }
+                }
+                continue;
+            }
+        }
+
+        // onCreate entity/component'i silebilir ya da yeniden bind edebilir.
+        // Callback sonrası eski referansa dokunmadan güncel component'i edin.
+        if (!m_registry.valid(entity)) continue;
+        auto* current = m_registry.try_get<NativeScriptComponent>(entity);
+        if (!current || !current->instance) continue;
+        auto* instance = current->instance;
+        const std::string scriptName = current->scriptName;
+        try {
+            ScriptRegistry::RunningScope running(instance);
+            instance->onUpdate(dt);
+        }
+        catch (const std::exception& ex) {
+            LOG_ERROR("Script onUpdate failed (" << scriptName
+                      << "): " << ex.what());
+        }
+        catch (...) {
+            LOG_ERROR("Script onUpdate failed (" << scriptName
+                      << "): unknown exception");
+        }
+    }
+    order.swap(m_scriptOrder);
 }
 
 // ══════════════════════════════════════════════════════════════════════════
@@ -369,7 +418,6 @@ void Scene::updateCameras(float dt) {
     auto view = m_registry.view<CameraComponent, TransformComponent>();
     for (auto e : view) {
         auto& cam = view.get<CameraComponent>(e);
-        auto& transform = view.get<TransformComponent>(e);
 
         // ── Takip ───────────────────────────────────────────────────────
         if (!cam.followTag.empty()) {
@@ -410,11 +458,13 @@ void Scene::updateCameras(float dt) {
             cam.shakeTimer = std::max(0.f, cam.shakeTimer - dt);
             const float remaining = cam.shakeDuration > 0.f
                                         ? cam.shakeTimer / cam.shakeDuration : 0.f;
-            const glm::vec2 offset =
-                Random::insideCircle(cam.shakeStrength * remaining);
-            transform.position.x += offset.x;
-            transform.position.y += offset.y;
-            if (cam.shakeTimer <= 0.f) cam.shakeStrength = 0.f;
+            cam.shakeOffset = Random::insideCircle(cam.shakeStrength * remaining);
+            if (cam.shakeTimer <= 0.f) {
+                cam.shakeStrength = 0.f;
+                cam.shakeOffset = { 0.f, 0.f };
+            }
+        } else {
+            cam.shakeOffset = { 0.f, 0.f };
         }
     }
 }

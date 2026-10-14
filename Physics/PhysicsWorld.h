@@ -49,6 +49,11 @@ public:
 
     // Runtime'da yeni entity için gövde oluştur (editör Play / dinamik spawn)
     void createBodyForEntity(entt::entity e);
+    // Oyun sırasında Fizik Gövdesi ya da çarpıştırıcı eklenen nesneler: bir
+    // sonraki adımın başında gövdeleri kurulur (çarpıştırıcısı sonradan
+    // eklenen gövde hızını koruyarak yeniden kurulur). Script'ten üretilen
+    // nesne aynı karede hız alabilsin diye hemen de çağrılabilir.
+    void createPendingBodies();
 
     // Şekil tek yönlü platform mu (Box/Polygon/ChainCollider::oneWay)?
     static bool isOneWayShape(b2ShapeId shape);
@@ -72,6 +77,8 @@ public:
 
 private:
     bool createJoint(entt::entity e);
+    void onBodyComponentAdded(entt::registry& reg, entt::entity e);
+    std::vector<entt::entity> m_pendingBodies;   // sonradan gövde/çarpıştırıcı alanlar
     b2BodyId groundBody();          // dünyaya sabit eklemlerin karşı gövdesi
     b2BodyId m_groundBody = b2_nullBodyId;
     bool     m_binding = false;     // bindScene gövde döngüsü sürüyor

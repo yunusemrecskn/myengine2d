@@ -92,6 +92,30 @@ public:
     // Dönen değer: bırakılan bileşen sayısı.
     static int releaseBindings(entt::registry& reg);
 
+    // ── Çalışan script koruması ─────────────────────────────────────────
+    // Bir script'in geri çağrısı (onCreate, onUpdate, olay dinleyicisi,
+    // zamanlayıcı) sürerken kendi nesnesi silinirse onDestroy hemen çağrılır,
+    // ama nesne belleği geri çağrı bitene dek tutulur: silmenin ardından gelen
+    // satırlar silinmiş belleğe dokunmaz. En dıştaki kapsam kapanınca silinir.
+    class RunningScope {
+    public:
+        explicit RunningScope(NativeScriptComponent::ScriptBase* script);
+        ~RunningScope();
+        RunningScope(const RunningScope&) = delete;
+        RunningScope& operator=(const RunningScope&) = delete;
+    };
+    // Ertelenmiş silmeleri hemen yapar (modül kapanmadan önce).
+    static void flushDeferred();
+
+    // ── Script ayarları (ECS/ScriptProperties.h) ────────────────────────
+    // Script'in bildirdiği ayarlar ve varsayılanları. Script kayıtlı değilse
+    // ya da ayar bildirmiyorsa boş. Sonuç modül yeniden yüklenene dek saklanır.
+    static const std::vector<ScriptProperties::Info>& describe(const std::string& name);
+    // Bileşendeki kayıtlı değerleri çalışan örneğin değişkenlerine yazar.
+    static void applyProperties(NativeScriptComponent& component);
+    // Çalışan örneğin o anki değerleri (örnek yoksa boş).
+    static std::vector<ScriptProperties::Info> readProperties(const NativeScriptComponent& component);
+
 private:
     struct FactoryEntry {
         ScriptFactory instantiate;

@@ -27,6 +27,9 @@
 #include "Systems/GPUParticles.h"
 #include "Systems/ParticleSystem.h"
 #include "Scene/Hierarchy.h"
+#include "ECS/Script.h"
+#include "ECS/ScriptRegistry.h"
+#include "Renderer/SceneRenderer.h"
 
 #include <SDL2/SDL.h>
 #include <cmath>
@@ -45,6 +48,64 @@ static int g_pass = 0, g_fail = 0;
 static bool nearly(float a, float b, float eps = 0.001f) {
     return std::fabs(a - b) <= eps;
 }
+
+
+// ── Script yaşam döngüsü testleri için script'ler ─────────────────────────
+struct TestEvent { int value; };
+static int g_eventCalls = 0;
+static int g_collisions = 0;
+static std::string g_collidedWith;
+
+// Kendini silen, sonra kendi değişkenine dokunan script (eskiden silinmiş
+// belleği okurdu).
+struct SelfDestroyScript : Script {
+    int counter = 0;
+    void onUpdate(float) override {
+        destroy();
+        counter += 1;                         // destroy'dan sonra güvenli
+        if (!valid()) counter = -100;         // nesne kare sonuna dek geçerli
+    }
+};
+// Başka script'li nesneyi döngünün ortasında hemen silen script.
+struct KillerScript : Script {
+    void onUpdate(float) override {
+        for (Entity e : findAll("Kurban"))
+            world().destroyEntity(e);
+    }
+};
+struct VictimScript : Script {
+    void onUpdate(float) override { transform().position.x += 1.f; }
+};
+// Olay dinleyen script: silinince dinleyici sökülmeli.
+struct ListenerScript : Script {
+    int seen = 0;
+    void onCreate() override {
+        on<TestEvent>([this](const TestEvent& e) { seen += e.value; ++g_eventCalls; });
+    }
+};
+struct CollisionScript : Script {
+    void onCreate() override {
+        onCollision([this](Entity other) { ++g_collisions; g_collidedWith = nameOf(other); });
+    }
+};
+struct TunedScript : Script {
+    float hiz = 10.f;
+    int   can = 3;
+    bool  ucar = false;
+    std::string ad = "a";
+    glm::vec2 yon{ 1.f, 0.f };
+    glm::vec4 renk{ 1.f };
+    float seenInCreate = 0.f;
+    void properties(ScriptProperties& p) override {
+        p.add("hiz", hiz, 0.f, 100.f, "Hız");
+        p.add("can", can, 1, 9);
+        p.add("ucar", ucar);
+        p.add("ad", ad);
+        p.add("yon", yon);
+        p.color("renk", renk);
+    }
+    void onCreate() override { seenInCreate = hiz; }
+};
 
 // Sahneyi n kere sabit adımla ilerletir.
 static void advance(Scene& scene, float dt, int steps) {
@@ -1249,6 +1310,177 @@ int main() {
                    nearly(c.damping, 2.f) && nearly(c.preprocess, 1.5f) && !c.runtime;
         });
         CHECK(same, "GPU parcaciklari kaydedilip yuklenir (calisma zamani tasinmaz)");
+    }
+
+    // ── Mantık düzeltmeleri (tarama) ────────────────────────────────────
+    printf("\n[Tarama] Kamera sarsintisi, silme, olaylar, fizik, ayarlar\n");
+    {
+        // Sarsıntı kamerayı kaydırmaz: bitince kamera tam yerinde.
+        Scene scene("Sarsinti");
+        Entity cam = scene.createEntity("Kamera");
+        cam.addComponent<CameraComponent>();
+        cam.getComponent<TransformComponent>().position = { 100.f, 50.f, 0.f };
+        scene.shakeCamera(30.f, 0.2f);
+        scene.onUpdate(0.05f);
+        const auto& c = cam.getComponent<CameraComponent>();
+        const glm::vec3 during = cam.getComponent<TransformComponent>().position;
+        CHECK(nearly(during.x, 100.f) && nearly(during.y, 50.f), "sarsinti sirasinda konum degismez");
+        advance(scene, 0.05f, 10);
+        CHECK(nearly(cam.getComponent<TransformComponent>().position.x, 100.f) &&
+              c.shakeOffset == glm::vec2(0.f), "sarsinti bitince sapma sifir, kamera yerinde");
+        glm::mat4 vp;
+        CHECK(SceneRenderer::cameraViewProjection(scene, 800.f, 600.f, vp), "kamera matrisi hesaplanir");
+    }
+    {
+        // destroy() kare sonunda siler; sonraki satırlar güvenli.
+        ScriptRegistry::registerScript<SelfDestroyScript>("T_SelfDestroy", false);
+        Scene scene("KendiniSil");
+        Entity e = scene.createEntity("Gecici");
+        ScriptRegistry::bindTo(scene.getRegistry(), e.getHandle(), "T_SelfDestroy");
+        scene.onUpdate(0.016f);
+        CHECK(!e.isValid(), "destroy kare sonunda nesneyi siler");
+    }
+    {
+        // Döngü ortasında başka script'li nesneyi hemen silmek güvenli.
+        ScriptRegistry::registerScript<KillerScript>("T_Killer", false);
+        ScriptRegistry::registerScript<VictimScript>("T_Victim", false);
+        Scene scene("Katil");
+        std::vector<Entity> victims;
+        for (int i = 0; i < 20; ++i) {
+            Entity v = scene.createEntity("Kurban");
+            ScriptRegistry::bindTo(scene.getRegistry(), v.getHandle(), "T_Victim");
+            victims.push_back(v);
+        }
+        Entity k = scene.createEntity("Katil");
+        ScriptRegistry::bindTo(scene.getRegistry(), k.getHandle(), "T_Killer");
+        for (int i = 0; i < 5; ++i) {
+            Entity v = scene.createEntity("Kurban");
+            ScriptRegistry::bindTo(scene.getRegistry(), v.getHandle(), "T_Victim");
+        }
+        advance(scene, 0.016f, 3);
+        CHECK(scene.findAllByTag("Kurban").empty() && k.isValid(),
+              "guncelleme dongusunde baska nesneyi silmek guvenli");
+    }
+    {
+        // Script silinince dinleyicisi kalkar.
+        ScriptRegistry::registerScript<ListenerScript>("T_Listener", false);
+        Scene scene("Dinleyici");
+        Entity e = scene.createEntity("Dinleyen");
+        ScriptRegistry::bindTo(scene.getRegistry(), e.getHandle(), "T_Listener");
+        scene.onUpdate(0.016f);
+        g_eventCalls = 0;
+        scene.events().emit(TestEvent{ 2 });
+        CHECK(g_eventCalls == 1, "script olay dinler");
+        scene.destroyEntity(e);
+        scene.events().emit(TestEvent{ 2 });
+        CHECK(g_eventCalls == 1 && scene.events().listenerCount<TestEvent>() == 0,
+              "script silinince dinleyici kalkar");
+    }
+    {
+        // Yayın sırasında sökülen dinleyici çağrılmaz.
+        Signal<int> sig;
+        int bCalls = 0;
+        SignalConnection b = 0;
+        sig.connect([&](int) { sig.disconnect(b); });
+        b = sig.connect([&](int) { ++bCalls; });
+        sig.emit(1);
+        CHECK(bCalls == 0, "yayin sirasinda sokulen dinleyici cagrilmaz");
+    }
+    {
+        // Gecikmesi biten tween diğer tween'lerin süresini değiştirmez.
+        Scene scene("TweenDt");
+        Entity a = scene.createEntity("A");
+        Entity b = scene.createEntity("B");
+        a.addComponent<SpriteComponent>();
+        b.addComponent<SpriteComponent>();
+        scene.tween(a.getHandle()).ease(Tween::Ease::Linear).delay(0.095f).moveBy({ 100.f, 0.f }, 1.f);
+        scene.tween(b.getHandle()).ease(Tween::Ease::Linear).moveBy({ 100.f, 0.f }, 1.f);
+        scene.onUpdate(0.1f);
+        CHECK(nearly(b.getComponent<TransformComponent>().position.x, 10.f, 0.05f),
+              "gecikmesi biten tween digerlerinin suresini bozmaz");
+    }
+    {
+        // Oyun sırasında eklenen Fizik Gövdesi kurulur ve düşer.
+        Scene scene("SonradanGovde");
+        scene.enablePhysics({ 0.f, -800.f });
+        Entity e = scene.createEntity("Kutu");
+        e.addComponent<RigidBodyComponent>().type = RigidBodyComponent::BodyType::Dynamic;
+        e.addComponent<BoxColliderComponent>().size = { 16.f, 16.f };
+        advance(scene, 1.f / 60.f, 30);
+        CHECK(Physics::isValid(e.getComponent<RigidBodyComponent>()) &&
+              e.getComponent<TransformComponent>().position.y < -10.f,
+              "oyun sirasinda eklenen fizik govdesi kurulur ve duser");
+    }
+    {
+        // Çarpışma olayı script'e gelir.
+        ScriptRegistry::registerScript<CollisionScript>("T_Collision", false);
+        Scene scene("Carpisma");
+        scene.enablePhysics({ 0.f, -800.f });
+        Entity ground = scene.createEntity("Zemin");
+        ground.getComponent<TransformComponent>().position = { 0.f, -40.f, 0.f };
+        ground.addComponent<RigidBodyComponent>().type = RigidBodyComponent::BodyType::Static;
+        ground.addComponent<BoxColliderComponent>().size = { 400.f, 20.f };
+        Entity box = scene.createEntity("Kutu");
+        box.addComponent<RigidBodyComponent>().type = RigidBodyComponent::BodyType::Dynamic;
+        box.addComponent<BoxColliderComponent>().size = { 16.f, 16.f };
+        ScriptRegistry::bindTo(scene.getRegistry(), box.getHandle(), "T_Collision");
+        g_collisions = 0;
+        advance(scene, 1.f / 60.f, 60);
+        CHECK(g_collisions >= 1 && g_collidedWith == "Zemin", "onCollision carpilan nesneyi verir");
+    }
+    {
+        // Script ayarları: bildirilir, nesneye özel değer onCreate'ten önce konur.
+        ScriptRegistry::registerScript<TunedScript>("T_Tuned", false);
+        const auto& info = ScriptRegistry::describe("T_Tuned");
+        CHECK(info.size() == 6 && info[0].name == "hiz" && nearly(info[0].value.number.x, 10.f) &&
+              nearly(info[0].max, 100.f) && info[0].tip == "Hız",
+              "script ayarlari varsayilanlariyla bildirilir");
+        Scene scene("Ayarlar");
+        Entity e = scene.createEntity("Ayarli");
+        ScriptRegistry::bindTo(scene.getRegistry(), e.getHandle(), "T_Tuned");
+        auto& ns = e.getComponent<NativeScriptComponent>();
+        ScriptValue v; v.kind = ScriptValue::Kind::Number; v.number.x = 250.f;   // sınır 100
+        ns.propertyValues["hiz"] = v;
+        ScriptValue c; c.kind = ScriptValue::Kind::Number; c.number.x = 5.f;
+        ns.propertyValues["can"] = c;
+        ScriptValue wrong; wrong.kind = ScriptValue::Kind::String; wrong.text = "x";
+        ns.propertyValues["ucar"] = wrong;                                       // tür uyuşmaz
+        scene.onUpdate(0.016f);
+        auto* t = static_cast<TunedScript*>(e.getComponent<NativeScriptComponent>().instance);
+        CHECK(t && nearly(t->seenInCreate, 100.f) && t->can == 5 && !t->ucar,
+              "ayarlar onCreate'ten once uygulanir (sinir ve tur korunur)");
+        const auto live = ScriptRegistry::readProperties(e.getComponent<NativeScriptComponent>());
+        CHECK(live.size() == 6 && nearly(live[1].value.number.x, 5.f), "calisan scriptin degerleri okunur");
+
+        std::string text;
+        SceneSerializer::serializeToString(scene, text);
+        Scene copy("Ayarlar2");
+        SceneSerializer::deserializeFromString(copy, text);
+        bool kept = false;
+        copy.getRegistry().view<NativeScriptComponent>().each([&](const NativeScriptComponent& n) {
+            const auto it = n.propertyValues.find("can");
+            kept = n.propertyValues.size() == 3 && it != n.propertyValues.end() &&
+                   nearly(it->second.number.x, 5.f);
+        });
+        CHECK(kept, "script ayarlari sahne dosyasina yazilir ve okunur");
+    }
+    {
+        // Fare dünya konumu: pencere ortası kamera konumudur.
+        Scene scene("Fare");
+        Entity cam = scene.createEntity("Kamera");
+        cam.addComponent<CameraComponent>().zoom = 2.f;
+        cam.getComponent<TransformComponent>().position = { 100.f, 50.f, 0.f };
+        Input::setWindowSize({ 800.f, 600.f });
+        SDL_Event motion{};
+        motion.type = SDL_MOUSEMOTION;
+        motion.motion.x = 800; motion.motion.y = 0;   // sağ üst köşe
+        Input::processEvent(motion);
+        struct Probe : Script {} probe;
+        probe.scene = &scene;
+        probe.registry = &scene.getRegistry();
+        const glm::vec2 w = probe.mouseWorldPosition();
+        CHECK(nearly(w.x, 300.f, 0.5f) && nearly(w.y, 200.f, 0.5f),
+              "mouseWorldPosition kamera konumu ve yakinligini hesaba katar");
     }
 
     printf("\n=== SONUC: %d PASS / %d FAIL ===\n", g_pass, g_fail);

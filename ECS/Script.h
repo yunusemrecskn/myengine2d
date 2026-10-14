@@ -3,6 +3,10 @@
 #include "Scene/Hierarchy.h"
 #include "Scene/SceneManager.h"
 #include "Scene/GameData.h"
+#include "Scene/SceneSerializer.h"
+#include "ECS/ScriptRegistry.h"
+#include "Physics/PhysicsWorld.h"
+#include "Renderer/SceneRenderer.h"
 #include "Physics/CharacterBody.h"
 #include "Physics/PhysicsHelpers.h"
 #include "Physics/PhysicsQuery.h"
@@ -46,9 +50,15 @@
 //              if (isNear(oyuncu, 300.f)) moveToward(oyuncu, hiz * dt);
 //              if (hasar) { shakeCamera(5.f, 0.2f); tween().shake(4.f, 0.2f); }
 //          }
+//          // Inspector'da nesne başına ayarlanır (ECS/ScriptProperties.h):
+//          void properties(ScriptProperties& p) override { p.add("hiz", hiz, 0.f, 400.f); }
 //      };
+//
+//  Script'in kurduğu dinleyiciler (onClick, onCollision, on<Olay>...) ve
+//  zamanlayıcılar (after, every) script silinince kendiliğinden kaldırılır.
 // ══════════════════════════════════════════════════════════════════════════════
 struct Script : NativeScriptComponent::ScriptBase {
+    ~Script() override { releaseSubscriptions(); }
 
     // ── Kimlik ve erişim ────────────────────────────────────────────────
     Entity self() const { return Entity{entity, scene}; }
@@ -144,9 +154,13 @@ struct Script : NativeScriptComponent::ScriptBase {
     }
 
     // ── Yaşam döngüsü ───────────────────────────────────────────────────
-    // Entity'yi yok eder. Script'in geri kalanı çalışmaya devam eder, bu
-    // yüzden çağrıdan sonra bileşenlere DOKUNMA.
-    void destroy() { if (scene) scene->destroyEntity(self()); }
+    // Nesneyi (çocuklarıyla) kare sonunda yok eder (Godot queue_free). Bu
+    // karenin geri kalanında nesne ve script geçerlidir; destroy()'dan sonra
+    // ses çalmak, puan eklemek güvenlidir.
+    void destroy() { if (scene) scene->queueDestroy(entity); }
+    // Başka bir nesneyi kare sonunda yok eder.
+    void destroy(Entity other) { if (scene && other) scene->queueDestroy(other.getHandle()); }
+    bool isQueuedForDestroy() const { return scene && scene->isQueuedForDestroy(entity); }
     // `seconds` sonra yok eder (mermi ömrü, geçici efekt).
     TimerHandle destroyAfter(float seconds) {
         if (!scene) return kInvalidTimer;
@@ -183,6 +197,15 @@ struct Script : NativeScriptComponent::ScriptBase {
     bool inGroup(const std::string& group) const {
         return scene && scene->isInGroup(entity, group);
     }
+    // Başka nesne bu grupta mı? (çarpışmada "düşmana mı değdim?")
+    bool inGroup(Entity other, const std::string& group) const {
+        return scene && other && scene->isInGroup(other.getHandle(), group);
+    }
+    // Başka nesnenin adı.
+    std::string nameOf(Entity other) const {
+        const auto* tag = other && registry ? registry->try_get<TagComponent>(other.getHandle()) : nullptr;
+        return tag ? tag->name : std::string();
+    }
 
     // ── Mesafe / yön ────────────────────────────────────────────────────
     float distanceTo(const glm::vec2& point) const {
@@ -218,14 +241,16 @@ struct Script : NativeScriptComponent::ScriptBase {
     // Karakter gövdesinde karakterin hızı, değilse fizik gövdesinin hızı (px/sn).
     glm::vec2 velocity() {
         if (auto* cb = character()) return cb->velocity;
-        auto* rb = body();
-        return (rb && Physics::isValid(*rb)) ? Physics::getLinearVelocity(*rb)
-                                             : glm::vec2{0.f, 0.f};
+        auto* rb = bodyOf(entity);
+        return rb ? Physics::getLinearVelocity(*rb) : glm::vec2{0.f, 0.f};
     }
-    void setVelocity(const glm::vec2& v) {
-        if (auto* cb = character()) { cb->velocity = v; return; }
-        if (auto* rb = body(); rb && Physics::isValid(*rb))
-            Physics::setLinearVelocity(*rb, v);
+    void setVelocity(const glm::vec2& v) { setVelocityOf(self(), v); }
+    // Başka nesnenin hızı (ör. az önce üretilen mermi).
+    void setVelocityOf(Entity other, const glm::vec2& v) {
+        if (!other || !registry) return;
+        const entt::entity e = other.getHandle();
+        if (auto* cb = registry->try_get<CharacterBodyComponent>(e)) { cb->velocity = v; return; }
+        if (auto* rb = bodyOf(e)) Physics::setLinearVelocity(*rb, v);
     }
 
     // Karakteri hızıyla bir kare yürütür: duvarda durur, zeminde ve
@@ -241,8 +266,7 @@ struct Script : NativeScriptComponent::ScriptBase {
     void setVelocityX(float x) { const glm::vec2 v = velocity(); setVelocity({x, v.y}); }
     void setVelocityY(float y) { const glm::vec2 v = velocity(); setVelocity({v.x, y}); }
     void applyImpulse(const glm::vec2& impulse) {
-        if (auto* rb = body(); rb && Physics::isValid(*rb))
-            Physics::applyImpulse(*rb, impulse);
+        if (auto* rb = bodyOf(entity)) Physics::applyImpulse(*rb, impulse);
     }
 
     // Ayakların altında zemin var mı? (Box2D uzamsal sorgusu — tüm entity'leri
@@ -269,6 +293,49 @@ struct Script : NativeScriptComponent::ScriptBase {
                                             std::uint16_t mask = CollisionLayer::All) const {
         return scene ? Physics::overlapCircle(*scene, globalPosition(), radius, mask)
                      : std::vector<entt::entity>{};
+    }
+
+    // ── Çarpışma ────────────────────────────────────────────────────────
+    // Bu nesnenin Fizik Gövdesi bir şeye çarpınca ya da bir Tetik alanına
+    // girince (ya da tetikse içine bir şey girince) çağrılır:
+    //   onCollision([this](Entity diger) {
+    //       if (inGroup(diger, "dusman")) { hasarAl(1); destroy(diger); }
+    //   });
+    // Nesnede Fizik Gövdesi ve bir çarpıştırıcı olmalı.
+    void onCollision(std::function<void(Entity)> fn) { listenCollision<CollisionStarted>(std::move(fn)); }
+    // Temas bittiğinde (tetik alanından çıkınca).
+    void onCollisionEnd(std::function<void(Entity)> fn) { listenCollision<CollisionEnded>(std::move(fn)); }
+
+    // ── Nesne üretme ────────────────────────────────────────────────────
+    // Prefab dosyasından yeni nesne kurar ve dünyada `at` noktasına koyar
+    // (mermi, düşman, efekt). Fizik gövdesi hemen kurulur, aynı karede hız
+    // verilebilir:
+    //   Entity mermi = spawn("prefabs/mermi.prefab.json", globalPosition());
+    //   setVelocityOf(mermi, {600.f, 0.f});
+    Entity spawn(const std::string& prefabPath, const glm::vec2& at) {
+        if (!scene || !registry) return {};
+        const entt::entity e = SceneSerializer::instantiatePrefab(*scene, prefabPath, /*announce=*/false);
+        if (e == entt::null) return {};
+        Hierarchy::setWorldPosition(*registry, e, at);
+        if (PhysicsWorld* physics = scene->getPhysicsWorld()) physics->createPendingBodies();
+        return Entity{ e, scene };
+    }
+    // Bu nesnenin yerinde üretir.
+    Entity spawn(const std::string& prefabPath) { return spawn(prefabPath, globalPosition()); }
+
+    // ── Fare ────────────────────────────────────────────────────────────
+    // Farenin oyun dünyasındaki yeri (nişan alma, tıklanan yere yürüme).
+    // Kamera yoksa (0, 0).
+    glm::vec2 mouseWorldPosition() const {
+        if (!scene) return { 0.f, 0.f };
+        const glm::vec2 size = Input::getGameViewSize();
+        glm::mat4 viewProj;
+        if (size.x <= 0.f || size.y <= 0.f ||
+            !SceneRenderer::cameraViewProjection(*scene, size.x, size.y, viewProj))
+            return { 0.f, 0.f };
+        const glm::vec2 uv = Input::getGameMouse();   // 0..1, sol alt köken
+        const glm::vec4 world = glm::inverse(viewProj) * glm::vec4(uv * 2.f - 1.f, 0.f, 1.f);
+        return glm::vec2(world) / (world.w != 0.f ? world.w : 1.f);
     }
 
     // ── Yol bulma ───────────────────────────────────────────────────────
@@ -334,17 +401,15 @@ struct Script : NativeScriptComponent::ScriptBase {
     }
     // Olay iz'indeki anahtar (ör. "adim", "vurus") bu nesnenin animasyonunda gelince.
     void onAnimationEvent(const std::string& name, std::function<void()> fn) {
-        if (!scene) return;
         const entt::entity self = entity;
-        scene->events().on<AnimationEvent>([self, name, fn = std::move(fn)](const AnimationEvent& ev) {
+        listen<AnimationEvent>([self, name, fn = std::move(fn)](const AnimationEvent& ev) {
             if (ev.player == self && ev.name == name) fn();
         });
     }
     // Döngüsüz animasyon bitince (adıyla).
     void onAnimationFinished(std::function<void(const std::string&)> fn) {
-        if (!scene) return;
         const entt::entity self = entity;
-        scene->events().on<AnimationFinished>([self, fn = std::move(fn)](const AnimationFinished& ev) {
+        listen<AnimationFinished>([self, fn = std::move(fn)](const AnimationFinished& ev) {
             if (ev.player == self) fn(ev.animation);
         });
     }
@@ -361,7 +426,7 @@ struct Script : NativeScriptComponent::ScriptBase {
         const Entity b = find(name);
         if (!scene || !b) return;
         const entt::entity target = b.getHandle();
-        scene->events().on<UIButtonPressed>(
+        listen<UIButtonPressed>(
             [target, fn = std::move(fn)](const UIButtonPressed& ev) { if (ev.button == target) fn(); });
     }
     // Kaydırıcı ve ilerleme çubuğunun değeri; onay kutusu ve açılır düğmede 0/1.
@@ -413,11 +478,12 @@ struct Script : NativeScriptComponent::ScriptBase {
 
     // ── Zaman ───────────────────────────────────────────────────────────
     // Zamanlayıcılar bu entity'ye bağlıdır: entity yok edilirse iptal olur.
+    // Script silinirse (nesne silinmese de: script değiştirildi) iptal olur.
     TimerHandle after(float seconds, std::function<void()> fn) {
-        return scene ? scene->after(seconds, std::move(fn), entity) : kInvalidTimer;
+        return trackTimer(scene ? scene->after(seconds, guarded(std::move(fn)), entity) : kInvalidTimer);
     }
     TimerHandle every(float seconds, std::function<void()> fn) {
-        return scene ? scene->every(seconds, std::move(fn), entity) : kInvalidTimer;
+        return trackTimer(scene ? scene->every(seconds, guarded(std::move(fn)), entity) : kInvalidTimer);
     }
     void cancelTimer(TimerHandle handle) { if (scene) scene->cancelTimer(handle); }
 
@@ -431,8 +497,9 @@ struct Script : NativeScriptComponent::ScriptBase {
     template <typename E> void emit(const E& event) {
         if (scene) scene->events().emit(event);
     }
+    // Script silinince dinleyici kendiliğinden kaldırılır.
     template <typename E> void on(std::function<void(const E&)> handler) {
-        if (scene) scene->events().template on<E>(std::move(handler));
+        listen<E>(std::move(handler));
     }
 
     // ── Tetik alanı ─────────────────────────────────────────────────────
@@ -488,6 +555,64 @@ struct Script : NativeScriptComponent::ScriptBase {
     }
 
 private:
+    // Olay dinleyicisi: script silinince sökülür; dinleyici çalışırken script
+    // kendi nesnesini silerse belleği dinleyici bitene dek tutulur.
+    template <typename E> void listen(std::function<void(const E&)> handler) {
+        if (!scene || !handler) return;
+        Scene* s = scene;
+        const SignalConnection c = s->events().template on<E>(
+            [this, handler = std::move(handler)](const E& ev) {
+                ScriptRegistry::RunningScope running(this);
+                handler(ev);
+            });
+        m_unsubscribe.push_back([s, c] { s->events().template off<E>(c); });
+    }
+    template <typename E> void listenCollision(std::function<void(Entity)> fn) {
+        if (!scene || !fn) return;
+        scene->enableCollisionEvents();
+        const entt::entity self = entity;
+        Scene* s = scene;
+        listen<E>([self, s, fn = std::move(fn)](const E& ev) {
+            const entt::entity other = ev.a == self ? ev.b : (ev.b == self ? ev.a : entt::null);
+            if (other != entt::null && s->getRegistry().valid(other)) fn(Entity{ other, s });
+        });
+    }
+    std::function<void()> guarded(std::function<void()> fn) {
+        return [this, fn = std::move(fn)] {
+            ScriptRegistry::RunningScope running(this);
+            fn();
+        };
+    }
+    TimerHandle trackTimer(TimerHandle handle) {
+        if (handle == kInvalidTimer) return handle;
+        if (m_timerHandles.size() >= 32 && scene) {   // bitmişleri ayıkla
+            auto& timers = scene->timers();
+            m_timerHandles.erase(std::remove_if(m_timerHandles.begin(), m_timerHandles.end(),
+                                                [&](TimerHandle h) { return !timers.isActive(h); }),
+                                 m_timerHandles.end());
+        }
+        m_timerHandles.push_back(handle);
+        return handle;
+    }
+    void releaseSubscriptions() {
+        for (auto& off : m_unsubscribe) off();
+        m_unsubscribe.clear();
+        if (scene)
+            for (TimerHandle h : m_timerHandles) scene->cancelTimer(h);
+        m_timerHandles.clear();
+    }
+    RigidBodyComponent* bodyOf(entt::entity e) {
+        auto* rb = registry ? registry->try_get<RigidBodyComponent>(e) : nullptr;
+        if (!rb) return nullptr;
+        // Bu karede eklenen gövde henüz kurulmamışsa şimdi kurulur.
+        if (!Physics::isValid(*rb) && scene)
+            if (PhysicsWorld* physics = scene->getPhysicsWorld()) physics->createPendingBodies();
+        return Physics::isValid(*rb) ? rb : nullptr;
+    }
+
+    std::vector<std::function<void()>> m_unsubscribe;
+    std::vector<TimerHandle> m_timerHandles;
+
     template <typename T> T* uiComponent(const std::string& name) const {
         if (!registry) return nullptr;
         const Entity e = find(name);
