@@ -1465,6 +1465,41 @@ int main() {
         CHECK(kept, "script ayarlari sahne dosyasina yazilir ve okunur");
     }
     {
+        // Script hız birimi: piksel kipinde px/sn, Box2D'ye m/sn gider.
+        Scene scene("Birim");
+        scene.enablePhysics({ 0.f, 0.f });
+        Entity e = scene.createEntity("Govde");
+        e.addComponent<RigidBodyComponent>().type = RigidBodyComponent::BodyType::Dynamic;
+        e.addComponent<BoxColliderComponent>().size = { 16.f, 16.f };
+        struct Probe : Script {} probe;
+        probe.scene = &scene;
+        probe.registry = &scene.getRegistry();
+        probe.entity = e.getHandle();
+        PhysicsWorld::setScriptPixelUnits(true);
+        probe.setVelocity({ 192.f, 0.f });
+        const glm::vec2 meters = Physics::getLinearVelocity(e.getComponent<RigidBodyComponent>());
+        CHECK(nearly(meters.x, 6.f) && nearly(probe.velocity().x, 192.f),
+              "piksel kipi: setVelocity px/sn, Box2D'ye m/sn gider");
+        PhysicsWorld::setScriptPixelUnits(false);
+        probe.setVelocity({ 6.f, 0.f });
+        CHECK(nearly(Physics::getLinearVelocity(e.getComponent<RigidBodyComponent>()).x, 6.f) &&
+              nearly(probe.velocity().x, 6.f), "metre kipi (eski projeler) davranisi korur");
+        PhysicsWorld::setScriptPixelUnits(true);
+
+        // Ajan dinamik gövdeyi px/sn hızıyla sürer (32 kat hızlı değil).
+        Scene nav("AjanHiz");
+        nav.enablePhysics({ 0.f, 0.f });
+        Entity a = nav.createEntity("Ajan");
+        a.addComponent<RigidBodyComponent>().type = RigidBodyComponent::BodyType::Dynamic;
+        a.addComponent<CircleColliderComponent>().radius = 6.f;
+        auto& agent = a.addComponent<NavigationAgentComponent>();
+        agent.speed = 64.f;
+        agent.navigateTo({ 400.f, 0.f });
+        advance(nav, 1.f / 60.f, 30);
+        const float speed = glm::length(Physics::getLinearVelocity(a.getComponent<RigidBodyComponent>()));
+        CHECK(nearly(speed, 2.f, 0.05f), "yol bulma ajani hizini px/sn olarak uygular");
+    }
+    {
         // Fare dünya konumu: pencere ortası kamera konumudur.
         Scene scene("Fare");
         Entity cam = scene.createEntity("Kamera");

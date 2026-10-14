@@ -1,4 +1,5 @@
 #include "Editor/AssetPanel.h"
+#include "Editor/ScriptTemplates.h"
 #include "Renderer/ShaderCompiler.h"
 #include "Editor/EditorTheme.h"
 #include "Editor/EditorWidgets.h"
@@ -96,81 +97,6 @@ EditorUI::Icon entryIcon(const AssetPanel::Entry& entry) {
 
 // "Düşman Script" → "DusmanScript". Türkçe harfler ASCII karşılığına çevrilir,
 // kalan geçersiz karakterler '_' olur; rakamla başlayan ad '_' ile öne alınır.
-std::string identifierFromStem(const std::string& stem) {
-    static const std::unordered_map<std::string, char> turkish = {
-        {"\xc3\xa7", 'c'}, {"\xc3\x87", 'C'},   // ç Ç
-        {"\xc4\x9f", 'g'}, {"\xc4\x9e", 'G'},   // ğ Ğ
-        {"\xc4\xb1", 'i'}, {"\xc4\xb0", 'I'},   // ı İ
-        {"\xc3\xb6", 'o'}, {"\xc3\x96", 'O'},   // ö Ö
-        {"\xc5\x9f", 's'}, {"\xc5\x9e", 'S'},   // ş Ş
-        {"\xc3\xbc", 'u'}, {"\xc3\x9c", 'U'},   // ü Ü
-    };
-    std::string out;
-    for (std::size_t i = 0; i < stem.size();) {
-        if ((static_cast<unsigned char>(stem[i]) & 0xE0u) == 0xC0u &&
-            i + 1 < stem.size()) {
-            const auto it = turkish.find(stem.substr(i, 2));
-            out += (it != turkish.end()) ? it->second : '_';
-            i += 2;
-            continue;
-        }
-        const unsigned char c = static_cast<unsigned char>(stem[i]);
-        out += (std::isalnum(c) || c == '_') ? static_cast<char>(c) : '_';
-        ++i;
-    }
-    if (out.empty()) out = "YeniScript";
-    if (std::isdigit(static_cast<unsigned char>(out.front()))) out.insert(out.begin(), '_');
-    return out;
-}
-
-// "DusmanScript" → "Dusman" (motorun kendi örnekleriyle aynı adlandırma).
-std::string registryNameFor(const std::string& className) {
-    static const std::string suffix = "Script";
-    if (className.size() > suffix.size() &&
-        className.compare(className.size() - suffix.size(), suffix.size(), suffix) == 0)
-        return className.substr(0, className.size() - suffix.size());
-    return className;
-}
-
-std::string scriptTemplate(const std::string& className,
-                           const std::string& registryName) {
-    std::string out;
-    out += "#include <Engine.h>\n\n";
-    out += "// ---------------------------------------------------------------------------\n";
-    out += "//  " + className + "\n";
-    out += "//\n";
-    out += "//  Bu dosya Scripts/ klasöründe olduğu için motor onu kendisi derler.\n";
-    out += "//  En alttaki kayıt satırı sayesinde script Inspector'daki listede\n";
-    out += "//  \"" + registryName + "\" adıyla çıkar; başka hiçbir yere ekleme yapmanız\n";
-    out += "//  gerekmez. Değişiklikten sonra MyEngine.command ile motoru yeniden\n";
-    out += "//  başlatın.\n";
-    out += "// ---------------------------------------------------------------------------\n";
-    out += "struct " + className + " : Script {\n";
-    out += "    // Davranış ayarları\n";
-    out += "    float hiz = 3.f;   // m/s\n\n";
-    out += "    // Sahne başlarken bir kez çalışır.\n";
-    out += "    void onCreate() override {\n";
-    out += "        // addToGroup(\"dusman\");\n";
-    out += "    }\n\n";
-    out += "    // Her karede çalışır. dt = önceki kareden bu yana geçen süre (saniye).\n";
-    out += "    void onUpdate(float dt) override {\n";
-    out += "        (void)dt;\n";
-    out += "\n";
-    out += "        // Örnekler (Script tabanının kısayolları):\n";
-    out += "        //   setVelocityX(hiz);              // fiziksel hareket\n";
-    out += "        //   translate({hiz * dt, 0.f});     // fiziksiz hareket\n";
-    out += "        //   Entity oyuncu = find(\"Player\");\n";
-    out += "        //   if (oyuncu && isNear(oyuncu, 3.f)) playSound(\"hit.wav\");\n";
-    out += "    }\n\n";
-    out += "    // Entity sahneden silinirken çalışır.\n";
-    out += "    void onDestroy() override {\n";
-    out += "    }\n";
-    out += "};\n\n";
-    out += "// Motor scripti bu satır sayesinde tanır.\n";
-    out += "MYENGINE_REGISTER_SCRIPT(" + className + ", \"" + registryName + "\");\n";
-    return out;
-}
-
 bool validFolderName(const std::string& name) {
     if (name.empty() || name == "." || name == "..") return false;
     if (name.front() == '.' || name.back() == '.' || name.back() == ' ')
@@ -653,10 +579,8 @@ bool AssetPanel::createPendingFile() {
             }
         }
         ec.clear();
-        // Uzantı serbest bırakılmaz: .cpp dışındaki bir ad derlenmezdi.
-        const fs::path given(fileName);
-        if (lower(given.extension().string()) != ".cpp")
-            fileName = given.stem().string() + ".cpp";
+        // Dosya adı sınıf adıdır ("oyuncu" → OyuncuScript.cpp); .cpp dışı derlenmezdi.
+        fileName = ScriptTemplates::className(fs::path(fileName).stem().u8string()) + ".cpp";
     } else if (m_newFileKind == 2) {
         // Materyallerin seçicisi yalnız .shader dosyalarını listeler.
         const fs::path given(fileName);
@@ -677,10 +601,13 @@ bool AssetPanel::createPendingFile() {
     std::string contents;
     std::string registryName;
     if (m_newFileKind == 1) {
-        const std::string className =
-            identifierFromStem(fs::path(fileName).stem().string());
-        registryName = registryNameFor(className);
-        contents = scriptTemplate(className, registryName);
+        const std::string className = fs::path(fileName).stem().u8string();
+        registryName = ScriptTemplates::registryName(className);
+        if (!ScriptTemplates::findSource(m_root, registryName).empty()) {
+            setStatus("\"" + registryName + "\" adında bir script zaten var.", true);
+            return false;
+        }
+        contents = ScriptTemplates::source(className, registryName);
     } else if (m_newFileKind == 2) {
         contents = ShaderCompiler::newShaderTemplate();
     } else if (m_newFileKind == 3) {
@@ -701,8 +628,8 @@ bool AssetPanel::createPendingFile() {
     m_selected = destination.string();
     if (m_newFileKind == 1) {
         setStatus("Script hazır: " + destination.filename().string() +
-                  " — motoru yeniden başlatınca \"" + registryName +
-                  "\" adıyla script listesine gelir.");
+                  " — kaydedince derlenir ve Inspector'da \"" + registryName +
+                  "\" adıyla seçilebilir.");
     } else {
         setStatus("Oluşturuldu: " + destination.filename().string());
     }
@@ -780,9 +707,9 @@ void AssetPanel::drawPopups() {
             // Kullanıcı klasör/uzantı/kayıt derdine girmesin diye sonucu
             // baştan söylüyoruz.
             const std::string className =
-                identifierFromStem(std::filesystem::path(m_newFileName).stem().string());
+                ScriptTemplates::className(std::filesystem::path(m_newFileName).stem().u8string());
             ImGui::TextDisabled("Scripts/%s.cpp — script listesinde \"%s\" olarak görünür",
-                                className.c_str(), registryNameFor(className).c_str());
+                                className.c_str(), ScriptTemplates::registryName(className).c_str());
         }
         if (ImGui::Button("Oluştur ve Aç", ImVec2(130.f, 0.f)) || submit) {
             if (createPendingFile()) ImGui::CloseCurrentPopup();

@@ -1,4 +1,5 @@
 #pragma once
+#include <array>
 #include <string>
 #include <vector>
 
@@ -31,6 +32,26 @@ struct GameSettings {
     std::string bundleId;              // com.myengine.<ad> (boşsa addan türetilir)
     std::string icon;                  // proje içi PNG (boşsa motorun ikonu)
     std::string language = "auto";     // çeviri dili: "auto" (sistem dili), "tr", "en"...
+    // Çizim arka ucu: "auto" (platformun en iyisi), "metal", "opengl", "vulkan".
+    // Oyunun çalıştığı makinede yoksa ya da açılamazsa diğerleri denenir.
+    std::string renderer = "auto";
+};
+
+// Çarpışma katmanlarının adları (Inspector'daki onay kutuları). Fizik yalnız
+// bitleri kullanır; adlar editör içindir. Boş ad "Katman N" gösterilir.
+inline constexpr int kCollisionLayerCount = 16;
+struct PhysicsLayerSettings {
+    // Script API'sinin hız birimi: "pixels" (px/sn, yeni projeler) ya da
+    // "meters" (m/sn; bu ayardan önce oluşturulmuş projeler — davranış korunur).
+    std::string scriptUnits = "pixels";
+    std::array<std::string, kCollisionLayerCount> names{
+        "Genel", "Oyuncu", "Düşman", "Toplanabilir", "Zemin", "Mermi", "Tetik" };
+    std::string displayName(int index) const {
+        if (index < 0 || index >= kCollisionLayerCount) return {};
+        return names[static_cast<std::size_t>(index)].empty()
+                   ? "Katman " + std::to_string(index + 1)
+                   : names[static_cast<std::size_t>(index)];
+    }
 };
 
 struct ProjectInfo {
@@ -39,6 +60,7 @@ struct ProjectInfo {
     std::string  engineVersion;
     std::string  startScene;
     GameSettings game;
+    PhysicsLayerSettings layers;
 };
 
 namespace ProjectSettings {

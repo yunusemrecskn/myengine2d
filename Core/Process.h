@@ -32,6 +32,10 @@ int run(const std::vector<std::string>& argv, const Options& options = {},
 int capture(const std::vector<std::string>& argv, std::string& output,
             const std::vector<std::string>& environment = {});
 
+// Programı başlatır ve BEKLEMEZ: çağıran kapansa da çalışmaya devam eder
+// (editörü yeniden başlatmak, oyunu ayrı pencerede açmak). Başlatılamazsa false.
+bool launchDetached(const std::vector<std::string>& argv, std::string* error = nullptr);
+
 // Süreç açılışında bir kez (Windows): DLL'ler ve yalın adla çağrılan
 // programlar çalışma klasöründe aranmaz. Editörün çalışma klasörü açık
 // projedir; projeye konmuş sahte bir DLL ya da "curl.exe" çalışmamalı.

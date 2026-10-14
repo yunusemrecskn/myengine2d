@@ -39,6 +39,9 @@ private:
 
     char         m_filter[96] = "";
     std::unordered_set<std::uint32_t> m_collapsed;   // kapalı düğümler
+    // Kardeşiyle aynı adı taşıyan nesneler (birkaç karede bir hesaplanır).
+    std::unordered_set<std::uint32_t> m_duplicateNames;
+    int m_duplicateScanFrame = -1000;
     entt::entity m_renaming = entt::null;
     char         m_renameBuf[128] = "";
     bool         m_focusRename = false;

@@ -38,6 +38,10 @@ public:
     static bool isKeyHeld(SDL_Keycode key);
     static bool isKeyPressed(SDL_Keycode key);   // Bu frame basıldı
     static bool isKeyReleased(SDL_Keycode key);  // Bu frame bırakıldı
+    // Bu karede basılan herhangi bir tuş (tuş atama ekranı için). Yoksa SDLK_UNKNOWN.
+    static SDL_Keycode anyKeyPressed();
+    // Bu karede basılan herhangi bir oyun kolu düğmesi. Yoksa -1.
+    static int         anyPadButtonPressed();
 
     // ── Mouse ────────────────────────────────────────────────────────────
     static bool isMouseButtonHeld(int button);   // SDL_BUTTON_LEFT vs.

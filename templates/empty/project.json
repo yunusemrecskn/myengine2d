@@ -10,5 +10,8 @@
     "version": "1.0.0",
     "bundleId": "",
     "icon": ""
+  },
+  "physics": {
+    "scriptUnits": "pixels"
   }
 }

@@ -196,6 +196,14 @@ void Input::setGameView(const glm::vec2& topLeft, const glm::vec2& size) {
 
 void Input::clearGameView() { s_gameViewSet = false; }
 
+SDL_Keycode Input::anyKeyPressed() {
+    return s_pressedKeys.empty() ? SDLK_UNKNOWN : *s_pressedKeys.begin();
+}
+
+int Input::anyPadButtonPressed() {
+    return s_pressedPadBtns.empty() ? -1 : *s_pressedPadBtns.begin();
+}
+
 glm::vec2 Input::getGameViewSize() { return s_gameViewSet ? s_gameViewSize : s_windowSize; }
 
 glm::vec2 Input::getGameMouse() {

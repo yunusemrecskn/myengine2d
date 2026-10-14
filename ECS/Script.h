@@ -238,11 +238,13 @@ struct Script : NativeScriptComponent::ScriptBase {
     RigidBodyComponent* body() { return registry->try_get<RigidBodyComponent>(entity); }
     CharacterBodyComponent* character() { return registry->try_get<CharacterBodyComponent>(entity); }
 
-    // Karakter gövdesinde karakterin hızı, değilse fizik gövdesinin hızı (px/sn).
+    // Karakter gövdesinde karakterin hızı, değilse fizik gövdesinin hızı.
+    // Birim px/sn (projenin Script hız birimi metre ise fizik gövdesinde m/sn:
+    // Ayarlar > Fizik katmanları).
     glm::vec2 velocity() {
         if (auto* cb = character()) return cb->velocity;
         auto* rb = bodyOf(entity);
-        return rb ? Physics::getLinearVelocity(*rb) : glm::vec2{0.f, 0.f};
+        return rb ? Physics::getLinearVelocity(*rb) / PhysicsWorld::scriptToMeters() : glm::vec2{0.f, 0.f};
     }
     void setVelocity(const glm::vec2& v) { setVelocityOf(self(), v); }
     // Başka nesnenin hızı (ör. az önce üretilen mermi).
@@ -250,7 +252,7 @@ struct Script : NativeScriptComponent::ScriptBase {
         if (!other || !registry) return;
         const entt::entity e = other.getHandle();
         if (auto* cb = registry->try_get<CharacterBodyComponent>(e)) { cb->velocity = v; return; }
-        if (auto* rb = bodyOf(e)) Physics::setLinearVelocity(*rb, v);
+        if (auto* rb = bodyOf(e)) Physics::setLinearVelocity(*rb, v * PhysicsWorld::scriptToMeters());
     }
 
     // Karakteri hızıyla bir kare yürütür: duvarda durur, zeminde ve
@@ -265,8 +267,9 @@ struct Script : NativeScriptComponent::ScriptBase {
     }
     void setVelocityX(float x) { const glm::vec2 v = velocity(); setVelocity({x, v.y}); }
     void setVelocityY(float y) { const glm::vec2 v = velocity(); setVelocity({v.x, y}); }
+    // Anlık itme (kütle × hız; hız biriminde): zıplama, patlama itişi.
     void applyImpulse(const glm::vec2& impulse) {
-        if (auto* rb = bodyOf(entity)) Physics::applyImpulse(*rb, impulse);
+        if (auto* rb = bodyOf(entity)) Physics::applyImpulse(*rb, impulse * PhysicsWorld::scriptToMeters());
     }
 
     // Ayakların altında zemin var mı? (Box2D uzamsal sorgusu — tüm entity'leri

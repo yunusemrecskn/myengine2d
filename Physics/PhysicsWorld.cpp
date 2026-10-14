@@ -76,6 +76,7 @@ bool PhysicsWorld::isOneWayShape(b2ShapeId shape) {
 // ──────────────────────────────────────────────────────────────────────────────
 
 int PhysicsWorld::s_parallelBodyThreshold = 128;
+bool PhysicsWorld::s_scriptPixelUnits = true;
 
 PhysicsWorld::PhysicsWorld() {
     b2WorldDef def = b2DefaultWorldDef();

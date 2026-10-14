@@ -1,4 +1,5 @@
 #pragma once
+#include <string>
 #include "ECS/Components.h"
 #include <entt/entt.hpp>
 #include <glm/glm.hpp>
@@ -66,6 +67,24 @@ bool isAncestorOrSelf(const entt::registry& reg, entt::entity ancestor, entt::en
 void collectSubtree(const entt::registry& reg, entt::entity e, std::vector<entt::entity>& out);
 // Kökler (ebeveyni olmayanlar), oluşturulma sırasıyla.
 std::vector<entt::entity> roots(const entt::registry& reg);
+
+// ── Adlar ──────────────────────────────────────────────────────────────────
+// Kardeşler (aynı ebeveynin çocukları; ebeveynsizler kendi aralarında) aynı
+// adı taşımaz (Godot gibi): hiyerarşide hangisinin hangisi olduğu belli olur,
+// findChild("Silah") tek sonuç verir. Farklı ebeveynlerin çocukları aynı adı
+// taşıyabilir (her düşmanın "Silah"ı).
+//
+// `wanted` kardeşler arasında kullanılıyorsa sonuna sayı eklenir:
+// "Coin" → "Coin 2" → "Coin 3". `self` karşılaştırmaya katılmaz.
+std::string uniqueName(const entt::registry& reg, entt::entity parent, const std::string& wanted,
+                       entt::entity self = entt::null);
+// Nesnenin adını kardeşleri arasında benzersiz yapar. Ad değiştiyse true.
+bool makeNameUnique(entt::registry& reg, entt::entity e);
+// Bu nesneyle aynı adı taşıyan kardeş var mı?
+bool hasDuplicateName(const entt::registry& reg, entt::entity e);
+// Bütün sahnede kardeşler arasındaki aynı adları numaralandırır (eski
+// sahneler için). Yeniden adlandırılan nesne sayısı.
+int makeAllNamesUnique(entt::registry& reg);
 
 // ── Değişiklik ──────────────────────────────────────────────────────────────
 // child'ı newParent'ın çocuğu yapar (entt::null → köke taşır). index < 0 ise

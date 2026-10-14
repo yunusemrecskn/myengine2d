@@ -9,6 +9,7 @@
 #include "Editor/ProjectManager.h"
 #include "Editor/UpdateChecker.h"
 #include "Core/FileUtil.h"
+#include "Renderer/RHI/RHITypes.h"
 #include "Scene/Hierarchy.h"
 #include "ECS/Components.h"
 
@@ -774,6 +775,70 @@ int main() {
               !UpdateChecker::parse(R"({"tag_name":"v99.0","draft":true})", "3.14.0", latest, page, notes) &&
               !UpdateChecker::parse("<html>404</html>", "3.14.0", latest, page, notes),
               "update: same/older, draft and non-JSON responses are ignored");
+    }
+
+    std::puts("\n[Tarama] Unique sibling names");
+    {
+        Scene scene("Names");
+        auto& reg = scene.getRegistry();
+        Entity a = scene.createEntity("Coin");
+        Entity b = scene.createEntity("Coin");
+        Entity c = scene.createEntity("Coin 2");
+        CHECK(Hierarchy::hasDuplicateName(reg, a.getHandle()) && !Hierarchy::hasDuplicateName(reg, c.getHandle()),
+              "duplicate sibling names are detected");
+        CHECK(Hierarchy::uniqueName(reg, entt::null, "Coin") == "Coin 3" &&
+              Hierarchy::uniqueName(reg, entt::null, "Coin 2") == "Coin 3" &&
+              Hierarchy::uniqueName(reg, entt::null, "Kutu") == "Kutu",
+              "unique name skips used numbers");
+        CHECK(Hierarchy::makeAllNamesUnique(reg) == 1 &&
+              reg.get<TagComponent>(a.getHandle()).name == "Coin" &&
+              reg.get<TagComponent>(b.getHandle()).name == "Coin 3",
+              "renumbering keeps the first name");
+        Entity enemy1 = scene.createEntity("Enemy");
+        Entity enemy2 = scene.createEntity("Enemy 2");
+        Entity gun1 = scene.createChild(enemy1.getHandle(), "Silah");
+        Entity gun2 = scene.createChild(enemy2.getHandle(), "Silah");
+        CHECK(!Hierarchy::hasDuplicateName(reg, gun1.getHandle()) &&
+              Hierarchy::uniqueName(reg, enemy2.getHandle(), "Silah") == "Silah 2" &&
+              reg.get<TagComponent>(gun2.getHandle()).name == "Silah",
+              "children of different parents may share names");
+    }
+
+    std::puts("\n[Tarama] Project settings: renderer, collision layer names");
+    {
+        namespace fs = std::filesystem;
+        const fs::path dir = fs::temp_directory_path() / "myengine_settings_test";
+        std::error_code ec;
+        fs::remove_all(dir, ec);
+        fs::create_directories(dir, ec);
+        {
+            std::ofstream(dir / "project.json") << R"({"name":"T","custom":{"keep":1}})";
+        }
+        ProjectInfo info;
+        ProjectSettings::load(dir.string(), info);
+        CHECK(info.layers.scriptUnits == "meters", "projects without the setting keep meter velocities");
+        CHECK(info.game.renderer == "auto" && info.layers.displayName(1) == "Oyuncu" &&
+              info.layers.displayName(9) == "Katman 10", "defaults: auto renderer, named first layers");
+        info.game.renderer = "opengl";
+        info.layers.names[9] = "Su";
+        CHECK(ProjectSettings::save(dir.string(), info), "settings are saved");
+        ProjectInfo again;
+        ProjectSettings::load(dir.string(), again);
+        std::ifstream raw(dir / "project.json");
+        const std::string text((std::istreambuf_iterator<char>(raw)), std::istreambuf_iterator<char>());
+        CHECK(again.game.renderer == "opengl" && again.layers.names[9] == "Su" &&
+              text.find("\"keep\"") != std::string::npos,
+              "renderer and layer names round-trip; unknown fields kept");
+        fs::remove_all(dir, ec);
+
+        const auto backends = RHI::availableBackends();
+        bool allKnown = !backends.empty() && backends.front() == RHI::defaultBackend();
+        for (RenderBackend b : backends) {
+            RenderBackend parsed{};
+            allKnown &= RHI::isBackendAvailable(b) && RHI::parseBackend(RHI::backendKey(b), parsed) &&
+                        parsed == b && *RHI::backendDescription(b) != '\0';
+        }
+        CHECK(allKnown, "available backends: default first, keys parse back, described");
     }
 
     std::printf("\nResult: %d passed, %d failed\n", passes, failures);

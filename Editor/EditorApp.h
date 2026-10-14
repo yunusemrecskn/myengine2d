@@ -16,6 +16,7 @@
 #include "Editor/ScriptHotReload.h"
 #include "Editor/ProjectManager.h"
 #include "Editor/UpdateChecker.h"
+#include "Editor/SettingsWindow.h"
 #include <chrono>
 #include "Physics/PhysicsWorld.h"
 #include <entt/entt.hpp>
@@ -64,6 +65,12 @@ public:
 
     // Alt sınıf burada font + script + (opsiyonel) sahne kaydını yapar.
     virtual void onRegisterContent() {}
+
+    // Editörün kayıtlı çizim arka ucu ("auto", "metal", "opengl", "vulkan").
+    // main() pencereyi açmadan önce okur.
+    static std::string savedRenderer();
+    // Ayarlar > Çizim > "Şimdi yeniden başlat" istendi mi (main çıkışta açar).
+    static bool restartRequested();
 
 protected:
     void onInit() override;
@@ -114,6 +121,16 @@ private:
     bool checkProjectRoot(const std::string& root, std::string& error, std::string& note);
     void showProjectManager();
     void openUrl(const std::string& url);
+    // Projenin oyun ayarlarından editöre gelenler: girdi eylemleri (input.json),
+    // çarpışma katmanı adları, arayüz referans boyutu. Proje açılınca ve
+    // Ayarlar kaydedilince.
+    void applyProjectSettings(const ProjectInfo& info);
+    void openSettings(SettingsWindow::Page page = SettingsWindow::Page::General);
+    // Inspector > Script: seçili nesnenin adıyla Scripts/ altına script yazar,
+    // nesneye bağlar, kod panelinde açar.
+    void createScriptForSelected();
+    // Kayıtlı script adının kaynak dosyasını kod panelinde açar.
+    void openScriptSource(const std::string& registryName);
 
     // ── Otomatik kayıt ve kurtarma ───────────────────────────────────────
     // Kaydedilmemiş sahne değişiklikleri aralıklarla .myengine/autosave'e
@@ -205,6 +222,8 @@ private:
     ScriptHotReload     m_hotReload;
     std::uint64_t       m_seenDiagnosticsSerial = 0;   // kod editörüne aktarılan son derleme
     ProjectManagerPanel m_projectManager;
+    SettingsWindow      m_settings;
+    std::string         m_editorRenderer = "auto";     // editörün kayıtlı arka ucu
     UpdateChecker       m_updates;
     bool                m_checkUpdates = true;
     long long           m_lastUpdateCheck = 0;

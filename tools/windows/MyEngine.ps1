@@ -312,9 +312,11 @@ $configureArgs = @(
     "-DBUILD_TESTING=$withTests",
     "-DMYENGINE_BUILD_BENCH=$withTests"
 )
-# Windows paketi OpenGL ile çalışır; Vulkan SDK kurulu geliştirme makinesinde
-# Vulkan backend'i de derlenir.
-if (-not $env:VULKAN_SDK) { $configureArgs += '-DMYENGINE_ENABLE_VULKAN=OFF' }
+# OpenGL ve Vulkan birlikte derlenir: Vulkan başlıkları ve yükleyicisi
+# (vulkan-1.dll) vcpkg'den gelir, SDK gerekmez. Oyuncu Ayarlar > Görüntü'den
+# seçer; sürücüsü Vulkan'ı açamazsa oyun OpenGL'e geçer.
+# MYENGINE_NO_VULKAN=1 Vulkan'sız derler.
+if ($env:MYENGINE_NO_VULKAN -eq '1') { $configureArgs += '-DMYENGINE_ENABLE_VULKAN=OFF' }
 if ($compilerCache) {
     # Hata ayıklama bilgisi nesnenin içinde (/Z7): ortak .pdb'ye yazan /Zi
     # önbelleğe alınamaz.
@@ -381,6 +383,20 @@ switch ($Mode) {
                 Stop-WithError "Pakette $required eksik; kurulum kurallarını kontrol edin."
             }
         }
+        # Vulkan'lı derleme: yükleyici (vulkan-1.dll) exe'nin yanında olmalı,
+        # yoksa Vulkan sürücüsü olmayan bilgisayarda oyun hiç açılmaz.
+        $vulkanOn = Select-String -Path (Join-Path $BuildDir 'CMakeCache.txt') `
+            -Pattern '^MYENGINE_ENABLE_VULKAN:BOOL=ON' -Quiet
+        if ($vulkanOn) {
+            foreach ($required in @('vulkan-1.dll', 'engine\player\vulkan-1.dll')) {
+                if (-not (Test-Path (Join-Path $stage $required))) {
+                    Stop-WithError "Pakette $required eksik (Vulkan yükleyicisi)."
+                }
+            }
+            Write-Host '   çizim arka uçları: OpenGL, Vulkan'
+        } else {
+            Write-Host '   çizim arka uçları: OpenGL' -ForegroundColor Yellow
+        }
 
         # Kullanıcıların kendi C++ script'leri için başlıklar ve .lib'ler.
         Write-Step 'Script SDK (başlıklar ve kütüphaneler)'
@@ -410,8 +426,10 @@ switch ($Mode) {
         Remove-Item -Force (Join-Path $work 'Proje\template.json') -ErrorAction SilentlyContinue
         Invoke-Cli $engineExe @('--export', (Join-Path $work 'Proje'), '--out', (Join-Path $work 'Cikti'),
             '--name', 'Deneme') 'Dışa aktarma'
-        foreach ($required in @('Deneme\Deneme.exe', 'Deneme\GameScripts.dll', 'Deneme\MyEngineCore.dll',
-                                'Deneme\SDL2.dll', 'Deneme-Windows.zip')) {
+        $exported = @('Deneme\Deneme.exe', 'Deneme\GameScripts.dll', 'Deneme\MyEngineCore.dll',
+                      'Deneme\SDL2.dll', 'Deneme-Windows.zip')
+        if ($vulkanOn) { $exported += 'Deneme\vulkan-1.dll' }
+        foreach ($required in $exported) {
             if (-not (Test-Path (Join-Path $work "Cikti\$required"))) {
                 Stop-WithError "Dışa aktarılan oyunda $required eksik."
             }

@@ -101,7 +101,10 @@ entt::entity createFor(Scene& scene, Kind kind, const glm::vec2& position, entt:
     auto& reg = scene.getRegistry();
     if (isUIKind(kind) && e != entt::null && selected != entt::null && reg.valid(selected) &&
         reg.any_of<UIPanelComponent, UIContainerComponent>(selected))
+    {
         Hierarchy::setParent(reg, e, selected, /*keepWorld=*/false);
+        Hierarchy::makeNameUnique(reg, e);   // yeni kardeşleri arasında
+    }
     return e;
 }
 
@@ -118,7 +121,19 @@ bool uiIcon(const entt::registry& reg, entt::entity e, EditorUI::Icon& out) {
     return true;
 }
 
+namespace {
+entt::entity createRaw(Scene& scene, Kind kind, const glm::vec2& at);
+} // namespace
+
+// Yeni nesnenin adı kardeşleri arasında benzersizdir ("Sprite", "Sprite 2"...).
 entt::entity create(Scene& scene, Kind kind, const glm::vec2& at) {
+    const entt::entity e = createRaw(scene, kind, at);
+    if (e != entt::null) Hierarchy::makeNameUnique(scene.getRegistry(), e);
+    return e;
+}
+
+namespace {
+entt::entity createRaw(Scene& scene, Kind kind, const glm::vec2& at) {
     auto placed = [&](const char* name) {
         Entity e = scene.createEntity(name);
         e.getComponent<TransformComponent>().position = { at.x, at.y, 0.f };
@@ -380,6 +395,7 @@ entt::entity create(Scene& scene, Kind kind, const glm::vec2& at) {
     }
     return entt::null;
 }
+} // namespace
 
 bool drawMenu(Kind& chosen) {
     static const Item kBasic[] = {

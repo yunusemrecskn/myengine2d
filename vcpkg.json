@@ -9,6 +9,8 @@
     "glm",
     "box2d",
     "glslang",
-    "spirv-cross"
+    "spirv-cross",
+    "vulkan-headers",
+    "vulkan-loader"
   ]
 }

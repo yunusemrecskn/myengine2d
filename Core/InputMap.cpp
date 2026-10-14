@@ -36,19 +36,19 @@ const char* padButtonName(int button) {
     case SDL_CONTROLLER_BUTTON_DPAD_UP:       return "Pad Yukarı";
     case SDL_CONTROLLER_BUTTON_DPAD_DOWN:     return "Pad Aşağı";
     case SDL_CONTROLLER_BUTTON_DPAD_LEFT:     return "Pad Sol";
-    case SDL_CONTROLLER_BUTTON_DPAD_RIGHT:    return "Pad Sag";
+    case SDL_CONTROLLER_BUTTON_DPAD_RIGHT:    return "Pad Sağ";
     default:                                  return "Pad ?";
     }
 }
 
 const char* padAxisName(int axis) {
     switch (axis) {
-    case SDL_CONTROLLER_AXIS_LEFTX:        return "Sol Cubuk X";
-    case SDL_CONTROLLER_AXIS_LEFTY:        return "Sol Cubuk Y";
-    case SDL_CONTROLLER_AXIS_RIGHTX:       return "Sag Cubuk X";
-    case SDL_CONTROLLER_AXIS_RIGHTY:       return "Sag Cubuk Y";
+    case SDL_CONTROLLER_AXIS_LEFTX:        return "Sol Çubuk X";
+    case SDL_CONTROLLER_AXIS_LEFTY:        return "Sol Çubuk Y";
+    case SDL_CONTROLLER_AXIS_RIGHTX:       return "Sağ Çubuk X";
+    case SDL_CONTROLLER_AXIS_RIGHTY:       return "Sağ Çubuk Y";
     case SDL_CONTROLLER_AXIS_TRIGGERLEFT:  return "Sol Tetik";
-    case SDL_CONTROLLER_AXIS_TRIGGERRIGHT: return "Sag Tetik";
+    case SDL_CONTROLLER_AXIS_TRIGGERRIGHT: return "Sağ Tetik";
     default:                               return "Eksen ?";
     }
 }
@@ -142,12 +142,12 @@ std::string describe(const Binding& binding) {
     switch (binding.kind) {
     case Binding::Kind::Key: {
         const char* name = SDL_GetKeyName(static_cast<SDL_Keycode>(binding.code));
-        return (name && *name) ? name : "Bilinmeyen tus";
+        return (name && *name) ? name : "Bilinmeyen tuş";
     }
     case Binding::Kind::MouseButton:
         switch (binding.code) {
         case SDL_BUTTON_LEFT:   return "Fare Sol";
-        case SDL_BUTTON_RIGHT:  return "Fare Sag";
+        case SDL_BUTTON_RIGHT:  return "Fare Sağ";
         case SDL_BUTTON_MIDDLE: return "Fare Orta";
         default:                return "Fare " + std::to_string(binding.code);
         }
@@ -162,7 +162,7 @@ std::string describe(const Binding& binding) {
 
 std::string describeAction(const std::string& action) {
     const std::vector<Binding>* list = bindingsOf(action);
-    if (!list || list->empty()) return "(bagli degil)";
+    if (!list || list->empty()) return "(bağlı değil)";
     std::string out;
     for (const Binding& b : *list) {
         if (!out.empty()) out += ", ";

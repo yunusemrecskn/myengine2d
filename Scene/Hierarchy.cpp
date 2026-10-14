@@ -1,4 +1,6 @@
 #include "Scene/Hierarchy.h"
+#include <cctype>
+#include <unordered_set>
 #include <algorithm>
 #include <cmath>
 
@@ -244,6 +246,93 @@ void onRelationshipDestroyed(entt::registry& reg, entt::entity e) {
         if (auto* cr = reg.try_get<RelationshipComponent>(child); cr && cr->parent == e)
             cr->parent = entt::null;
     }
+}
+
+} // namespace Hierarchy
+
+// ── Adlar ──────────────────────────────────────────────────────────────────
+namespace {
+const std::string& nameOf(const entt::registry& reg, entt::entity e) {
+    static const std::string empty;
+    const auto* tag = reg.try_get<TagComponent>(e);
+    return tag ? tag->name : empty;
+}
+
+// Kardeş grubu: ebeveynin çocukları ya da (ebeveyn yoksa) bütün kökler.
+std::vector<entt::entity> siblings(const entt::registry& reg, entt::entity parentEntity) {
+    if (parentEntity != entt::null && reg.valid(parentEntity)) return Hierarchy::children(reg, parentEntity);
+    return Hierarchy::roots(reg);
+}
+
+// "Coin 12" → "Coin"; sonu sayı olmayan ad aynen.
+std::string stripNumber(const std::string& name) {
+    const std::size_t space = name.find_last_of(' ');
+    if (space == std::string::npos || space + 1 >= name.size()) return name;
+    for (std::size_t i = space + 1; i < name.size(); ++i)
+        if (!std::isdigit(static_cast<unsigned char>(name[i]))) return name;
+    return name.substr(0, space);
+}
+
+std::string nextFree(const std::unordered_set<std::string>& used, const std::string& name) {
+    if (!used.count(name)) return name;
+    const std::string base = stripNumber(name);
+    for (int n = 2;; ++n) {
+        std::string candidate = base + " " + std::to_string(n);
+        if (!used.count(candidate)) return candidate;
+    }
+}
+} // namespace
+
+namespace Hierarchy {
+
+std::string uniqueName(const entt::registry& reg, entt::entity parentEntity, const std::string& wanted,
+                       entt::entity self) {
+    std::unordered_set<std::string> used;
+    for (const entt::entity e : siblings(reg, parentEntity))
+        if (e != self && reg.valid(e)) used.insert(nameOf(reg, e));
+    return nextFree(used, wanted.empty() ? std::string("Nesne") : wanted);
+}
+
+bool makeNameUnique(entt::registry& reg, entt::entity e) {
+    auto* tag = reg.valid(e) ? reg.try_get<TagComponent>(e) : nullptr;
+    if (!tag) return false;
+    const std::string unique = uniqueName(reg, parent(reg, e), tag->name, e);
+    if (unique == tag->name) return false;
+    tag->name = unique;
+    return true;
+}
+
+bool hasDuplicateName(const entt::registry& reg, entt::entity e) {
+    if (!reg.valid(e)) return false;
+    const std::string& name = nameOf(reg, e);
+    for (const entt::entity s : siblings(reg, parent(reg, e)))
+        if (s != e && reg.valid(s) && nameOf(reg, s) == name) return true;
+    return false;
+}
+
+int makeAllNamesUnique(entt::registry& reg) {
+    int renamed = 0;
+    // Her kardeş grubunda ilk görülen adını korur, sonrakiler numaralanır.
+    auto fixGroup = [&](const std::vector<entt::entity>& group) {
+        std::unordered_set<std::string> used, seen;
+        for (const entt::entity e : group) used.insert(nameOf(reg, e));
+        for (const entt::entity e : group) {
+            auto* tag = reg.try_get<TagComponent>(e);
+            if (!tag) continue;
+            if (seen.insert(tag->name).second) continue;
+            tag->name = nextFree(used, tag->name);
+            used.insert(tag->name);
+            seen.insert(tag->name);
+            ++renamed;
+        }
+    };
+    fixGroup(roots(reg));
+    std::vector<entt::entity> parents;
+    reg.view<RelationshipComponent>().each([&](entt::entity e, const RelationshipComponent& r) {
+        if (!r.children.empty()) parents.push_back(e);
+    });
+    for (const entt::entity p : parents) fixGroup(children(reg, p));
+    return renamed;
 }
 
 } // namespace Hierarchy

@@ -23,10 +23,13 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <vector>
 #include "nlohmann/json.hpp"
 #include "Core/PlatformPaths.h"
 #include "Core/Process.h"
+#include "Physics/PhysicsWorld.h"
+#include "Renderer/RHI/GraphicsDevice.h"
 #include "Core/VirtualFS.h"
 #include "Core/Localization.h"
 #include "Systems/UISystem.h"
@@ -181,7 +184,16 @@ struct GameBoot {
     int  width = 1600, height = 900;
     bool fullscreen = false;
     std::string language = "auto";
+    std::string renderer = "auto";
+    std::string scriptUnits = "meters";   // alanı olmayan eski dışa aktarımlar
 };
+
+// "auto" ya da tanınmayan ad → platformun varsayılanı (boş optional).
+static std::optional<RenderBackend> rendererFromSetting(const std::string& name) {
+    RenderBackend backend{};
+    if (name.empty() || name == "auto" || !RHI::parseBackend(name, backend)) return std::nullopt;
+    return backend;
+}
 
 static bool loadGameBoot(GameBoot& out) {
     std::string text;
@@ -190,6 +202,8 @@ static bool loadGameBoot(GameBoot& out) {
         const nlohmann::json j = nlohmann::json::parse(text);
         out.scene      = j.value("scene", out.scene);
         out.title      = j.value("title", out.title);
+        out.renderer   = j.value("renderer", out.renderer);
+        out.scriptUnits = j.value("scriptUnits", out.scriptUnits);
         out.width      = j.value("width", out.width);
         out.height     = j.value("height", out.height);
         out.fullscreen = j.value("fullscreen", out.fullscreen);
@@ -365,6 +379,8 @@ int main(int argc, char** argv) {
         cfg.width      = info.game.width;
         cfg.height     = info.game.height;
         cfg.fullscreen = info.game.fullscreen;
+        cfg.backend    = rendererFromSetting(info.game.renderer);
+        PhysicsWorld::setScriptPixelUnits(info.layers.scriptUnits == "pixels");
         Log::openFile((PlatformPaths::logDirectory() / "play.log").string());
         GameData::setSaveDirectory(root / ".myengine" / "saves");
         GameRuntime game(cfg);
@@ -382,6 +398,8 @@ int main(int argc, char** argv) {
         cfg.width      = boot.width;
         cfg.height     = boot.height;
         cfg.fullscreen = boot.fullscreen;
+        cfg.backend    = rendererFromSetting(boot.renderer);
+        PhysicsWorld::setScriptPixelUnits(boot.scriptUnits == "pixels");
         if (const fs::path logs = PlatformPaths::logDirectory(boot.title); !logs.empty())
             Log::openFile((logs / "game.log").string());
         // Oyun kayıtları oyuncunun kullanıcı klasöründe (günlüklerin yanında).
@@ -407,19 +425,29 @@ int main(int argc, char** argv) {
     if (const fs::path logs = PlatformPaths::logDirectory(); !logs.empty())
         Log::openFile((logs / "editor.log").string());
     cfg.title = "MyEngine 2D";
+    // Editörün çizim arka ucu: Ayarlar > Editör > Çizim (MYENGINE_RHI ezer).
+    cfg.backend = rendererFromSetting(EditorApp::savedRenderer());
     // Ana araç çubuğu, dock başlıkları ve modal düğmeleri üst üste binmesin.
     cfg.minWidth = 900;
     cfg.minHeight = 600;
     EditorHost app(cfg);
+    app.run();
+    // Ayarlar > Çizim > "Şimdi yeniden başlat": yeni arka uçla yeniden açılır.
+    if (EditorApp::restartRequested()) {
+        std::string error;
+        if (!Process::launchDetached({ PlatformPaths::executablePath().u8string() }, &error))
+            LOG_ERROR("Editör yeniden açılamadı: " << error);
+    }
+    return 0;
 #else
     cfg.title = "MyEngine 2D — Oyun";
     GameData::setSaveDirectory(fs::current_path() / ".myengine" / "saves");
+    ProjectInfo localInfo;
+    ProjectSettings::load(".", localInfo);
+    cfg.backend = rendererFromSetting(localInfo.game.renderer);
+    PhysicsWorld::setScriptPixelUnits(localInfo.layers.scriptUnits == "pixels");
     GameRuntime app(cfg);
-    {
-        ProjectInfo info;
-        ProjectSettings::load(".", info);
-        app.language = info.game.language;
-    }
+    app.language = localInfo.game.language;
 #endif
     app.run();
     return 0;

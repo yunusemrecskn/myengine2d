@@ -612,6 +612,8 @@ bool GameExporter::run(const ExportOptions& opt, std::string& summary, std::stri
         boot["fullscreen"] = opt.fullscreen;
         boot["version"]    = opt.version;
         boot["language"]   = opt.language.empty() ? std::string("auto") : opt.language;
+        boot["renderer"]   = opt.renderer.empty() ? std::string("auto") : opt.renderer;
+        boot["scriptUnits"] = opt.scriptUnits == "meters" ? "meters" : "pixels";
         entries.push_back(PakWriter::Entry{ "game_boot.json", {}, boot.dump(2) });
     }
 

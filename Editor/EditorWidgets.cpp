@@ -322,6 +322,33 @@ void DrawIcon(ImDrawList* dl, Icon icon, ImVec2 c, float s, ImU32 col, float th)
         }
         break;
 
+    // ── Ayarlar ─────────────────────────────────────────────────────────
+    case Icon::Keyboard:
+        p.rect(-9.5f, -6.5f, 9.5f, 6.5f, 2.f);
+        p.dot(-5.5f, -2.5f, 1.1f); p.dot(-1.8f, -2.5f, 1.1f);
+        p.dot(1.8f, -2.5f, 1.1f);  p.dot(5.5f, -2.5f, 1.1f);
+        p.line(-4.5f, 2.6f, 4.5f, 2.6f);
+        break;
+    case Icon::Layers:
+        p.path({ 0.f, -8.5f, 9.f, -4.f, 0.f, 0.5f, -9.f, -4.f }, true);
+        p.path({ -9.f, 0.f, 0.f, 4.5f, 9.f, 0.f }, false);
+        p.path({ -9.f, 4.f, 0.f, 8.5f, 9.f, 4.f }, false);
+        break;
+    case Icon::Chip:          // ekran kartı / işlemci
+        p.rect(-6.f, -6.f, 6.f, 6.f, 1.8f);
+        p.rect(-2.5f, -2.5f, 2.5f, 2.5f, 0.8f);
+        for (int i = -1; i <= 1; ++i) {
+            const float k = 3.5f * static_cast<float>(i);
+            p.line(k, -6.f, k, -9.f);  p.line(k, 6.f, k, 9.f);
+            p.line(-6.f, k, -9.f, k);  p.line(6.f, k, 9.f, k);
+        }
+        break;
+    case Icon::Info:
+        p.circle(0.f, 0.f, 8.5f);
+        p.line(0.f, -0.5f, 0.f, 4.5f);
+        p.dot(0.f, -4.f, 1.2f);
+        break;
+
     // ── Bileşen türleri ─────────────────────────────────────────────────
     case Icon::Text:          // büyük "T"
         p.line(-7.f, -7.5f, 7.f, -7.5f);

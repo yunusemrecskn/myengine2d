@@ -1,4 +1,5 @@
 #include "Editor/SceneHierarchyPanel.h"
+#include <unordered_map>
 #include "Editor/EditorWidgets.h"
 #include "Editor/EditorTheme.h"
 #include "Editor/EntityTemplates.h"
@@ -134,7 +135,8 @@ void SceneHierarchyPanel::drawNode(Frame& f, entt::entity e, int depth) {
                                                ImGuiInputTextFlags_AutoSelectAll);
             if (done || ImGui::IsItemDeactivated()) {
                 if (m_renameBuf[0] != '\0' && tag.name != m_renameBuf) {
-                    tag.name = m_renameBuf;
+                    // Kardeşte aynı ad varsa numaralanır ("Coin" → "Coin 2").
+                    tag.name = Hierarchy::uniqueName(reg, Hierarchy::parent(reg, e), m_renameBuf, e);
                     m_renamed = true;   // değişiklik kare sonunda bildirilir
                 }
                 m_renaming = entt::null;
@@ -149,6 +151,16 @@ void SceneHierarchyPanel::drawNode(Frame& f, entt::entity e, int depth) {
                                                          iconColor, indent);
             const ImVec2 mn = ImGui::GetItemRectMin(), mx = ImGui::GetItemRectMax();
             const float cy = (mn.y + mx.y) * 0.5f;
+            if (m_duplicateNames.count(static_cast<std::uint32_t>(e))) {
+                // Kardeşiyle aynı ad: adın sağında ikinci renkte işaret.
+                const auto& palDup = EditorTheme::pal();
+                const float textX = mn.x + indent + 30.f + ImGui::CalcTextSize(tag.name.c_str()).x + 8.f;
+                ImGui::GetWindowDrawList()->AddCircleFilled(ImVec2(textX, cy), 3.5f,
+                                                            EditorTheme::U32(palDup.accent2));
+                if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+                    ImGui::SetTooltip("Aynı ebeveynde bu adda başka nesne var.\n"
+                                      "find(\"%s\") hangisini bulacağını bilemez.", tag.name.c_str());
+            }
 
             // Açma/kapama oku (girintinin içinde)
             const ImVec2 arrowC(mn.x + 8.f + indent - kIndent * 0.5f, cy);
@@ -314,6 +326,23 @@ void SceneHierarchyPanel::draw(Scene* scene, entt::entity& selected, bool* struc
         }
     };
 
+    // ── Aynı adlar (eski sahneler): birkaç karede bir taranır ───────────
+    if (ImGui::GetFrameCount() - m_duplicateScanFrame > 20) {
+        m_duplicateScanFrame = ImGui::GetFrameCount();
+        m_duplicateNames.clear();
+        // Tek geçiş: (ebeveyn, ad) başına sayı; sonra sayısı 1'den büyükler.
+        std::unordered_map<std::uint32_t, std::unordered_map<std::string, int>> counts;
+        reg.view<TagComponent>().each([&](entt::entity e, const TagComponent& tag) {
+            const entt::entity p = Hierarchy::parent(reg, e);
+            ++counts[p == entt::null ? 0xFFFFFFFFu : static_cast<std::uint32_t>(p)][tag.name];
+        });
+        reg.view<TagComponent>().each([&](entt::entity e, const TagComponent& tag) {
+            const entt::entity p = Hierarchy::parent(reg, e);
+            if (counts[p == entt::null ? 0xFFFFFFFFu : static_cast<std::uint32_t>(p)][tag.name] > 1)
+                m_duplicateNames.insert(static_cast<std::uint32_t>(e));
+        });
+    }
+
     // ── Arama + ekle ────────────────────────────────────────────────────
     const float availableWidth = ImGui::GetContentRegionAvail().x;
     const float createWidth = ImGui::GetFrameHeight() + 6.f;
@@ -332,6 +361,27 @@ void SceneHierarchyPanel::draw(Scene* scene, entt::entity& selected, bool* struc
         ImGui::EndPopup();
     }
     ImGui::Spacing();
+    if (!m_duplicateNames.empty()) {
+        // Uyarı bandı: aynı adlar tek tıkla numaralanır ("Coin", "Coin 2"...).
+        const auto& pal = EditorTheme::pal();
+        ImGui::PushStyleColor(ImGuiCol_ChildBg, EditorTheme::alpha(pal.accent2, 0.12f));
+        ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 8.f);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(10.f, 8.f));
+        ImGui::BeginChild("##dup_names", ImVec2(-FLT_MIN, 0.f),
+                          ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysUseWindowPadding);
+        ImGui::PushTextWrapPos(0.f);
+        ImGui::TextColored(pal.accent2, "%d nesne kardeşiyle aynı adı taşıyor.",
+                           static_cast<int>(m_duplicateNames.size()));
+        ImGui::PopTextWrapPos();
+        if (ImGui::Button("Aynı adları numaralandır", ImVec2(-FLT_MIN, 0.f))) {
+            if (Hierarchy::makeAllNamesUnique(reg) > 0) markChanged();
+            m_duplicateScanFrame = -1000;
+        }
+        ImGui::EndChild();
+        ImGui::PopStyleVar(2);
+        ImGui::PopStyleColor();
+        ImGui::Spacing();
+    }
 
     Frame f;
     f.scene = scene;
@@ -392,6 +442,7 @@ void SceneHierarchyPanel::draw(Scene* scene, entt::entity& selected, bool* struc
     // ── Ertelenen işler (ağaç çizildikten sonra) ───────────────────────
     if (f.dropRequested && reg.valid(f.dragged) &&
         Hierarchy::setParent(reg, f.dragged, f.dropParent, /*keepWorld=*/true, f.dropIndex)) {
+        Hierarchy::makeNameUnique(reg, f.dragged);   // yeni kardeşleri arasında
         if (f.dropParent != entt::null) m_collapsed.erase(static_cast<std::uint32_t>(f.dropParent));
         selected = f.dragged;
         markChanged();
@@ -400,6 +451,7 @@ void SceneHierarchyPanel::draw(Scene* scene, entt::entity& selected, bool* struc
         const glm::vec2 at = Hierarchy::world(reg, f.addChildTo).position;
         const entt::entity child = EntityTemplates::create(*scene, f.addKind, at);
         Hierarchy::setParent(reg, child, f.addChildTo, /*keepWorld=*/true);
+        Hierarchy::makeNameUnique(reg, child);
         m_collapsed.erase(static_cast<std::uint32_t>(f.addChildTo));
         selected = child;
         markChanged();
@@ -407,11 +459,17 @@ void SceneHierarchyPanel::draw(Scene* scene, entt::entity& selected, bool* struc
     if (f.toUnpack != entt::null && SceneSerializer::unpackPrefab(*scene, f.toUnpack))
         markChanged();
     if (f.toUnparent != entt::null &&
-        Hierarchy::setParent(reg, f.toUnparent, entt::null, /*keepWorld=*/true))
+        Hierarchy::setParent(reg, f.toUnparent, entt::null, /*keepWorld=*/true)) {
+        Hierarchy::makeNameUnique(reg, f.toUnparent);
         markChanged();
+    }
     if (f.toDuplicate != entt::null) {
         entt::entity h = SceneSerializer::duplicateEntity(*scene, f.toDuplicate);
-        if (h != entt::null) { selected = h; markChanged(); }
+        if (h != entt::null) {
+            Hierarchy::makeNameUnique(reg, h);   // "Coin" → "Coin 2"
+            selected = h;
+            markChanged();
+        }
     }
     if (f.toDelete != entt::null) {
         if (selected != entt::null && Hierarchy::isAncestorOrSelf(reg, f.toDelete, selected))

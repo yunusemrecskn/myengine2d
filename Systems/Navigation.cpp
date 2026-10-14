@@ -492,7 +492,8 @@ void updateAgents(Scene& scene, float dt) {
             Physics::moveAndSlide(scene, e, dt);
         } else if (auto* rb = reg.try_get<RigidBodyComponent>(e);
                    rb && rb->type == RigidBodyComponent::BodyType::Dynamic && Physics::isValid(*rb)) {
-            Physics::setLinearVelocity(*rb, dir * agent.speed);
+            // Ajanın hızı px/sn; Box2D metre/sn ister.
+            Physics::setLinearVelocity(*rb, dir * (agent.speed / PhysicsWorld::PIXELS_PER_METER));
         } else {
             Hierarchy::setWorldPosition(reg, e, pos + dir * std::min(agent.speed * dt, remaining));
         }

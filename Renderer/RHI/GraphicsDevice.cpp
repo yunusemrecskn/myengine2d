@@ -64,6 +64,34 @@ RenderBackend defaultBackend() {
 #endif
 }
 
+std::vector<RenderBackend> availableBackends() {
+    std::vector<RenderBackend> out{ defaultBackend() };
+    for (RenderBackend b : { RenderBackend::Metal, RenderBackend::OpenGL, RenderBackend::Vulkan })
+        if (isBackendAvailable(b) && b != out.front()) out.push_back(b);
+    return out;
+}
+
+const char* backendKey(RenderBackend backend) {
+    switch (backend) {
+    case RenderBackend::OpenGL: return "opengl";
+    case RenderBackend::Metal:  return "metal";
+    case RenderBackend::Vulkan: return "vulkan";
+    }
+    return "auto";
+}
+
+const char* backendDescription(RenderBackend backend) {
+    switch (backend) {
+    case RenderBackend::Metal:
+        return "Apple'ın yerel grafik arayüzü. macOS'ta en hızlı ve en kararlı seçenek.";
+    case RenderBackend::OpenGL:
+        return "En geniş uyumluluk: eski ekran kartlarında ve sanal makinelerde de çalışır.";
+    case RenderBackend::Vulkan:
+        return "Modern, düşük işlemci yükü. Güncel ekran kartı sürücüsü gerekir.";
+    }
+    return "";
+}
+
 std::uint32_t windowFlagsFor(RenderBackend backend) {
     switch (backend) {
     case RenderBackend::OpenGL: return SDL_WINDOW_OPENGL;

@@ -9,6 +9,7 @@
   #include <windows.h>
 #else
   #include <cerrno>
+  #include <cstring>
   #include <fcntl.h>
   #include <spawn.h>
   #include <sys/wait.h>
@@ -135,6 +136,36 @@ void hardenSearchPaths() {
     SetEnvironmentVariableW(L"NoDefaultCurrentDirectoryInExePath", L"1");
 }
 
+bool launchDetached(const std::vector<std::string>& argv, std::string* error) {
+    if (argv.empty()) {
+        if (error) *error = "boş komut";
+        return false;
+    }
+    const std::wstring program = resolveProgram(widen(argv[0]));
+    if (program.empty()) {
+        if (error) *error = "bulunamadı: " + argv[0];
+        return false;
+    }
+    std::wstring commandLine = quoteArgument(program);
+    for (size_t i = 1; i < argv.size(); ++i) {
+        commandLine += L' ';
+        commandLine += quoteArgument(widen(argv[i]));
+    }
+    std::vector<wchar_t> mutableCommand(commandLine.begin(), commandLine.end());
+    mutableCommand.push_back(L'\0');
+    STARTUPINFOW si{};
+    si.cb = sizeof(si);
+    PROCESS_INFORMATION pi{};
+    if (!CreateProcessW(nullptr, mutableCommand.data(), nullptr, nullptr, FALSE,
+                        DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP, nullptr, nullptr, &si, &pi)) {
+        if (error) *error = "başlatılamadı: " + argv[0] + " (hata " + std::to_string(GetLastError()) + ")";
+        return false;
+    }
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    return true;
+}
+
 int run(const std::vector<std::string>& argv, const Options& options, std::string* error) {
     if (argv.empty()) {
         if (error) *error = "boş komut";
@@ -216,6 +247,32 @@ int run(const std::vector<std::string>& argv, const Options& options, std::strin
 #else
 
 void hardenSearchPaths() {}
+
+bool launchDetached(const std::vector<std::string>& argv, std::string* error) {
+    if (argv.empty()) {
+        if (error) *error = "boş komut";
+        return false;
+    }
+    std::vector<char*> args;
+    for (const std::string& a : argv) args.push_back(const_cast<char*>(a.c_str()));
+    args.push_back(nullptr);
+    posix_spawnattr_t attr;
+    posix_spawnattr_init(&attr);
+#if defined(POSIX_SPAWN_SETSID)
+    // Yeni oturum: başlatanın terminali/süreç grubu kapanınca bu da kapanmasın.
+    posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETSID);
+#endif
+    pid_t pid = 0;
+    const bool hasSlash = argv[0].find('/') != std::string::npos;
+    const int rc = hasSlash ? posix_spawn(&pid, argv[0].c_str(), nullptr, &attr, args.data(), environ)
+                            : posix_spawnp(&pid, argv[0].c_str(), nullptr, &attr, args.data(), environ);
+    posix_spawnattr_destroy(&attr);
+    if (rc != 0) {
+        if (error) *error = "başlatılamadı: " + argv[0] + " (" + std::strerror(rc) + ")";
+        return false;
+    }
+    return true;
+}
 
 int run(const std::vector<std::string>& argv, const Options& options, std::string* error) {
     if (argv.empty()) {

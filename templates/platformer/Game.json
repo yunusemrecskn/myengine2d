@@ -115,7 +115,10 @@
           0.0
         ]
       },
-      "id": 14
+      "id": 14,
+      "Groups": [
+        "coin"
+      ]
     },
     {
       "BoxCollider": {
@@ -168,7 +171,7 @@
         ]
       },
       "Tag": {
-        "name": "Coin"
+        "name": "Coin 2"
       },
       "Transform": {
         "position": [
@@ -187,7 +190,10 @@
           1.0
         ]
       },
-      "id": 13
+      "id": 13,
+      "Groups": [
+        "coin"
+      ]
     },
     {
       "BoxCollider": {
@@ -240,7 +246,7 @@
         ]
       },
       "Tag": {
-        "name": "Coin"
+        "name": "Coin 3"
       },
       "Transform": {
         "position": [
@@ -259,7 +265,10 @@
           1.0
         ]
       },
-      "id": 12
+      "id": 12,
+      "Groups": [
+        "coin"
+      ]
     },
     {
       "BoxCollider": {
@@ -312,7 +321,7 @@
         ]
       },
       "Tag": {
-        "name": "Coin"
+        "name": "Coin 4"
       },
       "Transform": {
         "position": [
@@ -331,7 +340,10 @@
           1.0
         ]
       },
-      "id": 11
+      "id": 11,
+      "Groups": [
+        "coin"
+      ]
     },
     {
       "BoxCollider": {
@@ -384,7 +396,7 @@
         ]
       },
       "Tag": {
-        "name": "Coin"
+        "name": "Coin 5"
       },
       "Transform": {
         "position": [
@@ -403,7 +415,10 @@
           0.0
         ]
       },
-      "id": 10
+      "id": 10,
+      "Groups": [
+        "coin"
+      ]
     },
     {
       "BoxCollider": {
@@ -522,7 +537,7 @@
         ]
       },
       "Tag": {
-        "name": "Box"
+        "name": "Box 2"
       },
       "Transform": {
         "position": [
@@ -591,7 +606,7 @@
         ]
       },
       "Tag": {
-        "name": "Box"
+        "name": "Box 3"
       },
       "Transform": {
         "position": [
@@ -729,7 +744,7 @@
         ]
       },
       "Tag": {
-        "name": "Platform"
+        "name": "Platform 2"
       },
       "Transform": {
         "position": [
@@ -798,7 +813,7 @@
         ]
       },
       "Tag": {
-        "name": "Platform"
+        "name": "Platform 3"
       },
       "Transform": {
         "position": [
@@ -867,7 +882,7 @@
         ]
       },
       "Tag": {
-        "name": "Platform"
+        "name": "Platform 4"
       },
       "Transform": {
         "position": [
@@ -936,7 +951,7 @@
         ]
       },
       "Tag": {
-        "name": "Platform"
+        "name": "Platform 5"
       },
       "Transform": {
         "position": [

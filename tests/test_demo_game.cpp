@@ -113,15 +113,15 @@ int main() {
     }
     {
         Scene& level = *SceneManager::getCurrent();
-        std::vector<Entity> coins = level.findAllByTag("Coin");
+        std::vector<Entity> coins = level.findAllInGroup("coin");
         CHECK(coins.size() == 5, "bölümde 5 para var");
         if (coins.empty()) return 1;
         moveOntoPlayer(level, coins.front().getHandle());
         step(2);
         CHECK(GameData::getInt("coins") == 1, "oyuncu paraya değince toplanır");
-        CHECK(level.findAllByTag("Coin").size() == 4, "toplanan para sahneden silinir");
+        CHECK(level.findAllInGroup("coin").size() == 4, "toplanan para sahneden silinir");
         CHECK(textOf("CoinCounter") == "Coins: 1 / 5", "HUD sayacı güncellenir");
-        for (Entity c : level.findAllByTag("Coin")) {
+        for (Entity c : level.findAllInGroup("coin")) {
             moveOntoPlayer(level, c.getHandle());
             step(1);
         }

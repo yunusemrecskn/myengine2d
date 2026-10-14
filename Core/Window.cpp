@@ -60,19 +60,23 @@ bool Window::init(const std::string& title, int width, int height, bool vsync,
         requested = RHI::defaultBackend();
     }
 
+    m_requestedBackend = requested;
     if (createWindowAndDevice(title, width, height, vsync, fullscreen, requested)) {
         m_open = true;
         return true;
     }
 
-    if (allowFallback && requested != RenderBackend::OpenGL &&
-        RHI::isBackendAvailable(RenderBackend::OpenGL)) {
-        LOG_WARN(RHI::backendName(requested)
-                 << " başlatılamadı — OpenGL'e düşülüyor.");
-        if (createWindowAndDevice(title, width, height, vsync, fullscreen,
-                                  RenderBackend::OpenGL)) {
-            m_open = true;
-            return true;
+    // İstenen açılamadı (sürücü yok, eski kart): derlemedeki diğerleri
+    // tercih sırasıyla denenir; oyun siyah ekranla kapanmaz.
+    if (allowFallback) {
+        for (RenderBackend other : RHI::availableBackends()) {
+            if (other == requested) continue;
+            LOG_WARN(RHI::backendName(requested) << " başlatılamadı — "
+                     << RHI::backendName(other) << " deneniyor.");
+            if (createWindowAndDevice(title, width, height, vsync, fullscreen, other)) {
+                m_open = true;
+                return true;
+            }
         }
     }
 

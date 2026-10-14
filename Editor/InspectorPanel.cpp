@@ -73,36 +73,44 @@ void reloadFont(TextComponent& tx) {
 
 // ── Çarpışma katmanları ─────────────────────────────────────────────────────
 // category = "ben hangi katmandayım", mask = "hangi katmanlarla çarpışırım".
-void drawCollisionLayers(std::uint16_t& category, std::uint16_t& mask) {
-    static const char* kNames[] = {
-        "Genel", "Oyuncu", "Düşman", "Toplanabilir", "Zemin", "Mermi", "Tetik"
-    };
-    constexpr int kCount = static_cast<int>(sizeof(kNames) / sizeof(kNames[0]));
+// 16 katmanın hepsi, projenin verdiği adlarla (Ayarlar > Fizik katmanları).
+void drawCollisionLayers(const PhysicsLayerSettings& names, std::uint16_t& category,
+                         std::uint16_t& mask, const std::function<void()>& onEditLayers) {
     if (!ImGui::TreeNodeEx("Çarpışma katmanları", ImGuiTreeNodeFlags_SpanAvailWidth)) return;
-
-    auto grid = [&](const char* title, std::uint16_t& bits, int idBase) {
-        ImGui::TextDisabled("%s", title);
-        const float half = ImGui::GetContentRegionAvail().x * 0.5f;
-        const float startX = ImGui::GetCursorPosX();
-        for (int i = 0; i < kCount; ++i) {
+    const auto& pal = EditorTheme::pal();
+    auto grid = [&](const char* title, const char* hint, std::uint16_t& bits, int idBase) {
+        ImGui::TextUnformatted(title);
+        ImGui::SameLine();
+        ImGui::TextColored(pal.textDim, "%s", hint);
+        constexpr int kColumns = 4;
+        const float gap = 4.f;
+        const float cell = (ImGui::GetContentRegionAvail().x - gap * (kColumns - 1)) / kColumns;
+        for (int i = 0; i < kCollisionLayerCount; ++i) {
             const std::uint16_t bit = static_cast<std::uint16_t>(1u << i);
             bool on = (bits & bit) != 0;
             ImGui::PushID(idBase + i);
-            if (ImGui::Checkbox(kNames[i], &on))
+            const std::string label = names.displayName(i);
+            if (EditorUI::ToggleChip(label.c_str(), &on, cell))
                 bits = on ? static_cast<std::uint16_t>(bits | bit)
                           : static_cast<std::uint16_t>(bits & ~bit);
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+                ImGui::SetTooltip("Katman %d: %s", i + 1, label.c_str());
             ImGui::PopID();
-            if ((i % 2) == 0 && i + 1 < kCount) ImGui::SameLine(startX + half);
+            if ((i % kColumns) != kColumns - 1) ImGui::SameLine(0.f, gap);
         }
     };
-    grid("Bu nesnenin katmanı", category, 0);
+    grid("Katmanı", "(bu nesne hangi katmanda)", category, 0);
     ImGui::Spacing();
-    grid("Çarpıştığı katmanlar", mask, 100);
+    grid("Çarpışır", "(hangi katmanlara çarpar)", mask, 100);
     ImGui::Spacing();
-    const float half = (ImGui::GetContentRegionAvail().x - 4.f) * 0.5f;
-    if (ImGui::Button("Hepsiyle", ImVec2(half, 0.f))) mask = CollisionLayer::All;
+    const float third = (ImGui::GetContentRegionAvail().x - 8.f) / 3.f;
+    if (ImGui::Button("Hepsiyle", ImVec2(third, 0.f))) mask = CollisionLayer::All;
     ImGui::SameLine(0.f, 4.f);
-    if (ImGui::Button("Hiçbiriyle", ImVec2(half, 0.f))) mask = 0;
+    if (ImGui::Button("Hiçbiriyle", ImVec2(third, 0.f))) mask = 0;
+    ImGui::SameLine(0.f, 4.f);
+    if (ImGui::Button("Adlandır...", ImVec2(third, 0.f)) && onEditLayers) onEditLayers();
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+        ImGui::SetTooltip("Katman adları projeye aittir: Ayarlar > Fizik katmanları.");
     ImGui::TreePop();
 }
 
@@ -279,9 +287,20 @@ void PointsField(std::vector<glm::vec2>& points, size_t minPoints) {
 
 // ── Shader materyali ───────────────────────────────────────────────────────
 // "hiz_carpani" → "Hiz carpani": uniform adları etiket olarak okunur kalsın.
+// "moveSpeed" → "Move speed", "hiz_carpani" → "Hiz carpani".
 std::string paramLabel(const std::string& name) {
-    std::string label = name;
-    std::replace(label.begin(), label.end(), '_', ' ');
+    std::string label;
+    for (std::size_t i = 0; i < name.size(); ++i) {
+        const char c = name[i];
+        if (c == '_') { label += ' '; continue; }
+        const bool upper = c >= 'A' && c <= 'Z';
+        if (upper && i > 0 && name[i - 1] >= 'a' && name[i - 1] <= 'z') {
+            label += ' ';
+            label += static_cast<char>(c - 'A' + 'a');
+            continue;
+        }
+        label += c;
+    }
     if (!label.empty() && label[0] >= 'a' && label[0] <= 'z')
         label[0] = static_cast<char>(label[0] - 'a' + 'A');
     return label;
@@ -455,6 +474,15 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
         ImGui::SameLine();
         ImGui::SetNextItemWidth(-FLT_MIN);
         InputTextStd("##name", tag->name);
+        // Yazma bitince: kardeşte aynı ad varsa numaralanır ("Coin" → "Coin 2").
+        if (ImGui::IsItemDeactivatedAfterEdit()) Hierarchy::makeNameUnique(reg, e);
+        if (Hierarchy::hasDuplicateName(reg, e)) {
+            ImGui::PushTextWrapPos(0.f);
+            ImGui::TextColored(pal.accent2, "Aynı ebeveynde bu adda başka nesne var: find(\"%s\") hangisini "
+                                            "bulacağını bilemez. Hiyerarşi > \"Aynı adları numaralandır\".",
+                               tag->name.c_str());
+            ImGui::PopTextWrapPos();
+        }
 
         // Gruplar: çipler + ekleme alanı. Script'ten findAllInGroup("ad").
         auto* groups = reg.try_get<GroupComponent>(e);
@@ -1116,7 +1144,7 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
                 ImGui::DragFloat("##brs", &bc.restitution, 0.01f, 0.f, 1.f);
                 Property("Yoğunluk");  ImGui::DragFloat("##bde", &bc.density, 0.05f, 0.f, 100.f);
             },
-            [](BoxColliderComponent& bc) { drawCollisionLayers(bc.categoryBits, bc.maskBits); });
+            [this](BoxColliderComponent& bc) { drawCollisionLayers(m_layers, bc.categoryBits, bc.maskBits, onEditLayers); });
     }
 
     // ── Daire çarpıştırıcı ──────────────────────────────────────────────
@@ -1129,7 +1157,7 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
             Property("Esneklik"); ImGui::DragFloat("##crs", &cc.restitution, 0.01f, 0.f, 1.f);
             Property("Yoğunluk"); ImGui::DragFloat("##cde", &cc.density, 0.05f, 0.f, 100.f);
         },
-        [](CircleColliderComponent& cc) { drawCollisionLayers(cc.categoryBits, cc.maskBits); });
+        [this](CircleColliderComponent& cc) { drawCollisionLayers(m_layers, cc.categoryBits, cc.maskBits, onEditLayers); });
 
     // ── Kapsül çarpıştırıcı ─────────────────────────────────────────────
     componentCard<CapsuleColliderComponent>(reg, e, "capsule", Icon::Capsule,
@@ -1147,7 +1175,7 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
             Property("Esneklik"); ImGui::DragFloat("##krs", &c.restitution, 0.01f, 0.f, 1.f);
             Property("Yoğunluk"); ImGui::DragFloat("##kde", &c.density, 0.05f, 0.f, 100.f);
         },
-        [](CapsuleColliderComponent& c) { drawCollisionLayers(c.categoryBits, c.maskBits); });
+        [this](CapsuleColliderComponent& c) { drawCollisionLayers(m_layers, c.categoryBits, c.maskBits, onEditLayers); });
 
     // ── Çokgen çarpıştırıcı ─────────────────────────────────────────────
     {
@@ -1167,7 +1195,7 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
                 Property("Yoğunluk"); ImGui::DragFloat("##pcde", &c.density, 0.05f, 0.f, 100.f);
                 PointsField(c.points, 3);
             },
-            [](PolygonColliderComponent& c) { drawCollisionLayers(c.categoryBits, c.maskBits); });
+            [this](PolygonColliderComponent& c) { drawCollisionLayers(m_layers, c.categoryBits, c.maskBits, onEditLayers); });
     }
 
     // ── Kenar çarpıştırıcı ──────────────────────────────────────────────
@@ -1190,7 +1218,7 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
                 Property("Esneklik"); ImGui::DragFloat("##chrs", &c.restitution, 0.01f, 0.f, 1.f);
                 PointsField(c.points, 2);
             },
-            [](ChainColliderComponent& c) { drawCollisionLayers(c.categoryBits, c.maskBits); });
+            [this](ChainColliderComponent& c) { drawCollisionLayers(m_layers, c.categoryBits, c.maskBits, onEditLayers); });
     }
 
     // ── Yol bulma ajanı ─────────────────────────────────────────────────
@@ -1441,24 +1469,50 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
         });
 
     // ── Script ──────────────────────────────────────────────────────────
-    componentCard<NativeScriptComponent>(reg, e, "script", Icon::Code, "Script", true,
-        [&reg, e](NativeScriptComponent& ns) {
-            const std::vector<std::string> names = ScriptRegistry::getNames();
-            Property("Davranış", "Scripts/ klasöründeki kayıtlı script'ler.");
-            if (names.empty()) {
-                ImGui::AlignTextToFramePadding();
-                ImGui::TextDisabled("Kayıtlı script yok");
-                return;
-            }
-            const std::string preview = ns.scriptName.empty() ? "Seç..." : ns.scriptName;
-            std::string bindTo;
-            if (EditorUI::BeginCombo("##script", preview.c_str())) {
-                for (const std::string& n : names)
-                    if (ImGui::Selectable(n.c_str(), n == ns.scriptName)) bindTo = n;
-                ImGui::EndCombo();
-            }
-            if (!bindTo.empty()) ScriptRegistry::bindTo(reg, e, bindTo);   // ns geçersiz olabilir
-        });
+    {
+        std::string bindTo;
+        componentCard<NativeScriptComponent>(reg, e, "script", Icon::Code, "Script", true,
+            [this, &bindTo](NativeScriptComponent& ns) {
+                const std::vector<std::string> names = ScriptRegistry::getNames();
+                const bool registered = !ns.scriptName.empty() && ScriptRegistry::has(ns.scriptName);
+                Property("Davranış", "Scripts/ klasöründeki C++ script'leri. Kaydedince\n"
+                                     "derlenir ve buradaki listeye gelir.");
+                const std::string preview = !ns.scriptName.empty() ? ns.scriptName
+                                          : names.empty()          ? "Henüz script yok"
+                                                                   : "Seç...";
+                if (EditorUI::BeginCombo("##script", preview.c_str())) {
+                    if (names.empty())
+                        ImGui::TextDisabled("Kayıtlı script yok: \"Yeni script\" ile oluştur.");
+                    for (const std::string& n : names)
+                        if (ImGui::Selectable(n.c_str(), n == ns.scriptName)) bindTo = n;
+                    ImGui::EndCombo();
+                }
+                if (!ns.scriptName.empty() && !registered) {
+                    Property("");
+                    ImGui::PushTextWrapPos(0.f);
+                    ImGui::TextColored(EditorTheme::pal().accent2,
+                                       "Derlenmeyi bekliyor ya da derleme hatası var (Konsol).");
+                    ImGui::PopTextWrapPos();
+                }
+                Property("");
+                const float half = (ImGui::GetContentRegionAvail().x - 4.f) * 0.5f;
+                ImGui::BeginDisabled(!onNewScript);
+                if (ImGui::Button("+  Yeni script", ImVec2(half, 0.f)) && onNewScript) onNewScript();
+                ImGui::EndDisabled();
+                if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal | ImGuiHoveredFlags_AllowWhenDisabled))
+                    ImGui::SetTooltip("Bu nesnenin adıyla Scripts/ altına yeni bir script\n"
+                                      "yazar, nesneye bağlar ve kod panelinde açar.");
+                ImGui::SameLine(0.f, 4.f);
+                ImGui::BeginDisabled(ns.scriptName.empty() || !onOpenScript);
+                if (ImGui::Button("Kodu aç", ImVec2(-FLT_MIN, 0.f)) && onOpenScript)
+                    onOpenScript(ns.scriptName);
+                ImGui::EndDisabled();
+            },
+            [this, &bindTo](NativeScriptComponent& ns) {
+                if (bindTo.empty()) drawScriptProperties(ns);
+            });
+        if (!bindTo.empty() && reg.valid(e)) ScriptRegistry::bindTo(reg, e, bindTo);
+    }
 
     if (readOnly) {
         ImGui::EndDisabled();
@@ -1468,6 +1522,101 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
     ImGui::Spacing();
     drawAddComponent(*scene, e);
     ImGui::End();
+}
+
+// ── Script ayarları ─────────────────────────────────────────────────────────
+// Script'in properties() içinde bildirdiği değişkenler. Düzenlemede değer
+// nesneye özel kaydedilir; oynarken çalışan script'in o anki değeri görünür
+// ve değişiklik ona hemen uygulanır. Sağdaki düğme varsayılana döndürür.
+void InspectorPanel::drawScriptProperties(NativeScriptComponent& ns) {
+    if (ns.scriptName.empty() || !ScriptRegistry::has(ns.scriptName)) return;
+    const auto& declared = ScriptRegistry::describe(ns.scriptName);
+    const auto& pal = EditorTheme::pal();
+    ImGui::Spacing();
+    if (declared.empty()) {
+        ImGui::PushTextWrapPos(0.f);
+        ImGui::TextColored(pal.textDim, "Bu script Inspector'a ayar açmıyor. Değişkenlerini burada "
+                                        "ayarlamak için script'e properties() ekle (şablonda örnek var).");
+        ImGui::PopTextWrapPos();
+        return;
+    }
+    const bool live = ns.instance != nullptr;
+    const std::vector<ScriptProperties::Info> current =
+        live ? ScriptRegistry::readProperties(ns) : std::vector<ScriptProperties::Info>{};
+    ImGui::TextColored(pal.textDim, "%s", live ? "AYARLAR  ·  oyundaki değerler" : "AYARLAR");
+    if (!EditorUI::BeginProperties("##script_props")) return;
+    const float h = ImGui::GetFrameHeight();
+    for (std::size_t i = 0; i < declared.size(); ++i) {
+        const ScriptProperties::Info& p = declared[i];
+        ImGui::PushID(p.name.c_str());
+        const auto stored = ns.propertyValues.find(p.name);
+        const bool overridden = stored != ns.propertyValues.end();
+        // Gösterilen değer: oyunda canlı değer, değilse kayıtlı ya da varsayılan.
+        ScriptValue shown = p.value;
+        if (live && i < current.size() && current[i].name == p.name) shown = current[i].value;
+        else if (overridden && stored->second.kind == p.value.kind) shown = stored->second;
+        else if (overridden && p.type == ScriptProperties::Type::Bool &&
+                 stored->second.kind == ScriptValue::Kind::Number) shown.number.x = stored->second.number.x;
+        std::string tip = p.tip;
+        if (!tip.empty()) tip += "\n";
+        tip += overridden ? "Bu nesneye özel değer." : "Script'teki varsayılan.";
+        const std::string label = paramLabel(p.name);
+        Property(label.c_str(), tip.c_str());
+        const float rowX = ImGui::GetCursorPosX();
+        const float avail = ImGui::GetContentRegionAvail().x;
+        ImGui::SetNextItemWidth(avail - h - 4.f);
+        bool changed = false;
+        const bool ranged = p.max > p.min;
+        switch (p.type) {
+        case ScriptProperties::Type::Float:
+            changed = ranged ? EditorUI::SliderFloat("##v", &shown.number.x, p.min, p.max, "%.2f")
+                             : ImGui::DragFloat("##v", &shown.number.x, 0.1f, 0.f, 0.f, "%.2f");
+            break;
+        case ScriptProperties::Type::Int: {
+            int v = static_cast<int>(std::lround(shown.number.x));
+            changed = ranged ? EditorUI::SliderInt("##v", &v, static_cast<int>(p.min), static_cast<int>(p.max))
+                             : ImGui::DragInt("##v", &v, 0.2f);
+            shown.number.x = static_cast<float>(v);
+            break;
+        }
+        case ScriptProperties::Type::Bool: {
+            bool b = shown.number.x > 0.5f;
+            if (ImGui::Checkbox("##v", &b)) { shown.number.x = b ? 1.f : 0.f; changed = true; }
+            break;
+        }
+        case ScriptProperties::Type::String: {
+            std::string text = shown.text;
+            ImGui::SetNextItemWidth(avail - h - 4.f);
+            if (InputTextStd("##v", text, 256)) { shown.text = text; changed = true; }
+            break;
+        }
+        case ScriptProperties::Type::Vec2:
+            changed = EditorUI::DragVec2("##v", &shown.number.x, 0.5f);
+            break;
+        case ScriptProperties::Type::Color:
+            changed = EditorUI::ColorField("##v", &shown.number.x, avail - h - 4.f);
+            break;
+        }
+        const float itemH = ImGui::GetItemRectSize().y;
+        ImGui::SameLine(0.f, 0.f);
+        ImGui::SetCursorPosX(rowX + avail - h);
+        if (itemH > h) ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (itemH - h) * 0.5f);
+        if (EditorUI::ToolButton("##reset", Icon::Undo, false, overridden, "Varsayılana döndür", ImVec2(h, h))) {
+            ns.propertyValues.erase(p.name);
+            if (live) {   // çalışan script'e varsayılanı geri yaz
+                ScriptValueMap defaults{ { p.name, p.value } };
+                std::swap(defaults, ns.propertyValues);
+                ScriptRegistry::applyProperties(ns);
+                std::swap(defaults, ns.propertyValues);
+            }
+        } else if (changed) {
+            shown.kind = p.value.kind;
+            ns.propertyValues[p.name] = shown;
+            if (live) ScriptRegistry::applyProperties(ns);
+        }
+        ImGui::PopID();
+    }
+    EditorUI::EndProperties();
 }
 
 // ── Bileşen ekle ────────────────────────────────────────────────────────────

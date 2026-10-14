@@ -15,8 +15,14 @@
 //     (oyuncuya "adil" hissi veren klasik teknik).
 // ══════════════════════════════════════════════════════════════════════════════
 struct PlayerScript : Script {
-    float moveSpeed = 6.f;      // m/s
-    float jumpSpeed = 14.f;     // ~125px zıplama yüksekliği (g = -25 m/s²)
+    float moveSpeed = 192.f;    // px/sn
+    float jumpSpeed = 448.f;    // px/sn (~125 px zıplama yüksekliği, g = -800 px/sn²)
+
+    // Inspector'da nesne başına ayarlanır (oyunu durdurmadan da).
+    void properties(ScriptProperties& p) override {
+        p.add("moveSpeed", moveSpeed, 0.f, 600.f, "Yürüme hızı (px/sn)");
+        p.add("jumpSpeed", jumpSpeed, 0.f, 1200.f, "Zıplama hızı (px/sn)");
+    }
 
     // Zeminden ayrıldıktan sonra zıplamanın hâlâ kabul edildiği süre.
     static constexpr float COYOTE_TIME = 0.10f;

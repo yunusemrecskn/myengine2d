@@ -37,6 +37,8 @@ public:
 
     GraphicsDevice* getDevice() const { return m_device.get(); }
     RenderBackend   getBackend() const { return m_backend; }
+    // İstenen arka uç (açılamayıp başkasına düşüldüyse getBackend'den farklı).
+    RenderBackend   requestedBackend() const { return m_requestedBackend; }
 
     SDL_Window* getSDLWindow() const { return m_window; }
     int  getWidth()  const { return m_width;  }
@@ -58,6 +60,7 @@ private:
     SDL_Window*                     m_window = nullptr;
     std::unique_ptr<GraphicsDevice> m_device;
     RenderBackend                   m_backend = RenderBackend::OpenGL;
+    RenderBackend                   m_requestedBackend = RenderBackend::OpenGL;
     int  m_width  = 0;
     int  m_height = 0;
     int  m_drawableWidth  = 0;

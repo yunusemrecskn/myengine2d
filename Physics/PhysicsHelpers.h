@@ -9,6 +9,9 @@
 //  Script'lerde RigidBody ile etkileşim için temiz, tür-güvenli fonksiyonlar.
 //
 //  Örnek:
+//  Bu katman Box2D'nin birimiyle (metre/sn) çalışır; oyun kodu için Script
+//  API'si (setVelocity, velocity, applyImpulse) projenin birimine çevirir.
+//
 //    auto vel = Physics::getLinearVelocity(rb);
 //    Physics::setLinearVelocity(rb, {5.f, 0.f});
 //    Physics::applyImpulse(rb, {0.f, 10.f});

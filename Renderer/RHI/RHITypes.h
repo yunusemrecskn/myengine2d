@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 // ══════════════════════════════════════════════════════════════════════════════
 //  RHITypes — Backend'den bağımsız render tipleri
@@ -343,4 +344,10 @@ bool          parseBackend(const std::string& text, RenderBackend& out);
 bool          isBackendAvailable(RenderBackend backend);
 // Platformun tercih ettiği backend (macOS → Metal, diğerleri → OpenGL).
 RenderBackend defaultBackend();
+// Bu derlemedeki bütün backend'ler, tercih sırasıyla (varsayılan ilk).
+std::vector<RenderBackend> availableBackends();
+// Ayar dosyalarındaki ad ("metal", "opengl", "vulkan").
+const char*   backendKey(RenderBackend backend);
+// Arayüz için kısa açıklama (seçim kartları).
+const char*   backendDescription(RenderBackend backend);
 }  // namespace RHI

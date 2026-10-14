@@ -11,5 +11,8 @@
     "version": "1.0.0",
     "bundleId": "com.myengine.platform-oyunu",
     "icon": ""
+  },
+  "physics": {
+    "scriptUnits": "pixels"
   }
 }

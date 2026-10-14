@@ -1,6 +1,6 @@
 #!/bin/zsh
 # ══════════════════════════════════════════════════════════════════════════════
-#  Dağıtım bağımlılıkları (macOS): SDL2, Box2D, GLM, glslang, SPIRV-Cross
+#  Dağıtım bağımlılıkları (macOS): SDL2, Box2D, GLM, GLEW, glslang, SPIRV-Cross
 #
 #  Hepsi sabit sürümle kaynaktan, STATİK ve EVRENSEL (arm64 + x86_64) olarak,
 #  macOS 12.0 hedefiyle derlenip build/deps-mac/prefix altına kurulur. Böylece
@@ -25,9 +25,10 @@ BOX2D_VERSION=3.1.1
 GLM_VERSION=1.0.1
 GLSLANG_VERSION=16.0.0
 SPIRV_CROSS_TAG=vulkan-sdk-1.4.350.1
+GLEW_VERSION=2.3.1      # OpenGL arka ucu (Metal'in yanında seçilebilir)
 
 STAMP="$PREFIX/.versions"
-WANT="rev=2 sdl2=$SDL2_VERSION box2d=$BOX2D_VERSION glm=$GLM_VERSION glslang=$GLSLANG_VERSION spirv-cross=$SPIRV_CROSS_TAG target=$DEPLOY archs=$ARCHS"
+WANT="rev=3 sdl2=$SDL2_VERSION box2d=$BOX2D_VERSION glm=$GLM_VERSION glew=$GLEW_VERSION glslang=$GLSLANG_VERSION spirv-cross=$SPIRV_CROSS_TAG target=$DEPLOY archs=$ARCHS"
 if [[ -z "${FORCE:-}" && -f "$STAMP" && "$(cat "$STAMP")" == "$WANT" ]]; then
     print "Bağımlılıklar hazır: $PREFIX"
     exit 0
@@ -72,6 +73,7 @@ fetch box2d "https://github.com/erincatto/box2d/archive/refs/tags/v$BOX2D_VERSIO
 fetch glm "https://github.com/g-truc/glm/archive/refs/tags/$GLM_VERSION.tar.gz"
 fetch glslang "https://github.com/KhronosGroup/glslang/archive/refs/tags/$GLSLANG_VERSION.tar.gz"
 fetch spirv-cross "https://github.com/KhronosGroup/SPIRV-Cross/archive/refs/tags/$SPIRV_CROSS_TAG.tar.gz"
+fetch glew "https://github.com/nigels-com/glew/releases/download/glew-$GLEW_VERSION/glew-$GLEW_VERSION.tgz"
 
 build SDL2 -DSDL_SHARED=OFF -DSDL_STATIC=ON -DSDL_TEST=OFF -DSDL_TESTS=OFF
 # box2d_EXPORTS: statik derlemede de API görünür kalsın (Box2D aksi halde
@@ -79,6 +81,25 @@ build SDL2 -DSDL_SHARED=OFF -DSDL_STATIC=ON -DSDL_TEST=OFF -DSDL_TESTS=OFF
 build box2d -DBOX2D_SAMPLES=OFF -DBOX2D_BENCHMARKS=OFF -DBOX2D_DOCS=OFF -DBOX2D_UNIT_TESTS=OFF \
     -DCMAKE_C_FLAGS=-Dbox2d_EXPORTS
 build glm -DGLM_BUILD_TESTS=OFF -DGLM_BUILD_INSTALL=ON -DGLM_BUILD_LIBRARY=OFF
+# GLEW'in CMake projesi build/cmake altındadır; yalnız statik kütüphane.
+build_glew() {
+    print "Derleniyor: glew"
+    rm -rf "$OUT/build-glew"
+    cmake -S "$SRC/glew/build/cmake" -B "$OUT/build-glew" -G Ninja \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_OSX_ARCHITECTURES="$ARCHS" \
+        -DCMAKE_OSX_DEPLOYMENT_TARGET="$DEPLOY" \
+        -DCMAKE_INSTALL_PREFIX="$PREFIX" \
+        -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+        -DBUILD_UTILS=OFF -DBUILD_SHARED_LIBS=OFF -DGLEW_X11=OFF -DGLEW_EGL=OFF \
+        > "$OUT/build-glew.log" 2>&1 || { tail -30 "$OUT/build-glew.log"; exit 1; }
+    cmake --build "$OUT/build-glew" --target glew_s --parallel >> "$OUT/build-glew.log" 2>&1 \
+        || { tail -30 "$OUT/build-glew.log"; exit 1; }
+    mkdir -p "$PREFIX/lib" "$PREFIX/include/GL"
+    cp "$OUT"/build-glew/lib/libGLEW*.a "$PREFIX/lib/libGLEW.a"
+    cp "$SRC"/glew/include/GL/*.h "$PREFIX/include/GL/"
+}
+build_glew
 build glslang -DENABLE_OPT=OFF -DGLSLANG_TESTS=OFF -DENABLE_GLSLANG_BINARIES=OFF \
     -DENABLE_HLSL=OFF -DBUILD_EXTERNAL=OFF -DGLSLANG_ENABLE_INSTALL=ON
 build spirv-cross -DSPIRV_CROSS_CLI=OFF -DSPIRV_CROSS_ENABLE_TESTS=OFF \

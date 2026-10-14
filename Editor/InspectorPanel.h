@@ -2,7 +2,9 @@
 #include <entt/entt.hpp>
 #include <functional>
 #include <string>
+#include "Scene/ProjectSettings.h"
 class Scene;
+struct NativeScriptComponent;
 
 // Hiçbir nesne seçili değilken Inspector sahnenin KENDİSİNİ gösterir: adı,
 // başlangıç sahnesi olup olmadığı, yerçekimi ve müziği. Bu bilgileri editör
@@ -38,11 +40,19 @@ public:
     // Metin dosyasını (ör. .shader) editörün kod panelinde aç.
     std::function<void(const std::string&)> onOpenText;
     std::function<void()> onOpenAnimation;   // Animasyon panelini aç
+    std::function<void()> onEditLayers;      // Ayarlar > Fizik katmanları
+    std::function<void()> onNewScript;       // seçili nesneye yeni script yaz
+    std::function<void(const std::string&)> onOpenScript;   // kayıtlı adın kaynak dosyası
+
+    // Projenin çarpışma katmanı adları (Ayarlar > Fizik katmanları).
+    void setLayerNames(const PhysicsLayerSettings& layers) { m_layers = layers; }
 
 private:
+    void drawScriptProperties(NativeScriptComponent& ns);
     void drawScene(Scene& scene, const SceneInspectorInfo* info);
     void drawAddComponent(Scene& scene, entt::entity e);
 
     char m_addFilter[64] = "";
     char m_newGroup[64] = "";
+    PhysicsLayerSettings m_layers;
 };

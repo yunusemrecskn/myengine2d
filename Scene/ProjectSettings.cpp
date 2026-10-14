@@ -102,6 +102,17 @@ void fromJson(const nlohmann::json& j, const std::string& projectRoot, ProjectIn
         info.game.bundleId   = str(*game, "bundleId", "");
         info.game.icon       = str(*game, "icon", "");
         info.game.language   = str(*game, "language", "auto");
+        info.game.renderer   = str(*game, "renderer", "auto");
+    }
+    const auto physics = j.find("physics");
+    // Ayardan önceki projeler metre/sn ile yazıldı: davranışları korunur.
+    info.layers.scriptUnits = "meters";
+    if (physics != j.end() && physics->is_object()) {
+        info.layers.scriptUnits = str(*physics, "scriptUnits", "meters") == "pixels" ? "pixels" : "meters";
+        const auto layers = physics->find("layers");
+        if (layers != physics->end() && layers->is_array())
+            for (std::size_t i = 0; i < layers->size() && i < info.layers.names.size(); ++i)
+                if ((*layers)[i].is_string()) info.layers.names[i] = (*layers)[i].get<std::string>();
     }
     if (info.name.empty()) info.name = folderName(projectRoot);
 }
@@ -121,6 +132,11 @@ void toJson(const ProjectInfo& info, nlohmann::json& j) {
     game["bundleId"]   = info.game.bundleId;
     game["icon"]       = info.game.icon;
     game["language"]   = info.game.language;
+    game["renderer"]   = info.game.renderer;
+    nlohmann::json& physics = j["physics"];
+    if (!physics.is_object()) physics = nlohmann::json::object();
+    physics["layers"] = info.layers.names;
+    physics["scriptUnits"] = info.layers.scriptUnits;
 }
 
 std::string timestamp() {

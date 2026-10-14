@@ -1,4 +1,6 @@
 #include "Editor/EditorApp.h"
+#include "Editor/ScriptTemplates.h"
+#include "Core/InputMap.h"
 #include "Renderer/ShaderLibrary.h"
 #include <chrono>
 #include "Editor/NativeFileDialog.h"
@@ -101,6 +103,9 @@ std::vector<CodeDiagnostic> diagnosticsForFile(const std::vector<ScriptBuilder::
 // aksi halde eski düzen yeni yerleşimi hep ezerdi.
 constexpr int kLayoutVersion = 3;
 
+// Ayarlar > Çizim > "Şimdi yeniden başlat": editör kapanınca main yeniden açar.
+bool g_restartRequested = false;
+
 struct EditorPreferences {
     int layoutVersion = 0;
     std::string projectRoot;
@@ -120,6 +125,7 @@ struct EditorPreferences {
     float       codeFontSize = 14.f;
     // Güncelleme denetimi
     bool        checkUpdates = true;
+    std::string renderer = "auto";        // editörün çizim arka ucu (Ayarlar > Çizim)
     long long   lastUpdateCheck = 0;      // Unix saniyesi
     std::string knownVersion, knownPage;  // bilinen en yeni sürüm (çevrimdışı da göster)
 };
@@ -159,6 +165,7 @@ bool loadEditorPreferences(EditorPreferences& preferences) {
         preferences.codeFontName = data.value("codeFontName", std::string{});
         preferences.codeFontSize = data.value("codeFontSize", 14.f);
         preferences.checkUpdates = data.value("checkUpdates", true);
+        preferences.renderer = data.value("renderer", std::string("auto"));
         preferences.lastUpdateCheck = data.value("lastUpdateCheck", 0LL);
         preferences.knownVersion = data.value("knownVersion", std::string{});
         preferences.knownPage = data.value("knownPage", std::string{});
@@ -187,6 +194,7 @@ void saveEditorPreferences(const EditorPreferences& preferences) {
         {"codeFontName", preferences.codeFontName},
         {"codeFontSize", preferences.codeFontSize},
         {"checkUpdates", preferences.checkUpdates},
+        {"renderer", preferences.renderer},
         {"lastUpdateCheck", preferences.lastUpdateCheck},
         {"knownVersion", preferences.knownVersion},
         {"knownPage", preferences.knownPage},
@@ -362,6 +370,31 @@ void EditorApp::onInit() {
         };
         m_projectManager.onUpdateClicked = [this] { openUrl(m_updates.releasePage()); };
     }
+
+    // ── Ayarlar penceresi ────────────────────────────────────────────────
+    m_editorRenderer = preferences.renderer.empty() ? "auto" : preferences.renderer;
+    m_settings.sceneList = [this] {
+        refreshSceneList();
+        return m_sceneList;
+    };
+    m_settings.onProjectSaved = [this](const ProjectInfo& info) {
+        applyProjectSettings(info);
+        m_startScene = info.startScene;
+        m_sceneListDirty = true;
+        m_gameLanguage = info.game.language.empty() ? "auto" : info.game.language;
+        if (!m_playing) Localization::setLanguage(m_gameLanguage);
+        m_projectManager.recent().touch(m_projectRoot, info.name);
+        markDirty(m_dirty);
+        m_status = "Proje ayarları kaydedildi.";
+    };
+    m_settings.onEditorRendererChanged = [this](const std::string& key) {
+        m_editorRenderer = key;
+        persistEditorPreferences();
+    };
+    m_settings.onRestart = [this] {
+        g_restartRequested = true;
+        requestQuit();
+    };
 
     // ── Güncelleme denetimi (günde en çok bir kez, arka planda) ─────────
     m_checkUpdates = preferences.checkUpdates;
@@ -639,6 +672,7 @@ void EditorApp::onInit() {
         const std::filesystem::path path(root);
         ProjectInfo projectInfo;
         ProjectSettings::load(root, projectInfo);
+        applyProjectSettings(projectInfo);
         m_projectManager.recent().touch(nextRoot.empty() ? root : nextRoot.string(),
                                         projectInfo.name);
         const std::string name = projectInfo.name.empty() ? path.filename().string()
@@ -680,6 +714,7 @@ void EditorApp::onInit() {
     // v3: Proje panelinden prefab örnekle / Tiled içe aktar / sprite ekle
     m_assets.onInstantiatePrefab = [this](const std::string& p) {
         entt::entity h = SceneSerializer::instantiatePrefab(*m_editScene, p);
+        if (h != entt::null) Hierarchy::makeNameUnique(m_editScene->getRegistry(), h);
         if (h != entt::null) {
             m_selected = h;
             pushHistory();
@@ -928,6 +963,29 @@ void EditorApp::onUpdate(float) {
         return focus && std::string(focus) == "animation";
     }();
     if (envAnimFocus && ImGui::GetFrameCount() == 10) m_focusAnimationPanel = true;
+    // Görsel doğrulama: _SELECT seçimi script'ler derlendikten sonra da yinelenir
+    // (açılırken pencereye denk gelen bir tıklama seçimi değiştirmiş olabilir).
+    if (const char* pick = std::getenv("MYENGINE_EDITOR_SELECT");
+        pick && pick[0] && m_editScene && ImGui::GetFrameCount() % 300 == 0 && !m_playing) {
+        m_editScene->getRegistry().view<TagComponent>().each([&](entt::entity e, const TagComponent& tag) {
+            if (tag.name == pick) m_selected = e;
+        });
+    }
+    // Görsel doğrulama: _FOCUS=settings[-general|-display|-input|-physics|-editor]
+    static const std::string envSettings = [] {
+        const char* focus = std::getenv("MYENGINE_EDITOR_FOCUS");
+        const std::string f = focus ? focus : "";
+        return f.rfind("settings", 0) == 0 ? f : std::string();
+    }();
+    if (!envSettings.empty() && ImGui::GetFrameCount() == 12) {
+        using P = SettingsWindow::Page;
+        P page = P::General;
+        if (envSettings == "settings-display") page = P::Display;
+        else if (envSettings == "settings-input") page = P::Input;
+        else if (envSettings == "settings-physics") page = P::Physics;
+        else if (envSettings == "settings-editor") page = P::EditorRendering;
+        openSettings(page);
+    }
 
     // F5 → Play/Stop
     if (Input::isKeyPressed(SDLK_F5)) {
@@ -968,6 +1026,8 @@ void EditorApp::handleEditorShortcuts() {
         m_openCommandPalette = true;
     if (primary && ImGui::IsKeyPressed(ImGuiKey_P, false))
         m_focusProjectPanel = true;
+    if (primary && ImGui::IsKeyPressed(ImGuiKey_Comma, false) && !m_settings.isOpen())
+        openSettings();
 
     if (primary && ImGui::IsKeyPressed(ImGuiKey_S, false)) {
         if (m_code.hasFocus()) {
@@ -1460,6 +1520,12 @@ void EditorApp::onRender() {
     m_hierarchy.onOpenPrefab = [this](const std::string& source) { openPrefab(source); };
     m_inspector.onOpenPrefab = [this](const std::string& source) { openPrefab(source); };
     m_inspector.onOpenAnimation = [this] { m_focusAnimationPanel = true; };
+    m_inspector.onEditLayers = [this] { openSettings(SettingsWindow::Page::Physics); };
+    m_inspector.onNewScript = (m_hasProject && !m_playing)
+        ? std::function<void()>([this] { createScriptForSelected(); }) : std::function<void()>();
+    m_inspector.onOpenScript = m_hasProject
+        ? std::function<void(const std::string&)>([this](const std::string& n) { openScriptSource(n); })
+        : std::function<void(const std::string&)>();
     m_inspector.onOpenText = [this](const std::string& p) {
         m_code.openFile(p);
         m_showCode = true;
@@ -1544,6 +1610,7 @@ void EditorApp::onRender() {
     drawSaveAsPopup();
     drawNewScenePopup();
     drawExportPopup();
+    m_settings.draw();
     drawCommandPalette();
     drawAboutPopup();
     drawQuitConfirmPopup();
@@ -2292,6 +2359,9 @@ void EditorApp::drawActivityBar(float statusBarHeight) {
         drawThemeGallery();
         ImGui::Separator();
         if (ImGui::MenuItem("Yerleşimi sıfırla")) m_resetLayout = true;
+        if (ImGui::MenuItem("Bütün ayarlar...", "Ctrl/⌘+,"))
+            openSettings(m_hasProject ? SettingsWindow::Page::General
+                                      : SettingsWindow::Page::EditorRendering);
         if (m_updates.enabled() &&
             ImGui::MenuItem("Güncellemeleri denetle", nullptr, &m_checkUpdates)) {
             if (m_checkUpdates) m_updates.start();
@@ -2812,6 +2882,7 @@ void EditorApp::duplicateSelected() {
     if (m_playing || m_selected == entt::null || !m_editScene) return;
     entt::entity h = SceneSerializer::duplicateEntity(*m_editScene, m_selected);
     if (h != entt::null) {
+        Hierarchy::makeNameUnique(m_editScene->getRegistry(), h);   // "Coin" → "Coin 2"
         m_selected = h;
         pushHistory();
         m_status = "Çoğaltıldı";
@@ -3408,6 +3479,66 @@ void EditorApp::showProjectManager() {
     m_showProjectManager = true;
 }
 
+std::string EditorApp::savedRenderer() {
+    EditorPreferences preferences;
+    if (!loadEditorPreferences(preferences)) return "auto";
+    return preferences.renderer.empty() ? "auto" : preferences.renderer;
+}
+
+bool EditorApp::restartRequested() { return g_restartRequested; }
+
+void EditorApp::applyProjectSettings(const ProjectInfo& info) {
+    // Girdi eylemleri: projenin input.json'u, eksikler motorun varsayılanı.
+    InputMap::clearAll();
+    if (m_hasProject)
+        InputMap::load((std::filesystem::u8path(m_projectRoot) / "input.json").u8string());
+    InputMap::setupDefaults();
+    m_inspector.setLayerNames(info.layers);
+    PhysicsWorld::setScriptPixelUnits(info.layers.scriptUnits == "pixels");
+    UI::setReferenceSize({ static_cast<float>(info.game.width), static_cast<float>(info.game.height) });
+}
+
+void EditorApp::openSettings(SettingsWindow::Page page) {
+    m_settings.editorRenderer = m_editorRenderer;
+    m_settings.runningRenderer = RHI::backendKey(m_window.getBackend());
+    m_settings.open(m_hasProject ? m_projectRoot : std::string(), page);
+}
+
+void EditorApp::createScriptForSelected() {
+    if (!m_editScene || !m_hasProject || m_selected == entt::null) return;
+    auto& reg = m_editScene->getRegistry();
+    if (!reg.valid(m_selected)) return;
+    const auto* tag = reg.try_get<TagComponent>(m_selected);
+    std::string registry, error;
+    const std::filesystem::path file = ScriptTemplates::create(std::filesystem::u8path(m_projectRoot),
+                                                               tag ? tag->name : "Yeni", registry, error);
+    if (file.empty()) {
+        m_status = "Script oluşturulamadı: " + error;
+        return;
+    }
+    // Ad hemen bağlanır: derleme bitince script kendiliğinden çalışır.
+    ScriptRegistry::bindTo(reg, m_selected, registry);
+    pushHistory();
+    m_code.openFile(file.u8string());
+    m_showCode = true;
+    m_focusCodePanel = true;
+    m_hotReload.requestBuild();
+    m_status = "Script oluşturuldu: Scripts/" + file.filename().u8string() +
+               " — kaydettikçe derlenir; nesneye \"" + registry + "\" olarak bağlandı.";
+}
+
+void EditorApp::openScriptSource(const std::string& registryName) {
+    const std::filesystem::path file =
+        ScriptTemplates::findSource(std::filesystem::u8path(m_projectRoot), registryName);
+    if (file.empty()) {
+        m_status = "\"" + registryName + "\" script'inin kaynağı Scripts/ içinde bulunamadı.";
+        return;
+    }
+    m_code.openFile(file.u8string());
+    m_showCode = true;
+    m_focusCodePanel = true;
+}
+
 void EditorApp::persistEditorPreferences() const {
     EditorPreferences preferences;
     preferences.layoutVersion = kLayoutVersion;
@@ -3427,6 +3558,7 @@ void EditorApp::persistEditorPreferences() const {
     preferences.codeFontName = m_code.fontName();
     preferences.codeFontSize = EditorUI::CodeFontSize();
     preferences.checkUpdates = m_checkUpdates;
+    preferences.renderer = m_editorRenderer;
     preferences.lastUpdateCheck = m_lastUpdateCheck;
     preferences.knownVersion = m_updates.latestVersion();
     preferences.knownPage = m_updates.releasePage();
@@ -3590,6 +3722,7 @@ void EditorApp::handleViewportDrop(const std::string& path, const glm::vec2& wor
 
         namespace fs = std::filesystem;
         Entity e = m_editScene->createEntity(fs::path(path).stem().string());
+        Hierarchy::makeNameUnique(m_editScene->getRegistry(), e.getHandle());
         auto& t = e.getComponent<TransformComponent>();
         t.position = { world.x, world.y, 0.f };
         auto& sp = e.addComponent<SpriteComponent>();
@@ -3608,6 +3741,7 @@ void EditorApp::handleViewportDrop(const std::string& path, const glm::vec2& wor
     if (hasSuffix(path, ".prefab.json")) {
         entt::entity h = SceneSerializer::instantiatePrefab(*m_editScene, path);
         if (h != entt::null) {
+            Hierarchy::makeNameUnique(m_editScene->getRegistry(), h);
             if (auto* t = m_editScene->getRegistry().try_get<TransformComponent>(h))
                 t->position = { world.x, world.y, 0.f };
             m_selected = h;
@@ -3636,6 +3770,7 @@ void EditorApp::handleViewportDrop(const std::string& path, const glm::vec2& wor
     if (ext == ".wav" || ext == ".mp3" || ext == ".ogg") {
         namespace fs = std::filesystem;
         Entity e = m_editScene->createEntity(fs::path(path).stem().string());
+        Hierarchy::makeNameUnique(m_editScene->getRegistry(), e.getHandle());
         e.getComponent<TransformComponent>().position = { world.x, world.y, 0.f };
         auto& a = e.addComponent<AudioSourceComponent>();
         a.filePath = portableProjectPath(path, m_projectRoot);
@@ -3779,6 +3914,7 @@ void EditorApp::drawToolbar() {
         case 0:   // Dosya
             if (ImGui::MenuItem("Proje Yöneticisi...", nullptr, false, edit)) showProjectManager();
             if (ImGui::MenuItem("Proje aç...", nullptr, false, edit)) m_assets.chooseProjectRoot();
+            if (ImGui::MenuItem("Proje ayarları...", "Ctrl/⌘+,", false, edit && m_hasProject)) openSettings();
             ImGui::Separator();
             if (ImGui::MenuItem("Yeni sahne...", "Ctrl/⌘+N", false, edit)) requestNewScene();
             if (ImGui::BeginMenu("Sahne aç", edit)) {
@@ -4525,6 +4661,8 @@ void EditorApp::startExport() {
     o.bundleId = info.game.bundleId;
     o.icon     = m_expIcon;
     o.language = m_expLanguage;
+    o.renderer = info.game.renderer;
+    o.scriptUnits = info.layers.scriptUnits;
     o.zip      = m_expZip;
 
     m_exportJob = std::make_unique<ExportJob>();

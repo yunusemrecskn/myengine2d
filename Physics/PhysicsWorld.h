@@ -72,6 +72,14 @@ public:
     // Bu sayının altında uyanık gövde varken adım tek iş parçacığında atılır:
     // küçük dünyalarda iş parçacığı eşitlemesinin maliyeti kazançtan büyüktür.
     // (Testler ve ayar için değiştirilebilir; 0 = her zaman paralel.)
+    // Script API'sinin hız/itme birimi (Ayarlar > Fizik katmanları > Script hız
+    // birimi). true: piksel/sn (editörle aynı, yeni projeler); false: metre/sn
+    // (4.1 öncesi projeler; 1 m = 32 px). Karakter Gövdesi her zaman piksel.
+    static void setScriptPixelUnits(bool pixels) { s_scriptPixelUnits = pixels; }
+    static bool scriptPixelUnits() { return s_scriptPixelUnits; }
+    // Script hızını Box2D'nin birimine çeviren çarpan.
+    static float scriptToMeters() { return s_scriptPixelUnits ? 1.f / PIXELS_PER_METER : 1.f; }
+
     static void setParallelBodyThreshold(int bodies) { s_parallelBodyThreshold = bodies; }
     static int  parallelBodyThreshold() { return s_parallelBodyThreshold; }
 
@@ -93,6 +101,7 @@ private:
                              int minRange, void* taskContext, void* userContext);
     static void  finishTask(void* userTask, void* userContext);
     static int s_parallelBodyThreshold;   // varsayılan 128 (PhysicsWorld.cpp)
+    static bool s_scriptPixelUnits;       // varsayılan true
     bool  m_serialStep = true;   // bu adım tek iş parçacığında mı
     float m_lastStepMs = 0.f;
 
