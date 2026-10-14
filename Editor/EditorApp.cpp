@@ -224,6 +224,15 @@ bool pathIsInside(const std::filesystem::path& child,
 
 } // namespace
 
+// Menü ve açılır listelerde grup başlığı: küçük ve soluk (tıklanır öğeyle karışmaz).
+static void MenuSection(const char* label) {
+    ImGui::PushStyleColor(ImGuiCol_Text, EditorTheme::pal().textDim);
+    ImGui::PushFont(nullptr, 12.f);
+    ImGui::SeparatorText(label);
+    ImGui::PopFont();
+    ImGui::PopStyleColor();
+}
+
 // Oyun görünümü penceresi. Görünen ad kısadır ("Oyun"); ### sonrası kimliktir.
 static constexpr const char* kGameViewWindow = "Oyun###GameView";
 
@@ -2066,12 +2075,19 @@ void EditorApp::drawSceneTools() {
     }
 
     EditorUI::VSep(16.f);
-    char tip[160];
+    // Kenetleme: simgenin yanında durumu yazar (açıkken adım, kapalıyken "Serbest").
+    char tip[320];
     std::snprintf(tip, sizeof(tip),
-        "Izgaraya kenetle  (%.0f px / %.0f°)\nCtrl basılıyken geçici tersine döner.",
-        m_snapMove, m_snapAngle);
+        "Izgaraya kenetle: %s\n"
+        "Açıkken taşınan nesneler %.0f px'lik ızgaraya, döndürülenler %.0f° adımlara oturur.\n"
+        "Ctrl basılıyken geçici olarak tersine döner. Adımı ▾ menüsünden seç.",
+        m_snap ? "AÇIK" : "kapalı", m_snapMove, m_snapAngle);
+    char snapLabel[24];
+    if (m_snap) std::snprintf(snapLabel, sizeof(snapLabel), "%.0f px", m_snapMove);
+    else std::snprintf(snapLabel, sizeof(snapLabel), "Serbest");
+    const float snapW = BTN.y + ImGui::CalcTextSize("000 px").x + 12.f;
     const float snapX = ImGui::GetCursorScreenPos().x;
-    if (ToolButton("st_snap", Icon::Magnet, m_snap, true, tip, BTN))
+    if (ToolButton("st_snap", Icon::Magnet, m_snap, true, tip, ImVec2(snapW, BTN.y), 0, snapLabel))
         m_snap = !m_snap;
     ImGui::SameLine(0.f, 1.f);
     EditorUI::DropdownArrow("st_snap_more", "##snap_opts", snapX, ImVec2(16.f, BTN.y),
@@ -2094,12 +2110,12 @@ void EditorApp::drawSceneTools() {
 
     if (ImGui::BeginPopup("##snap_opts")) {
         ImGui::MenuItem("Izgaraya kenetle", nullptr, &m_snap);
-        ImGui::SeparatorText("Taşıma adımı");
+        MenuSection("Taşıma adımı");
         for (float v : { 4.f, 8.f, 16.f, 32.f, 64.f }) {
             char lbl[16]; std::snprintf(lbl, sizeof(lbl), "%.0f px", v);
             if (ImGui::MenuItem(lbl, nullptr, m_snapMove == v)) { m_snapMove = v; m_snap = true; }
         }
-        ImGui::SeparatorText("Dönme adımı");
+        MenuSection("Dönme adımı");
         for (float v : { 5.f, 15.f, 30.f, 45.f, 90.f }) {
             char lbl[16]; std::snprintf(lbl, sizeof(lbl), "%.0f°", v);
             if (ImGui::MenuItem(lbl, nullptr, m_snapAngle == v)) { m_snapAngle = v; m_snap = true; }
@@ -2163,13 +2179,13 @@ void EditorApp::drawViewportOverlay() {
     addViewOverlayRect(r.Min, r.Max);
 
     if (ImGui::BeginPopup("##viewport_view")) {
-        ImGui::SeparatorText("Göster");
+        MenuSection("Göster");
         ImGui::MenuItem("Izgara", nullptr, &m_showGrid);
         ImGui::MenuItem("Çarpıştırıcılar", "F1", &Application::s_showColliders);
         ImGui::MenuItem("Oyun kamerasının çerçevesi", nullptr, &m_showCamPreview);
         ImGui::MenuItem("Parçacık önizleme", nullptr, &m_particlePreview);
         ImGui::MenuItem("Degrade arka plan", nullptr, &m_showGradient);
-        ImGui::SeparatorText("Yakınlaştırma");
+        MenuSection("Yakınlaştırma");
         const float presets[] = { 0.25f, 0.5f, 1.f, 2.f, 4.f };
         for (float z : presets) {
             char lbl[16];
@@ -2199,7 +2215,7 @@ void EditorApp::drawViewportContextMenu() {
 
     if (hasEntity) {
         const auto* tag = reg.try_get<TagComponent>(m_ctxEntity);
-        ImGui::SeparatorText(tag ? tag->name.c_str() : "Nesne");
+        MenuSection(tag ? tag->name.c_str() : "Nesne");
         m_selected = m_ctxEntity;
         if (ImGui::MenuItem("Çoğalt", "Ctrl/⌘+D")) duplicateSelected();
         if (ImGui::MenuItem("Odaklan", "F")) focusSelected();
@@ -2367,7 +2383,7 @@ void EditorApp::drawActivityBar(float statusBarHeight) {
         ImGui::OpenPopup("##settings");
     }
     if (ImGui::BeginPopup("##settings")) {
-        ImGui::SeparatorText("Tema");
+        MenuSection("Tema");
         drawThemeGallery();
         ImGui::Separator();
         if (ImGui::MenuItem("Yerleşimi sıfırla")) m_resetLayout = true;
@@ -3924,31 +3940,31 @@ void EditorApp::drawToolbar() {
         const bool hasSel = edit && m_selected != entt::null;
         switch (index) {
         case 0:   // Dosya
+            MenuSection("Proje");
             if (ImGui::MenuItem("Proje Yöneticisi...", nullptr, false, edit)) showProjectManager();
             if (ImGui::MenuItem("Proje aç...", nullptr, false, edit)) m_assets.chooseProjectRoot();
             if (ImGui::MenuItem("Proje ayarları...", "Ctrl/⌘+,", false, edit && m_hasProject)) openSettings();
-            ImGui::Separator();
+            MenuSection("Sahne");
             if (ImGui::MenuItem("Yeni sahne...", "Ctrl/⌘+N", false, edit)) requestNewScene();
             if (ImGui::BeginMenu("Sahne aç", edit)) {
                 if (ImGui::IsWindowAppearing()) refreshSceneList();
                 sceneListItems();
                 ImGui::EndMenu();
             }
-            ImGui::Separator();
             if (ImGui::MenuItem("Kaydet", "Ctrl/⌘+S", false, edit)) saveScene();
             if (ImGui::MenuItem("Farklı kaydet...", nullptr, false, edit)) m_openSaveAsPopup = true;
-            ImGui::Separator();
+            if (ImGui::MenuItem("Sahne ayarları", nullptr, false, edit)) showSceneSettings();
+            MenuSection("İçe aktar");
             if (ImGui::MenuItem("Projeye dosya ekle...", nullptr, false, edit)) {
                 m_focusProjectPanel = true;
                 m_assets.chooseFileToImport();
             }
             if (ImGui::MenuItem("Tiled haritası içe aktar...", nullptr, false, edit))
                 m_openImportPopup = true;
-            ImGui::Separator();
+            MenuSection("Oyun");
             if (ImGui::MenuItem("Oyunu dışa aktar...", nullptr, false, edit))
                 m_openExportPopup = true;
             if (m_hotReload.enabled()) {
-                ImGui::Separator();
                 if (ImGui::MenuItem("Script'leri yeniden derle", "Ctrl/⌘+R",
                                     false, m_hotReload.state() != ScriptHotReload::State::Building))
                     m_hotReload.requestBuild();
@@ -3957,9 +3973,10 @@ void EditorApp::drawToolbar() {
             if (ImGui::MenuItem("Çık")) requestQuit();
             break;
         case 1:   // Düzen
+            MenuSection("Sahne");
             if (ImGui::MenuItem("Geri al", "Ctrl/⌘+Z", false, edit && m_history.canUndo())) doUndo();
             if (ImGui::MenuItem("Yinele", "Ctrl/⌘+Y", false, edit && m_history.canRedo())) doRedo();
-            ImGui::Separator();
+            MenuSection("Seçili nesne");
             if (ImGui::BeginMenu("Nesne ekle", edit)) {
                 EntityTemplates::Kind kind{};
                 if (EntityTemplates::drawMenu(kind)) spawnTemplate(kind, m_camPos);
@@ -3970,11 +3987,11 @@ void EditorApp::drawToolbar() {
             if (ImGui::MenuItem("Seçiliye odaklan", "F", false, hasSel)) focusSelected();
             if (ImGui::MenuItem("Prefab olarak kaydet", nullptr, false, hasSel))
                 savePrefabOfSelected();
-            ImGui::Separator();
+            MenuSection("Sahne görünümü");
             ImGui::MenuItem("Izgaraya kenetle", nullptr, &m_snap, edit);
             break;
         case 2: { // Görünüm
-            ImGui::SeparatorText("Paneller");
+            MenuSection("Paneller");
             bool changed = false;
             changed |= ImGui::MenuItem("Oyun", nullptr, &m_showGameView);
             changed |= ImGui::MenuItem("Kod Editörü", nullptr, &m_showCode);
@@ -4069,7 +4086,7 @@ void EditorApp::drawToolbar() {
         ImGui::SetNextWindowPos(ImVec2(pos.x, mx.y + 6.f));
         if (HeaderPopupStyle popupStyle; ImGui::BeginPopup("##scene_list")) {
             if (m_sceneListDirty) refreshSceneList();
-            ImGui::SeparatorText("Projedeki sahneler");
+            MenuSection("Projedeki sahneler");
             sceneListItems();
             ImGui::Separator();
             if (ImGui::MenuItem("Yeni sahne...", "Ctrl/⌘+N", false, edit)) requestNewScene();
@@ -4117,8 +4134,12 @@ void EditorApp::drawToolbar() {
         EditorUI::DropdownArrow("tb_play_more", "##play_opts", wp.x + cx,
                                 ImVec2(arrowW, BTN.y), true, "Oynatma ayarları");
         if (HeaderPopupStyle popupStyle; ImGui::BeginPopup("##play_opts")) {
+            MenuSection("Oynatma");
             if (ImGui::MenuItem("Ayrı pencerede oyna", nullptr, false, edit && m_hasProject))
                 playInSeparateWindow();
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+                ImGui::SetTooltip("Oyunu editörsüz, dışa aktarılmış gibi kendi penceresinde açar\n"
+                                  "(Ayarlar > Görüntü'deki pencere boyutu ve çizim arka ucuyla).");
             ImGui::Separator();
             ImGui::MenuItem("Oynarken müzik çal", nullptr, &m_playMusic);
             {
@@ -4135,9 +4156,6 @@ void EditorApp::drawToolbar() {
                 }
             }
             drawLanguageMenu();
-            if (ImGui::MenuItem("Sahne ayarları", nullptr, false, edit)) showSceneSettings();
-            ImGui::TextDisabled("Yerçekimi ve müzik sahnenin ayarlarıdır;\n"
-                                "dışa aktarılan oyunda da aynen geçerlidir.");
             ImGui::EndPopup();
         }
         ImGui::SameLine();
@@ -4165,11 +4183,11 @@ void EditorApp::drawToolbar() {
                                             ImGui::GetWindowWidth() - groupW - 14.f), y));
 
         if (ToolButton("tb_undo", Icon::Undo, false,
-                       edit && m_history.canUndo(), "Geri al  (Ctrl/⌘+Z)", BTN))
+                       edit && m_history.canUndo(), "Sahnede geri al  (Ctrl/⌘+Z)", BTN))
             doUndo();
         ImGui::SameLine();
         if (ToolButton("tb_redo", Icon::Redo, false,
-                       edit && m_history.canRedo(), "Yinele  (Ctrl/⌘+Y)", BTN))
+                       edit && m_history.canRedo(), "Sahnede yinele  (Ctrl/⌘+Y)", BTN))
             doRedo();
 
         EditorUI::VSep(18.f);
@@ -4178,8 +4196,9 @@ void EditorApp::drawToolbar() {
         const float saveX = ImGui::GetCursorScreenPos().x;
         if (EditorUI::FilledButton("tb_save", Icon::Save, "Kaydet",
                                    EditorTheme::U32(m_dirty ? pal.accent : pal.bg1), SAVE,
-                                   m_dirty ? "Kaydet  (Ctrl/⌘+S)\nKaydedilmemiş değişiklik var."
-                                           : "Kaydet  (Ctrl/⌘+S)",
+                                   m_dirty ? "Sahneyi kaydet  (Ctrl/⌘+S)\nKaydedilmemiş değişiklik var.\n"
+                                             "Kod panelindeyken Ctrl/⌘+S açık dosyayı kaydeder."
+                                           : "Sahneyi kaydet  (Ctrl/⌘+S)",
                                    edit))
             saveScene();
         ImGui::SameLine(0.f, 1.f);
@@ -4191,8 +4210,6 @@ void EditorApp::drawToolbar() {
             if (ImGui::MenuItem("Seçiliyi prefab olarak kaydet", nullptr, false,
                                 m_selected != entt::null))
                 savePrefabOfSelected();
-            ImGui::Separator();
-            if (ImGui::MenuItem("Oyunu dışa aktar...")) m_openExportPopup = true;
             ImGui::EndPopup();
         }
     }
