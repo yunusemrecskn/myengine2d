@@ -2,6 +2,36 @@
 
 ---
 
+# v4.1 (geliştiriliyor) — TARAMA: MANTIK HATALARI, KULLANILABİLİRLİK, ARAYÜZ
+
+## Mantık hataları
+- Kamera sarsıntısı konuma kalıcı yazılıyordu (takipsiz kamera kayardı).
+- Script güncellemesi EnTT görünümünde dönüyordu; bir script başka script'li
+  nesneyi silince tanımsız davranış. destroy() çalışan script'i siliyordu.
+- Script dinleyicileri ve zamanlayıcıları script silinince kalıyordu (çökme).
+- Signal: yayın sırasında sökülen dinleyici yine çağrılıyordu.
+- Tween: gecikmesi biten tween karenin dt'sini bozuyordu.
+- Oyun sırasında eklenen fizik gövdeleri hiç kurulmuyordu.
+- Yol bulma ajanı fizik gövdesini 32 kat hızlı sürüyordu.
+- Script hızı fizik gövdesinde m/sn, belgede ve karakterde px/sn idi.
+- Kare sayısı küçülünce sprite animasyonu taşıyordu; adsız Script bileşeni
+  kaydedilmiyordu.
+
+## Yeni
+- Ayarlar penceresi (Genel, Görüntü, Girdi, Fizik katmanları, Editör > Çizim).
+- Çizim arka ucu seçimi (editör ve oyun); Windows paketi Vulkan, macOS paketi
+  OpenGL de içerir; açılamayan arka uçta diğerine geçilir.
+- Script ayarları (properties), onCollision, spawn, mouseWorldPosition.
+- Inspector Script kartı: Yeni script, Kodu aç, canlı ayarlar.
+- Kardeş nesnelerde benzersiz ad; hiyerarşide aynı ad uyarısı.
+
+## Arayüz
+- Derinlik katmanlı tema: gömük alanlar, kabarık düğmeler, kenarlı paneller.
+- Lucide simgeleri (ISC).
+- Kenetleme aracı durumunu yazar; menüler gruplu, yerinde olmayan öğeler taşındı.
+
+---
+
 # v4.0.1 — GÜVENLİK SIKILAŞTIRMASI (Windows)
 
 - Editörün çalışma klasörü açık projedir. Windows'ta yalın adla çağrılan

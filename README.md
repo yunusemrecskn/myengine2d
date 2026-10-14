@@ -75,6 +75,20 @@ Editör son açılan projeyle başlar; başka bir projeye geçmek için **Dosya 
 
 `game` bölümü dışa aktarma penceresinden düzenlenir. Bilinmeyen alanlar korunur.
 
+## Ayarlar
+
+**Dosya > Proje ayarları** (Ctrl/⌘+,) projenin bütün ayarlarını tek pencerede toplar:
+
+- **Genel**: proje adı, oyun başlığı, sürüm, paket kimliği, simge, başlangıç sahnesi, oyun dili.
+- **Görüntü**: oyun penceresinin boyutu, tam ekran ve oyunun **çizim arka ucu** (Otomatik, Metal, OpenGL, Vulkan). Dışa aktarılan oyun ve "Ayrı pencerede oyna" bunu kullanır; oyuncunun bilgisayarında açılamazsa oyun kendiliğinden diğerini dener.
+- **Girdi**: eylemler (`jump`, `fire`, `move_left`...) ve bağlantıları. "+" ile tuşa ya da oyun kolu düğmesine basarak atanır; fare ve çubuk yönleri listeden seçilir. Projenin `input.json` dosyasına yazılır.
+- **Fizik katmanları**: 16 çarpışma katmanının adı (Inspector'daki katman seçimi bu adları gösterir) ve script hız birimi.
+- **Editör > Çizim**: editörün kendi arka ucu; seçimden sonra "Şimdi yeniden başlat".
+
+Paketlerde bulunan arka uçlar: macOS'ta Metal ve OpenGL, Windows'ta OpenGL ve Vulkan.
+
+Hiyerarşide **kardeş nesneler aynı adı taşımaz**: oluşturulan, çoğaltılan ya da taşınan nesne gerekiyorsa numaralanır ("Coin", "Coin 2"). Eski sahnelerdeki aynı adlar hiyerarşide işaretlenir ve tek tıkla numaralandırılır. Birden çok nesneyi birlikte bulmak için gruplar kullanılır (`findAllInGroup("coin")`).
+
 ## Proje paneli ve içerik akışı
 
 Editördeki **Proje** paneli yalnızca etkin oyun projesinin içeriğini gösterir. Motorun kendi `core/`, `editor/`, `thirdparty/` gibi kaynak dizinleri bu panelde gezinilebilir içerik olarak sunulmaz. Bu ayrım, oyun içeriği üzerinde çalışırken motor kaynaklarının yanlışlıkla değiştirilmesini önler.
@@ -131,27 +145,49 @@ Kaydetme işlemi önce aynı dizinde geçici bir dosya oluşturur ve ardından h
 
 Oyun davranışları projenin `Scripts/` klasöründeki C++ dosyalarında yaşar. **Bir script eklemek için tek yapmanız gereken bu klasöre bir `.cpp` koymaktır**: CMake'e dosya eklemek, motoru derlemek veya scripti bir kayıt listesine yazmak gerekmez. Editör script'leri projenin kendi modülüne (`.myengine/build/`) derler; motorun başlıkları uygulamayla gelir. Alt klasörler ve birbirini `#include` eden dosyalar desteklenir.
 
-En kolay yol editörden geçer: proje panelinde **Yeni ▸ Oyun scripti...** deyip bir ad yazın. Dosya `Scripts/` altında hazır bir şablonla oluşur ve kod editöründe açılır.
+En kolay yol editörden geçer: nesneyi seçip Inspector'da **Bileşen ekle > Script > + Yeni script** deyin. Script nesnenin adıyla `Scripts/` altına yazılır, nesneye bağlanır ve kod editöründe açılır; kaydettikçe derlenir. **Kodu aç** bağlı script'in dosyasını açar. Proje panelindeki **Yeni ▸ Oyun scripti...** de aynı şablonu kullanır.
 
-Bir script şöyle görünür:
+Bir script şöyle görünür (birimler piksel, saniye, derece):
 
 ```cpp
 #include <Engine.h>
 
 struct DusmanScript : Script {
-    float hiz = 3.f;
+    float hiz = 120.f;   // px/sn
+    int   can = 3;
 
-    void onCreate() override { addToGroup("dusman"); }
+    // Inspector'da her nesne için ayrı ayarlanır (kodu değiştirmeden).
+    void properties(ScriptProperties& p) override {
+        p.add("hiz", hiz, 0.f, 600.f, "Yürüme hızı (px/sn)");
+        p.add("can", can, 1, 20);
+    }
+
+    void onCreate() override {
+        addToGroup("dusman");
+        onCollision([this](Entity diger) {          // fizik teması ya da tetik
+            if (inGroup(diger, "mermi")) { destroy(diger); if (--can <= 0) destroy(); }
+        });
+    }
 
     void onUpdate(float dt) override {
         Entity oyuncu = find("Player");
-        if (oyuncu && isNear(oyuncu, 3.f)) moveToward(oyuncu, hiz * dt);
+        if (oyuncu && isNear(oyuncu, 300.f)) moveToward(oyuncu, hiz * dt);
     }
 };
 
 // Motor scripti bu satır sayesinde tanır.
 MYENGINE_REGISTER_SCRIPT(DusmanScript, "Dusman");
 ```
+
+Sık kullanılanlar:
+
+- **Ayarlar (`properties`)**: bildirilen değişkenler Inspector'daki Script kartında kaydırıcı, onay kutusu, renk ya da yazı olarak görünür. Değer nesneye özel kaydedilir ve `onCreate`'ten önce konur; oynarken kart canlı değeri gösterir, değişiklik hemen uygulanır.
+- **Çarpışma**: `onCollision(fn)` / `onCollisionEnd(fn)` bu nesnenin fizik gövdesi bir şeye çarpınca ya da bir Tetik alanına girince çağrılır.
+- **Nesne üretme**: `spawn("prefabs/mermi.prefab.json", konum)` prefab'dan nesne kurar; fizik gövdesi hemen hazırdır (`setVelocityOf(mermi, {600, 0})`).
+- **Silme**: `destroy()` ve `destroy(diger)` nesneyi kare sonunda siler; çağrıdan sonraki satırlar güvenlidir.
+- **Fare**: `mouseWorldPosition()` imlecin oyun dünyasındaki yeri.
+- Script'in kurduğu dinleyiciler (`onClick`, `onCollision`, `on<Olay>`) ve zamanlayıcılar (`after`, `every`) script silinince kendiliğinden kalkar.
+- Hız ve itme (`setVelocity`, `velocity`, `applyImpulse`) piksel/sn'dir. 4.1'den önce oluşturulan projeler metre/sn ile çalışmaya devam eder; **Ayarlar > Fizik katmanları > Script hız birimi**'nden değiştirilebilir.
 
 Son satırdaki ikinci değer scriptin **editörde görünen adıdır**. Sahne dosyaları da scriptleri bu adla saklar, bu yüzden bir scripti yayınladıktan sonra adını değiştirmek eski sahnelerdeki bağlantıyı koparır.
 
