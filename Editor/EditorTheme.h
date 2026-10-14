@@ -43,6 +43,9 @@ inline ImVec4 rgba(int r, int g, int b, int a = 255) {
 struct Palette {
     ImVec4 canvas;
     ImVec4 bg0, bg1, bg2, bg3, border;
+    // Türetilenler (palette() hesaplar; temalar elle vermez):
+    ImVec4 well;   // metin/sayı alanlarının içe gömük zemini (panelden koyu)
+    ImVec4 edge;   // kontrollerin ve panellerin görünür kenarı
     ImVec4 text, textDim;
     ImVec4 accent, accentHi, accentLo;
     ImVec4 accent2;
@@ -117,6 +120,20 @@ inline Palette palette(Id t) {
             grad(0.30f, 0.15f, 0.12f, 0.10f, 0.05f, 0.05f); break;
         default: break;
     }
+    // ── Derinlik kuralı (bütün temalarda aynı) ──────────────────────────
+    //  tuval < metin alanı (gömük) < panel < düğme/başlık (kabarık) < açılır
+    //  pencere. Kenar (edge) panelden belirgin açıktır: alanlar, düğmeler ve
+    //  paneller zeminden ayrılır; soluk yazı da okunur kalır.
+    auto blend = [](const ImVec4& a, const ImVec4& b, float t) {
+        return ImVec4(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t, a.w + (b.w - a.w) * t);
+    };
+    p.well = p.light ? rgba(255, 255, 255) : blend(p.canvas, p.bg0, 0.30f);
+    p.edge = blend(p.bg0, p.text, p.light ? 0.24f : 0.17f);
+    p.textDim = blend(p.textDim, p.text, 0.14f);
+    if (!p.light) {   // kabarık yüzeyler panelden bir kat daha ayrışsın
+        p.bg1 = blend(p.bg1, p.text, 0.035f);
+        p.bg2 = blend(p.bg2, p.text, 0.05f);
+    }
     return p;
 }
 
@@ -153,20 +170,21 @@ inline void Apply(Id t) {
     c[ImGuiCol_ChildBg]      = alpha(p.bg0, 0.f);
     // Listeler ve pencereler: koyu temalarda kart rengi (alanlar bg1 ile
     // üstünde seçilir), açık temada beyaz.
-    c[ImGuiCol_PopupBg]      = p.light ? p.bg1 : p.bg0;
-    c[ImGuiCol_Border]       = p.border;
+    // Açılır pencereler panelin bir kat üstündedir (kabarık zemin + kenar).
+    c[ImGuiCol_PopupBg]      = p.light ? rgba(255, 255, 255) : mix(p.bg0, p.bg1, 0.55f);
+    c[ImGuiCol_Border]       = p.edge;
     c[ImGuiCol_BorderShadow] = ImVec4(0, 0, 0, 0);
 
-    // Giriş alanları kenarlıksız, dolgu renkli (modern düz görünüm).
-    // Açık temada kart ve pencereler neredeyse beyazdır: alanlar bir ton
-    // koyu (bg2) çizilir ki her zeminde seçilsin.
-    c[ImGuiCol_FrameBg]        = p.light ? p.bg2 : p.bg1;
-    c[ImGuiCol_FrameBgHovered] = p.light ? p.bg3 : p.bg2;
-    c[ImGuiCol_FrameBgActive]  = p.light ? p.border : p.bg3;
+    // Metin ve sayı alanları İÇE GÖMÜK: panelden koyu zemin + görünür kenar
+    // (yazılacak bir yer olduğu ilk bakışta anlaşılır). Odakta aksana çalar.
+    c[ImGuiCol_FrameBg]        = p.well;
+    c[ImGuiCol_FrameBgHovered] = mix(p.well, p.bg1, 0.45f);
+    c[ImGuiCol_FrameBgActive]  = mix(p.well, p.accent, p.light ? 0.06f : 0.10f);
 
-    // Sekme çubuğu kartla aynı renkte: sekmeler kartın başlığı gibi okunur.
-    c[ImGuiCol_TitleBg]          = p.bg0;
-    c[ImGuiCol_TitleBgActive]    = p.bg0;
+    // Sekme şeridi panelden bir ton koyu; seçili sekme panelin rengindedir
+    // (sekme panelin başlığı gibi okunur, paneller birbirinden ayrılır).
+    c[ImGuiCol_TitleBg]          = mix(p.bg0, p.canvas, 0.45f);
+    c[ImGuiCol_TitleBgActive]    = mix(p.bg0, p.canvas, 0.45f);
     c[ImGuiCol_TitleBgCollapsed] = p.canvas;
     c[ImGuiCol_MenuBarBg]        = p.canvas;
 
@@ -179,9 +197,12 @@ inline void Apply(Id t) {
     c[ImGuiCol_SliderGrab]       = p.accent;
     c[ImGuiCol_SliderGrabActive] = p.accentHi;
 
-    c[ImGuiCol_Button]        = p.light ? p.bg2 : p.bg1;
-    c[ImGuiCol_ButtonHovered] = p.light ? p.bg3 : p.bg2;
-    c[ImGuiCol_ButtonActive]  = p.light ? p.border : p.bg3;
+    // Düğmeler KABARIK: panelden açık + kenar; üstüne gelince aydınlanır,
+    // basınca içe çöker (gömük alan rengine yaklaşır).
+    // Açık temada alanlar beyazdır: düğmeler hafif gri, kabarık durur.
+    c[ImGuiCol_Button]        = p.light ? mix(p.bg1, p.bg3, 0.45f) : p.bg1;
+    c[ImGuiCol_ButtonHovered] = p.light ? mix(p.bg1, p.bg3, 0.75f) : p.bg2;
+    c[ImGuiCol_ButtonActive]  = mix(p.bg1, p.well, 0.6f);
 
     // Seçim: temanın vurgusu, metni okunur bırakacak yumuşaklıkta.
     c[ImGuiCol_Header]        = alpha(p.accent, p.light ? 0.18f : 0.24f);
@@ -196,15 +217,15 @@ inline void Apply(Id t) {
     c[ImGuiCol_ResizeGripActive]  = p.accent;
 
     c[ImGuiCol_Tab]          = alpha(p.bg0, 0.f);
-    c[ImGuiCol_TabHovered]   = p.bg2;
+    c[ImGuiCol_TabHovered]   = p.bg1;
 #ifdef ImGuiCol_TabSelected
-    c[ImGuiCol_TabSelected]         = p.bg1;
+    c[ImGuiCol_TabSelected]         = p.bg0;
     c[ImGuiCol_TabDimmed]           = alpha(p.bg0, 0.f);
-    c[ImGuiCol_TabDimmedSelected]   = p.bg1;
+    c[ImGuiCol_TabDimmedSelected]   = p.bg0;
 #else
-    c[ImGuiCol_TabActive]           = p.bg1;
+    c[ImGuiCol_TabActive]           = p.bg0;
     c[ImGuiCol_TabUnfocused]        = alpha(p.bg0, 0.f);
-    c[ImGuiCol_TabUnfocusedActive]  = p.bg1;
+    c[ImGuiCol_TabUnfocusedActive]  = p.bg0;
 #endif
 #if IMGUI_VERSION_NUM >= 19100
     c[ImGuiCol_TabSelectedOverline]       = p.accent;
@@ -246,10 +267,10 @@ inline void Apply(Id t) {
     s.GrabRounding      = 6.f;
     s.TabRounding       = 7.f;
 
-    s.WindowBorderSize  = 0.f;
+    s.WindowBorderSize  = 1.f;   // paneller kenarlarıyla ayrılır
     s.ChildBorderSize   = 0.f;
     s.PopupBorderSize   = 1.f;
-    s.FrameBorderSize   = 0.f;
+    s.FrameBorderSize   = 1.f;   // alanlar ve düğmeler birer kontrol olarak görünür
     s.TabBorderSize     = 0.f;
     s.TabBarBorderSize  = 0.f;
     s.SeparatorTextBorderSize = 1.f;

@@ -373,7 +373,7 @@ void SceneHierarchyPanel::draw(Scene* scene, entt::entity& selected, bool* struc
         ImGui::TextColored(pal.accent2, "%d nesne kardeşiyle aynı adı taşıyor.",
                            static_cast<int>(m_duplicateNames.size()));
         ImGui::PopTextWrapPos();
-        if (ImGui::Button("Aynı adları numaralandır", ImVec2(-FLT_MIN, 0.f))) {
+        if (ImGui::Button("Numaralandır", ImVec2(-FLT_MIN, 0.f))) {
             if (Hierarchy::makeAllNamesUnique(reg) > 0) markChanged();
             m_duplicateScanFrame = -1000;
         }

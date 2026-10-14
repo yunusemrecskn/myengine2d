@@ -68,6 +68,8 @@ bool DropdownArrow(const char* id, const char* popupId, float anchorLeftX,
 
 // Aşağı bakan küçük ok (açılır liste işareti).
 void DrawChevron(ImDrawList* dl, ImVec2 center, float half, ImU32 col);
+// Özel çizilen alan/seçicinin kenarı (tema kuralı: edge, üstünde açık, odakta aksan).
+void FrameEdge(ImDrawList* dl, ImVec2 mn, ImVec2 mx, bool hovered, bool active = false);
 
 // İkonu verilen merkez/half-boyutla herhangi bir draw list'e çizer
 // (durum çubuğu rozetleri, viewport overlay'i vb. yeniden kullanır).
@@ -77,6 +79,8 @@ void DrawChevron(ImDrawList* dl, ImVec2 center, float half, ImU32 col);
 // iki kez harmanlanır ve ikon lekeli görünür. Soluk bir ikon isteniyorsa
 // alfayı düşürmek yerine rengi zemine doğru harmanlayın (bkz. ToolButton'un
 // devre dışı durumu).
+// Simge fontu (Lucide): verilirse DrawIcon simgeleri bu fonttan çizer.
+void SetIconFont(ImFont* font);
 void DrawIcon(ImDrawList* dl, Icon icon, ImVec2 center, float half,
               ImU32 col, float thickness = 1.8f);
 

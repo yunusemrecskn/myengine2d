@@ -23,5 +23,6 @@ miniaudio          Kamu malı / MIT-0            https://miniaud.io
 Editör fontları (yalnız editörde; oyunlara girmez):
 Inter, JetBrains Mono, Cascadia Code, Fira Code, IBM Plex Mono,
 Source Code Pro, VT323 — SIL Open Font License 1.1
+Lucide simgeleri (Lucide.ttf) — ISC (Lucide-LICENSE.txt), https://lucide.dev
 Fixedsys Excelsior, PxPlus IBM VGA8 — kendi lisans dosyalarına bakın
 (Assets/fonts altındaki *-OFL.txt / *-LICENSE.txt).

@@ -125,7 +125,95 @@ struct IconPen {
 
 } // namespace
 
+// Özel çizilen alanların kenarı: ImGui'nin FrameBorderSize'ı InvisibleButton
+// ile çizilen bileşenlere uygulanmaz. Üzerindeyken açılır, odakta aksandır.
+void FrameEdge(ImDrawList* dl, ImVec2 mn, ImVec2 mx, bool hovered, bool active) {
+    const auto& pal = EditorTheme::pal();
+    const ImVec4 col = active ? pal.accent : hovered ? EditorTheme::mix(pal.edge, pal.text, 0.22f) : pal.edge;
+    dl->AddRect(mn, mx, EditorTheme::U32(col), ImGui::GetStyle().FrameRounding, 0, 1.f);
+}
+
+namespace {
+ImFont* g_iconFont = nullptr;
+
+// Simgenin Lucide'deki kod noktası (lucide-static 1.48.0, font/info.json).
+unsigned iconCodepoint(Icon icon) {
+    switch (icon) {
+    case Icon::Cursor:     return 0xe1c3;   // mouse-pointer-2
+    case Icon::Move:       return 0xe121;   // move
+    case Icon::Rotate:     return 0xe149;   // rotate-cw
+    case Icon::Scale:      return 0xe2ec;   // scaling
+    case Icon::Magnet:     return 0xe2b5;   // magnet
+    case Icon::Grid:       return 0xe0e9;   // grid-3x3
+    case Icon::Box:        return 0xe061;   // box
+    case Icon::Camera:     return 0xe1a5;   // video
+    case Icon::Monitor:    return 0xe11d;   // monitor
+    case Icon::Crosshair:  return 0xe0ac;   // crosshair
+    case Icon::Folder:     return 0xe0d7;   // folder
+    case Icon::Play:       return 0xe13c;   // play
+    case Icon::Pause:      return 0xe12e;   // pause
+    case Icon::Stop:       return 0xe167;   // square
+    case Icon::Step:       return 0xe3ea;   // step-forward
+    case Icon::Undo:       return 0xe2a1;   // undo-2
+    case Icon::Redo:       return 0xe2a0;   // redo-2
+    case Icon::Save:       return 0xe14d;   // save
+    case Icon::Export:     return 0xe19e;   // upload
+    case Icon::Copy:       return 0xe09e;   // copy
+    case Icon::Trash:      return 0xe18e;   // trash-2
+    case Icon::Back:       return 0xe048;   // arrow-left
+    case Icon::Home:       return 0xe0f5;   // house
+    case Icon::Refresh:    return 0xe145;   // refresh-cw
+    case Icon::Plus:       return 0xe13d;   // plus
+    case Icon::Import:     return 0xe0b2;   // download
+    case Icon::File:       return 0xe0c0;   // file
+    case Icon::Code:       return 0xe206;   // code-xml
+    case Icon::Scene:      return 0xe0f6;   // image
+    case Icon::Terminal:   return 0xe20a;   // square-terminal
+    case Icon::Chart:      return 0xe2a3;   // chart-column
+    case Icon::Gear:       return 0xe154;   // settings
+    case Icon::Text:       return 0xe198;   // type
+    case Icon::Sound:      return 0xe1ab;   // volume-2
+    case Icon::Spark:      return 0xe412;   // sparkles
+    case Icon::Light:      return 0xe1c2;   // lightbulb
+    case Icon::Polygon:    return 0xe52b;   // pentagon
+    case Icon::Line:       return 0xe38b;   // spline
+    case Icon::Shader:     return 0xe357;   // wand-sparkles
+    case Icon::Capsule:    return 0xe3bd;   // pill
+    case Icon::Joint:      return 0xe102;   // link
+    case Icon::UIButton:   return 0xe376;   // rectangle-horizontal
+    case Icon::UIPanel:    return 0xe426;   // app-window
+    case Icon::UISlider:   return 0xe29a;   // sliders-horizontal
+    case Icon::UICheck:    return 0xe559;   // square-check
+    case Icon::UILayout:   return 0xe0ff;   // layout-grid
+    case Icon::UIImage:    return 0xe0f6;   // image
+    case Icon::UIProgress: return 0xe10a;   // loader-circle
+    case Icon::Keyboard:   return 0xe284;   // keyboard
+    case Icon::Layers:     return 0xe529;   // layers
+    case Icon::Info:       return 0xe0f9;   // info
+    case Icon::Chip:       return 0xe0a9;   // cpu
+    }
+    return 0;
+}
+
+// Font simgesi: merkezlenmiş tek glif. Yoksa false (çizgi simgesine düşülür).
+bool drawFontIcon(ImDrawList* dl, Icon icon, ImVec2 c, float half, ImU32 col) {
+    const unsigned cp = iconCodepoint(icon);
+    if (!g_iconFont || !cp) return false;
+    char utf8[4] = { static_cast<char>(0xE0 | (cp >> 12)), static_cast<char>(0x80 | ((cp >> 6) & 0x3F)),
+                     static_cast<char>(0x80 | (cp & 0x3F)), 0 };
+    // Lucide 24 birimlik kutuda ~20 birim çizer: half (çizgi simgesinin yarı
+    // boyu) ile aynı görünen boyut.
+    const float size = half * 2.35f;
+    const ImVec2 ts = g_iconFont->CalcTextSizeA(size, FLT_MAX, 0.f, utf8);
+    dl->AddText(g_iconFont, size, ImVec2(IM_ROUND(c.x - ts.x * 0.5f), IM_ROUND(c.y - ts.y * 0.5f)), col, utf8);
+    return true;
+}
+} // namespace
+
+void SetIconFont(ImFont* font) { g_iconFont = font; }
+
 void DrawIcon(ImDrawList* dl, Icon icon, ImVec2 c, float s, ImU32 col, float th) {
+    if (drawFontIcon(dl, icon, c, s, col)) return;
     // Merkezi tam piksele oturtmak kenarların yarım piksele yayılıp soluk
     // görünmesini engeller.
     const IconPen p{ dl, ImVec2(IM_TRUNC(c.x) + 0.5f, IM_TRUNC(c.y) + 0.5f),
@@ -1108,6 +1196,7 @@ bool ColorField(const char* id, float* col, float width) {
     const ImVec4 c(col[0], col[1], col[2], col[3]);
     ImGui::RenderColorRectWithAlphaCheckerboard(dl, in0, in1, ImGui::GetColorU32(c),
                                                 6.f, ImVec2(0.f, 0.f), rounding - 2.f);
+    FrameEdge(dl, mn, mx, hovered, ImGui::IsPopupOpen("##picker"));
 
     // Değer: renk opaksa renge göre koyu/beyaz, saydamsa tema metni.
     char text[32];
@@ -1357,6 +1446,7 @@ bool ComponentHeader(const char* id, Icon icon, const char* title, bool* removeR
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 mn = start, mx(start.x + width, start.y + height);
     dl->AddRectFilled(mn, mx, EditorTheme::U32(EditorAnim::mix(pal.bg1, pal.bg2, hoverT)), 8.f);
+    dl->AddRect(mn, mx, EditorTheme::U32(EditorTheme::alpha(pal.edge, 0.75f)), 8.f);
 
     // Chevron: kapalıyken sağa, açıkken aşağı bakar.
     const float cy = (mn.y + mx.y) * 0.5f;
@@ -1526,8 +1616,11 @@ bool AssetField(const char* id, std::string& path, AssetKind kind, const char* e
 
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 mx(pos.x + w, pos.y + h);
-    dl->AddRectFilled(pos, mx, EditorTheme::U32((hovered || open) ? pal.bg2 : pal.bg1),
+    // Seçici bir alan gibi görünür (gömük zemin + kenar), açıkken aksan kenar.
+    dl->AddRectFilled(pos, mx, ImGui::GetColorU32((hovered || open) ? ImGuiCol_FrameBgHovered
+                                                                     : ImGuiCol_FrameBg),
                       style.FrameRounding);
+    FrameEdge(dl, pos, mx, hovered, open);
     const float thumb = h - 8.f;
     const ImVec2 tmn(pos.x + 4.f, pos.y + 4.f), tmx(tmn.x + thumb, tmn.y + thumb);
     dl->AddRectFilled(tmn, tmx, EditorTheme::U32(pal.bg0), 4.f);

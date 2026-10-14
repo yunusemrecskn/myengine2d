@@ -507,6 +507,18 @@ void EditorApp::onInit() {
         }
         if (!loaded)
             LOG_WARN("Arayüz fontu bulunamadı; ImGui varsayılanı kullanılacak.");
+
+        // Simge fontu (Lucide, ISC): her boyutta keskin, tutarlı çizgili simgeler.
+        // Bulunamazsa simgeler eskisi gibi çizgilerle çizilir.
+        for (const std::string& candidate : { engineFonts + "/Lucide.ttf", std::string("Assets/fonts/Lucide.ttf") }) {
+            ImFontConfig iconCfg;
+            iconCfg.OversampleH = 2;
+            iconCfg.PixelSnapH = false;
+            if (ImFont* icons = tryLoadFont(io.Fonts, candidate.c_str(), kUiFontSize, &iconCfg)) {
+                EditorUI::SetIconFont(icons);
+                break;
+            }
+        }
     }
 
     // ── Kod fontu ───────────────────────────────────────────────────────
