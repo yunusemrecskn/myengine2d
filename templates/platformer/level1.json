@@ -1216,7 +1216,7 @@
           0.2,
           1.0
         ],
-        "fontPath": "arial.ttf",
+        "fontPath": "fonts/Inter.ttf",
         "fontSize": 28.0,
         "layer": 20,
         "scale": 0.9,

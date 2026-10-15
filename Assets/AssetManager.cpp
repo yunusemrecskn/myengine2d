@@ -2,6 +2,8 @@
 #include "Renderer/Renderer2D.h"
 #include "Renderer/Font.h"
 #include "Renderer/RHI/GraphicsDevice.h"
+#include <algorithm>
+#include <chrono>
 
 std::unordered_map<std::string, unsigned int>         AssetManager::s_textures;
 std::unordered_map<std::string, std::unique_ptr<Font>> AssetManager::s_fonts;
@@ -65,15 +67,26 @@ std::string AssetManager::makeFontKey(const std::string& path, float size) {
 }
 
 Font* AssetManager::loadFont(const std::string& path, float pixelHeight) {
+    pixelHeight = std::max(1.f, pixelHeight);
     std::string key = makeFontKey(path, pixelHeight);
     auto it = s_fonts.find(key);
     if (it != s_fonts.end()) return it->second.get();
 
+    // Açılamayan font her karede (ve her metin için) yeniden denenip günlüğü
+    // doldurmasın: birkaç saniye beklenir (dosya sonradan eklenebilir).
+    using Clock = std::chrono::steady_clock;
+    static std::unordered_map<std::string, Clock::time_point> s_failed;
+    if (const auto failed = s_failed.find(key);
+        failed != s_failed.end() && Clock::now() - failed->second < std::chrono::seconds(3))
+        return nullptr;
+
     auto font = std::make_unique<Font>();
     if (!font->loadFromFile(path, pixelHeight)) {
-        LOG_ERROR("Font load failed: " << path);
+        if (s_failed.find(key) == s_failed.end()) LOG_ERROR("Font load failed: " << path);
+        s_failed[key] = Clock::now();
         return nullptr;
     }
+    s_failed.erase(key);
     Font* ptr = font.get();
     s_fonts[key] = std::move(font);
     return ptr;

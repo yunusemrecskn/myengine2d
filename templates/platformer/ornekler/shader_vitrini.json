@@ -100,7 +100,7 @@
           1,
           1
         ],
-        "fontPath": "arial.ttf",
+        "fontPath": "fonts/Inter.ttf",
         "fontSize": 30.0,
         "layer": 6,
         "scale": 1.0,
@@ -173,7 +173,7 @@
           1.0,
           1.0
         ],
-        "fontPath": "arial.ttf",
+        "fontPath": "fonts/Inter.ttf",
         "fontSize": 22.0,
         "layer": 6,
         "scale": 1.0,
@@ -248,7 +248,7 @@
           1.0,
           1.0
         ],
-        "fontPath": "arial.ttf",
+        "fontPath": "fonts/Inter.ttf",
         "fontSize": 22.0,
         "layer": 6,
         "scale": 1.0,
@@ -325,7 +325,7 @@
           1.0,
           1.0
         ],
-        "fontPath": "arial.ttf",
+        "fontPath": "fonts/Inter.ttf",
         "fontSize": 22.0,
         "layer": 6,
         "scale": 1.0,
@@ -407,7 +407,7 @@
           1.0,
           1.0
         ],
-        "fontPath": "arial.ttf",
+        "fontPath": "fonts/Inter.ttf",
         "fontSize": 22.0,
         "layer": 6,
         "scale": 1.0,
@@ -479,7 +479,7 @@
           1.0,
           1.0
         ],
-        "fontPath": "arial.ttf",
+        "fontPath": "fonts/Inter.ttf",
         "fontSize": 22.0,
         "layer": 6,
         "scale": 1.0,
@@ -553,7 +553,7 @@
           1.0,
           1.0
         ],
-        "fontPath": "arial.ttf",
+        "fontPath": "fonts/Inter.ttf",
         "fontSize": 22.0,
         "layer": 6,
         "scale": 1.0,
@@ -625,7 +625,7 @@
           1.0,
           1.0
         ],
-        "fontPath": "arial.ttf",
+        "fontPath": "fonts/Inter.ttf",
         "fontSize": 22.0,
         "layer": 6,
         "scale": 1.0,
@@ -767,7 +767,7 @@
           1.0,
           1.0
         ],
-        "fontPath": "arial.ttf",
+        "fontPath": "fonts/Inter.ttf",
         "fontSize": 20.0,
         "layer": 6,
         "scale": 1.0,

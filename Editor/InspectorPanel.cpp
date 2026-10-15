@@ -1694,7 +1694,11 @@ void InspectorPanel::drawAddComponent(Scene& scene, entt::entity e) {
               s.textureID = Renderer2D::getWhiteTextureID(); s.size = { 64.f, 64.f }; } },
         { "Görünüm", "Metin", "text yazı font", Icon::Text,
           [](entt::registry& r, entt::entity x) { return r.all_of<TextComponent>(x); },
-          [](entt::registry& r, entt::entity x) { r.emplace<TextComponent>(x).text = "Metin"; } },
+          [](entt::registry& r, entt::entity x) {
+              auto& t = r.emplace<TextComponent>(x);
+              t.text = "Metin";
+              t.fontPath = EntityTemplates::defaultFontPath();   // fontsuz metin görünmezdi
+          } },
         { "Görünüm", "Animasyon", "animation sprite sheet kare", Icon::Play,
           [](entt::registry& r, entt::entity x) { return r.all_of<SpriteAnimationComponent>(x); },
           [](entt::registry& r, entt::entity x) { r.emplace<SpriteAnimationComponent>(x); } },

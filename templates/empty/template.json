@@ -1,6 +1,6 @@
 {
   "name": "Boş proje",
-  "description": "Yalnız proje dosyası. İlk sahneni hazır bir sahne şablonundan oluşturursun.",
+  "description": "Proje dosyası ve varsayılan font (fonts/Inter.ttf). İlk sahneni hazır bir sahne şablonundan oluşturursun.",
   "icon": "plus",
   "order": 2
 }

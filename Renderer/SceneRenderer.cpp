@@ -1,4 +1,5 @@
 #include "Renderer/SceneRenderer.h"
+#include "Assets/AssetManager.h"
 #include "Systems/Navigation.h"
 #include "Core/Localization.h"
 #include "Renderer/UIRenderer.h"
@@ -637,8 +638,16 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
 
     auto textView = reg.view<TransformComponent, TextComponent>();
     bool hasScreenText = false;
-    textView.each([&](entt::entity e, const TransformComponent& t, const TextComponent& txt) {
-        if (!txt.font || txt.text.empty()) return;
+    textView.each([&](entt::entity e, const TransformComponent& t, TextComponent& txt) {
+        if (txt.text.empty()) return;
+        // Font koddan eklenmiş ya da yolu/puntosu değişmişse burada yüklenir.
+        if (!txt.fontPath.empty() &&
+            (!txt.font || txt.fontPath != txt.loadedFontPath || txt.fontSize != txt.loadedFontSize)) {
+            txt.font = AssetManager::loadFont(txt.fontPath, std::max(1.f, txt.fontSize));
+            txt.loadedFontPath = txt.fontPath;
+            txt.loadedFontSize = txt.fontSize;
+        }
+        if (!txt.font) return;
         if (txt.screenSpace) { hasScreenText = true; return; }
         if (isChild(e)) {   // ebeveynin konumu ve ölçeği uygulanır (dönüş değil)
             const Hierarchy::World w = Hierarchy::world(reg, e);

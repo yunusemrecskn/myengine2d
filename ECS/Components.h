@@ -295,6 +295,11 @@ struct TextComponent {
     // konumu o noktadan PİKSEL cinsinden kaymadır (y yukarı).
     bool         screenSpace = false;
     glm::vec2    anchor = { 0.f, 1.f };
+
+    // Çalışma zamanı: font hangi yol/puntoyla yüklendi. Çizici, script fontu
+    // ya da puntoyu değiştirince (ya da bileşen koddan eklenince) yeniden yükler.
+    std::string  loadedFontPath;
+    float        loadedFontSize = 0.f;
 };
 
 // ─── Camera: 2D ortografik kamera ────────────────────────────────────────

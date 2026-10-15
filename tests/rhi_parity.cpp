@@ -284,7 +284,7 @@ void drawScene(const Lighting2D::Frame* lighting = nullptr,
     {
         static Font* font = [] {
             auto* f = new Font();
-            if (!f->loadFromFile("templates/platformer/arial.ttf", 13.f)) { delete f; return (Font*)nullptr; }
+            if (!f->loadFromFile("templates/platformer/fonts/Inter.ttf", 13.f)) { delete f; return (Font*)nullptr; }
             return f;
         }();
         if (font) {
