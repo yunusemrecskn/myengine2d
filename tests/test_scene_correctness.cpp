@@ -7,6 +7,7 @@
 #include "Scene/ProjectSettings.h"
 #include "Editor/AssetPanel.h"
 #include "Editor/AssetTypes.h"
+#include "Editor/CodeCompletion.h"
 #include "Editor/EntityTemplates.h"
 #include "Editor/ProjectManager.h"
 #include "Editor/UpdateChecker.h"
@@ -1101,6 +1102,47 @@ int main() {
             CHECK(AssetTypes::isGameAsset(".tga") && AssetTypes::isImage(".tga") &&
                   AssetTypes::isGameAsset(".flac") && AssetTypes::isText(".csv"),
                   "one extension list: images/audio the editor accepts are exported");
+        }
+
+        // Kod tamamlama: öneriler motorun başlıklarından.
+        {
+            using namespace CodeCompletion;
+            Providers providers;
+            providers.actions = [] { return std::vector<std::string>{ "jump", "move_left" }; };
+            setProviders(providers);
+            auto labels = [](const std::vector<Item>& items) {
+                std::string all;
+                for (const Item& i : items) all += i.label + ",";
+                return all;
+            };
+            std::vector<Item> items;
+            size_t start = 0;
+            std::string code = "struct A : Script {\n  void onUpdate(float dt) override {\n    setVel";
+            CHECK(scriptMemberCount() > 60, "Script API is read from ECS/Script.h");
+            CHECK(suggest(code, code.size(), false, start, items) &&
+                  labels(items).find("setVelocityX,") != std::string::npos &&
+                  start == code.size() - 6, "member prefix suggests Script methods");
+            const auto vx = std::find_if(items.begin(), items.end(), [](const Item& i) { return i.label == "setVelocityX"; });
+            CHECK(vx != items.end() && vx->insert == "setVelocityX()" && vx->cursorBack == 1 &&
+                  vx->detail.find("float x") != std::string::npos, "function inserts parens, cursor inside, signature shown");
+            code = "GameData::ge";
+            CHECK(suggest(code, code.size(), false, start, items) && labels(items).find("getInt,") != std::string::npos &&
+                  labels(items).find("setInt,") == std::string::npos, "Class:: scope lists its statics");
+            code = "x.ease(Tween::Ease::Out";
+            CHECK(suggest(code, code.size(), false, start, items) && labels(items).find("OutBack,") != std::string::npos,
+                  "enum values after Tween::Ease::");
+            code = "if (action(\"ju";
+            CHECK(suggest(code, code.size(), false, start, items) && items.size() == 1 &&
+                  items[0].insert == "jump" && start == code.size() - 2, "action(\"…\") suggests input actions");
+            code = "transform().pos";
+            CHECK(suggest(code, code.size(), false, start, items) && labels(items).find("position,") != std::string::npos,
+                  "component fields after transform().");
+            code = "// setVel";
+            CHECK(!suggest(code, code.size(), true, start, items), "no suggestions inside comments");
+            code = "a";
+            CHECK(!suggest(code, 1, false, start, items) && suggest(code, 1, true, start, items),
+                  "single letter opens only on explicit request");
+            setProviders({});
         }
 
         // Oyunun başlığı klasör adı olur: geçersiz karakterler temizlenir.

@@ -62,7 +62,7 @@ std::string source(const std::string& cls, const std::string& name) {
          "//\n"
          "//  Kaydettiğinde (Ctrl/⌘+S) motor bu dosyayı kendisi derler; derleme bitince\n"
          "//  yeni kod hemen çalışır. Hata olursa Konsol satırıyla gösterir, tıklayınca\n"
-         "//  buraya gelir. Yazarken Ctrl+Boşluk öneri listesini açar.\n"
+         "//  buraya gelir.\n"
          "//  Birimler: konum ve hız piksel (px, px/sn), açı derece, süre saniye.\n"
          "// ─────────────────────────────────────────────────────────────────────────\n"
          "struct " << cls << " : Script {\n"
