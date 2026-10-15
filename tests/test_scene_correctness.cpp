@@ -5,6 +5,8 @@
 #include "Scene/RuntimeScene.h"
 #include "Scene/GameData.h"
 #include "Scene/ProjectSettings.h"
+#include "Editor/AssetPanel.h"
+#include "Editor/AssetTypes.h"
 #include "Editor/EntityTemplates.h"
 #include "Editor/ProjectManager.h"
 #include "Editor/UpdateChecker.h"
@@ -1083,6 +1085,22 @@ int main() {
             } else {
                 std::puts("  [SKIP] no audio device: playback checks skipped");
             }
+        }
+
+        // Proje paneli: dışarıdan bırakılan dosya açık klasöre kopyalanır.
+        {
+            const fs::path project = dir / "proje";
+            fs::create_directories(project, ec);
+            FileUtil::writeFileAtomically(dir / "disari.png", "png");
+            AssetPanel panel;
+            panel.setRoot(project.string());
+            const std::string imported = panel.importExternalFile(dir / "disari.png");
+            CHECK(!imported.empty() && fs::is_regular_file(project / "disari.png"),
+                  "file dropped from outside is copied into the project");
+            CHECK(panel.importExternalFile(dir / "proje").empty(), "dropped folders are refused");
+            CHECK(AssetTypes::isGameAsset(".tga") && AssetTypes::isImage(".tga") &&
+                  AssetTypes::isGameAsset(".flac") && AssetTypes::isText(".csv"),
+                  "one extension list: images/audio the editor accepts are exported");
         }
 
         // Oyunun başlığı klasör adı olur: geçersiz karakterler temizlenir.

@@ -17,6 +17,7 @@ public:
         std::string extension;
         bool directory = false;
         bool prefab = false;
+        bool scene = false;   // "entities" dizisi olan JSON (sahne); değilse veri dosyası
     };
 
     void setRoot(const std::string& root);
@@ -49,6 +50,11 @@ public:
 public:
     // Panelin alt satırındaki durum mesajı.
     void setStatus(std::string message, bool error = false);
+
+    // Dışarıdan (Finder/Gezgin'den pencereye sürüklenen) dosyayı açık klasöre
+    // kopyalar. Hemen eklendiyse projedeki yolu döner; üzerine yazma onayı
+    // beklenirse ya da eklenemediyse boş.
+    std::string importExternalFile(const std::filesystem::path& source);
 
 private:
     bool setRootPath(const std::filesystem::path& root, bool notify);

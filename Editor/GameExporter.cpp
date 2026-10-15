@@ -1,4 +1,5 @@
 #include "Editor/GameExporter.h"
+#include "Editor/AssetTypes.h"
 #include "Core/FileUtil.h"
 #include "Core/Log.h"
 #include "Core/PlatformPaths.h"
@@ -64,14 +65,9 @@ namespace {
 bool isAssetExt(std::string ext) {
     std::transform(ext.begin(), ext.end(), ext.begin(),
                    [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    static const std::set<std::string> ok = {
-        ".json", ".tmj", ".tsj",
-        ".png", ".jpg", ".jpeg", ".bmp",
-        ".wav", ".mp3", ".ogg", ".flac",
-        ".ttf", ".otf", ".glsl", ".metal", ".metallib", ".spv", ".shader",
-        ".txt", ".csv",
-    };
-    return ok.count(ext) > 0;
+    // Editörün tanıdığı türlerle aynı liste (Editor/AssetTypes.h): editörde
+    // çalışan dosya dışa aktarılan oyunda da bulunur.
+    return AssetTypes::isGameAsset(ext);
 }
 
 // ── atlanacak geliştirme klasörleri ─────────────────────────────────────────

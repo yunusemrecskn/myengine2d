@@ -1,4 +1,5 @@
 #include "Editor/EditorApp.h"
+#include "Editor/AssetTypes.h"
 #include "Editor/ScriptTemplates.h"
 #include "Core/InputMap.h"
 #include "Renderer/ShaderLibrary.h"
@@ -903,6 +904,25 @@ void EditorApp::onShutdown() {
 }
 
 bool EditorApp::onEvent(const SDL_Event& e) {
+    // Finder/Gezgin'den sürüklenen dosya: projeye eklenir (bkz. onUpdate).
+    if (e.type == SDL_DROPFILE) {
+        if (e.drop.file) {
+            if (m_droppedFiles.empty()) {
+                // Sürükleme sırasında SDL fare konumunu güncellemez: bırakma
+                // anının konumu ekran konumundan hesaplanır.
+                int gx = 0, gy = 0, wx = 0, wy = 0;
+                SDL_GetGlobalMouseState(&gx, &gy);
+                SDL_GetWindowPosition(m_window.getSDLWindow(), &wx, &wy);
+                m_dropPoint = { static_cast<float>(gx - wx), static_cast<float>(gy - wy) };
+                const glm::vec2 local = m_dropPoint - m_viewportTopLeft;
+                m_dropOnViewport = m_viewportVisible && local.x >= 0.f && local.y >= 0.f &&
+                                   local.x < m_viewportSize.x && local.y < m_viewportSize.y;
+            }
+            m_droppedFiles.emplace_back(e.drop.file);
+            SDL_free(e.drop.file);
+        }
+        return true;
+    }
     ImGui_ImplSDL2_ProcessEvent(&e);
     ImGuiIO& io = ImGui::GetIO();
 
@@ -938,6 +958,29 @@ bool EditorApp::onEvent(const SDL_Event& e) {
 // ════════════════════════════════════════════════════════════════════════════
 void EditorApp::onUpdate(float) {
     m_console.drainPending();
+    // Pencereye bırakılan dosyalar: Proje panelinin açık klasörüne kopyalanır;
+    // sahne görünümüne bırakıldıysa sahneye de konur (görsel → sprite, ses →
+    // ses kaynağı, prefab → örnek).
+    if (!m_droppedFiles.empty()) {
+        std::vector<std::string> files;
+        files.swap(m_droppedFiles);
+        if (!m_hasProject || m_showProjectManager) {
+            m_status = "Dosya eklemek için önce bir proje açın.";
+        } else {
+            int added = 0;
+            for (const std::string& file : files) {
+                const std::string imported = m_assets.importExternalFile(std::filesystem::u8path(file));
+                if (imported.empty()) continue;
+                ++added;
+                if (m_dropOnViewport && !m_playing && m_editScene)
+                    handleViewportDrop(imported, screenToWorld(m_dropPoint - m_viewportTopLeft));
+            }
+            if (added > 0 && !m_dropOnViewport)
+                m_status = std::to_string(added) + " dosya projeye eklendi (Proje paneli). "
+                           "Sahneye koymak için sürükleyin.";
+            m_focusProjectPanel = m_focusProjectPanel || (added > 0 && !m_dropOnViewport);
+        }
+    }
     m_updates.poll();
     if (m_updates.available()) {
         const std::string text = "Yeni sürüm " + m_updates.latestVersion() + " — indir";
@@ -3809,7 +3852,7 @@ void EditorApp::handleViewportDrop(const std::string& path, const glm::vec2& wor
     std::string ext = lowerExt(path);
 
     // ── Görsel → gerçek boyutunda sprite entity ─────────────────────────
-    if (ext == ".png" || ext == ".jpg" || ext == ".jpeg") {
+    if (AssetTypes::isImage(ext)) {
         unsigned int tex = AssetManager::loadTexture(path);
         if (!tex) { m_status = "Doku yüklenemedi: " + path; return; }
 
@@ -3860,7 +3903,7 @@ void EditorApp::handleViewportDrop(const std::string& path, const glm::vec2& wor
     if (ext == ".json") { requestOpenScene(path); return; }
 
     // ── Ses → AudioSource'lu entity ─────────────────────────────────────
-    if (ext == ".wav" || ext == ".mp3" || ext == ".ogg") {
+    if (AssetTypes::isAudio(ext)) {
         namespace fs = std::filesystem;
         Entity e = m_editScene->createEntity(fs::path(path).stem().string());
         Hierarchy::makeNameUnique(m_editScene->getRegistry(), e.getHandle());

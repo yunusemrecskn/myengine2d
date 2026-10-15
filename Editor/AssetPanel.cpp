@@ -1,4 +1,5 @@
 #include "Editor/AssetPanel.h"
+#include "Editor/AssetTypes.h"
 #include "Editor/ScriptTemplates.h"
 #include "Renderer/ShaderCompiler.h"
 #include "Editor/EditorTheme.h"
@@ -6,12 +7,14 @@
 #include "Editor/NativeFileDialog.h"
 
 #include <imgui.h>
+#include "nlohmann/json.hpp"
 #include <algorithm>
 #include <cctype>
 #include <cstring>
 #include <fstream>
 #include <system_error>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace fs = std::filesystem;
 
@@ -29,35 +32,41 @@ bool hasSuffix(const std::string& value, const char* suffix) {
            value.compare(value.size() - length, length, suffix) == 0;
 }
 
-bool isEditableText(const std::string& extension) {
-    return extension == ".txt" || extension == ".md" ||
-           extension == ".c" || extension == ".cc" ||
-           extension == ".cpp" || extension == ".h" ||
-           extension == ".hpp" ||
-           extension == ".glsl" || extension == ".metal" ||
-           extension == ".vert" || extension == ".frag" ||
-           extension == ".shader" ||
-           extension == ".json" || extension == ".tmj" ||
-           extension == ".tsj";
-}
+bool isEditableText(const std::string& extension) { return AssetTypes::isText(extension); }
 
 // Oyun scripti = kullanıcının yazdığı C++ kaynağı. Scripts/ altındaki her
 // .cpp motor tarafından otomatik derlenip kaydedilir.
-bool isGameScript(const std::string& extension) {
-    return extension == ".cpp" || extension == ".cc" || extension == ".c";
-}
+bool isGameScript(const std::string& extension) { return AssetTypes::isScriptSource(extension); }
+bool isCppHeader(const std::string& extension) { return AssetTypes::isScriptHeader(extension); }
+bool isImage(const std::string& extension) { return AssetTypes::isImage(extension); }
+bool isAudio(const std::string& extension) { return AssetTypes::isAudio(extension); }
 
-bool isCppHeader(const std::string& extension) {
-    return extension == ".h" || extension == ".hpp";
-}
-
-bool isImage(const std::string& extension) {
-    return extension == ".png" || extension == ".jpg" ||
-           extension == ".jpeg" || extension == ".bmp";
-}
-
-bool isAudio(const std::string& extension) {
-    return extension == ".wav" || extension == ".mp3" || extension == ".ogg";
+// JSON dosyası bir sahne mi ("entities" dizisi olan nesne)? project.json,
+// input.json ve oyunun kendi veri dosyaları sahne değildir: onlar metin
+// olarak açılır. Sonuç değişiklik zamanıyla önbellektedir.
+bool isSceneJson(const fs::path& path) {
+    struct Cached { fs::file_time_type stamp{}; bool scene = false; };
+    static std::unordered_map<std::string, Cached> cache;
+    std::error_code ec;
+    const auto stamp = fs::last_write_time(path, ec);
+    const std::string key = path.u8string();
+    if (const auto it = cache.find(key); it != cache.end() && !ec && it->second.stamp == stamp)
+        return it->second.scene;
+    bool scene = false;
+    const std::string name = lower(path.filename().u8string());
+    if (name != "project.json" && name != "input.json" && name != "game_boot.json" &&
+        fs::file_size(path, ec) < 32u * 1024u * 1024u && !ec) {
+        std::ifstream in(path, std::ios::binary);
+        try {
+            const nlohmann::json j = nlohmann::json::parse(in);
+            const auto it = j.find("entities");
+            scene = j.is_object() && it != j.end() && it->is_array();
+        } catch (...) {
+            scene = false;
+        }
+    }
+    cache[key] = { stamp, scene };
+    return scene;
 }
 
 const char* kindLabel(const AssetPanel::Entry& entry) {
@@ -65,15 +74,16 @@ const char* kindLabel(const AssetPanel::Entry& entry) {
     if (entry.prefab) return "prefab";
     if (entry.extension == ".tmj" || entry.extension == ".tsj") return "tilemap";
     if (entry.name == "project.json") return "proje ayarı";
-    if (entry.extension == ".json") return "sahne";
+    if (entry.name == "input.json") return "girdi haritası";
+    if (entry.extension == ".json") return entry.scene ? "sahne" : "veri (JSON)";
+    if (entry.extension == ".csv") return "tablo (CSV)";
     if (isImage(entry.extension)) return "görsel";
     if (isAudio(entry.extension)) return "ses";
-    if (entry.extension == ".ttf" || entry.extension == ".otf") return "font";
+    if (AssetTypes::isFont(entry.extension)) return "font";
     if (isGameScript(entry.extension)) return "script";
     if (isCppHeader(entry.extension)) return "başlık";
-    if (entry.extension == ".shader" || entry.extension == ".glsl" ||
-        entry.extension == ".metal" || entry.extension == ".vert" ||
-        entry.extension == ".frag") return "shader";
+    if (AssetTypes::isShader(entry.extension)) return "shader";
+    if (isEditableText(entry.extension)) return "metin";
     return "dosya";
 }
 
@@ -82,9 +92,10 @@ EditorUI::Icon entryIcon(const AssetPanel::Entry& entry) {
     if (entry.prefab) return EditorUI::Icon::Copy;
     if (entry.extension == ".tmj" || entry.extension == ".tsj")
         return EditorUI::Icon::Grid;
-    if (entry.extension == ".json") return EditorUI::Icon::Monitor;
+    if (entry.extension == ".json") return entry.scene ? EditorUI::Icon::Monitor : EditorUI::Icon::File;
     if (isImage(entry.extension)) return EditorUI::Icon::Box;
-    if (isAudio(entry.extension)) return EditorUI::Icon::Play;
+    if (isAudio(entry.extension)) return EditorUI::Icon::Sound;
+    if (AssetTypes::isFont(entry.extension)) return EditorUI::Icon::Text;
     if (isGameScript(entry.extension) || isCppHeader(entry.extension))
         return EditorUI::Icon::Code;
     if (entry.extension == ".shader") return EditorUI::Icon::Shader;
@@ -286,6 +297,8 @@ void AssetPanel::rebuildCache() {
         entry.extension = directory ? std::string{} :
                           lower(item.path().extension().string());
         entry.prefab = !directory && hasSuffix(lower(entry.name), ".prefab.json");
+        entry.scene = !directory && !entry.prefab && entry.extension == ".json" &&
+                      isSceneJson(entry.path);
         m_entries.push_back(std::move(entry));
     }
 
@@ -383,8 +396,13 @@ void AssetPanel::openEntry(const Entry& entry) {
     // koymak için sürüklenir ya da sağ tık > Sahneye örnekle.
     if (entry.prefab && onOpenScene) onOpenScene(full);
     else if (entry.extension == ".tmj" && onImportTilemap) onImportTilemap(full);
-    else if (entry.extension == ".json" && onOpenScene) onOpenScene(full);
+    else if (entry.scene && onOpenScene) onOpenScene(full);
+    else if (isAudio(entry.extension)) {   // dinle / durdur
+        if (EditorUI::IsAudioPreviewPlaying(full)) EditorUI::StopAudioPreview();
+        else EditorUI::PlayAudioPreview(full);
+    }
     else if (isEditableText(entry.extension) && onOpenText) onOpenText(full);
+    else EditorUI::RevealInFileManager(full);   // görsel, font...: sistemde göster
 }
 
 void AssetPanel::drawEntries() {
@@ -427,9 +445,15 @@ void AssetPanel::drawEntries() {
                     onInstantiatePrefab) onInstantiatePrefab(entry.path.string());
                 if (entry.prefab && ImGui::MenuItem("Prefab'ı düzenle") && onOpenScene)
                     onOpenScene(entry.path.string());
-                if (entry.extension == ".json" && !entry.prefab &&
-                    ImGui::MenuItem("Sahne Olarak Aç") && onOpenScene)
+                if (entry.scene && ImGui::MenuItem("Sahne Olarak Aç") && onOpenScene)
                     onOpenScene(entry.path.string());
+                if (isAudio(entry.extension)) {
+                    const bool playing = EditorUI::IsAudioPreviewPlaying(entry.path.string());
+                    if (ImGui::MenuItem(playing ? "Durdur" : "Dinle")) {
+                        if (playing) EditorUI::StopAudioPreview();
+                        else EditorUI::PlayAudioPreview(entry.path.string());
+                    }
+                }
                 if (entry.extension == ".tmj" &&
                     ImGui::MenuItem("Tilemap İçe Aktar") && onImportTilemap)
                     onImportTilemap(entry.path.string());
@@ -437,9 +461,12 @@ void AssetPanel::drawEntries() {
                     ImGui::MenuItem("Sahneye Sprite Ekle") && onSpawnSprite)
                     onSpawnSprite(entry.path.string());
                 if (isEditableText(entry.extension) &&
-                    ImGui::MenuItem("Editörde Aç") && onOpenText)
+                    ImGui::MenuItem(entry.scene || entry.prefab ? "Metin olarak aç" : "Editörde Aç") &&
+                    onOpenText)
                     onOpenText(entry.path.string());
             }
+            if (ImGui::MenuItem(EditorUI::RevealLabel()))
+                EditorUI::RevealInFileManager(entry.path.string());
             ImGui::Separator();
             ImGui::TextDisabled("%s", entry.path.filename().string().c_str());
             ImGui::EndPopup();
@@ -470,6 +497,16 @@ void AssetPanel::drawEntries() {
         ImGui::TextUnformatted(m_status.c_str());
         ImGui::PopStyleColor();
     }
+}
+
+std::string AssetPanel::importExternalFile(const fs::path& source) {
+    std::error_code ec;
+    if (fs::is_directory(source, ec)) {
+        setStatus("Klasörler sürüklenemez: içindeki dosyaları seçip sürükleyin.", true);
+        return {};
+    }
+    if (!requestImport(source) || !m_pendingImport.empty() || m_openOverwrite) return {};
+    return (m_current / fs::weakly_canonical(source, ec).filename()).string();
 }
 
 bool AssetPanel::requestImport(const fs::path& source) {

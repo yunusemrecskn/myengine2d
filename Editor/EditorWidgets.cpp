@@ -2,7 +2,11 @@
 #include "Editor/EditorAnim.h"
 #include "Editor/EditorTheme.h"
 #include "Assets/AssetManager.h"
+#include "Audio/AudioEngine.h"
 #include "Core/PlatformPaths.h"
+#include "Core/Process.h"
+#include "ECS/Components.h"
+#include "Editor/AssetTypes.h"
 #include "Renderer/RHI/GraphicsDevice.h"
 #include <imgui_internal.h>
 #include <cfloat>
@@ -1490,11 +1494,9 @@ bool kindMatches(AssetKind kind, std::string ext) {
     std::transform(ext.begin(), ext.end(), ext.begin(),
                    [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     switch (kind) {
-        case AssetKind::Image: return ext == ".png" || ext == ".jpg" || ext == ".jpeg" ||
-                                      ext == ".bmp" || ext == ".tga";
-        case AssetKind::Audio: return ext == ".wav" || ext == ".mp3" || ext == ".ogg" ||
-                                      ext == ".flac";
-        case AssetKind::Font:  return ext == ".ttf" || ext == ".otf";
+        case AssetKind::Image:  return AssetTypes::isImage(ext);
+        case AssetKind::Audio:  return AssetTypes::isAudio(ext);
+        case AssetKind::Font:   return AssetTypes::isFont(ext);
         case AssetKind::Shader: return ext == ".shader";
     }
     return false;
@@ -1705,6 +1707,56 @@ bool AssetField(const char* id, std::string& path, AssetKind kind, const char* e
 
     ImGui::PopID();
     return changed;
+}
+
+// ── Ses önizlemesi ───────────────────────────────────────────────────────────
+namespace {
+AudioSourceComponent& previewSource() {
+    static AudioSourceComponent source;
+    return source;
+}
+} // namespace
+
+void PlayAudioPreview(const std::string& path, float volume) {
+    AudioSourceComponent& src = previewSource();
+    if (src.filePath != path) AudioSource::stop(src);
+    src.filePath = path;
+    src.volume = volume;
+    src.loop = false;
+    AudioSource::play(src);
+}
+
+void StopAudioPreview() { AudioSource::stop(previewSource()); }
+
+bool IsAudioPreviewPlaying(const std::string& path) {
+    const AudioSourceComponent& src = previewSource();
+    return (path.empty() || src.filePath == path) && AudioSource::isPlaying(src);
+}
+
+// ── Dosya yöneticisinde göster ───────────────────────────────────────────────
+bool RevealInFileManager(const std::string& path) {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    const fs::path target = fs::absolute(fs::u8path(path), ec);
+#if defined(__APPLE__)
+    return Process::launchDetached({ "/usr/bin/open", "-R", target.u8string() });
+#elif defined(_WIN32)
+    // "/select," ve yol ayrı argümanlar: boşluklu yol tırnaklanır, explorer
+    // "/select, \"C:\\...\"" biçimini kabul eder.
+    return Process::launchDetached({ "explorer.exe", "/select,", target.u8string() });
+#else
+    return Process::launchDetached({ "xdg-open", target.parent_path().u8string() });
+#endif
+}
+
+const char* RevealLabel() {
+#if defined(__APPLE__)
+    return "Finder'da göster";
+#elif defined(_WIN32)
+    return "Gezgin'de göster";
+#else
+    return "Klasörde göster";
+#endif
 }
 
 } // namespace EditorUI

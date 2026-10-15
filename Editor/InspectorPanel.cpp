@@ -1369,20 +1369,13 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
                 const float seconds = it->second.seconds;
 
                 // Editörde dinleme: oyunu başlatmadan sesi duymak için.
-                static AudioSourceComponent preview;
-                const bool playing = preview.filePath == a.filePath && AudioSource::isPlaying(preview);
+                const bool playing = EditorUI::IsAudioPreviewPlaying(a.filePath);
                 Property("Dinle");
                 const float h = ImGui::GetFrameHeight();
                 if (EditorUI::ToolButton("##aprev", playing ? Icon::Stop : Icon::Play, playing, seconds >= 0.f,
                                          playing ? "Durdur" : "Bu ses düzeyiyle bir kez çal", ImVec2(h * 1.4f, h))) {
-                    if (playing) {
-                        AudioSource::stop(preview);
-                    } else {
-                        preview.filePath = a.filePath;
-                        preview.volume = a.volume;
-                        preview.loop = false;
-                        AudioSource::play(preview);
-                    }
+                    if (playing) EditorUI::StopAudioPreview();
+                    else EditorUI::PlayAudioPreview(a.filePath, a.volume);
                 }
                 ImGui::SameLine();
                 ImGui::AlignTextToFramePadding();

@@ -368,6 +368,11 @@ private:
     // açılıyor). Onaydan sonra geçiş yapılırken istek yeniden sorulmaz.
     std::string m_pendingProjectRoot;
     bool        m_forceProjectSwitch = false;
+    // Finder/Gezgin'den pencereye bırakılan dosyalar (sonraki karede eklenir)
+    // ve bırakıldıkları an fare sahne görünümünün üstünde miydi.
+    std::vector<std::string> m_droppedFiles;
+    bool        m_dropOnViewport = false;
+    glm::vec2   m_dropPoint{ 0.f, 0.f };   // bırakıldığı yer (pencere noktası)
     bool        m_openSceneSwitchPopup = false;
     bool m_openInstallCompilerPopup = false;
     bool        m_openSaveAsPopup = false;

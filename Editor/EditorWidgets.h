@@ -215,5 +215,18 @@ bool AssetField(const char* id, std::string& path, AssetKind kind,
 // saniyelik önbellektir; yeni dosyalar kendiliğinden görünür.
 const std::vector<std::string>& ProjectFiles(AssetKind kind);
 
+// ── Ses önizlemesi ───────────────────────────────────────────────────────────
+//  Proje paneli ve Inspector oyunu başlatmadan sesi dinletir. Aynı anda tek
+//  önizleme çalar; yenisi eskisini keser.
+void PlayAudioPreview(const std::string& path, float volume = 1.f);
+void StopAudioPreview();
+// path boşsa herhangi bir önizleme çalıyor mu.
+bool IsAudioPreviewPlaying(const std::string& path = {});
+
+// Dosyayı işletim sisteminin dosya yöneticisinde seçili gösterir.
+bool RevealInFileManager(const std::string& path);
+// Menü metni için: "Finder'da göster", "Gezgin'de göster"...
+const char* RevealLabel();
+
 
 } // namespace EditorUI
