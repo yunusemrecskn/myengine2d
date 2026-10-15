@@ -508,6 +508,45 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
         Renderer2D::setBlendMode(r && r->hasBlend ? r->blend : blend);
     };
 
+    // Metin: "position" ortalanmışsa metnin merkezi, değilse sol üst köşesi.
+    // Yazı bir çeviri anahtarıysa etkin dildeki karşılığı (Core/Localization).
+    auto drawTextAt = [](const TextComponent& txt, glm::vec2 pos, float scaleMul = 1.f) {
+        const float scale = txt.scale * scaleMul;
+        const std::string& shown = Localization::translate(txt.text);
+        if (txt.centered) {
+            pos.x -= txt.font->measureWidth(shown) * scale * 0.5f;
+            pos.y += txt.font->getAscent() * scale * 0.5f;
+        }
+        Renderer2D::drawText(*txt.font, shown, pos, txt.color, scale);
+    };
+
+    // Dünya metinleri katmanlarına göre: kendi katmanındaki sprite ve
+    // parçacıkların üstünde, üst katmanların altında çizilir.
+    struct TextRef { const TextComponent* txt; glm::vec2 pos; float scaleMul; };
+    static std::vector<TextRef> textBuckets[MAX_LAYERS];
+    for (auto& b : textBuckets) b.clear();
+    auto textView = reg.view<TransformComponent, TextComponent>();
+    bool hasScreenText = false;
+    textView.each([&](entt::entity e, const TransformComponent& t, TextComponent& txt) {
+        if (txt.text.empty()) return;
+        // Font koddan eklenmiş ya da yolu/puntosu değişmişse burada yüklenir.
+        if (!txt.fontPath.empty() &&
+            (!txt.font || txt.fontPath != txt.loadedFontPath || txt.fontSize != txt.loadedFontSize)) {
+            txt.font = AssetManager::loadFont(txt.fontPath, std::max(1.f, txt.fontSize));
+            txt.loadedFontPath = txt.fontPath;
+            txt.loadedFontSize = txt.fontSize;
+        }
+        if (!txt.font) return;
+        if (txt.screenSpace) { hasScreenText = true; return; }
+        const int layer = std::clamp(txt.layer, 0, MAX_LAYERS - 1);
+        if (isChild(e)) {   // ebeveynin konumu ve ölçeği uygulanır (dönüş değil)
+            const Hierarchy::World w = Hierarchy::world(reg, e);
+            textBuckets[layer].push_back({ &txt, w.position, std::abs(w.scale().x) });
+            return;
+        }
+        textBuckets[layer].push_back({ &txt, { t.position.x, t.position.y }, 1.f });
+    });
+
     for (int L = 0; L < MAX_LAYERS; L++) {
         // Katman içi sıra: tilemap (zemin) → sprite'lar → parçacıklar (üstte)
         for (const TilemapRef& ref : tilemapBuckets[L]) {
@@ -617,45 +656,21 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
         Renderer2D::setShader(nullptr);
         ParticleSystem::renderLayer(reg, L);
         GPUParticles::renderLayer(reg, L);
+
+        if (!textBuckets[L].empty()) {
+            Renderer2D::setShader(nullptr);
+            Renderer2D::setBlendMode(BlendMode::Mix);
+            Renderer2D::setSampler(0);
+            Renderer2D::setNormalMap(0);
+            Renderer2D::setUnshaded(false);
+            for (const TextRef& ref : textBuckets[L]) drawTextAt(*ref.txt, ref.pos, ref.scaleMul);
+        }
     }
     Renderer2D::setShader(nullptr);
     Renderer2D::setBlendMode(BlendMode::Mix);
     Renderer2D::setSampler(0);
     Renderer2D::setNormalMap(0);
     Renderer2D::setUnshaded(false);
-
-    // Metin: "position" ortalanmışsa metnin merkezi, değilse sol üst köşesi.
-    // Yazı bir çeviri anahtarıysa etkin dildeki karşılığı (Core/Localization).
-    auto drawTextAt = [](const TextComponent& txt, glm::vec2 pos, float scaleMul = 1.f) {
-        const float scale = txt.scale * scaleMul;
-        const std::string& shown = Localization::translate(txt.text);
-        if (txt.centered) {
-            pos.x -= txt.font->measureWidth(shown) * scale * 0.5f;
-            pos.y += txt.font->getAscent() * scale * 0.5f;
-        }
-        Renderer2D::drawText(*txt.font, shown, pos, txt.color, scale);
-    };
-
-    auto textView = reg.view<TransformComponent, TextComponent>();
-    bool hasScreenText = false;
-    textView.each([&](entt::entity e, const TransformComponent& t, TextComponent& txt) {
-        if (txt.text.empty()) return;
-        // Font koddan eklenmiş ya da yolu/puntosu değişmişse burada yüklenir.
-        if (!txt.fontPath.empty() &&
-            (!txt.font || txt.fontPath != txt.loadedFontPath || txt.fontSize != txt.loadedFontSize)) {
-            txt.font = AssetManager::loadFont(txt.fontPath, std::max(1.f, txt.fontSize));
-            txt.loadedFontPath = txt.fontPath;
-            txt.loadedFontSize = txt.fontSize;
-        }
-        if (!txt.font) return;
-        if (txt.screenSpace) { hasScreenText = true; return; }
-        if (isChild(e)) {   // ebeveynin konumu ve ölçeği uygulanır (dönüş değil)
-            const Hierarchy::World w = Hierarchy::world(reg, e);
-            drawTextAt(txt, w.position, std::abs(w.scale().x));
-            return;
-        }
-        drawTextAt(txt, { t.position.x, t.position.y });
-        });
 
     // ── Debug pass (F1) — ışıktan etkilenmez ─────────────────────────────
     if (options.drawColliders) {

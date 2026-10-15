@@ -102,7 +102,7 @@
         ],
         "fontPath": "fonts/Inter.ttf",
         "fontSize": 30.0,
-        "layer": 6,
+        "layer": 9,
         "scale": 1.0,
         "text": "Shader vitrini — shaders/ klasöründeki örnekler"
       }
@@ -175,7 +175,7 @@
         ],
         "fontPath": "fonts/Inter.ttf",
         "fontSize": 22.0,
-        "layer": 6,
+        "layer": 9,
         "scale": 1.0,
         "text": "Dalga (bayrak, su yüzeyi)"
       }
@@ -250,7 +250,7 @@
         ],
         "fontPath": "fonts/Inter.ttf",
         "fontSize": 22.0,
-        "layer": 6,
+        "layer": 9,
         "scale": 1.0,
         "text": "Çözülme (gürültü dokusu)"
       }
@@ -327,7 +327,7 @@
         ],
         "fontPath": "fonts/Inter.ttf",
         "fontSize": 22.0,
-        "layer": 6,
+        "layer": 9,
         "scale": 1.0,
         "text": "Kontur (vurgulama)"
       }
@@ -409,7 +409,7 @@
         ],
         "fontPath": "fonts/Inter.ttf",
         "fontSize": 22.0,
-        "layer": 6,
+        "layer": 9,
         "scale": 1.0,
         "text": "Vuruş parlaması"
       }
@@ -481,7 +481,7 @@
         ],
         "fontPath": "fonts/Inter.ttf",
         "fontSize": 22.0,
-        "layer": 6,
+        "layer": 9,
         "scale": 1.0,
         "text": "Gri ton / sepya"
       }
@@ -555,7 +555,7 @@
         ],
         "fontPath": "fonts/Inter.ttf",
         "fontSize": 22.0,
-        "layer": 6,
+        "layer": 9,
         "scale": 1.0,
         "text": "Hologram (toplamalı, ışıksız)"
       }
@@ -627,7 +627,7 @@
         ],
         "fontPath": "fonts/Inter.ttf",
         "fontSize": 22.0,
-        "layer": 6,
+        "layer": 9,
         "scale": 1.0,
         "text": "Su (akan kırılma)"
       }
@@ -769,7 +769,7 @@
         ],
         "fontPath": "fonts/Inter.ttf",
         "fontSize": 20.0,
-        "layer": 6,
+        "layer": 9,
         "scale": 1.0,
         "text": "Ekranı okuyanlar: şok dalgası (konturun üstünde), buzlu cam (suyun sağında), ısı titremesi (sepyanın üstünde)"
       }

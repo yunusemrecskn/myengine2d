@@ -676,6 +676,12 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
             Property("Ölçek");  ImGui::DragFloat("##tscale", &tx.scale, 0.01f, 0.05f, 10.f);
             Property("Hizalama");
             ImGui::Checkbox("Ortala", &tx.centered);
+            if (!tx.screenSpace) {
+                Property("Katman", "Aynı katmandaki sprite'ların üstünde, daha yüksek katmanların\n"
+                                   "altında çizilir (0-15).");
+                tx.layer = std::clamp(tx.layer, 0, 15);
+                EditorUI::SliderInt("##tlayer", &tx.layer, 0, 15);
+            }
             Property("Ekrana sabit", "Kamera hareket etse de ekranda aynı yerde durur\n"
                                      "(skor, can, süre). Konum, seçilen köşeden piksel kaymadır.");
             ImGui::Checkbox("##hud", &tx.screenSpace);
@@ -1073,6 +1079,11 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
             Property("Birleşim", "Köşelerin biçimi.");
             if (const int k = EditorUI::Segmented("##ljoint", kJoints, 3, static_cast<int>(l.joint)); k >= 0)
                 l.joint = static_cast<Line2DComponent::Joint>(k);
+            if (l.joint == Line2DComponent::Joint::Sharp) {
+                Property("Sivrilik sınırı", "Dar açılı köşe en çok kalınlığın bu katı kadar uzar;\n"
+                                            "aşarsa kesik (eğik) çizilir.");
+                ImGui::DragFloat("##lsharp", &l.sharpLimit, 0.05f, 1.f, 20.f, "%.1f×");
+            }
             Property("Başlangıç ucu");
             if (const int k = EditorUI::Segmented("##lcap0", kCaps, 3, static_cast<int>(l.beginCap)); k >= 0)
                 l.beginCap = static_cast<Line2DComponent::Cap>(k);
@@ -1113,8 +1124,12 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
             ImGui::DragFloat("##gs", &rb.gravityScale, 0.05f, -10.f, 10.f, "%.2f×");
             Property("Dönmeyi kilitle", "Karakterler için: çarpınca devrilmez.");
             ImGui::Checkbox("##fixrot", &rb.fixedRotation);
-            Property("Hava direnci");
+            Property("Hava direnci", "Hareketi yavaşlatır (0 = hiç).");
             ImGui::DragFloat("##damp", &rb.linearDamping, 0.05f, 0.f, 50.f);
+            if (!rb.fixedRotation) {
+                Property("Dönme direnci", "Dönüşü yavaşlatır: yuvarlanan nesne sonunda durur (0 = hiç).");
+                ImGui::DragFloat("##adamp", &rb.angularDamping, 0.05f, 0.f, 50.f);
+            }
             Property("Hızlı nesne", "Çok hızlı nesnelerin ince duvarlardan geçmesini önler.");
             ImGui::Checkbox("##bullet", &rb.bullet);
             Property("Uyuyabilir", "Duran gövde hesaplanmaz (büyük sahnelerde çok hızlandırır). "
@@ -1327,6 +1342,12 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
             int grid[2] = { an.columns, an.rows };
             if (ImGui::DragInt2("##grid", grid, 1, 1, 64)) { an.columns = grid[0]; an.rows = grid[1]; }
             Property("Kare sayısı"); ImGui::DragInt("##frames", &an.frameCount, 1, 1, 256);
+            if (an.frameCount > 1) {
+                Property("Gösterilen kare", "Başlangıç karesi; Oynat kapalıysa nesne bu kareyi gösterir.");
+                const int last = std::max(0, std::min(an.frameCount, an.columns * an.rows) - 1);
+                an.currentFrame = std::clamp(an.currentFrame, 0, last);
+                EditorUI::SliderInt("##curframe", &an.currentFrame, 0, last);
+            }
             Property("Hız");         ImGui::DragFloat("##fps", &an.fps, 0.5f, 0.f, 120.f, "%.0f kare/sn");
             Property("Döngü");       ImGui::Checkbox("##loop", &an.loop);
             Property("Oynat");       ImGui::Checkbox("##playing", &an.playing);
@@ -1412,6 +1433,9 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
         componentCard<ParticleEmitterComponent>(reg, e, "pe", Icon::Spark, "Parçacık Yayıcı", true,
             [tr](ParticleEmitterComponent& p) {
                 Property("Yay");             ImGui::Checkbox("##emit", &p.emitting);
+                Property("Bitince sil", "Oyunda yayma kapalıyken son parçacık da sönünce nesne\n"
+                                        "silinir (tek seferlik patlama, toz bulutu).");
+                ImGui::Checkbox("##pautod", &p.autoDestroy);
                 Property("Düzenlerken göster"); ImGui::Checkbox("##preview", &p.preview);
                 Property("Sıklık");  ImGui::DragFloat("##rate", &p.emissionRate, 1.f, 0.f, 2000.f, "%.0f /sn");
                 Property("En çok");  ImGui::DragInt("##max", &p.maxParticles, 8, 8, 20000);
