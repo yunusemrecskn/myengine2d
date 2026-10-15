@@ -55,6 +55,7 @@
 #include <fstream>
 #include <limits>
 #include <iterator>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -676,6 +677,16 @@ void EditorApp::onInit() {
             m_assets.setStatus(m_status, true);
             return false;
         }
+        // Kaydedilmemiş sahne sessizce atılmasın: sahne değiştirmedeki gibi sorulur.
+        if (m_dirty && !m_forceProjectSwitch) {
+            m_pendingProjectRoot = root;
+            m_pendingScenePath.clear();
+            m_pendingNewScene = false;
+            m_openSceneSwitchPopup = true;
+            m_showProjectManager = false;
+            return false;
+        }
+        if (m_playing) stopPlay();   // oyun sahneleri eski projenin dosyalarıdır
         if (!note.empty()) m_status = note;
         return true;
     };
@@ -3192,15 +3203,28 @@ void EditorApp::drawSceneSwitchPopup() {
 
     ImGui::Text("\"%s\" sahnesinde kaydedilmemiş değişiklikler var.",
                 std::filesystem::path(m_scenePath).filename().string().c_str());
-    ImGui::TextDisabled(m_pendingNewScene
-        ? "Yeni sahneye geçmeden önce ne yapılsın?"
-        : "\"%s\" açılmadan önce ne yapılsın?",
-        relativeToProject(m_pendingScenePath).c_str());
+    if (!m_pendingProjectRoot.empty())
+        ImGui::TextDisabled("\"%s\" projesi açılmadan önce ne yapılsın?",
+                            std::filesystem::path(m_pendingProjectRoot).filename().u8string().c_str());
+    else
+        ImGui::TextDisabled(m_pendingNewScene
+            ? "Yeni sahneye geçmeden önce ne yapılsın?"
+            : "\"%s\" açılmadan önce ne yapılsın?",
+            relativeToProject(m_pendingScenePath).c_str());
     ImGui::Spacing();
 
     auto proceed = [this] {
-        if (m_pendingNewScene) newScene(/*force=*/true);
-        else openScene(m_pendingScenePath, /*force=*/true);
+        if (!m_pendingProjectRoot.empty()) {
+            const std::string root = std::exchange(m_pendingProjectRoot, std::string{});
+            m_forceProjectSwitch = true;
+            m_assets.setRoot(root);
+            m_forceProjectSwitch = false;
+            persistEditorPreferences();
+        } else if (m_pendingNewScene) {
+            newScene(/*force=*/true);
+        } else {
+            openScene(m_pendingScenePath, /*force=*/true);
+        }
         m_pendingScenePath.clear();
         m_pendingNewScene = false;
     };
@@ -3217,6 +3241,7 @@ void EditorApp::drawSceneSwitchPopup() {
     if (ImGui::Button("İptal", ImVec2(90, 0)) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
         m_pendingScenePath.clear();
         m_pendingNewScene = false;
+        m_pendingProjectRoot.clear();
         ImGui::CloseCurrentPopup();
     }
     ImGui::EndPopup();
@@ -3387,6 +3412,8 @@ bool EditorApp::openProject(const std::string& root, std::string& error) {
     std::error_code ec;
     const fs::path path = fs::weakly_canonical(fs::u8path(root), ec);
     m_assets.setRoot(path.string());
+    // Kaydedilmemiş sahne: onay penceresi açıldı, geçiş onaydan sonra.
+    if (!m_pendingProjectRoot.empty()) return true;
     const bool opened = m_hasProject && fs::weakly_canonical(m_projectRoot, ec) == path;
     if (!opened) {
         error = "Proje açılamadı.";

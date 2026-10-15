@@ -361,6 +361,10 @@ private:
     std::string m_startScene;                      // project.json başlangıç sahnesi
     std::string m_pendingScenePath;                // onay bekleyen geçiş
     bool        m_pendingNewScene = false;
+    // Onay bekleyen proje değişimi (kaydedilmemiş sahne varken başka proje
+    // açılıyor). Onaydan sonra geçiş yapılırken istek yeniden sorulmaz.
+    std::string m_pendingProjectRoot;
+    bool        m_forceProjectSwitch = false;
     bool        m_openSceneSwitchPopup = false;
     bool        m_openSaveAsPopup = false;
     char        m_saveAsName[128] = "";

@@ -23,7 +23,7 @@
 //
 //  Kullanım:
 //    Font font;
-//    font.loadFromFile("arial.ttf", 32.0f);
+//    font.loadFromFile("fonts/Inter.ttf", 32.0f);
 //    Renderer2D::drawText(font, "Merhaba dünya", {100, 100}, {1,1,1,1});
 // ══════════════════════════════════════════════════════════════════════════════
 
