@@ -38,4 +38,25 @@ public:
     // ── Global kontrol ───────────────────────────────────────────────────
     static void  setMasterVolume(float v);
     static float getMasterVolume();
+
+    // Çalan tek seferlik ses sayısı (testler ve istatistik için).
+    static int   activeOneShots();
+
+    // Dosyanın süresi (saniye); okunamıyor ya da çözülemiyorsa -1. Ses
+    // cihazı gerekmez (editör dosyayı denetlemek için kullanır). WAV, MP3,
+    // FLAC ve OGG Vorbis çözülür.
+    static float duration(const std::string& path);
 };
+
+// ── Ses kaynağı bileşeni (AudioSourceComponent) ──────────────────────────────
+// Scene::onUpdate her kare update çağırır: playOnStart'ı başlatır, ses düzeyini
+// uygular. Script'ler Script::playAudio / stopAudio kullanır.
+struct AudioSourceComponent;
+namespace AudioSource {
+// Baştan çalar (dosya değiştiyse yeniden açar). Açılamazsa false.
+bool play(AudioSourceComponent& source);
+void stop(AudioSourceComponent& source);
+bool isPlaying(const AudioSourceComponent& source);
+// Kare başına: playOnStart ve ses düzeyi.
+void update(AudioSourceComponent& source);
+}

@@ -541,8 +541,22 @@ struct Script : NativeScriptComponent::ScriptBase {
     static bool deleteSave(const std::string& slot = "kayit") { return GameData::deleteSave(slot); }
 
     // ── Ses & kamera ────────────────────────────────────────────────────
+    // Tek seferlik ses (volume 0..1).
     void playSound(const std::string& path, float volume = 1.f) {
         AudioEngine::playSound(path, volume);
+    }
+    // Bu nesnenin Ses Kaynağı bileşenini baştan çalar / durdurur.
+    bool playAudio() {
+        auto* a = registry ? registry->try_get<AudioSourceComponent>(entity) : nullptr;
+        return a && AudioSource::play(*a);
+    }
+    void stopAudio() {
+        if (auto* a = registry ? registry->try_get<AudioSourceComponent>(entity) : nullptr)
+            AudioSource::stop(*a);
+    }
+    bool isAudioPlaying() const {
+        const auto* a = registry ? registry->try_get<AudioSourceComponent>(entity) : nullptr;
+        return a && AudioSource::isPlaying(*a);
     }
     void shakeCamera(float strength, float duration) {
         if (scene) scene->shakeCamera(strength, duration);

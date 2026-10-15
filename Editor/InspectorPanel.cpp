@@ -7,6 +7,7 @@
 #include "ECS/Components.h"
 #include "ECS/ScriptRegistry.h"
 #include "Assets/AssetManager.h"
+#include "Audio/AudioEngine.h"
 #include "Core/Localization.h"
 #include "Renderer/Renderer2D.h"
 #include "Renderer/Font.h"
@@ -20,6 +21,7 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <unordered_map>
 
 using EditorUI::Icon;
 using EditorUI::Property;
@@ -1334,6 +1336,43 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
     componentCard<AudioSourceComponent>(reg, e, "audio", Icon::Sound, "Ses Kaynağı", true,
         [](AudioSourceComponent& a) {
             Property("Ses");        EditorUI::AssetField("##clip", a.filePath, EditorUI::AssetKind::Audio);
+            if (!a.filePath.empty()) {
+                // Dosya denetimi: süre ya da "çözülemiyor" (değişiklik zamanıyla önbellekte).
+                struct Probe { std::filesystem::file_time_type stamp{}; float seconds = -1.f; };
+                static std::unordered_map<std::string, Probe> probes;
+                std::error_code ec;
+                const auto stamp = std::filesystem::last_write_time(std::filesystem::u8path(a.filePath), ec);
+                auto it = probes.find(a.filePath);
+                if (it == probes.end() || it->second.stamp != stamp)
+                    it = probes.insert_or_assign(a.filePath, Probe{ stamp, AudioEngine::duration(a.filePath) }).first;
+                const float seconds = it->second.seconds;
+
+                // Editörde dinleme: oyunu başlatmadan sesi duymak için.
+                static AudioSourceComponent preview;
+                const bool playing = preview.filePath == a.filePath && AudioSource::isPlaying(preview);
+                Property("Dinle");
+                const float h = ImGui::GetFrameHeight();
+                if (EditorUI::ToolButton("##aprev", playing ? Icon::Stop : Icon::Play, playing, seconds >= 0.f,
+                                         playing ? "Durdur" : "Bu ses düzeyiyle bir kez çal", ImVec2(h * 1.4f, h))) {
+                    if (playing) {
+                        AudioSource::stop(preview);
+                    } else {
+                        preview.filePath = a.filePath;
+                        preview.volume = a.volume;
+                        preview.loop = false;
+                        AudioSource::play(preview);
+                    }
+                }
+                ImGui::SameLine();
+                ImGui::AlignTextToFramePadding();
+                if (seconds >= 0.f) {
+                    ImGui::TextDisabled("%.2f sn", seconds);
+                } else {
+                    ImGui::TextColored(EditorTheme::pal().accent2, "Dosya açılamıyor");
+                    if (ImGui::IsItemHovered())
+                        ImGui::SetTooltip("Dosya yok ya da çözülemiyor. Desteklenen biçimler: WAV, MP3, FLAC, OGG (Vorbis).");
+                }
+            }
             Property("Ses düzeyi"); EditorUI::SliderFloat("##vol", &a.volume, 0.f, 1.f, "%.2f");
             Property("Döngü");      ImGui::Checkbox("##aloop", &a.loop);
             Property("Başta çal", "Sahne açılınca kendiliğinden çalar.");

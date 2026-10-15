@@ -2,20 +2,38 @@
 
 // miniaudio tek header — STB gibi bir TU'da implementation tanımlanır.
 // NOT: miniaudio.h dosyasını stb_image.h'nin yanına koy (include path'te).
-#define MINIAUDIO_IMPLEMENTATION
+// OGG Vorbis çözücüsü stb_vorbis'tir (vendor/stb, kamu malı): miniaudio
+// belgelediği sırayla önce başlığı, sonra gövdesi eklenir.
 #if defined(_MSC_VER)
 #pragma warning(push)
-#pragma warning(disable : 4244)   // üçüncü taraf: miniaudio'nun kendi tür daraltmaları
+#pragma warning(disable : 4244 4245 4456 4457 4701 4100 4189 4127)   // üçüncü taraf kodu
 #endif
+#define STB_VORBIS_HEADER_ONLY
+#include "stb/stb_vorbis.c"
+#define MINIAUDIO_IMPLEMENTATION
 #include "miniaudio.h"
+#undef STB_VORBIS_HEADER_ONLY
+#include "stb/stb_vorbis.c"
+// stb_vorbis'in tek harfli kanal makroları geri alınır (glm şablonlarıyla çakışır).
+#undef L
+#undef C
+#undef R
+#undef PLAYBACK_MONO
+#undef PLAYBACK_LEFT
+#undef PLAYBACK_RIGHT
 #if defined(_MSC_VER)
 #pragma warning(pop)
 #endif
 
 #include "Core/VirtualFS.h"
+#include "ECS/Components.h"
 #include <string>
 #include <algorithm>
+#include <cmath>
 #include <cstring>
+#include <memory>
+#include <unordered_set>
+#include <vector>
 
 // ── Paket dosya sistemi ──────────────────────────────────────────────────────
 // Dışa aktarılan oyunda sesler game.pak içindedir. miniaudio dosyaları kendi
@@ -118,6 +136,36 @@ static bool      s_initialized = false;
 static ma_sound  s_music;
 static bool      s_musicLoaded = false;
 
+// Ses düzeyi verilen tek seferlik sesler (miniaudio'nun kendi tek seferlik
+// yolu düzey almaz). Biten sesler sonraki çağrılarda toplanır.
+static std::vector<std::unique_ptr<ma_sound>> s_oneShots;
+constexpr std::size_t kMaxOneShots = 64;
+
+static void reapOneShots() {
+    for (auto it = s_oneShots.begin(); it != s_oneShots.end();) {
+        if (!ma_sound_is_playing(it->get())) {
+            ma_sound_uninit(it->get());
+            it = s_oneShots.erase(it);
+        } else {
+            ++it;
+        }
+    }
+}
+
+// Ses kaynağı bileşeninin sesi. Bileşen (ya da nesnesi) silinince son
+// sahibi bırakır ve ses durur. Motor kapanırken hâlâ yaşayanlar kapatılır.
+struct AudioSourceRuntime {
+    ma_sound    sound{};
+    bool        initialized = false;
+    std::string path;
+    ~AudioSourceRuntime();
+};
+static std::unordered_set<AudioSourceRuntime*> s_sources;
+
+AudioSourceRuntime::~AudioSourceRuntime() {
+    if (initialized && s_sources.erase(this)) ma_sound_uninit(&sound);
+}
+
 // ──────────────────────────────────────────────────────────────────────────────
 bool AudioEngine::init() {
     if (s_initialized) return true;
@@ -138,6 +186,13 @@ bool AudioEngine::init() {
 
 void AudioEngine::shutdown() {
     if (!s_initialized) return;
+    for (auto& sound : s_oneShots) ma_sound_uninit(sound.get());
+    s_oneShots.clear();
+    for (AudioSourceRuntime* source : s_sources) {   // sahnesi henüz silinmemiş kaynaklar
+        ma_sound_uninit(&source->sound);
+        source->initialized = false;
+    }
+    s_sources.clear();
     if (s_musicLoaded) {
         ma_sound_uninit(&s_music);
         s_musicLoaded = false;
@@ -149,18 +204,105 @@ void AudioEngine::shutdown() {
 
 // ──────────────────────────────────────────────────────────────────────────────
 void AudioEngine::playSound(const std::string& path, float volume) {
-    if (!s_initialized) return;
+    if (!s_initialized || path.empty()) return;
+    volume = std::max(0.f, volume);
+    if (volume <= 0.f) return;
 
-    // ma_engine_play_sound kopyasını alır ve bitince otomatik temizler
-    // Volume parametresi yok, geçici çözüm: sadece çal, default volume.
-    // Volume için manuel ma_sound oluşturup play edebiliriz ama o zaman
-    // cleanup manuel. "Fire and forget" için bu yeterli.
-    ma_result r = ma_engine_play_sound(&s_engine, path.c_str(), nullptr);
+    // Tam düzeyde: miniaudio'nun kendi tek seferlik havuzu (bitince temizler).
+    if (std::abs(volume - 1.f) < 1e-3f) {
+        const ma_result r = ma_engine_play_sound(&s_engine, path.c_str(), nullptr);
+        if (r != MA_SUCCESS) LOG_WARN("playSound failed: " << path << " (error " << r << ")");
+        return;
+    }
+
+    // Düzeyli ses: kendi sesimiz; arka planda yüklenir, bitince toplanır.
+    reapOneShots();
+    if (s_oneShots.size() >= kMaxOneShots) {   // en eskisi susar
+        ma_sound_uninit(s_oneShots.front().get());
+        s_oneShots.erase(s_oneShots.begin());
+    }
+    auto sound = std::make_unique<ma_sound>();
+    const ma_uint32 flags = MA_SOUND_FLAG_DECODE | MA_SOUND_FLAG_ASYNC |
+                            MA_SOUND_FLAG_NO_PITCH | MA_SOUND_FLAG_NO_SPATIALIZATION;
+    const ma_result r = ma_sound_init_from_file(&s_engine, path.c_str(), flags, nullptr, nullptr,
+                                                sound.get());
     if (r != MA_SUCCESS) {
         LOG_WARN("playSound failed: " << path << " (error " << r << ")");
+        return;
     }
-    (void)volume; // ma_engine_play_sound volume desteklemiyor
+    ma_sound_set_volume(sound.get(), volume);
+    ma_sound_start(sound.get());
+    s_oneShots.push_back(std::move(sound));
 }
+
+float AudioEngine::duration(const std::string& path) {
+    std::string bytes;
+    if (path.empty() || !VirtualFS::readFile(path, bytes) || bytes.empty()) return -1.f;
+    ma_decoder decoder;
+    const ma_decoder_config config = ma_decoder_config_init_default();
+    if (ma_decoder_init_memory(bytes.data(), bytes.size(), &config, &decoder) != MA_SUCCESS) return -1.f;
+    ma_uint64 frames = 0;
+    const bool known = ma_decoder_get_length_in_pcm_frames(&decoder, &frames) == MA_SUCCESS;
+    const float rate = static_cast<float>(decoder.outputSampleRate);
+    ma_decoder_uninit(&decoder);
+    return known && rate > 0.f ? static_cast<float>(frames) / rate : -1.f;
+}
+
+int AudioEngine::activeOneShots() {
+    if (s_initialized) reapOneShots();
+    return static_cast<int>(s_oneShots.size());
+}
+
+// ── Ses kaynakları ───────────────────────────────────────────────────────────
+namespace AudioSource {
+
+bool play(AudioSourceComponent& a) {
+    if (!s_initialized || a.filePath.empty()) return false;
+    auto& rt = a.runtime.ptr;
+    if (!rt || !rt->initialized || rt->path != a.filePath) {
+        rt.reset();
+        auto fresh = std::make_shared<AudioSourceRuntime>();
+        // Akış: uzun ortam sesleri belleğe tümüyle açılmaz.
+        const ma_result r = ma_sound_init_from_file(&s_engine, a.filePath.c_str(),
+                                                    MA_SOUND_FLAG_STREAM | MA_SOUND_FLAG_NO_SPATIALIZATION,
+                                                    nullptr, nullptr, &fresh->sound);
+        if (r != MA_SUCCESS) {
+            LOG_WARN("Ses kaynağı açılamadı: " << a.filePath << " (error " << r << ")");
+            return false;
+        }
+        fresh->initialized = true;
+        fresh->path = a.filePath;
+        s_sources.insert(fresh.get());
+        rt = std::move(fresh);
+    }
+    ma_sound_set_looping(&rt->sound, a.loop ? MA_TRUE : MA_FALSE);
+    ma_sound_set_volume(&rt->sound, std::max(0.f, a.volume));
+    ma_sound_seek_to_pcm_frame(&rt->sound, 0);
+    ma_sound_start(&rt->sound);
+    return true;
+}
+
+void stop(AudioSourceComponent& a) {
+    if (a.runtime.ptr && a.runtime.ptr->initialized) ma_sound_stop(&a.runtime.ptr->sound);
+}
+
+bool isPlaying(const AudioSourceComponent& a) {
+    return a.runtime.ptr && a.runtime.ptr->initialized &&
+           ma_sound_is_playing(&a.runtime.ptr->sound);
+}
+
+void update(AudioSourceComponent& a) {
+    if (!a.started) {
+        a.started = true;
+        if (a.playOnStart) play(a);
+    }
+    if (a.runtime.ptr && a.runtime.ptr->initialized) {
+        ma_sound_set_volume(&a.runtime.ptr->sound, std::max(0.f, a.volume));
+        ma_sound_set_looping(&a.runtime.ptr->sound, a.loop ? MA_TRUE : MA_FALSE);
+    }
+}
+
+} // namespace AudioSource
 
 // ──────────────────────────────────────────────────────────────────────────────
 void AudioEngine::playMusic(const std::string& path, bool loop, float volume) {

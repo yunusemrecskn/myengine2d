@@ -8,6 +8,7 @@
 #include "Editor/EntityTemplates.h"
 #include "Editor/ProjectManager.h"
 #include "Editor/UpdateChecker.h"
+#include "Audio/AudioEngine.h"
 #include "Core/FileUtil.h"
 #include "Core/InputMap.h"
 #include "Core/PlatformPaths.h"
@@ -1054,6 +1055,34 @@ int main() {
             CHECK(hitsWall(), "re-added collider collides again");
             wall.removeComponent<RigidBodyComponent>();
             CHECK(!hitsWall(), "removed rigid body leaves no ghost body");
+        }
+
+        // Ses: OGG çözülür (cihaz gerekmez); Ses Kaynağı oyunda çalar.
+        {
+            const std::string ogg = std::string(MYENGINE_TEST_SOURCE_DIR) + "/tests/data/tone.ogg";
+            const float seconds = AudioEngine::duration(ogg);
+            CHECK(seconds > 0.25f && seconds < 0.35f, "OGG Vorbis decodes (duration ~0.3 s)");
+            CHECK(AudioEngine::duration(ogg + ".yok") < 0.f, "missing audio file reports -1");
+            if (AudioEngine::init()) {
+                Scene scene("Audio");
+                Entity e = scene.createEntity("Hoparlor");
+                auto& src = e.addComponent<AudioSourceComponent>();
+                src.filePath = ogg;
+                src.loop = true;
+                src.playOnStart = true;
+                scene.onUpdate(1.f / 60.f);
+                CHECK(AudioSource::isPlaying(src), "AudioSource with playOnStart plays when the scene runs");
+                AudioSource::stop(src);
+                CHECK(!AudioSource::isPlaying(src), "AudioSource stops");
+                AudioEngine::playSound(ogg, 0.4f);
+                CHECK(AudioEngine::activeOneShots() == 1, "one-shot with volume is tracked");
+                AudioSource::play(src);
+                scene.destroyEntity(e);   // nesneyle birlikte ses de gider
+                AudioEngine::shutdown();
+                CHECK(true, "audio shutdown with live one-shot is clean");
+            } else {
+                std::puts("  [SKIP] no audio device: playback checks skipped");
+            }
         }
 
         // Oyunun başlığı klasör adı olur: geçersiz karakterler temizlenir.

@@ -1,6 +1,7 @@
 #include "Scene/Scene.h"
 #include "Scene/Hierarchy.h"
 #include "ECS/ScriptRegistry.h"
+#include "Audio/AudioEngine.h"
 #include "Physics/PhysicsWorld.h"
 #include <cmath>
 #include "Systems/Navigation.h"
@@ -236,6 +237,9 @@ void Scene::onUpdate(float dt) {
 
     // 4) Parçacık sistemleri (v3) — yayma, entegrasyon, autoDestroy toplama
     ParticleSystem::update(*this, dt, /*onlyPreview=*/false);
+
+    // 4b) Ses kaynakları: "başlangıçta çal" ve ses düzeyi.
+    m_registry.view<AudioSourceComponent>().each([](AudioSourceComponent& a) { AudioSource::update(a); });
 
     // 5) Sahne servisleri — script'lerden SONRA çalışır ki aynı karede
     //    kurulan bir zamanlayıcı/tween hemen bir kare ilerlemiş olmasın.

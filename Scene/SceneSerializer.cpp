@@ -741,7 +741,7 @@ static json entityToJson(entt::registry& reg, entt::entity e) {
         };
     }
 
-    // AudioSource — runtimeHandle yalnızca AudioEngine'e aittir, yazılmaz.
+    // AudioSource — çalışma zamanı sesi (runtime) yalnızca AudioEngine'e aittir, yazılmaz.
     if (reg.all_of<AudioSourceComponent>(e)) {
         auto& audio = reg.get<AudioSourceComponent>(e);
         ej["AudioSource"] = {

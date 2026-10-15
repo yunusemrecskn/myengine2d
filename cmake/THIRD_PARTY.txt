@@ -17,7 +17,8 @@ EnTT               MIT                          https://github.com/skypjack/entt
 nlohmann/json      MIT                          https://github.com/nlohmann/json
 stb_image,
 stb_image_write,
-stb_truetype       Kamu malı / MIT              https://github.com/nothings/stb
+stb_truetype,
+stb_vorbis (OGG)   Kamu malı / MIT              https://github.com/nothings/stb
 miniaudio          Kamu malı / MIT-0            https://miniaud.io
 
 Editör fontları (yalnız editörde; oyunlara girmez):

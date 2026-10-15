@@ -363,6 +363,20 @@ onAnimationEvent("vurus", [this] { hasarVer(); });
 onAnimationFinished([this](const std::string& ad) { if (ad == "zipla") playAnimation("yuru"); });
 ```
 
+## Ses
+
+Desteklenen biçimler: **WAV, MP3, FLAC ve OGG Vorbis**. Ses dosyasını sahneye sürüklemek bir *Ses Kaynağı* nesnesi kurar; Inspector'da dosyanın süresi görünür, ▶ ile oyunu başlatmadan dinlenir (açılamayan dosya kırmızı uyarı verir).
+
+- **Ses Kaynağı** bileşeni: *Başta çal* açıksa sahne başlayınca çalar; *Döngü* ortam sesleri içindir. Ses düzeyi her kare uygulanır (animasyonun *Ses düzeyi* izi de çalışır). Nesne silinince sesi de durur.
+- **Müzik** sahne ayarlarındadır (*Sahne ayarları → Müzik*); sahne değişince yenisi başlar.
+
+```cpp
+playSound("ses/ziplama.wav");            // tek seferlik
+playSound("ses/adim.ogg", 0.4f);         // ses düzeyiyle (0..1)
+playAudio();  stopAudio();  isAudioPlaying();   // bu nesnenin Ses Kaynağı
+AudioEngine::playMusic("muzik/tema.ogg", true, 0.6f);
+```
+
 ## Çeviri (çok dilli oyun)
 
 Metinler proje kökündeki `translations.csv` dosyasından (ya da `translations/` klasöründeki `.csv` dosyalarından) gelir. İlk satır dil kodlarıdır, ilk sütun anahtar. Excel, Numbers ya da Google E-Tablolar'dan CSV olarak kaydedilebilir:
