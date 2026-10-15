@@ -114,9 +114,10 @@ public:
             *static_cast<bool*>(field) = v.number.x > 0.5f;
             return true;
         case Type::Int: {
-            if (v.kind != ScriptValue::Kind::Number) return false;
+            if (v.kind != ScriptValue::Kind::Number || !std::isfinite(v.number.x)) return false;
             float x = v.number.x;
             if (clampRange) x = std::clamp(x, min, max);
+            x = std::clamp(x, -2147483520.f, 2147483520.f);   // int'e sığmayan değer taşmasın
             *static_cast<int*>(field) = static_cast<int>(std::lround(x));
             return true;
         }

@@ -443,7 +443,10 @@ void updateAgents(Scene& scene, float dt) {
             if (target != entt::null && target != e) {
                 agent.timer += dt;
                 const glm::vec2 tp = Hierarchy::world(reg, target).position;
-                if (!agent.active || agent.timer >= agent.repathInterval) {
+                // Ulaşılamayan hedef (active=false, finished=true) her karede
+                // değil, tazeleme aralığında yeniden denenir: A* ızgaranın
+                // tamamını tarar, her kare çalışması oyunu yavaşlatırdı.
+                if ((!agent.active && !agent.finished) || agent.timer >= agent.repathInterval) {
                     agent.target = tp;
                     agent.active = true;
                     agent.finished = false;

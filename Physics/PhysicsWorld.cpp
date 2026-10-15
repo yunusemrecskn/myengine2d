@@ -100,12 +100,8 @@ PhysicsWorld::~PhysicsWorld() {
     // Heap'te tuttuğumuz b2BodyId/b2ShapeId handle'larını temizle
     if (m_scene) {
         auto& reg = m_scene->getRegistry();
-        reg.on_construct<RigidBodyComponent>().disconnect(this);
-        reg.on_construct<BoxColliderComponent>().disconnect(this);
-        reg.on_construct<CircleColliderComponent>().disconnect(this);
-        reg.on_construct<CapsuleColliderComponent>().disconnect(this);
-        reg.on_construct<PolygonColliderComponent>().disconnect(this);
-        reg.on_construct<ChainColliderComponent>().disconnect(this);
+        // Önce sinyaller: aşağıdaki temizlik silme kancalarını tetiklemesin.
+        connectSignals(reg, false);
         reg.view<RigidBodyComponent>().each([](auto& rb) {
             if (rb.runtimeBody) {
                 delete static_cast<b2BodyId*>(rb.runtimeBody);
@@ -185,15 +181,86 @@ void PhysicsWorld::bindScene(Scene* scene) {
     createPendingJoints();
 
     // Oyun sırasında eklenen gövde ve çarpıştırıcılar (spawn edilen mermi,
-    // script'in eklediği Fizik Gövdesi) bir sonraki adımda kurulur.
+    // script'in eklediği Fizik Gövdesi) bir sonraki adımda kurulur;
+    // kaldırılanların Box2D tarafı hemen kaldırılır.
+    connectSignals(reg, true);
+
+    LOG_INFO("PhysicsWorld bound to scene: " << scene->getName());
+}
+
+void PhysicsWorld::connectSignals(entt::registry& reg, bool connect) {
+    if (!connect) {
+        reg.on_construct<RigidBodyComponent>().disconnect(this);
+        reg.on_construct<BoxColliderComponent>().disconnect(this);
+        reg.on_construct<CircleColliderComponent>().disconnect(this);
+        reg.on_construct<CapsuleColliderComponent>().disconnect(this);
+        reg.on_construct<PolygonColliderComponent>().disconnect(this);
+        reg.on_construct<ChainColliderComponent>().disconnect(this);
+        reg.on_destroy<RigidBodyComponent>().disconnect(this);
+        reg.on_destroy<BoxColliderComponent>().disconnect(this);
+        reg.on_destroy<CircleColliderComponent>().disconnect(this);
+        reg.on_destroy<CapsuleColliderComponent>().disconnect(this);
+        reg.on_destroy<PolygonColliderComponent>().disconnect(this);
+        reg.on_destroy<ChainColliderComponent>().disconnect(this);
+        reg.on_destroy<JointComponent>().disconnect(this);
+        return;
+    }
     reg.on_construct<RigidBodyComponent>().connect<&PhysicsWorld::onBodyComponentAdded>(*this);
     reg.on_construct<BoxColliderComponent>().connect<&PhysicsWorld::onBodyComponentAdded>(*this);
     reg.on_construct<CircleColliderComponent>().connect<&PhysicsWorld::onBodyComponentAdded>(*this);
     reg.on_construct<CapsuleColliderComponent>().connect<&PhysicsWorld::onBodyComponentAdded>(*this);
     reg.on_construct<PolygonColliderComponent>().connect<&PhysicsWorld::onBodyComponentAdded>(*this);
     reg.on_construct<ChainColliderComponent>().connect<&PhysicsWorld::onBodyComponentAdded>(*this);
+    reg.on_destroy<RigidBodyComponent>().connect<&PhysicsWorld::onRigidBodyRemoved>(*this);
+    reg.on_destroy<BoxColliderComponent>().connect<&PhysicsWorld::onBoxRemoved>(*this);
+    reg.on_destroy<CircleColliderComponent>().connect<&PhysicsWorld::onCircleRemoved>(*this);
+    reg.on_destroy<CapsuleColliderComponent>().connect<&PhysicsWorld::onCapsuleRemoved>(*this);
+    reg.on_destroy<PolygonColliderComponent>().connect<&PhysicsWorld::onPolygonRemoved>(*this);
+    reg.on_destroy<ChainColliderComponent>().connect<&PhysicsWorld::onChainRemoved>(*this);
+    reg.on_destroy<JointComponent>().connect<&PhysicsWorld::onJointRemoved>(*this);
+}
 
-    LOG_INFO("PhysicsWorld bound to scene: " << scene->getName());
+namespace {
+// Tek şekilli çarpıştırıcının Box2D şeklini ve tanıtıcısını bırakır.
+void releaseShape(void*& handle) {
+    if (!handle) return;
+    auto* id = static_cast<b2ShapeId*>(handle);
+    if (b2Shape_IsValid(*id)) b2DestroyShape(*id, /*updateBodyMass=*/true);
+    delete id;
+    handle = nullptr;
+}
+void releaseShapeList(void*& runtime) {
+    if (!runtime) return;
+    for (const b2ShapeId id : *static_cast<ShapeList*>(runtime))
+        if (b2Shape_IsValid(id)) b2DestroyShape(id, /*updateBodyMass=*/true);
+    freeShapeList(runtime);
+}
+} // namespace
+
+// Gövde kaldırılınca şekilleri ve eklemleri de gider (destroyBody hepsini bırakır).
+void PhysicsWorld::onRigidBodyRemoved(entt::registry&, entt::entity e) { destroyBody(e); }
+void PhysicsWorld::onBoxRemoved(entt::registry& reg, entt::entity e) {
+    if (auto* c = reg.try_get<BoxColliderComponent>(e)) releaseShape(c->runtimeFixture);
+}
+void PhysicsWorld::onCircleRemoved(entt::registry& reg, entt::entity e) {
+    if (auto* c = reg.try_get<CircleColliderComponent>(e)) releaseShape(c->runtimeFixture);
+}
+void PhysicsWorld::onCapsuleRemoved(entt::registry& reg, entt::entity e) {
+    if (auto* c = reg.try_get<CapsuleColliderComponent>(e)) releaseShape(c->runtimeFixture);
+}
+void PhysicsWorld::onPolygonRemoved(entt::registry& reg, entt::entity e) {
+    if (auto* c = reg.try_get<PolygonColliderComponent>(e)) releaseShapeList(c->runtimeShapes);
+}
+void PhysicsWorld::onChainRemoved(entt::registry& reg, entt::entity e) {
+    if (auto* c = reg.try_get<ChainColliderComponent>(e)) releaseShapeList(c->runtimeShapes);
+}
+void PhysicsWorld::onJointRemoved(entt::registry& reg, entt::entity e) {
+    auto* j = reg.try_get<JointComponent>(e);
+    if (!j || !j->runtimeJoint) return;
+    auto* id = static_cast<b2JointId*>(j->runtimeJoint);
+    if (b2Joint_IsValid(*id)) b2DestroyJoint(*id);
+    delete id;
+    j->runtimeJoint = nullptr;
 }
 
 namespace {

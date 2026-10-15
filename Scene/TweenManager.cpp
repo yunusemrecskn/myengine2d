@@ -21,7 +21,7 @@ TweenHandle TweenManager::Builder::build(Target target, const glm::vec4& to,
     t.pingPong  = m_pingPong;
     t.relative  = relative;
     t.alphaOnly = useAlphaOnly;
-    t.onComplete = m_onComplete;
+    t.onComplete = m_wrap && m_onComplete ? m_wrap(m_onComplete) : m_onComplete;
     return m_owner->addTrack(std::move(t));
 }
 

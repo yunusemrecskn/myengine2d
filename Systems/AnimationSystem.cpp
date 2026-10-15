@@ -412,7 +412,7 @@ void update(Scene& scene, float dt) {
         if (clip->loop == AnimLoop::PingPong) {
             t += ap.backwards ? -step : step;
             if (t >= length) { t = length - (t - length); ap.backwards = true; wrapped = true; }
-            else if (t <= 0.f) { t = -t; ap.backwards = false; wrapped = true; }
+            else if (t < 0.f) { t = -t; ap.backwards = false; wrapped = true; }   // tam 0: henüz dönülmedi (hız 0'da her kare olay yayılmasın)
             t = std::clamp(t, 0.f, length);
         } else if (clip->loop == AnimLoop::Loop) {
             t += step;

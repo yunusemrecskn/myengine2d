@@ -49,6 +49,10 @@ public:
         Builder& onComplete(std::function<void()> cb) {
             m_onComplete = std::move(cb); return *this;
         }
+        // Geri çağrıyı saran işlev (Script kullanır: script silinince
+        // onComplete ölü nesneye dokunmasın diye bir yaşam denetimi ekler).
+        using CallbackWrap = std::function<std::function<void()>(std::function<void()>)>;
+        Builder& wrapCallbacks(CallbackWrap wrap) { m_wrap = std::move(wrap); return *this; }
 
         // ── Bitirici komutlar: tween'i oluşturur ve handle döndürür ──────
         TweenHandle moveTo(const glm::vec2& target, float duration);
@@ -72,6 +76,7 @@ public:
         int   m_loops = 0;
         bool  m_pingPong = false;
         std::function<void()> m_onComplete;
+        CallbackWrap m_wrap;
     };
 
     Builder on(entt::entity entity) { return Builder(this, entity); }

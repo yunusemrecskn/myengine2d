@@ -12,6 +12,8 @@
 #include "Core/InputMap.h"
 #include "Core/PlatformPaths.h"
 #include "Core/VirtualFS.h"
+#include "Physics/PhysicsQuery.h"
+#include "Physics/PhysicsWorld.h"
 #include "Renderer/RHI/RHITypes.h"
 #include "Scene/Hierarchy.h"
 #include "ECS/Components.h"
@@ -1018,6 +1020,40 @@ int main() {
             cam.zoom = 0.f;
             const glm::mat4 proj = cam.getProjection(800.f, 600.f);
             CHECK(std::isfinite(proj[0][0]), "zero zoom does not produce a broken projection");
+        }
+
+        // Fizik: ölçekli nesnede zemin yoklaması; kaldırılan gövde/şekil dünyada kalmaz.
+        {
+            Scene scene("Physics");
+            Entity ground = scene.createEntity("Zemin");
+            ground.getComponent<TransformComponent>().position = { 0.f, -20.f, 0.f };
+            ground.addComponent<RigidBodyComponent>().type = RigidBodyComponent::BodyType::Static;
+            ground.addComponent<BoxColliderComponent>().size = { 600.f, 40.f };
+            Entity big = scene.createEntity("Dev");
+            auto& bt = big.getComponent<TransformComponent>();
+            bt.position = { 0.f, 32.f, 0.f };   // 32×32 kutu, 2 kat: yarı boy 32
+            bt.scale = { 2.f, 2.f, 1.f };
+            big.addComponent<RigidBodyComponent>().fixedRotation = true;
+            big.addComponent<BoxColliderComponent>().size = { 32.f, 32.f };
+            Entity wall = scene.createEntity("Duvar");
+            wall.getComponent<TransformComponent>().position = { 200.f, 100.f, 0.f };
+            wall.addComponent<RigidBodyComponent>().type = RigidBodyComponent::BodyType::Static;
+            wall.addComponent<BoxColliderComponent>().size = { 40.f, 40.f };
+            scene.enablePhysics({ 0.f, -600.f });
+            CHECK(Physics::isOnFloor(scene, big.getHandle()), "scaled body standing on the ground is on floor");
+
+            auto hitsWall = [&] {
+                const Physics::RayHit hit = Physics::raycast(scene, { 100.f, 100.f }, { 300.f, 100.f });
+                return hit.hit && hit.entity == wall.getHandle();
+            };
+            CHECK(hitsWall(), "wall blocks the ray");
+            wall.removeComponent<BoxColliderComponent>();
+            CHECK(!hitsWall(), "removed collider no longer collides");
+            wall.addComponent<BoxColliderComponent>().size = { 40.f, 40.f };
+            scene.getPhysicsWorld()->createPendingBodies();
+            CHECK(hitsWall(), "re-added collider collides again");
+            wall.removeComponent<RigidBodyComponent>();
+            CHECK(!hitsWall(), "removed rigid body leaves no ghost body");
         }
 
         // Oyunun başlığı klasör adı olur: geçersiz karakterler temizlenir.

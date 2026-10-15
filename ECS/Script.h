@@ -166,9 +166,7 @@ struct Script : NativeScriptComponent::ScriptBase {
         if (!scene) return kInvalidTimer;
         const entt::entity target = entity;
         Scene* s = scene;
-        return s->after(seconds, [s, target] {
-            if (s->getRegistry().valid(target)) s->destroyEntity(Entity{target, s});
-        }, entity);
+        return s->after(seconds, [s, target] { s->queueDestroy(target); }, entity);
     }
 
     // ── Arama ───────────────────────────────────────────────────────────
@@ -491,10 +489,10 @@ struct Script : NativeScriptComponent::ScriptBase {
     void cancelTimer(TimerHandle handle) { if (scene) scene->cancelTimer(handle); }
 
     // ── Tween ───────────────────────────────────────────────────────────
-    TweenManager::Builder tween() { return scene->tweens().on(entity); }
-    TweenManager::Builder tween(Entity other) {
-        return scene->tweens().on(other.getHandle());
-    }
+    // onComplete script silinmişse çağrılmaz (başka nesnenin tween'i, bu
+    // nesne öldükten sonra bitse bile).
+    TweenManager::Builder tween() { return guardedTween(entity); }
+    TweenManager::Builder tween(Entity other) { return guardedTween(other.getHandle()); }
 
     // ── Olaylar ─────────────────────────────────────────────────────────
     template <typename E> void emit(const E& event) {
@@ -580,6 +578,18 @@ private:
             if (other != entt::null && s->getRegistry().valid(other)) fn(Entity{ other, s });
         });
     }
+    TweenManager::Builder guardedTween(entt::entity target) {
+        std::weak_ptr<char> token = m_lifeToken;
+        Script* self = this;
+        return scene->tweens().on(target).wrapCallbacks(
+            [self, token](std::function<void()> cb) -> std::function<void()> {
+                return [self, token, cb = std::move(cb)] {
+                    if (token.expired()) return;   // script silindi
+                    ScriptRegistry::RunningScope running(self);
+                    cb();
+                };
+            });
+    }
     std::function<void()> guarded(std::function<void()> fn) {
         return [this, fn = std::move(fn)] {
             ScriptRegistry::RunningScope running(this);
@@ -615,6 +625,8 @@ private:
 
     std::vector<std::function<void()>> m_unsubscribe;
     std::vector<TimerHandle> m_timerHandles;
+    // Script yaşadıkça geçerli: tween geri çağrıları buna bakar.
+    std::shared_ptr<char> m_lifeToken = std::make_shared<char>(0);
 
     template <typename T> T* uiComponent(const std::string& name) const {
         if (!registry) return nullptr;

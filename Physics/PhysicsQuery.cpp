@@ -162,21 +162,40 @@ Physics::RayHit castInternal(Scene& scene, const glm::vec2& from,
     return result;
 }
 
-// Entity'nin collider'ından yarı-boyut (piksel). Collider yoksa sprite'a bakar.
+// Entity'nin collider'ından yarı-boyut ve merkez kayması (dünya pikseli).
+// Box2D şekli nesnenin dünya ölçeğiyle kurulur; burada da aynı ölçek
+// uygulanır (büyütülmüş oyuncuda zemin ışını gövdenin içinden başlamasın).
+// Collider yoksa sprite'a bakar.
 bool colliderHalfExtents(entt::registry& reg, entt::entity e, glm::vec2& outHalf,
                          glm::vec2& outOffset) {
+    const glm::vec2 s = glm::abs(Hierarchy::world(reg, e).scale());
     if (auto* box = reg.try_get<BoxColliderComponent>(e)) {
-        outHalf   = { std::abs(box->size.x) * 0.5f, std::abs(box->size.y) * 0.5f };
-        outOffset = box->offset;
+        outHalf   = glm::abs(box->size) * 0.5f * s;
+        outOffset = box->offset * s;
+        return true;
+    }
+    if (auto* cap = reg.try_get<CapsuleColliderComponent>(e)) {
+        const float r = std::abs(cap->radius), h = std::abs(cap->height) * 0.5f;
+        outHalf   = cap->horizontal ? glm::vec2{ std::max(h, r) * s.x, r * s.y }
+                                    : glm::vec2{ r * s.x, std::max(h, r) * s.y };
+        outOffset = cap->offset * s;
         return true;
     }
     if (auto* circle = reg.try_get<CircleColliderComponent>(e)) {
-        outHalf   = { std::abs(circle->radius), std::abs(circle->radius) };
-        outOffset = circle->offset;
+        const float r = std::abs(circle->radius) * std::max(s.x, s.y);
+        outHalf   = { r, r };
+        outOffset = circle->offset * s;
+        return true;
+    }
+    if (auto* poly = reg.try_get<PolygonColliderComponent>(e); poly && !poly->points.empty()) {
+        glm::vec2 lo = poly->points.front(), hi = lo;
+        for (const glm::vec2& p : poly->points) { lo = glm::min(lo, p); hi = glm::max(hi, p); }
+        outHalf   = (hi - lo) * 0.5f * s;
+        outOffset = (hi + lo) * 0.5f * s;
         return true;
     }
     if (auto* sprite = reg.try_get<SpriteComponent>(e)) {
-        outHalf   = { std::abs(sprite->size.x) * 0.5f, std::abs(sprite->size.y) * 0.5f };
+        outHalf   = glm::abs(sprite->size) * 0.5f * s;
         outOffset = { 0.f, 0.f };
         return true;
     }

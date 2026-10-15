@@ -86,6 +86,17 @@ public:
 private:
     bool createJoint(entt::entity e);
     void onBodyComponentAdded(entt::registry& reg, entt::entity e);
+    // Oyun sırasında bileşen kaldırılınca (script remove<T>(), Inspector)
+    // Box2D tarafı da kaldırılır: dünyada görünmez gövde/şekil kalmaz,
+    // tanıtıcılar sızmaz.
+    void onRigidBodyRemoved(entt::registry& reg, entt::entity e);
+    void onBoxRemoved(entt::registry& reg, entt::entity e);
+    void onCircleRemoved(entt::registry& reg, entt::entity e);
+    void onCapsuleRemoved(entt::registry& reg, entt::entity e);
+    void onPolygonRemoved(entt::registry& reg, entt::entity e);
+    void onChainRemoved(entt::registry& reg, entt::entity e);
+    void onJointRemoved(entt::registry& reg, entt::entity e);
+    void connectSignals(entt::registry& reg, bool connect);
     std::vector<entt::entity> m_pendingBodies;   // sonradan gövde/çarpıştırıcı alanlar
     b2BodyId groundBody();          // dünyaya sabit eklemlerin karşı gövdesi
     b2BodyId m_groundBody = b2_nullBodyId;
