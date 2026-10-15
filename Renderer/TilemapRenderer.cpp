@@ -274,8 +274,10 @@ int TilemapRenderer::generateColliders(Scene& scene) {
                 // Collider haritanın ÇOCUĞUDUR ve yerel koordinattadır: harita
                 // (ya da haritanın bağlı olduğu nesne) hareket ederse çarpışma
                 // alanları da onunla gider.
-                // Numaralı ad: kardeşler arasında benzersiz (hiyerarşide ayırt edilir).
-                Entity col = scene.createChild(mapEnt, "TilemapCollider " + std::to_string(made + 1));
+                // Ad sabittir (script'ler buna bakabilir); "tilemap" grubu da
+                // verilir: inGroup(diger, "tilemap") zemine değmeyi ada bakmadan söyler.
+                Entity col = scene.createChild(mapEnt, "TilemapCollider");
+                scene.addToGroup(col.getHandle(), "tilemap");
                 auto& ct = col.getComponent<TransformComponent>();
                 ct.position = { (c + rw * 0.5f) * cell, -(r + rh * 0.5f) * cell, 0.f };
                 auto& rb = col.addComponent<RigidBodyComponent>();
