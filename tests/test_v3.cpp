@@ -247,7 +247,23 @@ int main() {
         CHECK(d != entt::null &&
               a.getRegistry().get<TilemapComponent>(d).generateColliders == false,
               "Dekor: colliders=false ozelligi okunur");
+        CHECK(tm.tilesetPath == "yok_boyle_dosya.png", "tileset yolu projeye goreli yazilir");
         std::remove("test_map.tmj");
+
+        // Bozuk/beklenmedik dosyalar cokertmez, yarim katman birakmaz.
+        const char* broken = R"({ "tilesets": [{ "firstgid": "bir" }],
+          "layers": [ { "type": "tilelayer", "name": 5, "width": 2, "height": 1, "data": [1,1] } ] })";
+        std::ofstream("broken_map.tmj") << broken;
+        Scene b("B");
+        const size_t before = b.getRegistry().view<TagComponent>().size();
+        bool threw = false;
+        try { n = TiledImporter::importTMJ(b, "broken_map.tmj", &err); } catch (...) { threw = true; }
+        CHECK(!threw && n == 0 && b.getRegistry().view<TagComponent>().size() == before,
+              "bozuk Tiled dosyasi reddedilir, sahne degismez");
+        std::ofstream("broken_map.tmj") << R"({ "infinite": true, "tilesets": [], "layers": [] })";
+        n = TiledImporter::importTMJ(b, "broken_map.tmj", &err);
+        CHECK(n == 0 && err.find("Infinite") != std::string::npos, "sonsuz harita anlasilir mesajla reddedilir");
+        std::remove("broken_map.tmj");
     }
 
     // ── 7) ParticleSystem yasam dongusu ─────────────────────────────────
