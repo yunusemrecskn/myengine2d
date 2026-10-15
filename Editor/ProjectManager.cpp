@@ -283,6 +283,27 @@ void DrawLogo(ImDrawList* dl, ImVec2 mn, float size) {
                         EditorTheme::U32(pal.accent2));
 }
 
+// Konumda boş (kullanılmayan) bir proje adı: "Yeni Oyunum" doluysa
+// "Yeni Oyunum 2", "Yeni Oyunum 3"...
+std::string freeProjectName(const fs::path& location, const std::string& wanted) {
+    std::string base = wanted.empty() ? std::string("Yeni Oyunum") : wanted;
+    // Sondaki sayı ayrılır: "Oyun 3" doluysa "Oyun 4" önerilir, "Oyun 3 2" değil.
+    if (const auto space = base.find_last_of(' '); space != std::string::npos && space + 1 < base.size() &&
+        base.find_first_not_of("0123456789", space + 1) == std::string::npos)
+        base.resize(space);
+    auto taken = [&](const std::string& n) {
+        std::error_code ec;
+        const fs::path p = location / fs::u8path(n);
+        return fs::exists(p, ec) && !fs::is_empty(p, ec);
+    };
+    if (!taken(wanted.empty() ? base : wanted)) return wanted.empty() ? base : wanted;
+    for (int i = 2; i < 1000; ++i) {
+        const std::string candidate = base + " " + std::to_string(i);
+        if (!taken(candidate)) return candidate;
+    }
+    return base;
+}
+
 // Kart zemini: yuvarlak köşeli, ince kenarlıklı.
 void CardBackground(ImVec2 mn, ImVec2 mx) {
     const auto& pal = EditorTheme::pal();
@@ -302,6 +323,8 @@ void ProjectManagerPanel::init(const fs::path& recentFile) {
         if (m_templates[i].id == "platformer") m_template = static_cast<int>(i);
     const fs::path location = ProjectTemplates::defaultLocation();
     std::snprintf(m_location, sizeof(m_location), "%s", location.string().c_str());
+    // Varsayılan ad konumda doluysa ilk boş numaralı ad (düğme kapalı kalmasın).
+    std::snprintf(m_name, sizeof(m_name), "%s", freeProjectName(location, m_name).c_str());
 }
 
 void ProjectManagerPanel::openRoot(const std::string& root) {
@@ -469,9 +492,15 @@ void ProjectManagerPanel::drawNewProject(float width, float height) {
     ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + inner);
     if (!why.empty())
         ImGui::TextColored(ImVec4(0.96f, 0.42f, 0.38f, 1.f), "%s", why.c_str());
-    else if (exists)
+    else if (exists) {
         ImGui::TextColored(ImVec4(0.98f, 0.80f, 0.30f, 1.f), "Bu konumda aynı adlı dolu bir klasör var.");
-    else
+        const std::string suggestion = freeProjectName(fs::u8path(m_location), name);
+        if (suggestion != name) {
+            const std::string label = "\"" + suggestion + "\" adını kullan";
+            if (ImGui::SmallButton(label.c_str()))
+                std::snprintf(m_name, sizeof(m_name), "%s", suggestion.c_str());
+        }
+    } else
         ImGui::TextDisabled("%s", displayPath(target.string()).c_str());
     ImGui::PopTextWrapPos();
 
@@ -487,6 +516,9 @@ void ProjectManagerPanel::drawNewProject(float width, float height) {
         std::string error;
         if (ProjectTemplates::create(m_templates[static_cast<size_t>(m_template)],
                                      fs::u8path(m_location), name, root, error)) {
+            // Bir sonraki yeni proje için ad hazır (aynı ad artık dolu).
+            std::snprintf(m_name, sizeof(m_name), "%s",
+                          freeProjectName(fs::u8path(m_location), name).c_str());
             openRoot(root.string());
         } else {
             setMessage(error, true);

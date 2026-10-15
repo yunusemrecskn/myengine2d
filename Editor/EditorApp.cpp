@@ -1639,6 +1639,7 @@ void EditorApp::onRender() {
     }
     drawImportTilemapPopup();
     drawSceneSwitchPopup();
+    drawInstallCompilerPopup();
     drawSaveAsPopup();
     drawNewScenePopup();
     drawExportPopup();
@@ -2517,6 +2518,43 @@ void EditorApp::switchScriptProject(const std::string& root) {
 }
 
 void EditorApp::installScriptCompiler() {
+    m_openInstallCompilerPopup = true;   // önce ne kurulacağı söylenir
+}
+
+void EditorApp::drawInstallCompilerPopup() {
+    const char* kTitle = "Script derleyicisi kurulsun mu?";
+    if (m_openInstallCompilerPopup) { ImGui::OpenPopup(kTitle); m_openInstallCompilerPopup = false; }
+    ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing,
+                            ImVec2(0.5f, 0.5f));
+    if (!ImGui::BeginPopupModal(kTitle, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
+    ImGui::PushTextWrapPos(ImGui::GetFontSize() * 30.f);
+    ImGui::TextUnformatted("Oyun script'leri (C++) bir derleyiciyle derlenir. Bu bilgisayarda henüz yok.");
+    ImGui::Spacing();
+#if defined(_WIN32)
+    ImGui::TextUnformatted("Kurulacak: Microsoft Visual Studio Build Tools 2022 (yalnız C++ derleyicisi).");
+    ImGui::TextDisabled("İndirme yaklaşık 2-6 GB. Windows yönetici izni ister; kurulum kendi "
+                        "penceresinde ilerler. Bitince editörü yeniden açmanız gerekmez.");
+#elif defined(__APPLE__)
+    ImGui::TextUnformatted("Kurulacak: Apple Xcode Komut Satırı Araçları (Xcode'un tamamı değil).");
+    ImGui::TextDisabled("İndirme yaklaşık 1-2 GB. Apple'ın kurulum penceresi açılır; onay "
+                        "verince kurulum orada ilerler.");
+#else
+    ImGui::TextUnformatted("Dağıtımınızın paket yöneticisiyle clang ya da g++ kurun.");
+#endif
+    ImGui::TextDisabled("Script'ler kurulum bitince kendiliğinden derlenir.");
+    ImGui::PopTextWrapPos();
+    ImGui::Spacing();
+    if (ImGui::Button("Kurulumu başlat", ImVec2(150, 0))) {
+        startScriptCompilerInstall();
+        ImGui::CloseCurrentPopup();
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Vazgeç", ImVec2(100, 0)) || ImGui::IsKeyPressed(ImGuiKey_Escape))
+        ImGui::CloseCurrentPopup();
+    ImGui::EndPopup();
+}
+
+void EditorApp::startScriptCompilerInstall() {
     ScriptBuilder::requestToolchainInstall();
 #if defined(_WIN32)
     m_status = "Visual Studio Build Tools (C++) kurulumu başlatıldı; indirme birkaç GB "

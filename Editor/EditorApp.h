@@ -189,6 +189,9 @@ private:
     void refreshSceneList();
     std::string relativeToProject(const std::string& path) const;
     void drawSceneSwitchPopup();
+    // Script derleyicisinin kurulumu: ne indirileceğini söyleyen onay penceresi.
+    void drawInstallCompilerPopup();
+    void startScriptCompilerInstall();
     void drawSaveAsPopup();
     void drawNewScenePopup();
     void markDirty(bool dirty);               // pencere başlığına ● ekler/siler
@@ -366,6 +369,7 @@ private:
     std::string m_pendingProjectRoot;
     bool        m_forceProjectSwitch = false;
     bool        m_openSceneSwitchPopup = false;
+    bool m_openInstallCompilerPopup = false;
     bool        m_openSaveAsPopup = false;
     char        m_saveAsName[128] = "";
     bool        m_openNewScenePopup = false;
