@@ -1,9 +1,9 @@
 #include "Core/InputMap.h"
+#include "Core/FileUtil.h"
 #include "Core/VirtualFS.h"
 #include "Core/Log.h"
 #include "nlohmann/json.hpp"
 
-#include <fstream>
 #include <algorithm>
 
 using json = nlohmann::json;
@@ -113,7 +113,7 @@ void bindPadAxis(const std::string& action, int axis, float direction,
     b.kind = Binding::Kind::PadAxis;
     b.code = axis;
     b.axisDirection = direction >= 0.f ? 1.f : -1.f;
-    b.deadZone = deadZone;
+    b.deadZone = std::clamp(deadZone, 0.f, 0.95f);
     addBinding(action, b);
 }
 
@@ -261,12 +261,11 @@ bool save(const std::string& path) {
     out["version"] = 1;
     out["actions"] = actions;
 
-    std::ofstream file(path);
-    if (!file) {
-        LOG_ERROR("Girdi haritası yazılamadı: " << path);
+    std::string error;
+    if (!FileUtil::writeFileAtomically(std::filesystem::u8path(path), out.dump(2, ' ', false, json::error_handler_t::replace) + "\n", &error)) {
+        LOG_ERROR("Girdi haritası yazılamadı: " << path << " (" << error << ")");
         return false;
     }
-    file << out.dump(2) << '\n';
     LOG_INFO("Girdi haritası kaydedildi: " << path);
     return true;
 }
@@ -275,30 +274,44 @@ bool load(const std::string& path) {
     std::string text;
     if (!VirtualFS::readFile(path, text)) return false;   // dosya yoksa varsayılanlarda kal
 
-    json in;
-    try { in = json::parse(text); }
-    catch (const std::exception& ex) {
+    // Önce ayrı bir listeye okunur: dosya bozuksa mevcut harita yerinde kalır.
+    std::vector<std::pair<std::string, std::vector<Binding>>> parsed;
+    try {
+        const json in = json::parse(text);
+        if (!in.is_object() || !in.contains("actions") || !in["actions"].is_object()) {
+            LOG_ERROR("Girdi haritası biçimi geçersiz: " << path);
+            return false;
+        }
+        for (const auto& [name, list] : in["actions"].items()) {
+            parsed.push_back({ name, {} });
+            if (!list.is_array()) continue;
+            for (const json& entry : list) {
+                if (!entry.is_object()) continue;
+                const auto num = [&](const char* field, double fallback) {
+                    const auto it = entry.find(field);
+                    return it != entry.end() && it->is_number() ? it->get<double>() : fallback;
+                };
+                const auto type = entry.find("type");
+                Binding b;
+                if (!parseKind(type != entry.end() && type->is_string() ? type->get<std::string>()
+                                                                          : std::string("key"),
+                               b.kind))
+                    continue;
+                b.code = static_cast<int>(num("code", 0.0));
+                b.axisDirection = num("direction", 1.0) >= 0.0 ? 1.f : -1.f;
+                b.deadZone = std::clamp(static_cast<float>(num("deadZone", 0.35)), 0.f, 0.95f);
+                if (!alreadyBound(parsed.back().second, b)) parsed.back().second.push_back(b);
+            }
+        }
+    } catch (const std::exception& ex) {
         LOG_ERROR("Girdi haritası okunamadı (" << path << "): " << ex.what());
-        return false;
-    }
-    if (!in.is_object() || !in.contains("actions") || !in["actions"].is_object()) {
-        LOG_ERROR("Girdi haritası biçimi geçersiz: " << path);
         return false;
     }
 
     clearAll();
-    for (auto& [name, list] : in["actions"].items()) {
+    for (auto& [name, bindings] : parsed) {
         addAction(name);
-        if (!list.is_array()) continue;
-        for (const json& entry : list) {
-            if (!entry.is_object()) continue;
-            Binding b;
-            if (!parseKind(entry.value("type", std::string{"key"}), b.kind)) continue;
-            b.code = entry.value("code", 0);
-            b.axisDirection = entry.value("direction", 1.f) >= 0.f ? 1.f : -1.f;
-            b.deadZone = entry.value("deadZone", 0.35f);
-            addBinding(name, b);
-        }
+        for (const Binding& b : bindings) addBinding(name, b);
     }
     LOG_INFO("Girdi haritası yüklendi: " << path
              << " (" << g_order.size() << " eylem)");

@@ -1,5 +1,6 @@
 #include "Scene/TweenManager.h"
 #include "Core/Random.h"
+#include "Core/SafeCall.h"
 #include "ECS/Components.h"
 #include <algorithm>
 
@@ -177,8 +178,9 @@ void TweenManager::update(float dt, entt::registry& registry) {
 
     // Geri çağrılar yeni tween ekleyebilir; dizinin yeniden tahsisi
     // referansları bozmasın diye indeksle ve boyutu başta sabitleyerek dön.
+    // Geri çağrı clear() ile listeyi boşaltabilir: boyut her turda da denetlenir.
     const size_t count = m_tracks.size();
-    for (size_t i = 0; i < count; ++i) {
+    for (size_t i = 0; i < count && i < m_tracks.size(); ++i) {
         Track& track = m_tracks[i];
         if (!track.alive) continue;
 
@@ -215,7 +217,7 @@ void TweenManager::update(float dt, entt::registry& registry) {
         track.alive = false;
         if (track.onComplete) {
             std::function<void()> cb = track.onComplete;
-            cb();
+            safeCall("Tween onComplete", cb);
         }
     }
 

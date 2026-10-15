@@ -174,7 +174,7 @@ void setLanguage(const std::string& code) {
     resolveLocked(s);
 }
 
-const std::string& language() {
+std::string language() {
     State& s = state();
     std::lock_guard<std::mutex> lock(s.mutex);
     if (s.active.empty()) resolveLocked(s);
@@ -199,7 +199,7 @@ bool has(const std::string& key) {
     return s.table.count(key) != 0;
 }
 
-const std::string& translate(const std::string& key) {
+std::string translate(const std::string& key) {
     State& s = state();
     std::lock_guard<std::mutex> lock(s.mutex);
     if (s.table.empty()) return key;

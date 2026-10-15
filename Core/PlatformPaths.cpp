@@ -136,8 +136,26 @@ fs::path ensured(const fs::path& dir) {
     return fs::is_directory(dir, ec) ? dir : fs::path{};
 }
 
+// Uygulama adı klasör adı olur: oyunun başlığı "Oyun: Bölüm 1" ya da "A/B"
+// olabilir. Dosya sisteminin kabul etmediği karakterler '_' olur; "." / ".."
+// ve Windows'un ayrılmış adları (CON, NUL, COM1...) kullanılmaz.
 std::string appOrDefault(const std::string& appName) {
-    return appName.empty() ? std::string("MyEngine2D") : appName;
+    std::string out;
+    for (const char c : appName) {
+        const auto u = static_cast<unsigned char>(c);
+        out += (u < 0x20 || std::string("<>:\"/\\|?*").find(c) != std::string::npos) ? '_' : c;
+    }
+    while (!out.empty() && (out.back() == '.' || out.back() == ' ')) out.pop_back();
+    while (!out.empty() && out.front() == ' ') out.erase(out.begin());
+    std::string upper;
+    for (const char c : out.substr(0, out.find('.')))
+        upper += static_cast<char>(c >= 'a' && c <= 'z' ? c - 32 : c);
+    static const char* reserved[] = { "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4",
+                                      "COM5", "COM6", "COM7", "COM8", "COM9", "LPT1", "LPT2",
+                                      "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9" };
+    for (const char* r : reserved)
+        if (upper == r) out.insert(out.begin(), '_');
+    return out.empty() ? std::string("MyEngine2D") : out;
 }
 
 } // namespace

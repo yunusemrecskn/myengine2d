@@ -237,6 +237,7 @@ bool Input::isPadButtonPressed(int button)  { return s_pressedPadBtns.count(butt
 bool Input::isPadButtonReleased(int button) { return s_releasedPadBtns.count(button) != 0; }
 
 float Input::padAxis(int axis, float deadZone) {
+    deadZone = std::clamp(deadZone, 0.f, 0.95f);   // 1'e yakın ölü bölge sıfıra bölerdi
     // Birden fazla kol varsa en güçlü sinyali veren kazanır (yerel çok oyunculu
     // için her kolun ayrı okunması gerekir; tek oyunculuda bu davranış doğru).
     float best = 0.f;

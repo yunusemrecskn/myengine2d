@@ -399,6 +399,7 @@ int main(int argc, char** argv) {
         cfg.height     = boot.height;
         cfg.fullscreen = boot.fullscreen;
         cfg.backend    = rendererFromSetting(boot.renderer);
+        cfg.debugKeys  = false;   // oyuncunun F1/F12'si hata ayıklama yapmasın
         PhysicsWorld::setScriptPixelUnits(boot.scriptUnits == "pixels");
         if (const fs::path logs = PlatformPaths::logDirectory(boot.title); !logs.empty())
             Log::openFile((logs / "game.log").string());

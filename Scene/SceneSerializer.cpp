@@ -308,7 +308,7 @@ bool writeJsonAtomically(const json& value, const std::string& path,
                       << " file for writing: " << temporary.string());
             return false;
         }
-        file << value.dump(2);
+        file << value.dump(2, ' ', false, json::error_handler_t::replace);
         file.flush();
         if (!file) {
             file.close();
@@ -2061,7 +2061,7 @@ bool SceneSerializer::deserialize(Scene& scene, const std::string& path) {
 //  dump() indent'siz üretilir — hem hızlı hem karşılaştırması ucuz.
 // ══════════════════════════════════════════════════════════════════════════════
 bool SceneSerializer::serializeToString(Scene& scene, std::string& out) {
-    try { out = sceneToJson(scene).dump(); }
+    try { out = sceneToJson(scene).dump(-1, ' ', false, json::error_handler_t::replace); }
     catch (const std::exception& ex) {
         LOG_ERROR("serializeToString: " << ex.what());
         return false;

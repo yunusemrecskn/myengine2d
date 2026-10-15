@@ -43,6 +43,11 @@ struct AppConfig {
     // İstenen backend kurulamazsa OpenGL'e düş (kapatılırsa hata verip çıkar).
     bool allowBackendFallback = true;
 
+    // Geliştirici kısayolları: F1 çarpışma şekilleri, F12 ekran görüntüsü.
+    // Dışa aktarılan oyunda kapalıdır (oyuncu F1'e basınca hata ayıklama
+    // çizimi görmesin, uygulama klasörüne dosya yazılmasın).
+    bool debugKeys = true;
+
     // Genişletme alanı (motor destekledikçe kullanılır):
     // bool resizable  = true;
     // int  msaaSamples = 0;

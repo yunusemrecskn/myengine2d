@@ -201,7 +201,7 @@ void saveEditorPreferences(const EditorPreferences& preferences) {
     };
     std::ofstream stream(temporary, std::ios::binary | std::ios::trunc);
     if (!stream) return;
-    stream << data.dump(2);
+    stream << data.dump(2, ' ', false, nlohmann::json::error_handler_t::replace);
     stream.close();
     if (!stream) return;
     std::error_code ec;
@@ -919,7 +919,7 @@ bool EditorApp::onEvent(const SDL_Event& e) {
     if (isKey && io.WantTextInput)
         return true;
 
-    return false;  // aksi halde motor (Input + F1/F9) işlesin
+    return false;  // aksi halde motor (Input + F1/F12) işlesin
 }
 
 // ════════════════════════════════════════════════════════════════════════════

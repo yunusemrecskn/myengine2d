@@ -9,6 +9,9 @@
 #include "Editor/ProjectManager.h"
 #include "Editor/UpdateChecker.h"
 #include "Core/FileUtil.h"
+#include "Core/InputMap.h"
+#include "Core/PlatformPaths.h"
+#include "Core/VirtualFS.h"
 #include "Renderer/RHI/RHITypes.h"
 #include "Scene/Hierarchy.h"
 #include "ECS/Components.h"
@@ -71,6 +74,11 @@ struct ModScript final : NativeScriptComponent::ScriptBase {
     ~ModScript() override { ++destroyed; }
 };
 int ModScript::destroyed = 0;
+
+// onDestroy'da sahne değiştirmek isteyen script (SceneManager kuyruğu).
+struct SceneSwitchOnDestroy final : NativeScriptComponent::ScriptBase {
+    void onDestroy() override { SceneManager::loadScene("tarama_olmayan_sahne.json"); }
+};
 
 std::size_t entityCount(Scene& scene) {
     return scene.getRegistry().storage<entt::entity>().free_list();
@@ -839,6 +847,117 @@ int main() {
                         parsed == b && *RHI::backendDescription(b) != '\0';
         }
         CHECK(allKnown, "available backends: default first, keys parse back, described");
+    }
+
+    std::puts("\n[Tarama 3] Robustness: corrupt files, throwing callbacks, re-entrancy");
+    {
+        namespace fs = std::filesystem;
+        std::error_code ec;
+        const fs::path dir = fs::temp_directory_path() / "myengine_tarama3";
+        fs::remove_all(dir, ec);
+        fs::create_directories(dir, ec);
+
+        // Bozuk paket: dizin konumu ve girdi sayısı taşar → reddedilir, çökmez.
+        const fs::path pak = dir / "game.pak";
+        std::string error;
+        CHECK(PakWriter::write(pak, { { "a.txt", {}, "merhaba" } }, error), "pack is written");
+        std::string bytes;
+        FileUtil::readFile(pak, bytes);
+        std::string hugeIndex = bytes;
+        for (int i = 0; i < 8; ++i) hugeIndex[hugeIndex.size() - 16 + i] = static_cast<char>(0xFF);
+        FileUtil::writeFileAtomically(dir / "bad1.pak", hugeIndex);
+        CHECK(!VirtualFS::mount(dir / "bad1.pak", error), "pack with overflowing index offset is rejected");
+        std::string hugeCount = bytes;
+        const std::size_t indexAt = bytes.size() - 16 - (4 + 2 + 5 + 16);
+        for (int i = 0; i < 4; ++i) hugeCount[indexAt + i] = static_cast<char>(0xFF);
+        FileUtil::writeFileAtomically(dir / "bad2.pak", hugeCount);
+        CHECK(!VirtualFS::mount(dir / "bad2.pak", error), "pack with absurd entry count is rejected");
+        CHECK(VirtualFS::mount(pak, error) && VirtualFS::inPack("a.txt"), "valid pack still mounts");
+        VirtualFS::unmount();
+
+        // input.json: yanlış türler çökertmez; bozuk dosya mevcut haritayı silmez.
+        InputMap::clearAll();
+        InputMap::setupDefaults();
+        FileUtil::writeFileAtomically(dir / "broken.json", "{ \"actions\": ");
+        CHECK(!InputMap::load((dir / "broken.json").u8string()) && InputMap::hasAction("move_left"),
+              "unparsable input map keeps the current bindings");
+        FileUtil::writeFileAtomically(dir / "types.json",
+            R"({"actions":{"zipla":[{"type":5,"code":"x"},{"type":"axis","code":1,"deadZone":"?"}]}})");
+        bool threw = false;
+        try { InputMap::load((dir / "types.json").u8string()); } catch (...) { threw = true; }
+        CHECK(!threw && InputMap::hasAction("zipla"), "wrongly typed bindings load without throwing");
+        InputMap::clearAll();
+        InputMap::setupDefaults();
+
+        // Geri çağrıdaki istisna oyunu kapatmaz; sonraki zamanlayıcılar çalışır.
+        {
+            Scene scene("Throwing");
+            int after = 0;
+            scene.after(0.01f, [] { throw std::runtime_error("script hatası"); });
+            scene.after(0.01f, [&] { ++after; });
+            scene.tween(scene.createEntity("T").getHandle())
+                .onComplete([] { throw std::out_of_range("vector::at"); })
+                .moveBy({ 1.f, 0.f }, 0.01f);
+            threw = false;
+            try { scene.onUpdate(0.05f); } catch (...) { threw = true; }
+            CHECK(!threw && after == 1, "throwing timer/tween callbacks are contained");
+            const TimerHandle later = scene.after(1.f, [] {});
+            CHECK(scene.timers().isActive(later), "timers keep working after a throwing callback");
+
+            // onComplete içinde bütün tween'leri silmek döngüyü taşırmaz.
+            Entity a = scene.createEntity("A");
+            Entity b = scene.createEntity("B");
+            scene.tween(a.getHandle()).onComplete([&] { scene.tweens().clear(); }).moveBy({ 1.f, 0.f }, 0.01f);
+            scene.tween(b.getHandle()).moveBy({ 1.f, 0.f }, 1.f);
+            scene.onUpdate(0.05f);
+            CHECK(scene.tweens().activeCount() == 0, "clearing tweens from onComplete is safe");
+        }
+
+        // Çok yüksek fps animasyonu kilitlemez; kare sayısı sayfayı aşamaz.
+        {
+            Scene scene("Anim");
+            Entity e = scene.createEntity("Anim");
+            e.addComponent<SpriteComponent>();
+            auto& anim = e.addComponent<SpriteAnimationComponent>();
+            anim.columns = 2; anim.rows = 2; anim.frameCount = 9; anim.fps = 1e30f;
+            anim.loop = true; anim.playing = true;
+            scene.onUpdate(0.05f);
+            CHECK(anim.currentFrame >= 0 && anim.currentFrame < 4, "huge fps stays inside the sheet");
+            anim.loop = false; anim.fps = 10.f; anim.currentFrame = 0; anim.timer = 0.f;
+            scene.onUpdate(0.25f);   // 2.5 kare: 2. karede, oynuyor
+            CHECK(anim.currentFrame == 2 && anim.playing, "non-looping animation advances by elapsed frames");
+            scene.onUpdate(0.2f);    // son kare süresini doldurdu
+            CHECK(anim.currentFrame == 3 && !anim.playing, "non-looping animation stops on the last frame");
+        }
+
+        // Kapanan sahnenin onDestroy'u sahne değiştirirse kuyruk bozulmaz.
+        {
+            ScriptRegistry::registerScript<SceneSwitchOnDestroy>("TaramaSceneSwitch");
+            auto scene = std::make_shared<Scene>("Switch");
+            Entity e = scene->createEntity("S");
+            ScriptRegistry::bindTo(scene->getRegistry(), e.getHandle(), "TaramaSceneSwitch");
+            scene->onUpdate(1.f / 60.f);
+            SceneManager::pushScene(scene);
+            SceneManager::processPending();
+            scene.reset();
+            SceneManager::clear();
+            SceneManager::processPending();   // onDestroy → loadScene (sonraki kare)
+            SceneManager::processPending();   // olmayan dosya: yığın boş kalır
+            CHECK(SceneManager::getStackSize() == 0, "scene switch requested from onDestroy is deferred safely");
+        }
+
+        // Geçersiz UTF-8 metin kaydı bozmaz.
+        GameData::setSaveDirectory(dir / "saves");
+        GameData::clear();
+        GameData::setString("ad", std::string("Ece\xff\xfe"));
+        CHECK(GameData::save("utf8"), "save with invalid UTF-8 text succeeds");
+        GameData::clear();
+
+        // Oyunun başlığı klasör adı olur: geçersiz karakterler temizlenir.
+        const fs::path cache = PlatformPaths::cacheDirectory("Tarama:Test/1?");
+        CHECK(!cache.empty() && cache.filename() == "Tarama_Test_1_", "game title is sanitized for folders");
+        if (!cache.empty()) fs::remove_all(cache, ec);
+        fs::remove_all(dir, ec);
     }
 
     std::printf("\nResult: %d passed, %d failed\n", passes, failures);

@@ -56,7 +56,7 @@ bool setStartScene(const std::string& scenePath, const std::string& projectRoot)
     // Var olan diğer alanlar korunur; yalnız startScene değişir.
     nlohmann::json j = readSettings(projectRoot);
     j["startScene"] = scene.generic_string();
-    return FileUtil::writeFileAtomically(settingsFile(projectRoot), j.dump(2) + "\n");
+    return FileUtil::writeFileAtomically(settingsFile(projectRoot), j.dump(2, ' ', false, nlohmann::json::error_handler_t::replace) + "\n");
 }
 
 const char* engineVersion() { return MYENGINE_VERSION; }
@@ -171,7 +171,7 @@ bool load(const std::string& projectRoot, ProjectInfo& info) {
 bool save(const std::string& projectRoot, const ProjectInfo& info, std::string* error) {
     nlohmann::json j = readSettings(projectRoot);
     toJson(info, j);
-    return FileUtil::writeFileAtomically(settingsFile(projectRoot), j.dump(2) + "\n", error);
+    return FileUtil::writeFileAtomically(settingsFile(projectRoot), j.dump(2, ' ', false, nlohmann::json::error_handler_t::replace) + "\n", error);
 }
 
 OpenResult prepareForOpen(const std::string& projectRoot, std::string& message) {
@@ -226,7 +226,7 @@ OpenResult prepareForOpen(const std::string& projectRoot, std::string& message) 
     info.engineVersion = engineVersion();
     toJson(info, j);
     std::string error;
-    if (!FileUtil::writeFileAtomically(file, j.dump(2) + "\n", &error)) {
+    if (!FileUtil::writeFileAtomically(file, j.dump(2, ' ', false, nlohmann::json::error_handler_t::replace) + "\n", &error)) {
         // Salt okunur bir klasör açılabilir; sürüm damgası yazılamaması engel değil.
         if (upgrade) {
             message = "project.json güncellenemedi: " + error;
@@ -352,7 +352,8 @@ std::string resolveStartScene(const std::string& projectRoot) {
     std::error_code ec;
     const fs::path root = projectRoot.empty() ? fs::path(".") : fs::path(projectRoot);
     const std::string configured = startScene(projectRoot);
-    if (!configured.empty() && fs::is_regular_file(root / configured, ec))
+    // Dışa aktarılan oyunda sahneler pakettedir: VirtualFS paket ve diske bakar.
+    if (!configured.empty() && VirtualFS::exists((root / configured).generic_u8string()))
         return configured;
     if (!configured.empty())
         LOG_WARN("project.json başlangıç sahnesi bulunamadı: " << configured);

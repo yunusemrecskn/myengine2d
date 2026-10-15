@@ -186,7 +186,7 @@ void RecentProjects::save() const {
         list.push_back({ {"path", p.path}, {"name", p.name}, {"lastOpened", p.lastOpened} });
     std::error_code ec;
     fs::create_directories(m_file.parent_path(), ec);
-    FileUtil::writeFileAtomically(m_file, nlohmann::json{ {"projects", list} }.dump(2));
+    FileUtil::writeFileAtomically(m_file, nlohmann::json{ {"projects", list} }.dump(2, ' ', false, nlohmann::json::error_handler_t::replace));
 }
 
 void RecentProjects::touch(const std::string& path, const std::string& name) {

@@ -8,7 +8,6 @@
 #include "Renderer/Font.h"
 #include "Scene/Scene.h"
 #include "Scene/SceneManager.h"
-#include "Scene/SceneSerializer.h"
 #include "Assets/AssetManager.h"
 #include "Audio/AudioEngine.h"
 #include "Renderer/RHI/GraphicsDevice.h"
@@ -106,8 +105,16 @@ void Application::run() {
         // Editör PLAY modunda duraklatma: bayrak açıkken sahne DONAR
         // (çizim sürer, simülasyon durur). Kare-kare ilerletme editörde.
         if (!m_scenePaused) {
-            if (auto* scene = SceneManager::getCurrent())
-                scene->onUpdate(dt);
+            // Son çare: oyun kodundan kaçan bir istisna editörü (kaydedilmemiş
+            // işle birlikte) ya da oyunu kapatmasın; hata konsola yazılır.
+            try {
+                if (auto* scene = SceneManager::getCurrent())
+                    scene->onUpdate(dt);
+            } catch (const std::exception& ex) {
+                LOG_ERROR("Sahne güncellemesi hata verdi: " << ex.what());
+            } catch (...) {
+                LOG_ERROR("Sahne güncellemesi hata verdi (bilinmeyen istisna)");
+            }
             SceneManager::update(dt);   // sahne geçişi (kararma) ilerler
         }
         onUpdate(dt);
@@ -196,15 +203,15 @@ void Application::processEvents() {
         if (consumed) continue;
         if (!releaseEvent) Input::processEvent(e);
 
+        // Geliştirici kısayolları (dışa aktarılan oyunda kapalı). Sahneyi
+        // diske yazan bir kısayol yoktur: Oynat sırasında projedeki sahne
+        // dosyasının üzerine oyunun o anki hali yazılırdı.
+        if (!m_config.debugKeys) continue;
         switch (e.type) {
         case SDL_KEYDOWN:
             // F1 → fizik collider'larını göster/gizle (debug görselleştirme)
             if (e.key.keysym.sym == SDLK_F1 && e.key.repeat == 0)
                 s_showColliders = !s_showColliders;
-            else if (e.key.keysym.sym == SDLK_F9 && e.key.repeat == 0) {
-                if (auto* cur = SceneManager::getCurrent())
-                    SceneSerializer::serialize(*cur, cur->getName() + ".json");
-            }
             // F12 → pencere içeriğini PNG olarak kaydet
             else if (e.key.keysym.sym == SDLK_F12 && e.key.repeat == 0) {
                 char name[64];

@@ -198,28 +198,28 @@ void Scene::onUpdate(float dt) {
     m_registry.view<SpriteAnimationComponent, SpriteComponent>().each(
         [dt](auto& anim, auto& sprite) {
             if (anim.frameCount <= 1 || anim.columns < 1 || anim.rows < 1) return;
-            // Kare sayısı Inspector'dan küçültülmüş olabilir: sayfanın dışına taşma.
-            anim.currentFrame = std::clamp(anim.currentFrame, 0,
-                                           std::min(anim.frameCount, anim.columns * anim.rows) - 1);
+            // Kare sayısı Inspector'dan sayfadakinden büyük girilmiş olabilir:
+            // sayfanın dışına taşma.
+            const int count = std::min(anim.frameCount, anim.columns * anim.rows);
+            anim.currentFrame = std::clamp(anim.currentFrame, 0, count - 1);
 
-            if (anim.playing && anim.fps > 0.f) {
+            if (anim.playing && anim.fps > 0.f && count > 1) {
                 const float frameTime = 1.f / anim.fps;
                 anim.timer += dt;
-                // Büyük dt'de birden çok kare ilerleyebilir
-                while (anim.timer >= frameTime) {
-                    anim.timer -= frameTime;
-                    if (anim.currentFrame + 1 >= anim.frameCount) {
-                        if (anim.loop) {
-                            anim.currentFrame = 0;
-                        }
-                        else {
-                            anim.currentFrame = anim.frameCount - 1;
-                            anim.playing = false;   // son karede dur
-                            break;
-                        }
-                    }
-                    else {
-                        anim.currentFrame++;
+                // Büyük dt'de birden çok kare ilerleyebilir. Adım sayısı tek
+                // bölmeyle bulunur: çok yüksek fps döngüyü kilitlemez.
+                if (anim.timer >= frameTime) {
+                    const double steps = std::floor(static_cast<double>(anim.timer) / frameTime);
+                    anim.timer = std::fmod(anim.timer, frameTime);
+                    if (anim.loop) {
+                        anim.currentFrame = static_cast<int>(
+                            std::fmod(anim.currentFrame + steps, static_cast<double>(count)));
+                    } else if (anim.currentFrame + steps > count - 1) {
+                        // Son kare süresini doldurdu: son karede dur.
+                        anim.currentFrame = count - 1;
+                        anim.playing = false;
+                    } else {
+                        anim.currentFrame += static_cast<int>(steps);
                     }
                 }
             }

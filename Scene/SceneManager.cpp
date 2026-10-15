@@ -119,7 +119,12 @@ size_t SceneManager::getStackSize() {
 }
 
 void SceneManager::processPending() {
-    for (const auto& action : s_pending) {
+    // Kuyruk önce alınır: kapanan sahnenin script'i (onDestroy) ya da açılan
+    // sahne yeni bir geçiş isteyebilir; üzerinde dönülen vektöre eklemek
+    // yineleyiciyi geçersiz kılardı. Yeni istekler sonraki karede uygulanır.
+    std::vector<PendingAction> actions;
+    actions.swap(s_pending);
+    for (const auto& action : actions) {
         switch (action.type) {
 
         case ActionType::Push: {
@@ -191,5 +196,4 @@ void SceneManager::processPending() {
         }
         }
     }
-    s_pending.clear();
 }

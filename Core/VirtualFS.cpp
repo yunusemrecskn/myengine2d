@@ -6,6 +6,7 @@
 #include <fstream>
 #include <mutex>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace fs = std::filesystem;
 
@@ -78,7 +79,11 @@ bool mount(const fs::path& file, std::string& error) {
         return false;
     }
     const std::uint64_t indexOffset = getLE<std::uint64_t>(tail);   // mutlak
-    if (indexOffset + 4 > fileSize - 16) { error = "paket dizini bozuk"; return false; }
+    // Taşmaya dayanıklı denetim: bozuk bir paket dev bir ayırmaya yol açmasın.
+    if (indexOffset > fileSize - 16 || fileSize - 16 - indexOffset < 4) {
+        error = "paket dizini bozuk";
+        return false;
+    }
     std::string index(static_cast<size_t>(fileSize - 16 - indexOffset), '\0');
     in.seekg(static_cast<std::streamoff>(indexOffset));
     in.read(index.data(), static_cast<std::streamsize>(index.size()));
@@ -88,6 +93,8 @@ bool mount(const fs::path& file, std::string& error) {
     const unsigned char* end = p + index.size();
     const std::uint32_t count = getLE<std::uint32_t>(p);
     p += 4;
+    // Her girdi en az 18 bayttır (u16 uzunluk + u64 konum + u64 boyut).
+    if (count > (index.size() - 4) / 18) { error = "paket dizini bozuk"; return false; }
     std::unordered_map<std::string, PakEntry> entries;
     entries.reserve(count);
     std::uint64_t lowest = indexOffset;
@@ -102,7 +109,10 @@ bool mount(const fs::path& file, std::string& error) {
         e.offset = getLE<std::uint64_t>(p);
         e.size = getLE<std::uint64_t>(p + 8);
         p += 16;
-        if (e.offset + e.size > indexOffset) { error = "paket girdisi taşıyor: " + name; return false; }
+        if (e.offset < 8 || e.offset > indexOffset || e.size > indexOffset - e.offset) {
+            error = "paket girdisi taşıyor: " + name;
+            return false;
+        }
         lowest = std::min(lowest, e.offset);
         entries[normalize(name)] = e;
     }
@@ -230,15 +240,14 @@ bool write(const fs::path& target, const std::vector<Entry>& entries, std::strin
 
     std::string index;
     putLE<std::uint32_t>(index, static_cast<std::uint32_t>(entries.size()));
-    std::vector<std::string> seen;
+    std::unordered_set<std::string> seen;
     for (const Entry& e : entries) {
         const std::string name = VirtualFS::normalize(e.name);
         if (name.empty() || name.size() > 0xFFFF) { error = "geçersiz paket yolu: " + e.name; return false; }
-        if (std::find(seen.begin(), seen.end(), name) != seen.end()) {
+        if (!seen.insert(name).second) {
             error = "pakette yinelenen yol: " + name;
             return false;
         }
-        seen.push_back(name);
         std::string data;
         if (!e.source.empty()) {
             if (!FileUtil::readFile(e.source, data)) { error = "okunamadı: " + e.source.string(); return false; }

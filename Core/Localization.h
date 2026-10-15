@@ -33,13 +33,14 @@ std::vector<std::string> languages();             // tablolardaki diller (ilk g�
 // "tr", "en", "pt_BR"... ya da "auto" (sistem dili). Bilinmeyen dil seçilebilir:
 // çevirisi olmayan anahtarlar ilk dile düşer.
 void setLanguage(const std::string& code);
-const std::string& language();                     // etkin dil ("auto" çözülmüş)
+std::string language();                            // etkin dil ("auto" çözülmüş)
 std::string systemLanguage();                      // "tr", "en_US"... (bilinmiyorsa boş)
 
 bool has(const std::string& key);
 // Çeviri; bu dilde yoksa ana dile ("pt_BR" → "pt"), sonra ilk dile düşer;
-// anahtar hiç yoksa metnin kendisi döner.
-const std::string& translate(const std::string& key);
+// anahtar hiç yoksa metnin kendisi döner. Kopya döner: tablo başka bir
+// iş parçacığında yeniden yüklense de sonuç geçerli kalır.
+std::string translate(const std::string& key);
 // {0}, {1}... yerine args.
 std::string format(const std::string& key, const std::vector<std::string>& args);
 

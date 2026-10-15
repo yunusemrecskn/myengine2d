@@ -144,7 +144,7 @@ bool GameData::save(const std::string& slot) {
     const nlohmann::json doc = { { "format", 1 }, { "savedAt", now }, { "values", values } };
     std::error_code ec;
     fs::create_directories(path.parent_path(), ec);
-    if (!FileUtil::writeFileAtomically(path, doc.dump(2))) {
+    if (!FileUtil::writeFileAtomically(path, doc.dump(2, ' ', false, nlohmann::json::error_handler_t::replace))) {
         LOG_ERROR("Oyun kaydedilemedi: " << path.string());
         return false;
     }
@@ -184,9 +184,10 @@ std::vector<std::string> GameData::saveSlots() {
     std::vector<std::string> out;
     std::error_code ec;
     if (saveDir().empty() || !fs::is_directory(saveDir(), ec)) return out;
-    for (const auto& entry : fs::directory_iterator(saveDir(), ec)) {
-        if (!entry.is_regular_file() || entry.path().extension() != ".json") continue;
-        const std::string slot = entry.path().stem().u8string();
+    for (fs::directory_iterator it(saveDir(), ec), end; !ec && it != end; it.increment(ec)) {
+        std::error_code fileEc;
+        if (!it->is_regular_file(fileEc) || it->path().extension() != ".json") continue;
+        const std::string slot = it->path().stem().u8string();
         if (saveExists(slot)) out.push_back(slot);
     }
     std::sort(out.begin(), out.end());
@@ -195,5 +196,7 @@ std::vector<std::string> GameData::saveSlots() {
 
 long long GameData::saveTime(const std::string& slot) {
     nlohmann::json doc;
-    return readSave(slot, doc) ? doc.value("savedAt", 0LL) : 0LL;
+    if (!readSave(slot, doc)) return 0;
+    const auto it = doc.find("savedAt");
+    return it != doc.end() && it->is_number_integer() ? it->get<long long>() : 0LL;
 }

@@ -1,4 +1,5 @@
 #include "Scene/Timers.h"
+#include "Core/SafeCall.h"
 #include <algorithm>
 
 TimerHandle TimerManager::add(float seconds, std::function<void()> callback,
@@ -95,7 +96,7 @@ void TimerManager::update(float dt, const entt::registry* registry) {
         } else {
             t.alive = false;
         }
-        if (callback) callback();
+        if (callback) safeCall("Zamanlayıcı (after/every)", callback);
     }
     m_updating = false;
 

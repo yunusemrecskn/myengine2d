@@ -1,4 +1,5 @@
 #pragma once
+#include "Core/SafeCall.h"
 #include <algorithm>
 #include <cstdint>
 #include <functional>
@@ -62,7 +63,7 @@ public:
         for (const Slot& slot : snapshot) {
             if (!slot.alive || !slot.handler || !connected(slot.id)) continue;
             if (slot.once) const_cast<Signal*>(this)->disconnect(slot.id);
-            slot.handler(args...);
+            safeCall("Olay dinleyicisi", slot.handler, args...);
         }
         const_cast<Signal*>(this)->compact();
     }
