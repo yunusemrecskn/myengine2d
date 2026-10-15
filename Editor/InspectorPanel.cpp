@@ -902,7 +902,7 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
                 Property("Yumuşaklık", "0 = anında. Büyüdükçe daha yumuşak (saniye).");
                 ImGui::DragFloat("##smooth", &c.followSmoothing, 0.01f, 0.f, 2.f, "%.2f sn");
             }
-            Property("Sınırlar", "Kamera bu dikdörtgenin dışına çıkmaz.");
+            Property("Sınırlar", "Seviyenin sınırları: kameranın gördüğü alan bu dikdörtgenin dışına taşmaz.");
             ImGui::Checkbox("##limits", &c.useLimits);
             if (c.useLimits) {
                 Property("En az (x, y)"); EditorUI::DragVec2("##lmin", &c.limits.x, 4.f);

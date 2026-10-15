@@ -313,9 +313,29 @@ struct CameraComponent {
     float       followSmoothing = 0.15f;
 
     // ── Sınırlar ─────────────────────────────────────────────────────────
-    // Kamerayı seviye dışına çıkarmaz (minX, minY, maxX, maxY).
+    // Kameranın GÖRDÜĞÜ alan bu dikdörtgenin dışına taşmaz (minX, minY, maxX,
+    // maxY; Godot Camera2D limit_*): seviyenin sınırları verilir, ekranda
+    // seviyenin dışındaki boşluk görünmez. Seviye ekrandan küçükse ortalanır.
     bool      useLimits = false;
     glm::vec4 limits = { -2000.f, -2000.f, 2000.f, 2000.f };
+
+    // Görüntü merkezini sınırlara oturtur. viewW/viewH: görüntünün piksel
+    // boyutu (0 ise yalnız merkez sınırlanır).
+    glm::vec2 clampToLimits(glm::vec2 center, float viewW, float viewH) const {
+        if (!useLimits) return center;
+        const float z = zoom > 0.f ? zoom : 1.f;
+        const float half[2] = { viewW > 0.f ? viewW * 0.5f / z : 0.f,
+                                viewH > 0.f ? viewH * 0.5f / z : 0.f };
+        const float lo[2] = { std::min(limits.x, limits.z), std::min(limits.y, limits.w) };
+        const float hi[2] = { std::max(limits.x, limits.z), std::max(limits.y, limits.w) };
+        for (int axis = 0; axis < 2; ++axis) {
+            if (hi[axis] - lo[axis] <= 2.f * half[axis])
+                center[axis] = (lo[axis] + hi[axis]) * 0.5f;
+            else
+                center[axis] = std::clamp(center[axis], lo[axis] + half[axis], hi[axis] - half[axis]);
+        }
+        return center;
+    }
 
     // ── Sarsıntı (runtime; serialize edilmez) ────────────────────────────
     float shakeStrength = 0.f;   // piksel genlik
@@ -336,8 +356,9 @@ struct CameraComponent {
     }
 
     glm::mat4 getProjection(float viewportW, float viewportH) const {
-        float halfW = (viewportW * 0.5f) / zoom;
-        float halfH = (viewportH * 0.5f) / zoom;
+        const float z = zoom > 0.f ? zoom : 1.f;   // 0 / negatif yakınlaştırma görüntüyü bozmasın
+        float halfW = (viewportW * 0.5f) / z;
+        float halfH = (viewportH * 0.5f) / z;
         return glm::ortho(-halfW, halfW, -halfH, halfH, nearPlane, farPlane);
     }
 };

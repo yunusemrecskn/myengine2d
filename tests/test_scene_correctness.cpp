@@ -953,6 +953,73 @@ int main() {
         CHECK(GameData::save("utf8"), "save with invalid UTF-8 text succeeds");
         GameData::clear();
 
+        // NaN/sonsuz değerli nesne sahneyi okunmaz yapmaz; eski null kayıtlar açılır.
+        {
+            Scene scene("NaN");
+            Entity e = scene.createEntity("Bozuk");
+            e.getComponent<TransformComponent>().scale.x = std::nanf("");
+            e.getComponent<TransformComponent>().position.y = INFINITY;
+            std::string text;
+            CHECK(SceneSerializer::serializeToString(scene, text) &&
+                  text.find("null") == std::string::npos, "non-finite numbers are not written as null");
+            Scene again("NaN2");
+            CHECK(SceneSerializer::deserializeFromString(again, text), "scene with former NaN values reopens");
+            const std::string legacy = R"({"entities":[{"Tag":{"name":"Eski"},
+                "Transform":{"position":[1,null,0],"rotation":[0,0,0],"scale":[null,2,1]},
+                "Camera":{"zoom":null}}]})";
+            Scene old("Legacy");
+            CHECK(SceneSerializer::deserializeFromString(old, legacy), "legacy null numbers fall back to defaults");
+            const auto ent = old.findByTag("Eski");
+            const auto& t = old.getRegistry().get<TransformComponent>(ent);
+            CHECK(t.position.x == 1.f && t.position.y == 0.f && t.scale.x == 1.f && t.scale.y == 2.f &&
+                  old.getRegistry().get<CameraComponent>(ent).zoom == 1.f,
+                  "null components take the field's default");
+        }
+
+        // Aralık dışı değerler sahneyi reddettirmez, düzeltilir.
+        {
+            const std::string input = R"({"entities":[
+                {"Tag":{"name":"Anim"},"Sprite":{},"SpriteAnimation":{"frameCount":4,"currentFrame":9,"columns":0,"rows":2}},
+                {"Tag":{"name":"Harita"},"Tilemap":{"width":3,"height":2,"tiles":[1,2,3,4]}},
+                {"Tag":{"name":"Duman"},"ParticleEmitter":{"maxParticles":-5,"lifeMin":2,"lifeMax":1}}]})";
+            Scene scene("Ranges");
+            CHECK(SceneSerializer::deserializeFromString(scene, input), "out-of-range fields do not reject the scene");
+            auto& reg = scene.getRegistry();
+            const auto& anim = reg.get<SpriteAnimationComponent>(scene.findByTag("Anim"));
+            const auto& map = reg.get<TilemapComponent>(scene.findByTag("Harita"));
+            const auto& smoke = reg.get<ParticleEmitterComponent>(scene.findByTag("Duman"));
+            CHECK(anim.currentFrame == 3 && anim.columns == 1, "sprite animation fields are clamped");
+            CHECK(map.tiles.size() == 6 && map.tiles[3] == 4 && map.tiles[5] == 0, "short tile array is padded");
+            CHECK(smoke.maxParticles == 0 && smoke.lifeMax >= smoke.lifeMin, "particle ranges are repaired");
+        }
+
+        // Derin iç içe "Children" yığını taşırmaz, reddedilir.
+        {
+            std::string deep = R"({"entities":[)";
+            for (int i = 0; i < 400; ++i) deep += R"({"Tag":{"name":"n"},"Children":[)";
+            deep += "{}";
+            for (int i = 0; i < 400; ++i) deep += "]}";
+            deep += "]}";
+            Scene scene("Deep");
+            CHECK(!SceneSerializer::deserializeFromString(scene, deep), "absurdly deep hierarchy is rejected");
+        }
+
+        // Kamera sınırları: görünen alan seviyenin dışına taşmaz.
+        {
+            CameraComponent cam;
+            cam.useLimits = true;
+            cam.limits = { 0.f, 0.f, 2000.f, 600.f };
+            const glm::vec2 left = cam.clampToLimits({ -500.f, 300.f }, 800.f, 600.f);
+            const glm::vec2 right = cam.clampToLimits({ 5000.f, 300.f }, 800.f, 600.f);
+            CHECK(left.x == 400.f && right.x == 1600.f, "view edges stop at the level bounds");
+            CHECK(left.y == 300.f, "level shorter than the view is centered");
+            cam.zoom = 2.f;
+            CHECK(cam.clampToLimits({ -500.f, 0.f }, 800.f, 600.f).x == 200.f, "zoom shrinks the visible half-size");
+            cam.zoom = 0.f;
+            const glm::mat4 proj = cam.getProjection(800.f, 600.f);
+            CHECK(std::isfinite(proj[0][0]), "zero zoom does not produce a broken projection");
+        }
+
         // Oyunun başlığı klasör adı olur: geçersiz karakterler temizlenir.
         const fs::path cache = PlatformPaths::cacheDirectory("Tarama:Test/1?");
         CHECK(!cache.empty() && cache.filename() == "Tarama_Test_1_", "game title is sanitized for folders");

@@ -7,6 +7,7 @@
 #include "Systems/ParticleSystem.h"
 #include "Systems/UISystem.h"
 #include "Systems/AnimationSystem.h"
+#include "Core/Input.h"
 #include "Core/MathUtils.h"
 #include "Core/Random.h"
 #include "Core/Types.h"
@@ -442,13 +443,12 @@ void Scene::updateCameras(float dt) {
         }
 
         // ── Sınırlar ────────────────────────────────────────────────────
+        // Görünen alan sınırların içinde kalır (oyun görüntüsünün boyutuyla).
         if (cam.useLimits) {
-            glm::vec2 p = Hierarchy::world(m_registry, e).position;
-            p.x = Math::clamp(p.x, std::min(cam.limits.x, cam.limits.z),
-                              std::max(cam.limits.x, cam.limits.z));
-            p.y = Math::clamp(p.y, std::min(cam.limits.y, cam.limits.w),
-                              std::max(cam.limits.y, cam.limits.w));
-            Hierarchy::setWorldPosition(m_registry, e, p);
+            const glm::vec2 view = Input::getGameViewSize();
+            const glm::vec2 p = Hierarchy::world(m_registry, e).position;
+            const glm::vec2 clamped = cam.clampToLimits(p, view.x, view.y);
+            if (clamped != p) Hierarchy::setWorldPosition(m_registry, e, clamped);
         }
 
         // ── Sarsıntı ────────────────────────────────────────────────────

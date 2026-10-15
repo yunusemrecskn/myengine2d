@@ -135,9 +135,12 @@ bool SceneRenderer::cameraViewProjection(Scene& scene, float width, float height
         const Hierarchy::World w = Hierarchy::world(reg, camEnt);
         camTrans.position = { w.position.x, w.position.y, w.z };
     }
-    // Sarsıntı yalnız görüntüye eklenir; kameranın konumu değişmez.
-    camTrans.position.x += cam.shakeOffset.x;
-    camTrans.position.y += cam.shakeOffset.y;
+    // Sarsıntı yalnız görüntüye eklenir; kameranın konumu değişmez. Sınırlar
+    // en son: sarsıntı da seviyenin dışını göstermez.
+    const glm::vec2 center = cam.clampToLimits(
+        glm::vec2(camTrans.position.x, camTrans.position.y) + cam.shakeOffset, width, height);
+    camTrans.position.x = center.x;
+    camTrans.position.y = center.y;
     out = cam.getProjection(width, height) * glm::inverse(camTrans.getMatrix());
     return true;
 }

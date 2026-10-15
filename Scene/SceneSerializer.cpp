@@ -72,7 +72,9 @@ bool readBool(const json& object, const char* key, bool fallback,
 float readFloat(const json& object, const char* key, float fallback,
                 const std::string& context) {
     const auto it = object.find(key);
-    if (it == object.end()) return fallback;
+    // null: eski sürümlerin NaN/sonsuz değerleri böyle yazılırdı; sahne
+    // açılmaz hale gelmesin, alan varsayılanına döner.
+    if (it == object.end() || it->is_null()) return fallback;
     if (!it->is_number()) schemaError(context + "." + key, "expected a number");
     const float value = it->get<float>();
     if (!std::isfinite(value)) schemaError(context + "." + key, "must be finite");
@@ -95,13 +97,18 @@ int readInt(const json& object, const char* key, int fallback,
 
 template<std::size_t N>
 glm::vec<N, float, glm::defaultp> readVector(const json& value,
-                                             const std::string& context) {
+                                             const std::string& context,
+                                             const glm::vec<N, float, glm::defaultp>& fallback = {}) {
     if (!value.is_array() || value.size() != N)
         schemaError(context, "expected an array of exactly " + std::to_string(N)
                              + " numbers");
 
     glm::vec<N, float, glm::defaultp> result{};
     for (std::size_t index = 0; index < N; ++index) {
+        if (value[index].is_null()) {   // eski NaN/sonsuz kaydı
+            result[static_cast<glm::length_t>(index)] = fallback[static_cast<glm::length_t>(index)];
+            continue;
+        }
         if (!value[index].is_number())
             schemaError(context + "[" + std::to_string(index) + "]",
                         "expected a number");
@@ -121,7 +128,7 @@ glm::vec<N, float, glm::defaultp> readOptionalVector(
     const std::string& context) {
     const auto it = object.find(key);
     return it == object.end() ? fallback
-                              : readVector<N>(*it, context + "." + key);
+                              : readVector<N>(*it, context + "." + key, fallback);
 }
 
 // ── Malzeme ayarları (adlar sahne dosyasında okunur kalsın) ──────────────
@@ -265,6 +272,16 @@ std::vector<int> readIntArray(const json& object, const char* key,
         values.push_back(item.get<int>());
     }
     return values;
+}
+
+// Kaydedilecek ağaçtaki NaN/sonsuz sayılar 0 olur. JSON bunları yazamaz
+// (null'a dönüşür); bir nesnenin bozuk değeri bütün sahneyi okunmaz yapmasın.
+void sanitizeNumbers(json& value) {
+    if (value.is_number_float()) {
+        if (!std::isfinite(value.get<double>())) value = 0.0;
+    } else if (value.is_structured()) {
+        for (auto& child : value) sanitizeNumbers(child);
+    }
 }
 
 // Temp dosya hedefle aynı klasördedir; POSIX rename bu sayede atomiktir.
@@ -950,6 +967,11 @@ static Entity instantiateSource(Scene& scene, const std::string& source,
 
 static Entity entityFromJson(Scene& scene, const json& ej) {
     requireObject(ej, "entity");
+    // İç içe "Children" derinliği sınırlı: bozuk/kötü niyetli bir dosya
+    // özyinelemeyle yığını taşırıp editörü kapatmasın.
+    static thread_local int depth = 0;
+    struct DepthGuard { DepthGuard() { ++depth; } ~DepthGuard() { --depth; } } guard;
+    if (depth > 256) schemaError("entity.Children", "hierarchy is nested too deeply");
 
     std::string name = "Entity";
     if (const auto* tag = optionalObject(ej, "Tag", "entity"))
@@ -1558,12 +1580,12 @@ static Entity entityFromJson(Scene& scene, const json& ej) {
         a.columns = readInt(*ja, "columns", a.columns,
                             "entity.SpriteAnimation");
         a.rows = readInt(*ja, "rows", a.rows, "entity.SpriteAnimation");
-        if (a.frameCount < 1 || a.columns < 1 || a.rows < 1)
-            schemaError("entity.SpriteAnimation",
-                        "frameCount, columns and rows must be positive");
-        if (a.currentFrame < 0 || a.currentFrame >= a.frameCount)
-            schemaError("entity.SpriteAnimation.currentFrame",
-                        "must be inside frameCount");
+        // Aralık dışı değerler düzeltilir: tek bir alan bütün sahneyi açılmaz yapmasın.
+        a.frameCount = std::max(1, a.frameCount);
+        a.columns = std::max(1, a.columns);
+        a.rows = std::max(1, a.rows);
+        a.currentFrame = std::clamp(a.currentFrame, 0, a.frameCount - 1);
+        a.fps = std::max(0.f, a.fps);
     }
 
     // NativeScript — ScriptRegistry üzerinden isimle rebind (ad boşsa script
@@ -1621,23 +1643,23 @@ static Entity entityFromJson(Scene& scene, const json& ej) {
         tm.castShadows = readBool(*jt, "castShadows", tm.castShadows, "entity.Tilemap");
 
         constexpr std::size_t maxTileCount = 16u * 1024u * 1024u;
-        if (tm.width < 1 || tm.height < 1 || tm.tilesetColumns < 1
-            || tm.tilesetRows < 1 || tm.cellSize <= 0.f) {
-            schemaError("entity.Tilemap", "dimensions and cellSize must be positive");
-        }
+        tm.width = std::max(1, tm.width);
+        tm.height = std::max(1, tm.height);
+        tm.tilesetColumns = std::max(1, tm.tilesetColumns);
+        tm.tilesetRows = std::max(1, tm.tilesetRows);
+        if (tm.cellSize <= 0.f) tm.cellSize = 32.f;
         const auto tileCount = static_cast<std::size_t>(tm.width)
                              * static_cast<std::size_t>(tm.height);
         if (tileCount > maxTileCount)
             schemaError("entity.Tilemap", "tile count exceeds safety limit");
 
-        const bool hasTiles = jt->contains("tiles");
         tm.tiles = readIntArray(*jt, "tiles", "entity.Tilemap");
-        // Eski sahnelerde boş dizi, "henüz boyutlandırılmamış tamamen boş
-        // harita" anlamında kullanılıyordu; onu kabul edip sıfırlarla doldur.
-        // Boş olmayan dizilerdeyse kısmi/taşkın veriyi reddet.
-        if (hasTiles && !tm.tiles.empty() && tm.tiles.size() != tileCount)
-            schemaError("entity.Tilemap.tiles", "array length must equal width * height");
-        if (!hasTiles || tm.tiles.empty()) tm.tiles.assign(tileCount, 0);
+        // Boş dizi "henüz boyanmamış harita"dır. Boyu uymayan dizi (elle
+        // düzenlenmiş dosya) kırpılır ya da boş hücrelerle tamamlanır.
+        if (!tm.tiles.empty() && tm.tiles.size() != tileCount)
+            LOG_WARN("Tilemap '" << name << "': hücre sayısı " << tm.tiles.size()
+                     << ", beklenen " << tileCount << " — fazlası atıldı / eksiği boş");
+        tm.tiles.resize(tileCount, 0);
         if (!tm.tilesetPath.empty())
             tm.tilesetTexture = AssetManager::loadTexture(tm.tilesetPath);
     }
@@ -1680,12 +1702,10 @@ static Entity entityFromJson(Scene& scene, const json& ej) {
                                  "entity.ParticleEmitter");
         p.blend = readBlend(*jp, "blend", p.blend, "entity.ParticleEmitter");
         p.unshaded = readBool(*jp, "unshaded", p.unshaded, "entity.ParticleEmitter");
-        if (p.maxParticles < 0 || p.maxParticles > 1000000)
-            schemaError("entity.ParticleEmitter.maxParticles",
-                        "must be between 0 and 1000000");
-        if (p.lifeMin < 0.f || p.lifeMax < p.lifeMin)
-            schemaError("entity.ParticleEmitter",
-                        "life range must satisfy 0 <= lifeMin <= lifeMax");
+        p.maxParticles = std::clamp(p.maxParticles, 0, 1000000);
+        p.lifeMin = std::max(0.f, p.lifeMin);
+        p.lifeMax = std::max(p.lifeMin, p.lifeMax);
+        p.emissionRate = std::max(0.f, p.emissionRate);
         if (!p.texturePath.empty())
             p.textureID = AssetManager::loadTexture(p.texturePath);
     }
@@ -1801,6 +1821,7 @@ static json sceneToJson(Scene& scene) {
     // Yalnız kökler yazılır; çocuklar ebeveynlerinin içinde ("Children").
     for (auto e : Hierarchy::roots(reg))
         out["entities"].push_back(entityToJson(reg, e));
+    sanitizeNumbers(out);
     return out;
 }
 
@@ -2117,7 +2138,7 @@ entt::entity SceneSerializer::duplicateEntity(Scene& scene, entt::entity src) {
     if (!reg.valid(src)) return entt::null;
 
     json ej;
-    try { ej = entityToJson(reg, src); }
+    try { ej = entityToJson(reg, src); sanitizeNumbers(ej); }
     catch (const std::exception& ex) {
         LOG_ERROR("duplicateEntity: " << ex.what());
         return entt::null;
@@ -2175,7 +2196,7 @@ bool SceneSerializer::saveEntityAsPrefab(Scene& scene, entt::entity e,
     }
 
     json root;
-    try { root = entityToJson(reg, e); }
+    try { root = entityToJson(reg, e); sanitizeNumbers(root); }
     catch (const std::exception& ex) {
         LOG_ERROR("saveEntityAsPrefab: " << ex.what());
         return false;
