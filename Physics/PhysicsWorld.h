@@ -8,6 +8,7 @@
 #include <vector>
 
 class Scene;
+struct RigidBodyComponent;
 
 // ══════════════════════════════════════════════════════════════════════════════
 //  Physics World — Box2D v3 API
@@ -85,6 +86,23 @@ public:
 
 private:
     bool createJoint(entt::entity e);
+    // Eklem ayarları oyun sırasında değiştiyse: motor alanları yerinde
+    // güncellenir, diğerleri eklemi yeniden kurar.
+    void refreshJoints();
+    // Bir adım öncesi ECS → Box2D eşitlemesi: değişen gövde ayarları ve
+    // şekiller, oyun kodunun Transform'a yazdığı konumlar (kinematik gövde
+    // hızla sürülür, diğerleri ışınlanır), biriken kuvvetler. steps: bu
+    // karede atılacak sabit adım sayısı.
+    void syncBodiesBeforeStep(int steps);
+    // Gövde ayarlarını (tür, yerçekimi ölçeği, sönüm...) Box2D'ye yazar.
+    void applyBodyConfig(entt::entity e, RigidBodyComponent& rb, b2BodyId body);
+    // Çarpıştırıcıların Box2D şekillerini kurar. onlyMissing: yalnız şekli
+    // olmayanlar (gövdesi olan nesneye sonradan eklenen çarpıştırıcı).
+    // Kurulan şekil sayısı.
+    int  buildShapes(entt::entity e, b2BodyId body, const glm::vec2& worldScale, bool onlyMissing);
+    // Ayarı (boyut, ofset, ölçek, sensör...) değişen şekilleri yeniden kurar,
+    // yalnız malzemesi değişenleri yerinde günceller.
+    void refreshShapes();
     void onBodyComponentAdded(entt::registry& reg, entt::entity e);
     // Oyun sırasında bileşen kaldırılınca (script remove<T>(), Inspector)
     // Box2D tarafı da kaldırılır: dünyada görünmez gövde/şekil kalmaz,
@@ -115,6 +133,20 @@ private:
     static bool s_scriptPixelUnits;       // varsayılan true
     bool  m_serialStep = true;   // bu adım tek iş parçacığında mı
     float m_lastStepMs = 0.f;
+
+    // Bu karenin adımlarında uygulanacaklar (syncBodiesBeforeStep doldurur).
+    struct KinematicDrive {
+        b2BodyId body;
+        b2Vec2   fromPosition, toPosition;   // metre
+        float    fromAngle, toAngle;         // radyan (toAngle en kısa yoldan)
+    };
+    struct ForceJob {
+        b2BodyId body;
+        b2Vec2   force;
+        float    torque;
+    };
+    std::vector<KinematicDrive> m_drives;
+    std::vector<ForceJob>       m_forces;
 
     b2WorldId m_worldId = b2_nullWorldId;
     Scene* m_scene = nullptr;

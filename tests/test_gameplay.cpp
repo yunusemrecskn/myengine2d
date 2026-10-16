@@ -1518,6 +1518,219 @@ int main() {
               "mouseWorldPosition kamera konumu ve yakinligini hesaba katar");
     }
 
+    printf("\n[A1] Fizik <-> Transform esitlemesi\n");
+    {
+        auto bodyPos = [](Entity e) {
+            const auto& rb = e.getComponent<RigidBodyComponent>();
+            return PhysicsWorld::toPixelsVec(b2Body_GetPosition(Physics::getBodyId(rb)));
+        };
+        auto staticBox = [](Scene& s, const char* name, glm::vec2 at, glm::vec2 size) {
+            Entity e = s.createEntity(name);
+            e.getComponent<TransformComponent>().position = { at.x, at.y, 0.f };
+            e.addComponent<RigidBodyComponent>().type = RigidBodyComponent::BodyType::Static;
+            e.addComponent<BoxColliderComponent>().size = size;
+            return e;
+        };
+        {   // Tween'lenen kök kinematik platform çarpıştırıcısını taşır ve üstündekini götürür.
+            Scene scene("Platform");
+            Entity platform = scene.createEntity("Platform");
+            auto& rb = platform.addComponent<RigidBodyComponent>();
+            rb.type = RigidBodyComponent::BodyType::Kinematic;
+            platform.addComponent<BoxColliderComponent>().size = { 200.f, 20.f };   // üstü y = 10
+            Entity hero = scene.createEntity("Oyuncu");
+            hero.getComponent<TransformComponent>().position = { 0.f, 32.f, 0.f };
+            auto& hrb = hero.addComponent<RigidBodyComponent>();
+            hrb.type = RigidBodyComponent::BodyType::Kinematic;
+            hrb.fixedRotation = true;
+            auto& cap = hero.addComponent<CapsuleColliderComponent>();
+            cap.radius = 10.f;
+            cap.height = 40.f;
+            hero.addComponent<CharacterBodyComponent>();
+            scene.enablePhysics({ 0.f, -800.f });
+            auto frame = [&](float dt) {
+                scene.onUpdate(dt);
+                Physics::moveAndSlide(scene, hero.getHandle(), dt);
+            };
+            for (int i = 0; i < 30; ++i) frame(1.f / 60.f);   // oturur
+            CHECK(hero.getComponent<CharacterBodyComponent>().onFloor, "karakter platforma oturur");
+            const float heroStartX = hero.getComponent<TransformComponent>().position.x;
+            scene.tween(platform.getHandle()).moveBy({ 120.f, 0.f }, 1.f);
+            for (int i = 0; i < 144 + 30; ++i) frame(1.f / 144.f);   // 144 Hz, ~1.2 sn
+            CHECK(nearly(bodyPos(platform).x, 120.f, 0.5f),
+                  "tween'lenen kok kinematik govde carpistiricisiyla birlikte gider");
+            const float carried = hero.getComponent<TransformComponent>().position.x - heroStartX;
+            CHECK(nearly(carried, 120.f, 6.f), "kinematik platform ustundeki karakteri tasir");
+            const b2BodyId pb = Physics::getBodyId(platform.getComponent<RigidBodyComponent>());
+            CHECK(b2Length(b2Body_GetLinearVelocity(pb)) < 1e-4f, "tween bitince platform durur");
+        }
+        {   // Script'in setPosition'ı kök statik gövdeyi ışınlar.
+            Scene scene("Isinla");
+            Entity wall = staticBox(scene, "Duvar", { 0.f, 0.f }, { 20.f, 20.f });
+            scene.enablePhysics({ 0.f, 0.f });
+            scene.onUpdate(1.f / 60.f);
+            wall.getComponent<TransformComponent>().position.x = 500.f;
+            scene.onUpdate(1.f / 60.f);
+            CHECK(nearly(bodyPos(wall).x, 500.f, 0.01f), "Transform'a yazilan konum statik govdeyi tasir");
+            // Box2D'den ışınlanan dinamik gövdede Transform gövdeye uyar.
+            Entity crate = scene.createEntity("Kasa");
+            crate.addComponent<RigidBodyComponent>().gravityScale = 0.f;
+            crate.addComponent<BoxColliderComponent>().size = { 10.f, 10.f };
+            scene.onUpdate(1.f / 60.f);
+            Physics::teleport(crate.getComponent<RigidBodyComponent>(), { -300.f, 40.f });
+            scene.onUpdate(1.f / 60.f);
+            const auto& ct = crate.getComponent<TransformComponent>().position;
+            CHECK(nearly(ct.x, -300.f, 0.01f) && nearly(ct.y, 40.f, 0.01f),
+                  "Physics::teleport sonrasi Transform govdeye uyar");
+        }
+        {   // Aynalanmış nesnede kutu ofseti aynalanır (kökte ve X aynalı ebeveynde).
+            Scene scene("Ayna");
+            Entity a = staticBox(scene, "A", { 0.f, 0.f }, { 10.f, 10.f });
+            a.getComponent<TransformComponent>().scale.x = -1.f;
+            a.getComponent<BoxColliderComponent>().offset = { 20.f, 0.f };
+            Entity parent = scene.createEntity("Ebeveyn");
+            parent.getComponent<TransformComponent>().position = { 100.f, 0.f, 0.f };
+            parent.getComponent<TransformComponent>().scale.x = -1.f;
+            Entity child = scene.createChild(parent.getHandle(), "Cocuk");
+            child.addComponent<RigidBodyComponent>().type = RigidBodyComponent::BodyType::Static;
+            auto& cb = child.addComponent<BoxColliderComponent>();
+            cb.size = { 4.f, 4.f };
+            cb.offset = { 10.f, 5.f };
+            scene.enablePhysics({ 0.f, 0.f });
+            auto shapeCenter = [](Entity e) {
+                const auto& col = e.getComponent<BoxColliderComponent>();
+                const b2ShapeId shape = *static_cast<b2ShapeId*>(col.runtimeFixture);
+                const b2Vec2 c = b2Body_GetWorldPoint(b2Shape_GetBody(shape), b2Shape_GetPolygon(shape).centroid);
+                return PhysicsWorld::toPixelsVec(c);
+            };
+            const glm::vec2 ca = shapeCenter(a), cc = shapeCenter(child);
+            CHECK(nearly(ca.x, -20.f, 0.01f) && nearly(ca.y, 0.f, 0.01f), "aynali kokte kutu ofseti aynalanir");
+            CHECK(nearly(cc.x, 90.f, 0.01f) && nearly(cc.y, 5.f, 0.01f), "X aynali ebeveynde ofset dogru yerde");
+        }
+        {   // Sürekli kuvvet kare hızından bağımsızdır.
+            auto run = [](float hz) {
+                Scene scene("Kuvvet");
+                Entity e = scene.createEntity("Roket");
+                auto& rb = e.addComponent<RigidBodyComponent>();
+                rb.gravityScale = 0.f;
+                e.addComponent<BoxColliderComponent>().size = { 32.f, 32.f };
+                scene.enablePhysics({ 0.f, 0.f });
+                const int frames = static_cast<int>(hz);
+                for (int i = 0; i < frames; ++i) {
+                    scene.onUpdate(1.f / hz);
+                    Physics::applyForce(e.getComponent<RigidBodyComponent>(), { 1.f, 0.f });
+                }
+                return Physics::getLinearVelocity(e.getComponent<RigidBodyComponent>()).x;
+            };
+            const float v30 = run(30.f), v60 = run(60.f), v144 = run(144.f);
+            CHECK(v60 > 0.f && std::abs(v30 - v60) / v60 < 0.06f && std::abs(v144 - v60) / v60 < 0.06f,
+                  "applyForce etkisi 30/60/144 Hz'de ayni");
+        }
+        {   // Oyun sırasında değişen çarpıştırıcı ve gövde alanları uygulanır.
+            Scene scene("Alanlar");
+            Entity ground = staticBox(scene, "Zemin", { 0.f, -20.f }, { 400.f, 40.f });
+            Entity ball = scene.createEntity("Top");
+            ball.getComponent<TransformComponent>().position = { 0.f, 40.f, 0.f };
+            ball.addComponent<RigidBodyComponent>();
+            ball.addComponent<CircleColliderComponent>().radius = 8.f;
+            scene.enablePhysics({ 0.f, -800.f });
+            advance(scene, 1.f / 60.f, 90);
+            const float rest = ball.getComponent<TransformComponent>().position.y;
+            CHECK(nearly(rest, 8.f, 1.f), "top zemine oturur");
+            ground.getComponent<BoxColliderComponent>().isSensor = true;
+            advance(scene, 1.f / 60.f, 30);
+            CHECK(ball.getComponent<TransformComponent>().position.y < -20.f,
+                  "oyun sirasinda sensore cevrilen zeminden top duser");
+            auto& rb = ball.getComponent<RigidBodyComponent>();
+            {   // Havada düşen gövdenin yerçekimi ölçeği sıfırlanınca durur.
+                Scene air("Hava");
+                Entity rock = air.createEntity("Kaya");
+                rock.addComponent<RigidBodyComponent>();
+                rock.addComponent<CircleColliderComponent>().radius = 4.f;
+                air.enablePhysics({ 0.f, -800.f });
+                advance(air, 1.f / 60.f, 10);
+                auto& rrb = rock.getComponent<RigidBodyComponent>();
+                rrb.gravityScale = 0.f;
+                Physics::setLinearVelocity(rrb, { 0.f, 0.f });
+                air.onUpdate(1.f / 60.f);
+                const float y0 = rock.getComponent<TransformComponent>().position.y;
+                advance(air, 1.f / 60.f, 30);
+                CHECK(y0 < -1.f && nearly(rock.getComponent<TransformComponent>().position.y, y0, 0.01f),
+                      "oyun sirasinda sifirlanan yercekimi olcegi uygulanir");
+            }
+            // Canlı gövdeye eklenen çarpıştırıcı gövdeyi baştan kurmaz.
+            const b2BodyId before = Physics::getBodyId(rb);
+            Physics::setLinearVelocity(rb, { 3.f, 0.f });
+            ball.addComponent<BoxColliderComponent>().size = { 4.f, 4.f };
+            scene.onUpdate(1.f / 60.f);
+            const b2BodyId after = Physics::getBodyId(ball.getComponent<RigidBodyComponent>());
+            CHECK(B2_ID_EQUALS(before, after) && b2Body_IsValid(after) &&
+                  nearly(Physics::getLinearVelocity(ball.getComponent<RigidBodyComponent>()).x, 3.f, 0.01f) &&
+                  ball.getComponent<BoxColliderComponent>().runtimeFixture != nullptr,
+                  "canli govdeye eklenen carpistirici govdeyi yeniden kurmaz");
+            // NaN konum Box2D'ye gitmez.
+            ball.getComponent<TransformComponent>().position.x = std::nanf("");
+            scene.onUpdate(1.f / 60.f);
+            const b2Vec2 p = b2Body_GetPosition(after);
+            CHECK(std::isfinite(p.x) && std::isfinite(p.y), "NaN konum fizik govdesine yazilmaz");
+        }
+        {   // Örtüşme sorgusu şeklin gerçek geometrisine bakar (AABB köşesi değil).
+            Scene scene("Ortusme");
+            Entity diamond = staticBox(scene, "Elmas", { 0.f, 0.f }, { 100.f, 100.f });
+            diamond.getComponent<TransformComponent>().rotation.z = 45.f;
+            scene.enablePhysics({ 0.f, 0.f });
+            CHECK(Physics::overlapCircle(scene, { 45.f, 45.f }, 5.f).empty(),
+                  "donmus kutunun AABB kosesindeki daire ortusme sayilmaz");
+            CHECK(Physics::overlapCircle(scene, { 0.f, 60.f }, 5.f).size() == 1,
+                  "donmus kutunun icindeki daire ortusur");
+            CHECK(Physics::overlapBox(scene, { 60.f, 60.f }, { 8.f, 8.f }).empty() &&
+                  Physics::overlapBox(scene, { 30.f, 0.f }, { 8.f, 8.f }).size() == 1,
+                  "kutu sorgusu da kesin geometriye bakar");
+        }
+        {   // Eklemler: oyun sırasında eklenen kurulur; silinen hedefin adaşına bağlanmaz.
+            Scene scene("Eklem");
+            Entity anchor = staticBox(scene, "Kanca", { 0.f, 100.f }, { 10.f, 10.f });
+            Entity bob = scene.createEntity("Sarkac");
+            bob.getComponent<TransformComponent>().position = { 50.f, 100.f, 0.f };
+            bob.addComponent<RigidBodyComponent>();
+            bob.addComponent<CircleColliderComponent>().radius = 5.f;
+            scene.enablePhysics({ 0.f, -800.f });
+            scene.onUpdate(1.f / 60.f);
+            bob.addComponent<JointComponent>().connectedTo = "Kanca";
+            scene.onUpdate(1.f / 60.f);
+            CHECK(bob.getComponent<JointComponent>().runtimeJoint != nullptr,
+                  "oyun sirasinda eklenen eklem kurulur");
+            scene.destroyEntity(anchor);
+            scene.onUpdate(1.f / 60.f);
+            staticBox(scene, "Kanca", { 300.f, 100.f }, { 10.f, 10.f });
+            scene.onUpdate(1.f / 60.f);
+            scene.onUpdate(1.f / 60.f);
+            CHECK(bob.getComponent<JointComponent>().runtimeJoint == nullptr,
+                  "silinen hedefin adasina eklem sessizce baglanmaz");
+        }
+        {   // Hareket eden ebeveynin dinamik çocuğu yerinde kalır; kinematik çocuğu izler.
+            Scene scene("Agac");
+            Entity ship = scene.createEntity("Gemi");
+            Entity crate = scene.createChild(ship.getHandle(), "Kasa");
+            auto& crb = crate.addComponent<RigidBodyComponent>();
+            crb.gravityScale = 0.f;
+            crate.addComponent<BoxColliderComponent>().size = { 10.f, 10.f };
+            Entity turret = scene.createChild(ship.getHandle(), "Taret");
+            turret.getComponent<TransformComponent>().position = { 0.f, 50.f, 0.f };
+            turret.addComponent<RigidBodyComponent>().type = RigidBodyComponent::BodyType::Kinematic;
+            turret.addComponent<BoxColliderComponent>().size = { 10.f, 10.f };
+            scene.enablePhysics({ 0.f, 0.f });
+            scene.onUpdate(1.f / 60.f);
+            ship.getComponent<TransformComponent>().position.x = 100.f;
+            scene.onUpdate(1.f / 60.f);
+            const glm::vec2 crateWorld = Hierarchy::world(scene.getRegistry(), crate.getHandle()).position;
+            CHECK(nearly(bodyPos(crate).x, 0.f, 0.01f) && nearly(crateWorld.x, 0.f, 0.01f),
+                  "ebeveyni hareket eden dinamik cocuk yerinde kalir, cizimi govdeyle ayni");
+            CHECK(nearly(bodyPos(turret).x, 100.f, 0.01f) &&
+                  b2Body_GetLinearVelocity(Physics::getBodyId(turret.getComponent<RigidBodyComponent>())).x > 0.f,
+                  "kinematik cocuk ebeveynini hizla izler");
+        }
+    }
+
     printf("\n=== SONUC: %d PASS / %d FAIL ===\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;
 }

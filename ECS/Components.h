@@ -387,8 +387,26 @@ struct RigidBodyComponent {
     // an tepki vermesi gereken özel gövdeler (ör. elle itilen) için gerekir.
     bool     canSleep = true;
 
+    // ── Çalışma zamanı (fizik sistemi yazar; kaydedilmez) ───────────────
     // Box2D b2BodyId handle'ı (heap'te tutulur, fizik sistemi set eder)
     void* runtimeBody = nullptr;
+    // Physics::applyForce/applyTorque'un bu karede biriktirdiği sürekli kuvvet
+    // (Box2D birimi). Sonraki karenin her sabit fizik adımında uygulanır.
+    glm::vec2 pendingForce = { 0.f, 0.f };
+    float     pendingTorque = 0.f;
+    bool      forceWritten = false;
+    bool      forceStale = false;   // adım atılmayan karede bekledi; yeni yazan değiştirir
+    // Box2D'ye son yazılan gövde ayarlarının özeti: alanlar oyun sırasında
+    // değişince (gravityScale, tür...) gövde güncellenir.
+    std::uint64_t runtimeConfig = 0;
+    // Kinematik gövde Transform'daki konuma hızla sürülüyor (tween, animasyon).
+    bool      drivenByTransform = false;
+    // Gövde ile Transform'un son eşitlendiği andaki Transform değerleri
+    // (yerel x, y, açı). Transform bundan farklıysa onu oyun kodu değiştirmiştir
+    // (gövde Transform'a taşınır); aynıysa ve gövde başka yerdeyse gövdeyi
+    // Box2D çağrısı ya da ebeveyn hareketi oynatmıştır (Transform gövdeye uyar).
+    glm::vec3 runtimeSyncedPose = { 0.f, 0.f, 0.f };
+    bool      runtimeSyncedValid = false;
 };
 
 // ─── Çarpışma katmanı bitleri ────────────────────────────────────────────
@@ -429,6 +447,9 @@ struct BoxColliderComponent {
 
     // Box2D b2ShapeId handle'ı
     void* runtimeFixture = nullptr;
+    // Box2D şeklinin kurulduğu ayarların özeti (fizik sistemi; kaydedilmez).
+    std::uint64_t runtimeShapeKey = 0;
+    std::uint64_t runtimeMaterialKey = 0;
 };
 
 // ─── CircleCollider: 2D daire çarpışma bileşeni ──────────────────────────
@@ -445,6 +466,9 @@ struct CircleColliderComponent {
     std::uint16_t maskBits     = CollisionLayer::All;
 
     void* runtimeFixture = nullptr;
+    // Box2D şeklinin kurulduğu ayarların özeti (fizik sistemi; kaydedilmez).
+    std::uint64_t runtimeShapeKey = 0;
+    std::uint64_t runtimeMaterialKey = 0;
 };
 
 // ─── Kapsül çarpıştırıcı (Godot CapsuleShape2D) ─────────────────────────
@@ -462,6 +486,9 @@ struct CapsuleColliderComponent {
     std::uint16_t categoryBits = CollisionLayer::Default;
     std::uint16_t maskBits     = CollisionLayer::All;
     void* runtimeFixture = nullptr;
+    // Box2D şeklinin kurulduğu ayarların özeti (fizik sistemi; kaydedilmez).
+    std::uint64_t runtimeShapeKey = 0;
+    std::uint64_t runtimeMaterialKey = 0;
 };
 
 // ─── Çokgen çarpıştırıcı (Godot CollisionPolygon2D) ──────────────────────
@@ -480,6 +507,9 @@ struct PolygonColliderComponent {
     std::uint16_t categoryBits = CollisionLayer::Default;
     std::uint16_t maskBits     = CollisionLayer::All;
     void* runtimeShapes = nullptr;    // std::vector<b2ShapeId>* (fizik sistemi)
+    // Box2D şeklinin kurulduğu ayarların özeti (fizik sistemi; kaydedilmez).
+    std::uint64_t runtimeShapeKey = 0;
+    std::uint64_t runtimeMaterialKey = 0;
 };
 
 // ─── Kenar çarpıştırıcı (Godot SegmentShape2D, StaticBody kenarları) ──────
@@ -495,6 +525,9 @@ struct ChainColliderComponent {
     std::uint16_t categoryBits = CollisionLayer::Default;
     std::uint16_t maskBits     = CollisionLayer::All;
     void* runtimeShapes = nullptr;    // std::vector<b2ShapeId>* (fizik sistemi)
+    // Box2D şeklinin kurulduğu ayarların özeti (fizik sistemi; kaydedilmez).
+    std::uint64_t runtimeShapeKey = 0;
+    std::uint64_t runtimeMaterialKey = 0;
 };
 
 // ─── Karakter gövdesi (Godot CharacterBody2D) ────────────────────────────
@@ -596,6 +629,15 @@ struct JointComponent {
     glm::vec2 axis = { 0.f, 1.f };
 
     void* runtimeJoint = nullptr;             // b2JointId* (fizik sistemi)
+    // Kurulan eklemin ayar özetleri: motor alanları değişince eklem güncellenir,
+    // diğerleri değişince yeniden kurulur. Bağlanılan nesne ilk kurulumda
+    // çözülür ve hatırlanır; o nesne silinirse eklem aynı adlı başka nesneye
+    // sessizce bağlanmaz.
+    std::uint64_t runtimeRebuildKey = 0;
+    std::uint64_t runtimeMotorKey = 0;
+    float         runtimeRestLength = -1.f;   // piksel; ilk kurulumda ölçülen boy
+    entt::entity  runtimeConnected = entt::null;
+    bool          runtimeConnectedResolved = false;
 };
 
 // ─── AudioSource: Ses oynatma bileşeni ───────────────────────────────────

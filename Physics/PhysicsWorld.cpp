@@ -5,10 +5,12 @@
 #include "Core/Types.h"
 #include "Core/JobSystem.h"
 #include "Renderer/Geometry2D.h"
+#include <glm/gtc/constants.hpp>
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -196,6 +198,7 @@ void PhysicsWorld::connectSignals(entt::registry& reg, bool connect) {
         reg.on_construct<CapsuleColliderComponent>().disconnect(this);
         reg.on_construct<PolygonColliderComponent>().disconnect(this);
         reg.on_construct<ChainColliderComponent>().disconnect(this);
+        reg.on_construct<JointComponent>().disconnect(this);
         reg.on_destroy<RigidBodyComponent>().disconnect(this);
         reg.on_destroy<BoxColliderComponent>().disconnect(this);
         reg.on_destroy<CircleColliderComponent>().disconnect(this);
@@ -211,6 +214,8 @@ void PhysicsWorld::connectSignals(entt::registry& reg, bool connect) {
     reg.on_construct<CapsuleColliderComponent>().connect<&PhysicsWorld::onBodyComponentAdded>(*this);
     reg.on_construct<PolygonColliderComponent>().connect<&PhysicsWorld::onBodyComponentAdded>(*this);
     reg.on_construct<ChainColliderComponent>().connect<&PhysicsWorld::onBodyComponentAdded>(*this);
+    // Oyun sırasında eklenen eklem bir sonraki adımda kurulur.
+    reg.on_construct<JointComponent>().connect<&PhysicsWorld::onBodyComponentAdded>(*this);
     reg.on_destroy<RigidBodyComponent>().connect<&PhysicsWorld::onRigidBodyRemoved>(*this);
     reg.on_destroy<BoxColliderComponent>().connect<&PhysicsWorld::onBoxRemoved>(*this);
     reg.on_destroy<CircleColliderComponent>().connect<&PhysicsWorld::onCircleRemoved>(*this);
@@ -264,15 +269,261 @@ void PhysicsWorld::onJointRemoved(entt::registry& reg, entt::entity e) {
 }
 
 namespace {
-// Gövdesi kurulduktan sonra eklenmiş (şekli olmayan) çarpıştırıcı var mı?
-bool hasUnbuiltCollider(const entt::registry& reg, entt::entity e) {
-    if (const auto* c = reg.try_get<BoxColliderComponent>(e); c && !c->runtimeFixture) return true;
-    if (const auto* c = reg.try_get<CircleColliderComponent>(e); c && !c->runtimeFixture) return true;
-    if (const auto* c = reg.try_get<CapsuleColliderComponent>(e); c && !c->runtimeFixture) return true;
-    if (const auto* c = reg.try_get<PolygonColliderComponent>(e); c && !c->runtimeShapes) return true;
-    if (const auto* c = reg.try_get<ChainColliderComponent>(e); c && !c->runtimeShapes) return true;
-    return false;
+
+// Ayar özetleri: bileşen alanları oyun sırasında değişti mi? (FNV-1a)
+struct KeyHash {
+    std::uint64_t h = 1469598103934665603ull;
+    void bytes(const void* p, std::size_t n) {
+        const auto* b = static_cast<const unsigned char*>(p);
+        for (std::size_t i = 0; i < n; ++i) { h ^= b[i]; h *= 1099511628211ull; }
+    }
+    KeyHash& f(float v) { bytes(&v, sizeof v); return *this; }
+    KeyHash& i(std::int64_t v) { bytes(&v, sizeof v); return *this; }
+    KeyHash& v2(const glm::vec2& v) { return f(v.x).f(v.y); }
+    KeyHash& s(const std::string& v) { i(static_cast<std::int64_t>(v.size())); bytes(v.data(), v.size()); return *this; }
+    KeyHash& pts(const std::vector<glm::vec2>& p) {
+        i(static_cast<std::int64_t>(p.size()));
+        for (const glm::vec2& q : p) v2(q);
+        return *this;
+    }
+    std::uint64_t done() const { return h ? h : 1; }   // 0 = "henüz kurulmadı"
+};
+
+bool finite2(const glm::vec2& v) { return std::isfinite(v.x) && std::isfinite(v.y); }
+
+// Nesnenin dünyadaki konumu, açısı ve (işaretli) ölçeği. Kök nesnede yerel
+// dönüşümün kendisi; ağaçtakinde kökten itibaren çarpım.
+struct Pose {
+    glm::vec2 position{ 0.f, 0.f };
+    float     degrees = 0.f;
+    glm::vec2 scale{ 1.f, 1.f };
+    bool finite() const { return finite2(position) && std::isfinite(degrees) && finite2(scale); }
+};
+Pose worldPose(const entt::registry& reg, entt::entity e, const TransformComponent& t, bool inTree) {
+    if (!inTree) return { { t.position.x, t.position.y }, t.rotation.z, { t.scale.x, t.scale.y } };
+    const Hierarchy::World w = Hierarchy::world(reg, e);
+    return { w.position, w.rotationDegrees(), w.scale() };
 }
+
+// İki açının farkı, -π..π aralığında.
+float angleDelta(float from, float to) {
+    float d = std::fmod(to - from, 2.f * glm::pi<float>());
+    if (d > glm::pi<float>()) d -= 2.f * glm::pi<float>();
+    if (d < -glm::pi<float>()) d += 2.f * glm::pi<float>();
+    return d;
+}
+
+std::uint64_t bodyConfigKey(const RigidBodyComponent& rb, bool character) {
+    KeyHash k;
+    k.i(static_cast<int>(rb.type)).f(rb.gravityScale).i(rb.fixedRotation).f(rb.linearDamping)
+     .f(rb.angularDamping).i(rb.bullet).i(rb.canSleep).i(character);
+    return k.done();
+}
+
+// Şekil anahtarı: değişince şekil yeniden kurulur (geometri, sensör, tek yön,
+// nesnenin ölçeği). Malzeme anahtarı: değişince şekil yerinde güncellenir.
+std::uint64_t shapeKey(const BoxColliderComponent& c, const glm::vec2& scale) {
+    return KeyHash().v2(c.offset).v2(c.size).i(c.isSensor).i(c.oneWay).v2(scale).done();
+}
+std::uint64_t shapeKey(const CircleColliderComponent& c, const glm::vec2& scale) {
+    return KeyHash().v2(c.offset).f(c.radius).i(c.isSensor).v2(scale).done();
+}
+std::uint64_t shapeKey(const CapsuleColliderComponent& c, const glm::vec2& scale) {
+    return KeyHash().v2(c.offset).f(c.radius).f(c.height).i(c.horizontal).i(c.isSensor).v2(scale).done();
+}
+std::uint64_t shapeKey(const PolygonColliderComponent& c, const glm::vec2& scale) {
+    return KeyHash().pts(c.points).i(c.isSensor).i(c.oneWay).v2(scale).done();
+}
+std::uint64_t shapeKey(const ChainColliderComponent& c, const glm::vec2& scale) {
+    return KeyHash().pts(c.points).i(c.closed).i(c.oneWay).v2(scale).done();
+}
+template <typename C> std::uint64_t materialKey(const C& c) {
+    return KeyHash().f(c.density).f(c.friction).f(c.restitution).i(c.categoryBits).i(c.maskBits).done();
+}
+std::uint64_t materialKey(const ChainColliderComponent& c) {
+    return KeyHash().f(c.friction).f(c.restitution).i(c.categoryBits).i(c.maskBits).done();
+}
+
+b2ShapeDef makeShapeDef(float density, float friction, float restitution, bool sensor,
+                        std::uint16_t category, std::uint16_t mask, bool oneWay) {
+    b2ShapeDef sd = b2DefaultShapeDef();
+    sd.density = std::max(0.f, density);
+    sd.material.friction = std::max(0.f, friction);
+    sd.material.restitution = std::clamp(restitution, 0.f, 1.f);
+    // Contact event'lerini HER ZAMAN aç: çarpışma callback'lerinin
+    // enablePhysics'ten önce mi sonra mı kaydedildiği fark etmez (sıra
+    // tuzağı yok). step() zaten handler yoksa erken çıkar — boşa iş olmaz.
+    sd.enableContactEvents = true;
+    sd.enableSensorEvents = true;
+    sd.isSensor = sensor;
+    // Çarpışma katmanları: iki şekil ancak KARŞILIKLI olarak birbirinin
+    // maskesindeyse temas eder (bkz. CollisionLayer).
+    sd.filter.categoryBits = category;
+    sd.filter.maskBits = mask;
+    if (oneWay && !sensor) {
+        sd.enablePreSolveEvents = true;
+        sd.userData = oneWayTag();
+    }
+    return sd;
+}
+
+void applyMaterial(b2ShapeId shape, float density, float friction, float restitution,
+                   std::uint16_t category, std::uint16_t mask) {
+    if (!b2Shape_IsValid(shape)) return;
+    b2Shape_SetDensity(shape, std::max(0.f, density), /*updateBodyMass=*/true);
+    b2Shape_SetFriction(shape, std::max(0.f, friction));
+    b2Shape_SetRestitution(shape, std::clamp(restitution, 0.f, 1.f));
+    b2Filter filter = b2Shape_GetFilter(shape);
+    filter.categoryBits = category;
+    filter.maskBits = mask;
+    b2Shape_SetFilter(shape, filter);
+}
+
+// Nesnenin ölçeğiyle yerel noktayı gövde uzayına (metre) çevirir. Aynalanmış
+// (negatif ölçekli) nesnede şekil de aynalanır; ağaçtaki X aynası dünya
+// açısına 180° olarak, Y aynası işaretli Y ölçeğine yansır.
+struct ShapeSpace {
+    glm::vec2 signedScale;   // işaretli, mutlak değeri en az 0.0001
+    explicit ShapeSpace(const glm::vec2& s) {
+        signedScale = { std::max(std::abs(s.x), 0.0001f) * (s.x < 0.f ? -1.f : 1.f),
+                        std::max(std::abs(s.y), 0.0001f) * (s.y < 0.f ? -1.f : 1.f) };
+    }
+    float absX() const { return std::abs(signedScale.x); }
+    float absY() const { return std::abs(signedScale.y); }
+    b2Vec2 point(const glm::vec2& p) const {
+        return { p.x * signedScale.x / PhysicsWorld::PIXELS_PER_METER,
+                 p.y * signedScale.y / PhysicsWorld::PIXELS_PER_METER };
+    }
+};
+
+void buildBox(b2BodyId body, BoxColliderComponent& col, const ShapeSpace& space) {
+    const b2ShapeDef sd = makeShapeDef(col.density, col.friction, col.restitution, col.isSensor,
+                                       col.categoryBits, col.maskBits, col.oneWay);
+    const float hx = std::max(std::abs(col.size.x) * space.absX() * 0.5f /
+                              PhysicsWorld::PIXELS_PER_METER, 0.0001f);
+    const float hy = std::max(std::abs(col.size.y) * space.absY() * 0.5f /
+                              PhysicsWorld::PIXELS_PER_METER, 0.0001f);
+    const b2Polygon box = b2MakeOffsetBox(hx, hy, space.point(col.offset), b2Rot_identity);
+    col.runtimeFixture = new b2ShapeId(b2CreatePolygonShape(body, &sd, &box));
+}
+
+void buildCircle(b2BodyId body, CircleColliderComponent& col, const ShapeSpace& space) {
+    const b2ShapeDef sd = makeShapeDef(col.density, col.friction, col.restitution, col.isSensor,
+                                       col.categoryBits, col.maskBits, false);
+    b2Circle circle;
+    circle.center = space.point(col.offset);
+    circle.radius = std::max(std::abs(col.radius) * std::max(space.absX(), space.absY()) /
+                             PhysicsWorld::PIXELS_PER_METER, 0.0001f);
+    col.runtimeFixture = new b2ShapeId(b2CreateCircleShape(body, &sd, &circle));
+}
+
+void buildCapsule(b2BodyId body, CapsuleColliderComponent& col, const ShapeSpace& space) {
+    const b2ShapeDef sd = makeShapeDef(col.density, col.friction, col.restitution, col.isSensor,
+                                       col.categoryBits, col.maskBits, false);
+    const float along = col.horizontal ? space.absX() : space.absY();
+    const float across = col.horizontal ? space.absY() : space.absX();
+    const float radius = std::max(std::abs(col.radius) * across, 0.01f);
+    const float half = std::max(0.f, std::abs(col.height) * along * 0.5f - radius);
+    const b2Vec2 c = space.point(col.offset);
+    constexpr float ppm = PhysicsWorld::PIXELS_PER_METER;
+    b2ShapeId shape;
+    if (half < 0.01f) {   // boy ≤ çap: daire
+        const b2Circle circle{ c, radius / ppm };
+        shape = b2CreateCircleShape(body, &sd, &circle);
+    } else {
+        const b2Vec2 d = col.horizontal ? b2Vec2{ half / ppm, 0.f } : b2Vec2{ 0.f, half / ppm };
+        const b2Capsule capsule{ b2Sub(c, d), b2Add(c, d), radius / ppm };
+        shape = b2CreateCapsuleShape(body, &sd, &capsule);
+    }
+    col.runtimeFixture = new b2ShapeId(shape);
+}
+
+// Çokgen: dışbükey ve ≤ 8 köşe ise tek şekil, değilse üçgenlere bölünür.
+// 3'ten az noktada şekil kurulmaz ama liste boş da olsa "kurulmuş" sayılır.
+void buildPolygon(b2BodyId body, PolygonColliderComponent& col, const ShapeSpace& space) {
+    auto* shapes = new ShapeList();
+    col.runtimeShapes = shapes;
+    if (col.points.size() < 3) return;
+    const b2ShapeDef sd = makeShapeDef(col.density, col.friction, col.restitution, col.isSensor,
+                                       col.categoryBits, col.maskBits, col.oneWay);
+    std::vector<b2Vec2> pts;
+    pts.reserve(col.points.size());
+    for (const glm::vec2& p : col.points) {
+        if (!finite2(p)) return;
+        pts.push_back(space.point(p));
+    }
+    auto addHull = [&](const b2Vec2* points, int count) {
+        const b2Hull hull = b2ComputeHull(points, count);
+        if (hull.count < 3) return;
+        const b2Polygon polygon = b2MakePolygon(&hull, 0.f);
+        shapes->push_back(b2CreatePolygonShape(body, &sd, &polygon));
+    };
+    if (pts.size() <= B2_MAX_POLYGON_VERTICES && isConvex(pts)) {
+        addHull(pts.data(), static_cast<int>(pts.size()));
+        return;
+    }
+    std::vector<std::uint32_t> indices;
+    if (!Geometry2D::triangulate(col.points, indices)) {
+        LOG_WARN("Çokgen çarpıştırıcı üçgenlenemedi (kendini kesiyor olabilir).");
+        return;
+    }
+    for (size_t i = 0; i + 2 < indices.size(); i += 3) {
+        const b2Vec2 tri[3] = { pts[indices[i]], pts[indices[i + 1]], pts[indices[i + 2]] };
+        addHull(tri, 3);
+    }
+}
+
+// Kenar: her ardışık nokta çifti iki yanlı bir doğru parçası.
+void buildChain(b2BodyId body, ChainColliderComponent& col, const ShapeSpace& space) {
+    auto* shapes = new ShapeList();
+    col.runtimeShapes = shapes;
+    if (col.points.size() < 2) return;
+    const b2ShapeDef sd = makeShapeDef(0.f, col.friction, col.restitution, false,
+                                       col.categoryBits, col.maskBits, col.oneWay);
+    const size_t n = col.points.size();
+    const size_t edges = col.closed && n > 2 ? n : n - 1;
+    for (size_t i = 0; i < edges; ++i) {
+        const glm::vec2& a = col.points[i];
+        const glm::vec2& b = col.points[(i + 1) % n];
+        if (!finite2(a) || !finite2(b)) continue;
+        const b2Segment segment{ space.point(a), space.point(b) };
+        if (b2DistanceSquared(segment.point1, segment.point2) < 1e-8f) continue;
+        shapes->push_back(b2CreateSegmentShape(body, &sd, &segment));
+    }
+}
+
+glm::vec2 colliderScale(const entt::registry& reg, entt::entity e, const TransformComponent& t) {
+    return Hierarchy::hasParent(reg, e) ? Hierarchy::world(reg, e).scale()
+                                        : glm::vec2{ t.scale.x, t.scale.y };
+}
+b2BodyId bodyOf(const RigidBodyComponent& rb) {
+    return rb.runtimeBody ? *static_cast<b2BodyId*>(rb.runtimeBody) : b2_nullBodyId;
+}
+
+// Tek şekilli çarpıştırıcılar (kutu, daire, kapsül) için refreshShapes adımı.
+template <typename Collider, typename Build>
+void refreshSingleShapes(entt::registry& reg, Build build) {
+    auto view = reg.view<Collider, RigidBodyComponent, TransformComponent>();
+    for (const entt::entity e : view) {
+        auto& col = view.template get<Collider>(e);
+        const b2BodyId body = bodyOf(view.template get<RigidBodyComponent>(e));
+        if (!col.runtimeFixture || !b2Body_IsValid(body)) continue;
+        const glm::vec2 scale = colliderScale(reg, e, view.template get<TransformComponent>(e));
+        if (!finite2(scale)) continue;
+        const std::uint64_t key = shapeKey(col, scale);
+        if (key != col.runtimeShapeKey) {
+            releaseShape(col.runtimeFixture);
+            build(body, col, ShapeSpace(scale));
+            col.runtimeShapeKey = key;
+            col.runtimeMaterialKey = materialKey(col);
+        } else if (const std::uint64_t mat = materialKey(col); mat != col.runtimeMaterialKey) {
+            applyMaterial(*static_cast<b2ShapeId*>(col.runtimeFixture), col.density, col.friction,
+                          col.restitution, col.categoryBits, col.maskBits);
+            col.runtimeMaterialKey = mat;
+        }
+    }
+}
+
 } // namespace
 
 void PhysicsWorld::onBodyComponentAdded(entt::registry&, entt::entity e) {
@@ -286,33 +537,92 @@ void PhysicsWorld::createPendingBodies() {
     pending.swap(m_pendingBodies);
     std::sort(pending.begin(), pending.end());
     pending.erase(std::unique(pending.begin(), pending.end()), pending.end());
-    bool created = false;
+    bool needJoints = false;
     for (const entt::entity e : pending) {
-        if (!reg.valid(e) || !reg.all_of<TransformComponent, RigidBodyComponent>(e)) continue;
+        if (!reg.valid(e)) continue;
+        if (reg.all_of<JointComponent>(e)) needJoints = true;
+        if (!reg.all_of<TransformComponent, RigidBodyComponent>(e)) continue;
         auto& rb = reg.get<RigidBodyComponent>(e);
         const bool hasBody = rb.runtimeBody && b2Body_IsValid(*static_cast<b2BodyId*>(rb.runtimeBody));
-        if (hasBody && !hasUnbuiltCollider(reg, e)) continue;   // kod zaten kurmuş
-        if (hasBody) {
-            // Gövdesi olan nesneye çarpıştırıcı eklendi: şekil gövdeyle birlikte
-            // kurulduğundan gövde yeniden kurulur; hızı korunur.
-            const b2BodyId old = *static_cast<b2BodyId*>(rb.runtimeBody);
-            const b2Vec2 v = b2Body_GetLinearVelocity(old);
-            const float w = b2Body_GetAngularVelocity(old);
-            destroyBody(e);
+        if (!hasBody) {
             createBodyForEntity(e);
-            if (auto* again = reg.try_get<RigidBodyComponent>(e); again && again->runtimeBody) {
-                const b2BodyId body = *static_cast<b2BodyId*>(again->runtimeBody);
-                if (b2Body_IsValid(body)) {
-                    b2Body_SetLinearVelocity(body, v);
-                    b2Body_SetAngularVelocity(body, w);
-                }
-            }
-        } else {
-            createBodyForEntity(e);
+            needJoints = true;
+            continue;
         }
-        created = true;
+        // Gövdesi olan nesneye çarpıştırıcı eklendi: yalnız yeni şekil kurulur;
+        // gövde (hızı, temasları, eklemleri) olduğu gibi kalır.
+        const auto& t = reg.get<TransformComponent>(e);
+        const bool inTree = Hierarchy::hasParent(reg, e);
+        const Pose pose = worldPose(reg, e, t, inTree);
+        buildShapes(e, *static_cast<b2BodyId*>(rb.runtimeBody), pose.scale, /*onlyMissing=*/true);
     }
-    if (created) createPendingJoints();
+    if (needJoints) createPendingJoints();
+}
+
+int PhysicsWorld::buildShapes(entt::entity e, b2BodyId body, const glm::vec2& worldScale,
+                              bool onlyMissing) {
+    auto& reg = m_scene->getRegistry();
+    const ShapeSpace space(worldScale);
+    int built = 0;
+    if (auto* c = reg.try_get<BoxColliderComponent>(e); c && (!onlyMissing || !c->runtimeFixture)) {
+        releaseShape(c->runtimeFixture);
+        buildBox(body, *c, space);
+        c->runtimeShapeKey = shapeKey(*c, worldScale);
+        c->runtimeMaterialKey = materialKey(*c);
+        ++built;
+    }
+    if (auto* c = reg.try_get<CircleColliderComponent>(e); c && (!onlyMissing || !c->runtimeFixture)) {
+        releaseShape(c->runtimeFixture);
+        buildCircle(body, *c, space);
+        c->runtimeShapeKey = shapeKey(*c, worldScale);
+        c->runtimeMaterialKey = materialKey(*c);
+        ++built;
+    }
+    if (auto* c = reg.try_get<CapsuleColliderComponent>(e); c && (!onlyMissing || !c->runtimeFixture)) {
+        releaseShape(c->runtimeFixture);
+        buildCapsule(body, *c, space);
+        c->runtimeShapeKey = shapeKey(*c, worldScale);
+        c->runtimeMaterialKey = materialKey(*c);
+        ++built;
+    }
+    if (auto* c = reg.try_get<PolygonColliderComponent>(e); c && (!onlyMissing || !c->runtimeShapes)) {
+        releaseShapeList(c->runtimeShapes);
+        buildPolygon(body, *c, space);
+        c->runtimeShapeKey = shapeKey(*c, worldScale);
+        c->runtimeMaterialKey = materialKey(*c);
+        ++built;
+    }
+    if (auto* c = reg.try_get<ChainColliderComponent>(e); c && (!onlyMissing || !c->runtimeShapes)) {
+        releaseShapeList(c->runtimeShapes);
+        buildChain(body, *c, space);
+        c->runtimeShapeKey = shapeKey(*c, worldScale);
+        c->runtimeMaterialKey = materialKey(*c);
+        ++built;
+    }
+    return built;
+}
+
+void PhysicsWorld::applyBodyConfig(entt::entity e, RigidBodyComponent& rb, b2BodyId body) {
+    auto& reg = m_scene->getRegistry();
+    const bool character = reg.all_of<CharacterBodyComponent>(e);
+    const std::uint64_t key = bodyConfigKey(rb, character);
+    if (key == rb.runtimeConfig) return;
+    rb.runtimeConfig = key;
+    b2BodyType type = b2_dynamicBody;
+    switch (rb.type) {
+    case RigidBodyComponent::BodyType::Static:    type = b2_staticBody;    break;
+    case RigidBodyComponent::BodyType::Dynamic:   type = b2_dynamicBody;   break;
+    case RigidBodyComponent::BodyType::Kinematic: type = b2_kinematicBody; break;
+    }
+    // Karakter gövdesini kod yürütür (moveAndSlide): her zaman kinematik.
+    if (character) type = b2_kinematicBody;
+    if (b2Body_GetType(body) != type) b2Body_SetType(body, type);
+    b2Body_SetGravityScale(body, rb.gravityScale);
+    b2Body_SetFixedRotation(body, rb.fixedRotation);
+    b2Body_SetLinearDamping(body, std::max(0.f, rb.linearDamping));
+    b2Body_SetAngularDamping(body, std::max(0.f, rb.angularDamping));
+    b2Body_SetBullet(body, rb.bullet);
+    b2Body_EnableSleep(body, rb.canSleep);
 }
 
 // ──────────────────────────────────────────────────────────────────────────────
@@ -347,7 +657,20 @@ void PhysicsWorld::createBodyForEntity(entt::entity e) {
         if (auto* col = reg.try_get<ChainColliderComponent>(e)) freeShapeList(col->runtimeShapes);
     }
 
+    // Gövde dünya uzayındadır: ağaçtaki bir nesne ebeveyninin konumu, açısı
+    // ve ölçeğiyle birlikte yerleşir. Kök nesnelerde dünya = yerel.
+    const bool inTree = Hierarchy::hasParent(reg, e);
+    const Pose pose = worldPose(reg, e, t, inTree);
+    if (!pose.finite()) {
+        // NaN/sonsuz bir konum Box2D'nin uzamsal ağacını bozar (sürüm
+        // derlemesinde denetim yok); gövde kurulmaz.
+        LOG_ERROR("Fizik gövdesi kurulmadı: nesnenin konumu/ölçeği geçersiz (NaN) — entity "
+                  << static_cast<std::uint32_t>(e));
+        return;
+    }
+
     // Body tanımı
+    const bool character = reg.all_of<CharacterBodyComponent>(e);
     b2BodyDef bd = b2DefaultBodyDef();
     switch (rb.type) {
     case RigidBodyComponent::BodyType::Static:    bd.type = b2_staticBody;    break;
@@ -355,17 +678,13 @@ void PhysicsWorld::createBodyForEntity(entt::entity e) {
     case RigidBodyComponent::BodyType::Kinematic: bd.type = b2_kinematicBody; break;
     }
     // Karakter gövdesini kod yürütür (moveAndSlide): her zaman kinematik.
-    if (reg.all_of<CharacterBodyComponent>(e)) bd.type = b2_kinematicBody;
-    // Gövde dünya uzayındadır: ağaçtaki bir nesne ebeveyninin konumu, açısı
-    // ve ölçeğiyle birlikte yerleşir. Kök nesnelerde dünya = yerel.
-    const bool inTree = Hierarchy::hasParent(reg, e);
-    const Hierarchy::World world = inTree ? Hierarchy::world(reg, e) : Hierarchy::local(t);
-    bd.position = toMetersVec(world.position);
-    bd.rotation = b2MakeRot(glm::radians(inTree ? world.rotationDegrees() : t.rotation.z));
+    if (character) bd.type = b2_kinematicBody;
+    bd.position = toMetersVec(pose.position);
+    bd.rotation = b2MakeRot(glm::radians(pose.degrees));
     bd.fixedRotation = rb.fixedRotation;
     bd.gravityScale = rb.gravityScale;
-    bd.linearDamping = rb.linearDamping;
-    bd.angularDamping = rb.angularDamping;
+    bd.linearDamping = std::max(0.f, rb.linearDamping);
+    bd.angularDamping = std::max(0.f, rb.angularDamping);
     bd.isBullet = rb.bullet;
     bd.enableSleep = rb.canSleep;
     bd.userData = entityToUserData(e);
@@ -377,167 +696,194 @@ void PhysicsWorld::createBodyForEntity(entt::entity e) {
         return;
     }
     rb.runtimeBody = new b2BodyId(body);
+    rb.runtimeConfig = bodyConfigKey(rb, character);
+    rb.drivenByTransform = false;
+    rb.runtimeSyncedPose = { t.position.x, t.position.y, t.rotation.z };
+    rb.runtimeSyncedValid = true;
 
-    const glm::vec2 worldScale = inTree ? world.scale() : glm::vec2{ t.scale.x, t.scale.y };
-    const float scaleX = std::max(std::abs(worldScale.x), 0.0001f);
-    const float scaleY = std::max(std::abs(worldScale.y), 0.0001f);
-
-    // Box collider
-    if (reg.all_of<BoxColliderComponent>(e)) {
-        auto& col = reg.get<BoxColliderComponent>(e);
-
-        b2ShapeDef sd = b2DefaultShapeDef();
-        sd.density = std::max(0.f, col.density);
-        sd.material.friction = std::max(0.f, col.friction);
-        sd.material.restitution = std::clamp(col.restitution, 0.f, 1.f);
-        // Contact event'lerini HER ZAMAN aç: çarpışma callback'lerinin
-        // enablePhysics'ten önce mi sonra mı kaydedildiği fark etmez (sıra
-        // tuzağı yok). step() zaten handler yoksa erken çıkar — boşa iş olmaz.
-        sd.enableContactEvents = true;
-        sd.enableSensorEvents = true;
-        sd.isSensor = col.isSensor;
-        // Çarpışma katmanları: iki şekil ancak KARŞILIKLI olarak birbirinin
-        // maskesindeyse temas eder (bkz. CollisionLayer).
-        sd.filter.categoryBits = col.categoryBits;
-        sd.filter.maskBits     = col.maskBits;
-
-        const float hx = std::max(std::abs(col.size.x) * scaleX * 0.5f /
-                                  PIXELS_PER_METER, 0.0001f);
-        const float hy = std::max(std::abs(col.size.y) * scaleY * 0.5f /
-                                  PIXELS_PER_METER, 0.0001f);
-        const b2Vec2 center = { col.offset.x * scaleX / PIXELS_PER_METER,
-                                col.offset.y * scaleY / PIXELS_PER_METER };
-        b2Polygon box = b2MakeOffsetBox(hx, hy, center, b2Rot_identity);
-
-        b2ShapeId shape = b2CreatePolygonShape(body, &sd, &box);
-        col.runtimeFixture = new b2ShapeId(shape);
-    }
-
-    // Circle collider
-    if (reg.all_of<CircleColliderComponent>(e)) {
-        auto& col = reg.get<CircleColliderComponent>(e);
-
-        b2ShapeDef sd = b2DefaultShapeDef();
-        sd.density = std::max(0.f, col.density);
-        sd.material.friction = std::max(0.f, col.friction);
-        sd.material.restitution = std::clamp(col.restitution, 0.f, 1.f);
-        sd.enableContactEvents = true;   // her zaman aç (box ile aynı gerekçe)
-        sd.enableSensorEvents = true;
-        sd.isSensor = col.isSensor;
-        sd.filter.categoryBits = col.categoryBits;
-        sd.filter.maskBits     = col.maskBits;
-
-        b2Circle circle;
-        circle.center = { col.offset.x * scaleX / PIXELS_PER_METER,
-                          col.offset.y * scaleY / PIXELS_PER_METER };
-        circle.radius = std::max(std::abs(col.radius) * std::max(scaleX, scaleY) /
-                                 PIXELS_PER_METER, 0.0001f);
-
-        b2ShapeId shape = b2CreateCircleShape(body, &sd, &circle);
-        col.runtimeFixture = new b2ShapeId(shape);
-    }
-
-    // Kutu dışındaki şekillerin ortak ayarları.
-    auto makeShapeDef = [](float density, float friction, float restitution, bool sensor,
-                           std::uint16_t category, std::uint16_t mask, bool oneWay) {
-        b2ShapeDef sd = b2DefaultShapeDef();
-        sd.density = std::max(0.f, density);
-        sd.material.friction = std::max(0.f, friction);
-        sd.material.restitution = std::clamp(restitution, 0.f, 1.f);
-        sd.enableContactEvents = true;
-        sd.enableSensorEvents = true;
-        sd.isSensor = sensor;
-        sd.filter.categoryBits = category;
-        sd.filter.maskBits = mask;
-        if (oneWay && !sensor) {
-            sd.enablePreSolveEvents = true;
-            sd.userData = oneWayTag();
-        }
-        return sd;
-    };
-    auto toLocal = [scaleX, scaleY, &worldScale](const glm::vec2& p) {
-        // Aynalanmış (negatif ölçekli) nesnede şekil de aynalanır.
-        return b2Vec2{ p.x * scaleX * (worldScale.x < 0.f ? -1.f : 1.f) / PIXELS_PER_METER,
-                       p.y * scaleY * (worldScale.y < 0.f ? -1.f : 1.f) / PIXELS_PER_METER };
-    };
-
-    // Kapsül
-    if (auto* col = reg.try_get<CapsuleColliderComponent>(e)) {
-        const b2ShapeDef sd = makeShapeDef(col->density, col->friction, col->restitution,
-                                           col->isSensor, col->categoryBits, col->maskBits, false);
-        const float along = col->horizontal ? scaleX : scaleY;
-        const float across = col->horizontal ? scaleY : scaleX;
-        const float radius = std::max(std::abs(col->radius) * across, 0.01f);
-        const float half = std::max(0.f, std::abs(col->height) * along * 0.5f - radius);
-        const b2Vec2 c = toLocal(col->offset);
-        b2ShapeId shape;
-        if (half < 0.01f) {   // boy ≤ çap: daire
-            b2Circle circle{ c, radius / PIXELS_PER_METER };
-            shape = b2CreateCircleShape(body, &sd, &circle);
-        } else {
-            const b2Vec2 d = col->horizontal ? b2Vec2{ half / PIXELS_PER_METER, 0.f }
-                                             : b2Vec2{ 0.f, half / PIXELS_PER_METER };
-            b2Capsule capsule{ b2Sub(c, d), b2Add(c, d), radius / PIXELS_PER_METER };
-            shape = b2CreateCapsuleShape(body, &sd, &capsule);
-        }
-        col->runtimeFixture = new b2ShapeId(shape);
-    }
-
-    // Çokgen: dışbükey ve ≤ 8 köşe ise tek şekil, değilse üçgenlere bölünür.
-    if (auto* col = reg.try_get<PolygonColliderComponent>(e); col && col->points.size() >= 3) {
-        const b2ShapeDef sd = makeShapeDef(col->density, col->friction, col->restitution,
-                                           col->isSensor, col->categoryBits, col->maskBits,
-                                           col->oneWay);
-        auto* shapes = new ShapeList();
-        std::vector<b2Vec2> pts;
-        for (const glm::vec2& p : col->points) pts.push_back(toLocal(p));
-        auto addHull = [&](const b2Vec2* points, int count) {
-            const b2Hull hull = b2ComputeHull(points, count);
-            if (hull.count < 3) return;
-            const b2Polygon polygon = b2MakePolygon(&hull, 0.f);
-            shapes->push_back(b2CreatePolygonShape(body, &sd, &polygon));
-        };
-        if (pts.size() <= B2_MAX_POLYGON_VERTICES && isConvex(pts)) {
-            addHull(pts.data(), static_cast<int>(pts.size()));
-        } else {
-            std::vector<std::uint32_t> indices;
-            if (Geometry2D::triangulate(col->points, indices)) {
-                for (size_t i = 0; i + 2 < indices.size(); i += 3) {
-                    const b2Vec2 tri[3] = { pts[indices[i]], pts[indices[i + 1]], pts[indices[i + 2]] };
-                    addHull(tri, 3);
-                }
-            } else {
-                LOG_WARN("Çokgen çarpıştırıcı üçgenlenemedi (kendini kesiyor olabilir).");
-            }
-        }
-        col->runtimeShapes = shapes;
-    }
-
-    // Kenar: her ardışık nokta çifti iki yanlı bir doğru parçası.
-    if (auto* col = reg.try_get<ChainColliderComponent>(e); col && col->points.size() >= 2) {
-        const b2ShapeDef sd = makeShapeDef(0.f, col->friction, col->restitution, false,
-                                           col->categoryBits, col->maskBits, col->oneWay);
-        auto* shapes = new ShapeList();
-        const size_t n = col->points.size();
-        const size_t edges = col->closed && n > 2 ? n : n - 1;
-        for (size_t i = 0; i < edges; ++i) {
-            const b2Segment segment{ toLocal(col->points[i]), toLocal(col->points[(i + 1) % n]) };
-            if (b2DistanceSquared(segment.point1, segment.point2) < 1e-8f) continue;
-            shapes->push_back(b2CreateSegmentShape(body, &sd, &segment));
-        }
-        col->runtimeShapes = shapes;
-    }
-
-    // Kutu ve çokgen tek yönlü olabilir (kutu yukarıda oluşturuldu).
-    if (auto* bc = reg.try_get<BoxColliderComponent>(e); bc && bc->oneWay && !bc->isSensor &&
-                                                          bc->runtimeFixture) {
-        const b2ShapeId shape = *static_cast<b2ShapeId*>(bc->runtimeFixture);
-        b2Shape_SetUserData(shape, oneWayTag());
-        b2Shape_EnablePreSolveEvents(shape, true);
-    }
+    buildShapes(e, body, pose.scale, /*onlyMissing=*/false);
 
     // Bu gövdeyi bekleyen eklemler (sonradan doğan nesne, bağlandığı gövde).
     if (!m_binding) createPendingJoints();
+}
+
+// Ayarı değişen şekiller: geometri/sensör/ölçek değiştiyse şekil yeniden
+// kurulur, yalnız malzeme (sürtünme, sekme, yoğunluk, katman) değiştiyse
+// yerinde güncellenir. Gövde (hızı, eklemleri) olduğu gibi kalır.
+void PhysicsWorld::refreshShapes() {
+    auto& reg = m_scene->getRegistry();
+    auto scaleOf = [&reg](entt::entity e, const TransformComponent& t) { return colliderScale(reg, e, t); };
+    refreshSingleShapes<BoxColliderComponent>(reg, buildBox);
+    refreshSingleShapes<CircleColliderComponent>(reg, buildCircle);
+    refreshSingleShapes<CapsuleColliderComponent>(reg, buildCapsule);
+
+    auto polygons = reg.view<PolygonColliderComponent, RigidBodyComponent, TransformComponent>();
+    for (const entt::entity e : polygons) {
+        auto& col = polygons.get<PolygonColliderComponent>(e);
+        const b2BodyId body = bodyOf(polygons.get<RigidBodyComponent>(e));
+        if (!col.runtimeShapes || !b2Body_IsValid(body)) continue;
+        const glm::vec2 scale = scaleOf(e, polygons.get<TransformComponent>(e));
+        if (!finite2(scale)) continue;
+        const std::uint64_t key = shapeKey(col, scale);
+        if (key != col.runtimeShapeKey) {
+            releaseShapeList(col.runtimeShapes);
+            buildPolygon(body, col, ShapeSpace(scale));
+            col.runtimeShapeKey = key;
+            col.runtimeMaterialKey = materialKey(col);
+        } else if (const std::uint64_t mat = materialKey(col); mat != col.runtimeMaterialKey) {
+            for (const b2ShapeId s : *static_cast<ShapeList*>(col.runtimeShapes))
+                applyMaterial(s, col.density, col.friction, col.restitution, col.categoryBits, col.maskBits);
+            col.runtimeMaterialKey = mat;
+        }
+    }
+    auto chains = reg.view<ChainColliderComponent, RigidBodyComponent, TransformComponent>();
+    for (const entt::entity e : chains) {
+        auto& col = chains.get<ChainColliderComponent>(e);
+        const b2BodyId body = bodyOf(chains.get<RigidBodyComponent>(e));
+        if (!col.runtimeShapes || !b2Body_IsValid(body)) continue;
+        const glm::vec2 scale = scaleOf(e, chains.get<TransformComponent>(e));
+        if (!finite2(scale)) continue;
+        const std::uint64_t key = shapeKey(col, scale);
+        if (key != col.runtimeShapeKey) {
+            releaseShapeList(col.runtimeShapes);
+            buildChain(body, col, ShapeSpace(scale));
+            col.runtimeShapeKey = key;
+            col.runtimeMaterialKey = materialKey(col);
+        } else if (const std::uint64_t mat = materialKey(col); mat != col.runtimeMaterialKey) {
+            for (const b2ShapeId s : *static_cast<ShapeList*>(col.runtimeShapes))
+                applyMaterial(s, 0.f, col.friction, col.restitution, col.categoryBits, col.maskBits);
+            col.runtimeMaterialKey = mat;
+        }
+    }
+}
+
+// ECS → Box2D, adımlardan önce. Gövde ile Transform'un son eşitlendiği anki
+// Transform değeri saklıdır (runtimeSyncedPose):
+//   • Transform ondan farklıysa onu oyun kodu (script, tween, animasyon,
+//     Inspector) değiştirmiştir ve gövde Transform'a taşınır:
+//       - statik gövde ışınlanır; dinamik gövde ışınlanır ve uyanır (hızı
+//         korunur); karakter gövdesi ışınlanır (onu moveAndSlide yürütür);
+//       - kinematik gövde bu karenin adımları boyunca HIZLA hedefe sürülür
+//         (b2Body_SetTargetTransform): üstündeki nesneleri taşır, iter.
+//   • Transform aynıysa ama gövde başka yerdeyse gövdeyi Box2D çağrısı
+//     (Physics::teleport) oynatmıştır: Transform gövdeye uyar.
+// Ağaçtaki statik/kinematik gövdeler ebeveynlerini izler. Ağaçtaki dinamik
+// gövde izlemez: ebeveyni hareket ederse gövde yerinde kalır, yerel konumu
+// gövdeden yeniden hesaplanır.
+void PhysicsWorld::syncBodiesBeforeStep(int steps) {
+    auto& reg = m_scene->getRegistry();
+    m_drives.clear();
+    m_forces.clear();
+    constexpr float kPositionEpsilon = 1e-4f;   // metre (~0.003 px)
+    constexpr float kAngleEpsilon = 1e-4f;      // radyan
+    constexpr float kTransformEpsilon = 1e-3f;  // piksel / derece
+    static int s_nanWarnings = 0;
+    auto warnNaN = [] {
+        if (s_nanWarnings++ < 5) LOG_WARN("Geçersiz (NaN) konum fizik gövdesine yazılmadı.");
+    };
+
+    auto view = reg.view<RigidBodyComponent, TransformComponent>();
+    for (const entt::entity e : view) {
+        auto& rb = view.get<RigidBodyComponent>(e);
+        if (!rb.runtimeBody) continue;
+        const b2BodyId body = *static_cast<b2BodyId*>(rb.runtimeBody);
+        if (!b2Body_IsValid(body)) continue;
+        auto& t = view.get<TransformComponent>(e);
+
+        applyBodyConfig(e, rb, body);
+
+        // Sürekli kuvvetler: adım atılacaksa her adımda uygulanmak üzere
+        // alınır; adım yoksa bekler (bu karenin script'i yazarsa değiştirir).
+        if (rb.forceWritten) {
+            if (steps > 0) {
+                if (rb.pendingForce != glm::vec2(0.f) || rb.pendingTorque != 0.f)
+                    m_forces.push_back({ body, { rb.pendingForce.x, rb.pendingForce.y }, rb.pendingTorque });
+                rb.pendingForce = { 0.f, 0.f };
+                rb.pendingTorque = 0.f;
+                rb.forceWritten = false;
+                rb.forceStale = false;
+            } else {
+                rb.forceStale = true;
+            }
+        }
+
+        const bool inTree = Hierarchy::hasParent(reg, e);
+        const b2BodyType type = b2Body_GetType(body);
+        const bool character = reg.all_of<CharacterBodyComponent>(e);
+        const bool kinematicDriven = type == b2_kinematicBody && !character;
+        const glm::vec3 local{ t.position.x, t.position.y, t.rotation.z };
+        const bool transformChanged = !rb.runtimeSyncedValid ||
+            std::abs(local.x - rb.runtimeSyncedPose.x) > kTransformEpsilon ||
+            std::abs(local.y - rb.runtimeSyncedPose.y) > kTransformEpsilon ||
+            std::abs(local.z - rb.runtimeSyncedPose.z) > kTransformEpsilon;
+
+        const b2Vec2 current = b2Body_GetPosition(body);
+        const float currentAngle = b2Rot_GetAngle(b2Body_GetRotation(body));
+
+        // Ağaçtaki dinamik gövde: ebeveyni izlemez.
+        if (inTree && type == b2_dynamicBody) {
+            const Hierarchy::World w = Hierarchy::world(reg, e);
+            if (transformChanged) {
+                const Pose pose{ w.position, w.rotationDegrees(), w.scale() };
+                if (!pose.finite()) { warnNaN(); continue; }
+                b2Body_SetTransform(body, toMetersVec(pose.position), b2MakeRot(glm::radians(pose.degrees)));
+                b2Body_SetAwake(body, true);
+            } else {
+                const glm::vec2 bodyPx = toPixelsVec(current);
+                if (glm::distance(bodyPx, w.position) > kTransformEpsilon) {
+                    const float angle = rb.fixedRotation ? w.rotationDegrees() : glm::degrees(currentAngle);
+                    Hierarchy::setWorldPose(reg, e, bodyPx, angle);
+                }
+            }
+            rb.runtimeSyncedPose = { t.position.x, t.position.y, t.rotation.z };
+            rb.runtimeSyncedValid = true;
+            continue;
+        }
+
+        // Hedef: kökte Transform'un kendisi, ağaçta (ebeveyni izleyen
+        // statik/kinematik gövde) dünya pozu — ebeveyn hareket edince de değişir.
+        const Pose pose = worldPose(reg, e, t, inTree);
+        const b2Vec2 target = toMetersVec(pose.position);
+        const float targetAngle = glm::radians(pose.degrees);
+        const float dAngle = angleDelta(currentAngle, targetAngle);
+        const bool bodyDiffers = std::abs(current.x - target.x) > kPositionEpsilon ||
+                                 std::abs(current.y - target.y) > kPositionEpsilon ||
+                                 std::abs(dAngle) > kAngleEpsilon;
+        const bool pushToBody = transformChanged || (inTree && bodyDiffers);
+
+        if (!pushToBody) {
+            if (kinematicDriven && rb.drivenByTransform && steps > 0) {
+                // Sürüş bitti (tween durdu): gövde yerinde dursun.
+                b2Body_SetLinearVelocity(body, { 0.f, 0.f });
+                b2Body_SetAngularVelocity(body, 0.f);
+                rb.drivenByTransform = false;
+            }
+            if (!inTree && bodyDiffers) {
+                // Gövdeyi bir Box2D çağrısı taşımış: Transform ona uyar.
+                t.position.x = toPixels(current.x);
+                t.position.y = toPixels(current.y);
+                if (!rb.fixedRotation) t.rotation.z = glm::degrees(currentAngle);
+                rb.runtimeSyncedPose = { t.position.x, t.position.y, t.rotation.z };
+            }
+            continue;
+        }
+        if (!pose.finite()) { warnNaN(); continue; }
+
+        if (kinematicDriven) {
+            // Adım yoksa sürüş bir sonraki adımlı kareye kalır (eşitlenmiş
+            // sayılmaz).
+            if (steps <= 0) continue;
+            if (bodyDiffers) {
+                m_drives.push_back({ body, current, target, currentAngle, currentAngle + dAngle });
+                rb.drivenByTransform = true;
+            }
+        } else if (bodyDiffers) {
+            b2Body_SetTransform(body, target, b2MakeRot(targetAngle));
+            if (type == b2_dynamicBody) b2Body_SetAwake(body, true);
+        }
+        rb.runtimeSyncedPose = { t.position.x, t.position.y, t.rotation.z };
+        rb.runtimeSyncedValid = true;
+    }
 }
 
 // ──────────────────────────────────────────────────────────────────────────────
@@ -563,9 +909,24 @@ void PhysicsWorld::createPendingJoints() {
             delete static_cast<b2JointId*>(joint.runtimeJoint);   // bağlı gövde silinmiş
             joint.runtimeJoint = nullptr;
         }
+        // Bağlandığı nesne silindiyse eklem kopuk kalır: aynı adı taşıyan
+        // başka bir nesneye (sonradan doğan bir kopyaya) sessizce bağlanmaz.
+        if (joint.runtimeConnectedResolved && !reg.valid(joint.runtimeConnected)) continue;
         createJoint(e);
     }
 }
+
+namespace {
+// Değişince eklemi yeniden kuran alanlar / yerinde güncellenen motor alanları.
+std::uint64_t jointRebuildKey(const JointComponent& j) {
+    return KeyHash().i(static_cast<int>(j.type)).s(j.connectedTo).v2(j.anchor).v2(j.connectedAnchor)
+        .i(j.collideConnected).i(j.useLimits).f(j.lower).f(j.upper).f(j.length)
+        .f(j.stiffness).f(j.damping).v2(j.axis).done();
+}
+std::uint64_t jointMotorKey(const JointComponent& j) {
+    return KeyHash().i(j.motor).f(j.motorSpeed).f(j.maxMotorForce).done();
+}
+} // namespace
 
 bool PhysicsWorld::createJoint(entt::entity e) {
     auto& reg = m_scene->getRegistry();
@@ -582,8 +943,16 @@ bool PhysicsWorld::createJoint(entt::entity e) {
     b2BodyId bodyA = b2_nullBodyId;
     entt::entity other = entt::null;
     if (!joint->connectedTo.empty()) {
-        other = m_scene->findByTagOrGroup(joint->connectedTo);
-        if (other == entt::null || other == e) return false;
+        // Bağlanılan nesne ilk bulunuşta hatırlanır; sonraki kurulumlar
+        // (gövdesi yeniden kurulunca) aynı nesneye bağlanır.
+        if (!joint->runtimeConnectedResolved) {
+            other = m_scene->findByTagOrGroup(joint->connectedTo);
+            if (other == entt::null || other == e) return false;
+            joint->runtimeConnected = other;
+            joint->runtimeConnectedResolved = true;
+        }
+        other = joint->runtimeConnected;
+        if (other == e || !reg.valid(other)) return false;
         const auto* rbOther = reg.try_get<RigidBodyComponent>(other);
         if (!rbOther || !rbOther->runtimeBody) return false;   // gövdesi henüz yok: sonra
         bodyA = *static_cast<b2BodyId*>(rbOther->runtimeBody);
@@ -600,9 +969,12 @@ bool PhysicsWorld::createJoint(entt::entity e) {
     const b2Vec2 localB = b2Body_GetLocalPoint(bodyB, toMetersVec(worldSelf));
     const float referenceAngle = b2Rot_GetAngle(b2Body_GetRotation(bodyB)) -
                                  b2Rot_GetAngle(b2Body_GetRotation(bodyA));
-    const float restLength = joint->length > 0.f
-        ? joint->length / PIXELS_PER_METER
-        : glm::distance(worldSelf, worldOther) / PIXELS_PER_METER;
+    // Boy verilmemişse ilk kurulumdaki uzaklık; yeniden kurulumda aynısı
+    // kullanılır (o anki uzaklık değil).
+    if (joint->length <= 0.f && joint->runtimeRestLength < 0.f)
+        joint->runtimeRestLength = glm::distance(worldSelf, worldOther);
+    const float restLength = (joint->length > 0.f ? joint->length : joint->runtimeRestLength) /
+                             PIXELS_PER_METER;
     // Eksen bu nesnenin yönüne göre verilir (sahnede göründüğü gibi), A'nın
     // yerel uzayına çevrilir: A dönerse eksen de onunla döner.
     glm::vec2 axis = selfWorld.applyVector(joint->axis);
@@ -695,7 +1067,63 @@ bool PhysicsWorld::createJoint(entt::entity e) {
     }
     if (!b2Joint_IsValid(id)) return false;
     joint->runtimeJoint = new b2JointId(id);
+    joint->runtimeRebuildKey = jointRebuildKey(*joint);
+    joint->runtimeMotorKey = jointMotorKey(*joint);
     return true;
+}
+
+void PhysicsWorld::refreshJoints() {
+    auto& reg = m_scene->getRegistry();
+    auto view = reg.view<JointComponent>();
+    for (const entt::entity e : view) {
+        auto& joint = view.get<JointComponent>(e);
+        if (!joint.runtimeJoint) continue;
+        const b2JointId id = *static_cast<b2JointId*>(joint.runtimeJoint);
+        if (!b2Joint_IsValid(id)) continue;
+        if (jointRebuildKey(joint) != joint.runtimeRebuildKey) {
+            // connectedTo başka bir nesneyi gösteriyorsa yeniden çözülür ve
+            // dinlenme boyu yeniden ölçülür.
+            if (joint.runtimeConnectedResolved) {
+                const entt::entity o = joint.runtimeConnected;
+                const auto* tag = reg.valid(o) ? reg.try_get<TagComponent>(o) : nullptr;
+                const bool stillMatches = !joint.connectedTo.empty() && tag &&
+                    (tag->name == joint.connectedTo || m_scene->isInGroup(o, joint.connectedTo));
+                if (!stillMatches) {
+                    joint.runtimeConnectedResolved = false;
+                    joint.runtimeConnected = entt::null;
+                    joint.runtimeRestLength = -1.f;
+                }
+            }
+            b2DestroyJoint(id);
+            delete static_cast<b2JointId*>(joint.runtimeJoint);
+            joint.runtimeJoint = nullptr;
+            createJoint(e);
+            continue;
+        }
+        const std::uint64_t motorKey = jointMotorKey(joint);
+        if (motorKey == joint.runtimeMotorKey) continue;
+        joint.runtimeMotorKey = motorKey;
+        switch (joint.type) {
+        case JointComponent::Type::Pin:
+            b2RevoluteJoint_EnableMotor(id, joint.motor);
+            b2RevoluteJoint_SetMotorSpeed(id, glm::radians(joint.motorSpeed));
+            b2RevoluteJoint_SetMaxMotorTorque(id, std::max(0.f, joint.maxMotorForce));
+            break;
+        case JointComponent::Type::Slider:
+            b2PrismaticJoint_EnableMotor(id, joint.motor);
+            b2PrismaticJoint_SetMotorSpeed(id, joint.motorSpeed / PIXELS_PER_METER);
+            b2PrismaticJoint_SetMaxMotorForce(id, std::max(0.f, joint.maxMotorForce));
+            break;
+        case JointComponent::Type::Wheel:
+            b2WheelJoint_EnableMotor(id, joint.motor);
+            b2WheelJoint_SetMotorSpeed(id, glm::radians(joint.motorSpeed));
+            b2WheelJoint_SetMaxMotorTorque(id, std::max(0.f, joint.maxMotorForce));
+            break;
+        default:
+            break;
+        }
+        b2Body_SetAwake(b2Joint_GetBodyB(id), true);
+    }
 }
 
 // ──────────────────────────────────────────────────────────────────────────────
@@ -707,35 +1135,37 @@ void PhysicsWorld::step(float dt) {
     if (!std::isfinite(dt) || dt <= 0.f) return;
     dt = std::min(dt, 0.1f);
 
-    // Ağaçtaki sabit/kinematik gövdeler ebeveynleriyle birlikte hareket eder
-    // (oyuncuya bağlı bir kılıç alanı, hareketli platformun üstündeki tetik).
-    // Dinamik gövdeleri fizik sürer; onlar ebeveyni izlemez (Godot RigidBody2D).
-    {
-        // Yalnız ağaçtaki nesneler taranır (EnTT en küçük havuzu dolaşır):
-        // ağaçta olmayan binlerce gövdeye her kare dokunulmaz.
-        auto& reg = m_scene->getRegistry();
-        auto bodies = reg.view<RelationshipComponent, TransformComponent, RigidBodyComponent>();
-        for (auto e : bodies) {
-            if (!Hierarchy::hasParent(reg, e)) continue;
-            auto& rb = bodies.get<RigidBodyComponent>(e);
-            if (rb.type == RigidBodyComponent::BodyType::Dynamic || !rb.runtimeBody) continue;
-            const b2BodyId body = *static_cast<b2BodyId*>(rb.runtimeBody);
-            if (!b2Body_IsValid(body)) continue;
-            const Hierarchy::World w = Hierarchy::world(reg, e);
-            const b2Vec2 target = toMetersVec(w.position);
-            const b2Rot rot = b2MakeRot(glm::radians(w.rotationDegrees()));
-            const b2Vec2 current = b2Body_GetPosition(body);
-            const b2Rot currentRot = b2Body_GetRotation(body);
-            if (std::abs(current.x - target.x) > 1e-5f || std::abs(current.y - target.y) > 1e-5f ||
-                std::abs(b2Rot_GetAngle(currentRot) - b2Rot_GetAngle(rot)) > 1e-5f)
-                b2Body_SetTransform(body, target, rot);
-        }
-    }
-
     m_accumulator += dt;
-    int stepCount = 0;
+    int steps = 0;
+    for (float pending = m_accumulator; pending >= FIXED_TIMESTEP && steps < MAX_STEPS_PER_FRAME;
+         pending -= FIXED_TIMESTEP)
+        ++steps;
+
+    // ECS → Box2D: oyun sırasında değişen ayarlar ve şekiller, eklemler,
+    // Transform'a yazılmış konumlar, biriken kuvvetler.
+    refreshShapes();
+    refreshJoints();
+    syncBodiesBeforeStep(steps);
+
     const auto stepStart = std::chrono::steady_clock::now();
-    while (m_accumulator >= FIXED_TIMESTEP && stepCount < MAX_STEPS_PER_FRAME) {
+    for (int i = 0; i < steps; ++i) {
+        // Kinematik gövdeler hedeflerine bu karenin adımlarına bölünerek
+        // sürülür: hız = yol / süre, üstlerindekini taşırlar.
+        const float alpha = static_cast<float>(i + 1) / static_cast<float>(steps);
+        for (const KinematicDrive& d : m_drives) {
+            if (!b2Body_IsValid(d.body)) continue;
+            b2Transform target;
+            target.p = b2Lerp(d.fromPosition, d.toPosition, alpha);
+            target.q = b2MakeRot(d.fromAngle + (d.toAngle - d.fromAngle) * alpha);
+            b2Body_SetTargetTransform(d.body, target, FIXED_TIMESTEP);
+        }
+        // Box2D kuvvetleri her adımın sonunda sıfırlar: sürekli kuvvet her
+        // adımda yeniden uygulanır.
+        for (const ForceJob& f : m_forces) {
+            if (!b2Body_IsValid(f.body)) continue;
+            if (f.force.x != 0.f || f.force.y != 0.f) b2Body_ApplyForceToCenter(f.body, f.force, true);
+            if (f.torque != 0.f) b2Body_ApplyTorque(f.body, f.torque, true);
+        }
         m_serialStep = JobSystem::get().workerCount() <= 1 ||
                        b2World_GetAwakeBodyCount(m_worldId) < s_parallelBodyThreshold;
         b2World_Step(m_worldId, FIXED_TIMESTEP, SUB_STEP_COUNT);
@@ -745,9 +1175,8 @@ void PhysicsWorld::step(float dt) {
         syncMovedBodies();
         processCollisionEvents();
         m_accumulator -= FIXED_TIMESTEP;
-        stepCount++;
     }
-    if (stepCount > 0)
+    if (steps > 0)
         m_lastStepMs = std::chrono::duration<float, std::milli>(
             std::chrono::steady_clock::now() - stepStart).count();
     if (m_accumulator >= FIXED_TIMESTEP) {
@@ -768,22 +1197,28 @@ void PhysicsWorld::syncMovedBodies() {
         if (!reg.valid(e)) continue;
         auto* rb = reg.try_get<RigidBodyComponent>(e);
         auto* t  = reg.try_get<TransformComponent>(e);
-        if (!rb || !t || rb->type == RigidBodyComponent::BodyType::Static) continue;
+        if (!rb || !t || !b2Body_IsValid(ev.bodyId)) continue;
+        const b2BodyType type = b2Body_GetType(ev.bodyId);
+        if (type == b2_staticBody) continue;
 
         const b2Vec2 pos = ev.transform.p;
         if (Hierarchy::hasParent(reg, e)) {
             // Ağaçtaki nesne: gövdenin dünya konumu ebeveyne göre yerele çevrilir.
-            if (rb->type != RigidBodyComponent::BodyType::Dynamic) continue;  // ebeveyni izliyor
+            if (type != b2_dynamicBody) continue;  // ebeveyni izliyor
             const float angle = rb->fixedRotation
                 ? Hierarchy::world(reg, e).rotationDegrees()
                 : glm::degrees(b2Rot_GetAngle(ev.transform.q));
             Hierarchy::setWorldPose(reg, e, { toPixels(pos.x), toPixels(pos.y) }, angle);
+            rb->runtimeSyncedPose = { t->position.x, t->position.y, t->rotation.z };
+            rb->runtimeSyncedValid = true;
             continue;
         }
         t->position.x = toPixels(pos.x);
         t->position.y = toPixels(pos.y);
         if (!rb->fixedRotation)
             t->rotation.z = glm::degrees(b2Rot_GetAngle(ev.transform.q));
+        rb->runtimeSyncedPose = { t->position.x, t->position.y, t->rotation.z };
+        rb->runtimeSyncedValid = true;
     }
 }
 
@@ -839,8 +1274,12 @@ void PhysicsWorld::processCollisionEvents() {
 
     // Önce Box2D'nin geçici event dizilerinden kopyaladık; callback artık
     // entity/body silse bile diziyi iterasyon sırasında geçersiz kılmaz.
-    if (m_onBegin) for (const CollisionInfo& info : begins) m_onBegin(info);
-    if (m_onEnd) for (const CollisionInfo& info : ends) m_onEnd(info);
+    // İşleyicinin kopyası çağrılır: işleyici (script) çalışırken
+    // setOnCollisionBegin ile kendisini değiştirse de çağrı güvende kalır.
+    const CollisionCallback onBegin = m_onBegin;
+    const CollisionCallback onEnd = m_onEnd;
+    if (onBegin) for (const CollisionInfo& info : begins) onBegin(info);
+    if (onEnd) for (const CollisionInfo& info : ends) onEnd(info);
 }
 
 // ── Tekil gövde yıkımı ───────────────────────────────────────────────────

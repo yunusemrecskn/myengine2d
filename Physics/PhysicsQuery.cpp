@@ -39,68 +39,50 @@ struct OverlapContext {
     std::vector<entt::entity>* out = nullptr;
     const entt::registry* registry = nullptr;
     entt::entity ignore = entt::null;
-    // Kaba (broadphase) AABB sonucunu kesinleştirmek için sorgu kutusu.
-    glm::vec2 queryMin{0.f}, queryMax{0.f};
-    bool circle = false;
-    glm::vec2 circleCenter{0.f};
-    float circleRadius = 0.f;
 };
 
 bool collectOverlap(b2ShapeId shapeId, void* rawContext) {
     auto* ctx = static_cast<OverlapContext*>(rawContext);
     const entt::entity e = entityOfShape(shapeId, *ctx->registry);
     if (e == entt::null || e == ctx->ignore) return true;
-
-    // b2World_OverlapAABB yalnız OLASI örtüşmeleri verir; şeklin gerçek
-    // AABB'siyle kesin bir test yapıp yanlış pozitifleri eliyoruz.
-    const b2AABB aabb = b2Shape_GetAABB(shapeId);
-    const glm::vec2 shapeMin = PhysicsWorld::toPixelsVec(aabb.lowerBound);
-    const glm::vec2 shapeMax = PhysicsWorld::toPixelsVec(aabb.upperBound);
-
-    if (ctx->circle) {
-        // Daire merkezinin şekil AABB'sine en yakın noktası yarıçap içinde mi?
-        const float cx = std::clamp(ctx->circleCenter.x, shapeMin.x, shapeMax.x);
-        const float cy = std::clamp(ctx->circleCenter.y, shapeMin.y, shapeMax.y);
-        if (Math::distanceSquared({cx, cy}, ctx->circleCenter) >
-            ctx->circleRadius * ctx->circleRadius)
-            return true;
-    } else {
-        if (shapeMax.x < ctx->queryMin.x || shapeMin.x > ctx->queryMax.x ||
-            shapeMax.y < ctx->queryMin.y || shapeMin.y > ctx->queryMax.y)
-            return true;
-    }
-
     // Aynı entity'nin birden çok şekli olabilir; tekrar ekleme.
     if (std::find(ctx->out->begin(), ctx->out->end(), e) == ctx->out->end())
         ctx->out->push_back(e);
     return true;   // taramaya devam
 }
 
-std::vector<entt::entity> overlapAABBInternal(Scene& scene,
-                                              const glm::vec2& center,
-                                              const glm::vec2& halfSize,
-                                              std::uint16_t mask,
-                                              entt::entity ignore,
-                                              bool asCircle, float radius) {
+// Kesin örtüşme: b2World_OverlapShape şekillerin gerçek geometrisiyle
+// (döndürülmüş kutu, daire, çokgen) test eder; AABB'nin köşe yanılgısı yok.
+// asCircle: center merkezli, radius yarıçaplı daire; değilse eksen hizalı kutu.
+std::vector<entt::entity> overlapInternal(Scene& scene,
+                                          const glm::vec2& center,
+                                          const glm::vec2& halfSize,
+                                          std::uint16_t mask,
+                                          entt::entity ignore,
+                                          bool asCircle, float radius) {
     std::vector<entt::entity> result;
     const b2WorldId world = worldOf(scene);
     if (!b2World_IsValid(world)) return result;
+    if (!std::isfinite(center.x) || !std::isfinite(center.y)) return result;
 
-    b2AABB aabb;
-    aabb.lowerBound = PhysicsWorld::toMetersVec(center - halfSize);
-    aabb.upperBound = PhysicsWorld::toMetersVec(center + halfSize);
+    b2ShapeProxy proxy;
+    if (asCircle) {
+        const b2Vec2 c = PhysicsWorld::toMetersVec(center);
+        proxy = b2MakeProxy(&c, 1, std::max(PhysicsWorld::toMeters(radius), 1e-4f));
+    } else {
+        const glm::vec2 lo = center - halfSize, hi = center + halfSize;
+        const b2Vec2 corners[4] = { PhysicsWorld::toMetersVec(lo),
+                                    PhysicsWorld::toMetersVec({ hi.x, lo.y }),
+                                    PhysicsWorld::toMetersVec(hi),
+                                    PhysicsWorld::toMetersVec({ lo.x, hi.y }) };
+        proxy = b2MakeProxy(corners, 4, 0.f);
+    }
 
     OverlapContext ctx;
     ctx.out      = &result;
     ctx.registry = &scene.getRegistry();
     ctx.ignore   = ignore;
-    ctx.queryMin = center - halfSize;
-    ctx.queryMax = center + halfSize;
-    ctx.circle = asCircle;
-    ctx.circleCenter = center;
-    ctx.circleRadius = radius;
-
-    b2World_OverlapAABB(world, aabb, makeFilter(mask), collectOverlap, &ctx);
+    b2World_OverlapShape(world, &proxy, makeFilter(mask), collectOverlap, &ctx);
     return result;
 }
 
@@ -227,14 +209,14 @@ RayHit raycastIgnoring(Scene& scene, const glm::vec2& from, const glm::vec2& to,
 std::vector<entt::entity> overlapBox(Scene& scene, const glm::vec2& center,
                                      const glm::vec2& halfSize,
                                      std::uint16_t mask) {
-    return overlapAABBInternal(scene, center, glm::abs(halfSize), mask,
+    return overlapInternal(scene, center, glm::abs(halfSize), mask,
                                entt::null, /*asCircle*/ false, 0.f);
 }
 
 std::vector<entt::entity> overlapCircle(Scene& scene, const glm::vec2& center,
                                         float radius, std::uint16_t mask) {
     const float r = std::abs(radius);
-    return overlapAABBInternal(scene, center, {r, r}, mask, entt::null,
+    return overlapInternal(scene, center, {r, r}, mask, entt::null,
                                /*asCircle*/ true, r);
 }
 
@@ -243,7 +225,7 @@ entt::entity pointQuery(Scene& scene, const glm::vec2& point,
     // Sıfır boyutlu AABB bazı ağaç uygulamalarında hiçbir şey döndürmez;
     // yarım pikselik bir kutu güvenli ve pratikte aynı sonucu verir.
     std::vector<entt::entity> hits =
-        overlapAABBInternal(scene, point, {0.5f, 0.5f}, mask, entt::null,
+        overlapInternal(scene, point, {0.5f, 0.5f}, mask, entt::null,
                             /*asCircle*/ false, 0.f);
     return hits.empty() ? entt::null : hits.front();
 }

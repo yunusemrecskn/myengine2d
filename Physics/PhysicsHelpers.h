@@ -50,10 +50,23 @@ namespace Physics {
     }
 
     // ── Force & Impulse ───────────────────────────────────────────────────
-    // Force: N (Newton). Sürekli uygula (her frame).
+    // Sürekli kuvvet: N (Newton). Her karede (onUpdate) çağrılır; bir karede
+    // verilen kuvvetler toplanır ve sonraki karenin HER sabit fizik adımında
+    // uygulanır. Böylece etkisi kare hızından bağımsızdır (30 ya da 144 FPS
+    // aynı itişi verir). Çağırmayı bırakınca kuvvet de kalkar.
+    inline void beginForceWrite(RigidBodyComponent& rb) {
+        // Önceki karenin kuvveti fizik adımı atılmadığı için beklediyse bu
+        // karenin kuvvetiyle değiştirilir (üst üste binip ikiye katlanmaz).
+        if (rb.forceStale) {
+            rb.pendingForce = { 0.f, 0.f };
+            rb.pendingTorque = 0.f;
+            rb.forceStale = false;
+        }
+        rb.forceWritten = true;
+    }
     inline void applyForce(RigidBodyComponent& rb, const glm::vec2& force_newtons) {
-        if (!isValid(rb)) return;
-        b2Body_ApplyForceToCenter(getBodyId(rb), { force_newtons.x, force_newtons.y }, true);
+        beginForceWrite(rb);
+        rb.pendingForce += force_newtons;
     }
 
     // Impulse: anlık darbe (kg·m/s). Zıplama, patlama vb. için.
@@ -62,17 +75,21 @@ namespace Physics {
         b2Body_ApplyLinearImpulseToCenter(getBodyId(rb), { impulse.x, impulse.y }, true);
     }
 
+    // Sürekli tork (N·m); applyForce gibi her karede çağrılır.
     inline void applyTorque(RigidBodyComponent& rb, float torque) {
-        if (!isValid(rb)) return;
-        b2Body_ApplyTorque(getBodyId(rb), torque, true);
+        beginForceWrite(rb);
+        rb.pendingTorque += torque;
     }
 
     // ── Pozisyon (teleport) ───────────────────────────────────────────────
-    // Fizik cismini belirli bir pikseldeki konuma taşır.
+    // Fizik cismini belirli bir pikseldeki konuma taşır. Transform'u da
+    // değiştirmek gerekmez: nesnenin konumuna yazmak (setPosition) aynı işi
+    // yapar, fizik sistemi gövdeyi Transform'a taşır.
     inline void teleport(RigidBodyComponent& rb, const glm::vec2& pixel_pos, float degrees = 0.f) {
         if (!isValid(rb)) return;
         b2Vec2 m = PhysicsWorld::toMetersVec(pixel_pos);
         b2Body_SetTransform(getBodyId(rb), m, b2MakeRot(glm::radians(degrees)));
+        b2Body_SetAwake(getBodyId(rb), true);
     }
 
     // ── Kütle ve durum ─────────────────────────────────────────────────────

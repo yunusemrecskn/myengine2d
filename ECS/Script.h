@@ -269,6 +269,17 @@ struct Script : NativeScriptComponent::ScriptBase {
     void applyImpulse(const glm::vec2& impulse) {
         if (auto* rb = bodyOf(entity)) Physics::applyImpulse(*rb, impulse * PhysicsWorld::scriptToMeters());
     }
+    // Sürekli itiş (roket motoru, rüzgâr, mıknatıs): her karede çağrılır,
+    // etkisi kare hızından bağımsızdır. Kuvvet = kütle × ivme (hız birimi/sn).
+    void applyForce(const glm::vec2& force) {
+        if (auto* rb = registry ? registry->try_get<RigidBodyComponent>(entity) : nullptr)
+            Physics::applyForce(*rb, force * PhysicsWorld::scriptToMeters());
+    }
+    // Sürekli döndürme kuvveti (N·m); applyForce gibi her karede çağrılır.
+    void applyTorque(float torque) {
+        if (auto* rb = registry ? registry->try_get<RigidBodyComponent>(entity) : nullptr)
+            Physics::applyTorque(*rb, torque);
+    }
 
     // Ayakların altında zemin var mı? (Box2D uzamsal sorgusu — tüm entity'leri
     // elle dolaşmaz.) Yükselirken false döner: zıplama tepesinde çift zıplama yok.
