@@ -314,14 +314,15 @@ struct Script : NativeScriptComponent::ScriptBase {
     //       if (inGroup(diger, "dusman")) { hasarAl(1); destroy(diger); }
     //   });
     // Nesnede Fizik Gövdesi ve bir çarpıştırıcı olmalı.
-    void onCollision(std::function<void(Entity)> fn) { listenCollision<CollisionStarted>(std::move(fn)); }
+    void onCollision(std::function<void(Entity)> fn) { listenCollision(true, std::move(fn)); }
     // Temas bittiğinde (tetik alanından çıkınca).
-    void onCollisionEnd(std::function<void(Entity)> fn) { listenCollision<CollisionEnded>(std::move(fn)); }
+    void onCollisionEnd(std::function<void(Entity)> fn) { listenCollision(false, std::move(fn)); }
 
     // ── Nesne üretme ────────────────────────────────────────────────────
     // Prefab dosyasından yeni nesne kurar ve dünyada `at` noktasına koyar
     // (mermi, düşman, efekt). Fizik gövdesi hemen kurulur, aynı karede hız
-    // verilebilir:
+    // verilebilir; script'lerinin onCreate'i hemen çalışır (onCollision
+    // dinleyicisi ilk temasını kaçırmaz), ilk onUpdate sonraki karededir:
     //   Entity mermi = spawn("prefabs/mermi.prefab.json", globalPosition());
     //   setVelocityOf(mermi, {600.f, 0.f});
     Entity spawn(const std::string& prefabPath, const glm::vec2& at) {
@@ -330,6 +331,10 @@ struct Script : NativeScriptComponent::ScriptBase {
         if (e == entt::null) return {};
         Hierarchy::setWorldPosition(*registry, e, at);
         if (PhysicsWorld* physics = scene->getPhysicsWorld()) physics->createPendingBodies();
+        std::vector<entt::entity> subtree;
+        Hierarchy::collectSubtree(*registry, e, subtree);
+        scene->startScripts(subtree);
+        if (!registry->valid(e)) return {};   // onCreate kendini silmiş olabilir
         return Entity{ e, scene };
     }
     // Bu nesnenin yerinde üretir.
@@ -593,15 +598,16 @@ private:
             });
         m_unsubscribe.push_back([s, c] { s->events().template off<E>(c); });
     }
-    template <typename E> void listenCollision(std::function<void(Entity)> fn) {
+    // Temaslar yalnız bu nesnenin dinleyicilerine gelir (Scene::listenCollisions).
+    void listenCollision(bool began, std::function<void(Entity)> fn) {
         if (!scene || !fn) return;
-        scene->enableCollisionEvents();
-        const entt::entity self = entity;
         Scene* s = scene;
-        listen<E>([self, s, fn = std::move(fn)](const E& ev) {
-            const entt::entity other = ev.a == self ? ev.b : (ev.b == self ? ev.a : entt::null);
-            if (other != entt::null && s->getRegistry().valid(other)) fn(Entity{ other, s });
-        });
+        const std::uint64_t id = s->listenCollisions(
+            entity, began, [this, s, fn = std::move(fn)](entt::entity other) {
+                ScriptRegistry::RunningScope running(this);
+                fn(Entity{ other, s });
+            });
+        if (id) m_unsubscribe.push_back([s, id] { s->unlistenCollisions(id); });
     }
     TweenManager::Builder guardedTween(entt::entity target) {
         std::weak_ptr<char> token = m_lifeToken;

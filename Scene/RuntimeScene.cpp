@@ -13,7 +13,8 @@ void RuntimeScene::setMusicEnabled(bool enabled) { g_musicEnabled = enabled; }
 bool RuntimeScene::musicEnabled() { return g_musicEnabled; }
 
 RuntimeScene::RuntimeScene(std::string path, bool applyMusic)
-    : Scene(std::filesystem::path(path).stem().string()), m_path(std::move(path)) {
+    : Scene(std::filesystem::path(path).stem().string()), m_path(std::move(path)),
+      m_applyMusic(applyMusic) {
     if (!SceneSerializer::deserialize(*this, m_path)) {
         LOG_ERROR("Sahne yüklenemedi: " << m_path);
         return;
@@ -27,11 +28,16 @@ RuntimeScene::RuntimeScene(std::string path, bool applyMusic)
     TilemapRenderer::generateColliders(*this);
     enablePhysics(settings().gravity);
 
-    if (applyMusic && g_musicEnabled) {
+    m_loaded = true;
+}
+
+void RuntimeScene::activate() {
+    if (m_activated || !m_loaded) return;
+    m_activated = true;
+    if (m_applyMusic && g_musicEnabled) {
         if (!settings().music.empty())
             AudioEngine::playMusic(settings().music, true, settings().musicVolume);
         else
             AudioEngine::stopMusic();
     }
-    m_loaded = true;
 }

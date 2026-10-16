@@ -101,6 +101,16 @@ private:
     };
     static Transition s_transition;
 
+    // Sahneler kapanırken (Durdur, sahne değişimi, pop) onların script'leri
+    // onDestroy'da yeni geçiş isteyebilir: bu sürede istekler yok sayılır.
+    // Yoksa Durdur'dan sonra editörde bir oyun sahnesi açılırdı.
+    struct TeardownScope;
+    static int s_teardownDepth;
+    static bool rejectDuringTeardown(const char* what);
+    // Yığından çıkan sahneyi koruma altında kapatır.
+    static void popAndDestroy();
+    static void activateTop();
+
     static std::unordered_map<std::string, SceneFactory> s_factories;
     static std::stack<std::shared_ptr<Scene>>            s_stack;
     static std::vector<PendingAction>                    s_pending;

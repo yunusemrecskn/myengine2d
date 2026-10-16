@@ -2685,6 +2685,7 @@ void EditorApp::stopPlay() {
     m_paused = false; m_stepOnce = false; m_scenePaused = false;
     if (!m_playing) return;
     SceneManager::clear();         // oyun sahnelerini (ve süren geçişi) at
+    SceneManager::processPending();   // hemen: oyun bir kare daha güncellenmesin
     AudioEngine::stopMusic();
     std::error_code ec;
     std::filesystem::remove_all(std::filesystem::path(m_projectRoot) / kPlayTempDir, ec);

@@ -7,6 +7,36 @@ std::unordered_map<std::string, SceneFactory> SceneManager::s_factories;
 std::stack<std::shared_ptr<Scene>>            SceneManager::s_stack;
 std::vector<SceneManager::PendingAction>      SceneManager::s_pending;
 SceneManager::Transition                      SceneManager::s_transition;
+int                                           SceneManager::s_teardownDepth = 0;
+
+struct SceneManager::TeardownScope {
+    TeardownScope() { ++s_teardownDepth; }
+    ~TeardownScope() { --s_teardownDepth; }
+    TeardownScope(const TeardownScope&) = delete;
+    TeardownScope& operator=(const TeardownScope&) = delete;
+};
+
+bool SceneManager::rejectDuringTeardown(const char* what) {
+    if (s_teardownDepth <= 0) return false;
+    LOG_WARN("Kapanan sahnenin istediği geçiş yok sayıldı (" << what
+             << "): sahne kapanırken onDestroy yeni sahne açamaz.");
+    return true;
+}
+
+void SceneManager::popAndDestroy() {
+    if (s_stack.empty()) return;
+    // Sahneyi yığından alıp koruma altında bırakıyoruz: yıkıcısı (script
+    // onDestroy'ları) burada, istekler reddedilirken çalışır.
+    std::shared_ptr<Scene> leaving = std::move(s_stack.top());
+    s_stack.pop();
+    TeardownScope guard;
+    leaving.reset();
+}
+
+void SceneManager::activateTop() {
+    if (s_stack.empty()) return;
+    if (auto* runtime = dynamic_cast<RuntimeScene*>(s_stack.top().get())) runtime->activate();
+}
 
 void SceneManager::registerScene(const std::string& name, SceneFactory factory) {
     s_factories[name] = std::move(factory);
@@ -18,10 +48,12 @@ void SceneManager::registerScene(const std::string& name, SceneFactory factory) 
 // mevcut güncelleme güvenli şekilde biter.
 
 void SceneManager::push(const std::string& name) {
+    if (rejectDuringTeardown("push")) return;
     s_pending.push_back(makeAction(ActionType::Push, name));
 }
 
 void SceneManager::pushScene(std::shared_ptr<Scene> scene) {
+    if (rejectDuringTeardown("pushScene")) return;
     PendingAction a;
     a.type = ActionType::PushExisting;
     a.scenePtr = std::move(scene);
@@ -29,10 +61,12 @@ void SceneManager::pushScene(std::shared_ptr<Scene> scene) {
 }
 
 void SceneManager::pop() {
+    if (rejectDuringTeardown("pop")) return;
     s_pending.push_back(makeAction(ActionType::Pop, {}));
 }
 
 void SceneManager::replace(const std::string& name) {
+    if (rejectDuringTeardown("replace")) return;
     s_pending.push_back(makeAction(ActionType::Replace, name));
 }
 
@@ -46,6 +80,7 @@ void SceneManager::clear() {
 }
 
 void SceneManager::loadScene(const std::string& path, float fadeSeconds) {
+    if (rejectDuringTeardown("loadScene")) return;
     if (path.empty()) {
         LOG_WARN("SceneManager::loadScene: boş yol");
         return;
@@ -64,6 +99,7 @@ void SceneManager::loadScene(const std::string& path, float fadeSeconds) {
 }
 
 void SceneManager::pushSceneFile(const std::string& path) {
+    if (rejectDuringTeardown("pushSceneFile")) return;
     s_pending.push_back(makeAction(ActionType::PushFile, path));
 }
 
@@ -142,6 +178,7 @@ void SceneManager::processPending() {
         case ActionType::PushExisting: {
             if (action.scenePtr) {
                 s_stack.push(action.scenePtr);
+                activateTop();
                 LOG_INFO("Scene pushed (existing) (stack size: " << s_stack.size() << ")");
             }
             break;
@@ -152,7 +189,7 @@ void SceneManager::processPending() {
                 LOG_WARN("SceneManager::pop() on empty stack");
                 break;
             }
-            s_stack.pop();
+            popAndDestroy();
             LOG_INFO("Scene popped (stack size: " << s_stack.size() << ")");
             break;
         }
@@ -163,24 +200,26 @@ void SceneManager::processPending() {
                 LOG_ERROR("Scene not registered: " << action.sceneName);
                 break;
             }
-            if (!s_stack.empty()) s_stack.pop();
+            popAndDestroy();
             s_stack.push(it->second());
             LOG_INFO("Scene replaced with: " << action.sceneName);
             break;
         }
 
         case ActionType::Clear: {
-            while (!s_stack.empty()) s_stack.pop();
+            while (!s_stack.empty()) popAndDestroy();
             LOG_INFO("Scene stack cleared");
             break;
         }
 
         case ActionType::LoadFile: {
             // Yeni sahne ÖNCE kurulur: dosya bozuksa eski sahne yerinde kalır.
+            // Yan etkileri (müzik) eski sahneler kapandıktan sonra başlar.
             auto scene = std::make_shared<RuntimeScene>(action.sceneName);
             if (!scene->isLoaded()) break;
-            while (!s_stack.empty()) s_stack.pop();
+            while (!s_stack.empty()) popAndDestroy();
             s_stack.push(std::move(scene));
+            activateTop();
             LOG_INFO("Sahne açıldı: " << action.sceneName);
             break;
         }
@@ -190,6 +229,7 @@ void SceneManager::processPending() {
                                                         /*applyMusic=*/false);
             if (!scene->isLoaded()) break;
             s_stack.push(std::move(scene));
+            activateTop();
             LOG_INFO("Sahne üstüne açıldı: " << action.sceneName
                      << " (stack size: " << s_stack.size() << ")");
             break;

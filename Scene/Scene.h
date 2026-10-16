@@ -3,6 +3,8 @@
 #include <string>
 #include <memory>
 #include <functional>
+#include <unordered_map>
+#include <unordered_set>
 #include <vector>
 #include "ECS/Components.h"
 #include "Scene/EventBus.h"
@@ -135,6 +137,15 @@ public:
     // Güncelleme
     virtual void onUpdate(float dt);
 
+    // ── Script'ler ─────────────────────────────────────────────────────
+    // Henüz başlamamış script'leri kurar ve onCreate'lerini çağırır. Her
+    // karenin başında, fizik adımından ÖNCE kendiliğinden çalışır: script'in
+    // onCreate'te kurduğu çarpışma dinleyicisi sahnenin ilk temaslarını da
+    // duyar. startScripts yalnız verilen nesnelerinkini başlatır (spawn yeni
+    // nesnenin script'ini hemen başlatır; ilk onUpdate sonraki karededir).
+    void startPendingScripts();
+    void startScripts(const std::vector<entt::entity>& entities);
+
     // Erişim
     entt::registry& getRegistry() { return m_registry; }
     const std::string& getName() const { return m_name; }
@@ -216,6 +227,14 @@ public:
     // (Script::onCollision açar; kimse dinlemiyorsa fizik olay okumaz).
     void enableCollisionEvents();
 
+    // Bir nesnenin temaslarını dinler (Script::onCollision bunu kullanır).
+    // Temas yalnız o nesnenin dinleyicilerine gider: 300 düşman dinlese de
+    // her temas yalnız iki nesneye bakar. began=false → temas bitişi.
+    // Dönen kimlikle unlistenCollisions kaldırır.
+    using EntityCollisionFn = std::function<void(entt::entity other)>;
+    std::uint64_t listenCollisions(entt::entity self, bool began, EntityCollisionFn fn);
+    void          unlistenCollisions(std::uint64_t id);
+
     template<typename... Components, typename Func>
     void forEach(Func fn) {
         m_registry.view<Components...>().each(fn);
@@ -225,8 +244,12 @@ protected:
     // Kamera takibi/sınırları/sarsıntısı — CameraComponent alanlarına göre.
     void updateCameras(float dt);
     void updateScripts(float dt);
+    // Script'i (gerekirse bağlayıp) kurar ve onCreate'i çağırır. Çalışan bir
+    // örneği varsa true.
+    bool startScript(entt::entity entity);
     void flushDestroyQueue();
     void bindCollisionDispatch();
+    void dispatchCollision(entt::entity self, entt::entity other, bool began);
 
     std::string    m_name;
     entt::registry m_registry;
@@ -243,8 +266,22 @@ protected:
     CollisionHandler m_onEnd;
     bool m_collisionEvents = false;
 
-    std::vector<entt::entity> m_destroyQueue;   // queueDestroy: kare sonunda
+    std::vector<entt::entity> m_destroyQueue;   // queueDestroy: kare sonunda (sırayla)
+    std::unordered_set<entt::entity> m_destroySet;   // isQueuedForDestroy: O(1)
     std::vector<entt::entity> m_scriptOrder;    // updateScripts'in kare listesi
+
+    // Nesne başına çarpışma dinleyicileri (listenCollisions).
+    struct CollisionListener {
+        std::uint64_t id = 0;
+        bool began = true;
+        bool alive = true;
+        std::shared_ptr<EntityCollisionFn> fn;   // çağrı sırasında liste büyüse de güvende
+    };
+    std::unordered_map<entt::entity, std::vector<CollisionListener>> m_collisionListeners;
+    std::unordered_map<std::uint64_t, entt::entity> m_collisionListenerOwner;
+    std::uint64_t m_nextCollisionListener = 0;
+    int  m_collisionDispatchDepth = 0;
+    bool m_collisionListenersDirty = false;
 
     friend class Entity;
 };

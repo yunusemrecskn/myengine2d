@@ -705,6 +705,10 @@ struct NativeScriptComponent {
 
     ScriptBase* instance = nullptr;
     std::string scriptName;   // Serialization + registry lookup için
+    // onCreate istisna attı ya da fabrika boş döndü: script bu bağlamada bir
+    // daha kurulmaz (her kare yeniden kurulup aynı hatayı vermesin). Yeniden
+    // bağlama (başka script, hot reload) sıfırlar. Kaydedilmez.
+    bool startFailed = false;
     // Bu nesneye özel script ayarları (Inspector'da değiştirilenler; sahne
     // dosyasına yazılır, script başlarken değişkenlere konur).
     ScriptValueMap propertyValues;
@@ -840,6 +844,9 @@ struct ParticleEmitterComponent {
     };
     std::vector<Particle> pool;
     float emitAccum = 0.f;
+    // En az bir parçacık doğdu mu: autoDestroy yalnız yaymış ve sönmüş
+    // yayıcıyı toplar (yayması kapalı bekleyen, sonra tetiklenecek efekt kalır).
+    bool  hasEmitted = false;
 };
 
 // Arayüz bileşenleri (UIRect, UIButton, UILabel...)

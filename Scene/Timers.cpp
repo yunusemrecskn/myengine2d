@@ -1,4 +1,5 @@
 #include "Scene/Timers.h"
+#include <cmath>
 #include "Core/SafeCall.h"
 #include <algorithm>
 
@@ -45,6 +46,13 @@ void TimerManager::cancelAllOwnedBy(entt::entity owner) {
 }
 
 void TimerManager::clear() {
+    if (m_updating) {
+        // update döngüsü sürüyor: vektörü boşaltmak dönülen öğeyi geçersiz
+        // kılardı; hepsi ölü işaretlenir, döngü sonunda ayıklanır.
+        for (Timer& t : m_timers) t.alive = false;
+        m_pending.clear();
+        return;
+    }
     m_timers.clear();
     m_pending.clear();
 }
@@ -89,14 +97,30 @@ void TimerManager::update(float dt, const entt::registry* registry) {
         // Tekrarlayan sayaçta önce yeniden kur, sonra çağır: geri çağrı
         // kendini iptal etmek isterse bu iptal geçerli kalsın.
         std::function<void()> callback = t.callback;
-        if (t.interval > 0.f) {
-            // Uzun bir karede birden fazla periyot geçmiş olabilir; artığı
-            // koruyarak ilerleyelim ki tekrar aralığı kaymasın.
-            do { t.remaining += t.interval; } while (t.remaining <= 0.f);
-        } else {
+        if (t.interval <= 0.f) {
             t.alive = false;
+            if (callback) safeCall("Zamanlayıcı (after/every)", callback);
+            continue;
         }
-        if (callback) safeCall("Zamanlayıcı (after/every)", callback);
+        // Kare uzunsa (ya da aralık kareden kısaysa) birden çok periyot
+        // geçmiştir: her biri için çağrılır — every(0.01) 30 ve 144 FPS'te de
+        // saniyede 100 kez çalışır. Takılmada sonsuz telafi olmasın diye
+        // karede en fazla kMaxCatchUp; fazlası atılır (faz korunur).
+        constexpr int kMaxCatchUp = 8;
+        int fires = 0;
+        while (t.remaining <= 0.f && fires < kMaxCatchUp) {
+            t.remaining += t.interval;
+            ++fires;
+        }
+        if (t.remaining <= 0.f)
+            t.remaining = t.interval - std::fmod(-t.remaining, t.interval);
+        const TimerHandle handle = t.handle;
+        for (int k = 0; k < fires; ++k) {
+            // Geri çağrı kendini iptal ettiyse kalan telafiler çağrılmaz.
+            if (k > 0 && (i >= m_timers.size() || m_timers[i].handle != handle || !m_timers[i].alive))
+                break;
+            if (callback) safeCall("Zamanlayıcı (after/every)", callback);
+        }
     }
     m_updating = false;
 

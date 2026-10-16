@@ -231,6 +231,7 @@ bool ScriptRegistry::bindTo(entt::registry& reg, entt::entity e,
 
     component->instantiate = factoryIt->second.instantiate;
     component->destroy = factoryIt->second.destroy;
+    component->startFailed = false;
     return true;
 }
 
@@ -272,6 +273,7 @@ int ScriptRegistry::releaseBindings(entt::registry& reg) {
         if (!ns) continue;
         ns->instantiate = {};
         ns->destroy = {};
+        ns->startFailed = false;   // yeni modül hatayı düzeltmiş olabilir
         ++released;
     }
     flushDeferred();

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <utility>
 #include <vector>
 
@@ -18,8 +19,8 @@
 //      onHealthChanged.emit(75);
 //      onHealthChanged.disconnect(c);
 //
-//  Yayın SIRASINDA bağlantı ekleyip silmek güvenlidir: emit dinleyicilerin
-//  kopyası üzerinde çalışır.
+//  Yayın SIRASINDA bağlantı ekleyip silmek güvenlidir: silinen işaretlenir ve
+//  yayın bitince ayıklanır, eklenen bir sonraki yayında çağrılır.
 // ══════════════════════════════════════════════════════════════════════════════
 
 // Bağlantı tanıtıcısı — 0 geçersizdir.
@@ -33,7 +34,7 @@ public:
     SignalConnection connect(Handler handler) {
         if (!handler) return 0;
         const SignalConnection id = ++m_nextId;
-        m_slots.push_back({id, std::move(handler)});
+        m_slots.push_back({id, std::make_shared<Handler>(std::move(handler))});
         return id;
     }
 
@@ -41,31 +42,44 @@ public:
     SignalConnection connectOnce(Handler handler) {
         if (!handler) return 0;
         const SignalConnection id = ++m_nextId;
-        m_slots.push_back({id, std::move(handler), /*once*/ true});
+        m_slots.push_back({id, std::make_shared<Handler>(std::move(handler)), /*once*/ true});
         return id;
     }
 
     void disconnect(SignalConnection id) {
         for (Slot& slot : m_slots)
-            if (slot.id == id) { slot.alive = false; return; }
+            if (slot.id == id) { slot.alive = false; break; }
+        if (m_emitDepth == 0) compact();
     }
 
-    void disconnectAll() { m_slots.clear(); }
+    void disconnectAll() {
+        if (m_emitDepth > 0) {
+            for (Slot& slot : m_slots) slot.alive = false;
+            return;
+        }
+        m_slots.clear();
+    }
 
     bool   empty() const { return m_slots.empty(); }
     size_t size()  const { return m_slots.size(); }
 
     void emit(Args... args) const {
-        // Dinleyici listesi yayın sırasında değişebilir; kopya üzerinde çalış.
-        // Bu yayında daha önce çağrılan bir dinleyici başka birini sökebilir
-        // (ör. nesnesini silerek): sökülen artık çağrılmaz.
-        const std::vector<Slot> snapshot = m_slots;
-        for (const Slot& slot : snapshot) {
-            if (!slot.alive || !slot.handler || !connected(slot.id)) continue;
-            if (slot.once) const_cast<Signal*>(this)->disconnect(slot.id);
-            safeCall("Olay dinleyicisi", slot.handler, args...);
+        // Liste kopyalanmaz: yayın sırasında silinen dinleyici yalnız
+        // işaretlenir (yayın bitince ayıklanır), eklenen dinleyici bu yayında
+        // çağrılmaz. Bu yayında daha önce çağrılan bir dinleyici başka birini
+        // sökebilir (ör. nesnesini silerek): sökülen artık çağrılmaz.
+        auto* self = const_cast<Signal*>(this);
+        ++self->m_emitDepth;
+        const size_t count = m_slots.size();
+        for (size_t i = 0; i < count && i < m_slots.size(); ++i) {
+            Slot& slot = self->m_slots[i];
+            if (!slot.alive || !slot.handler) continue;
+            if (slot.once) slot.alive = false;
+            // Vektör büyüse de çağrılan işlev yaşamaya devam eder.
+            const std::shared_ptr<Handler> handler = slot.handler;
+            safeCall("Olay dinleyicisi", *handler, args...);
         }
-        const_cast<Signal*>(this)->compact();
+        if (--self->m_emitDepth == 0) self->compact();
     }
 
     bool connected(SignalConnection id) const {
@@ -77,7 +91,7 @@ public:
 private:
     struct Slot {
         SignalConnection id = 0;
-        Handler handler;
+        std::shared_ptr<Handler> handler;
         bool once  = false;
         bool alive = true;
     };
@@ -90,4 +104,5 @@ private:
 
     std::vector<Slot> m_slots;
     SignalConnection  m_nextId = 0;
+    int               m_emitDepth = 0;
 };

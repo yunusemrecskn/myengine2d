@@ -28,6 +28,12 @@ void onNativeScriptRemoved(entt::registry& registry, entt::entity entity) {
 } // namespace
 
 Scene::Scene(std::string name) : m_name(std::move(name)) {
+    // EnTT bir nesneyi silerken bileşen havuzlarını oluşturulma sırasının
+    // TERSİYLE boşaltır. Ad ve Transform havuzları sinyal bağlanan havuzlardan
+    // önce kurulur: ağaç kancası (çocuğu dünyada yerinde bırakır) çalışırken
+    // Transform'lar hâlâ yerindedir.
+    m_registry.storage<TagComponent>();
+    m_registry.storage<TransformComponent>();
     m_registry.on_destroy<NativeScriptComponent>()
         .connect<&onNativeScriptRemoved>();
     // Hangi yoldan silinirse silinsin (Scene, registry.destroy, clear) ağaçta
@@ -75,6 +81,13 @@ void Scene::destroyEntity(Entity entity) {
     for (auto it = subtree.rbegin(); it != subtree.rend(); ++it) {
         const entt::entity node = *it;
         if (!m_registry.valid(node)) continue;
+
+        // Script'in onDestroy'u nesnenin bütün bileşenleri yerindeyken çalışır
+        // (konumunda patlama üretmek, puan eklemek). registry.destroy'a
+        // bırakılsaydı havuz sırasına göre Transform'u çoktan silinmiş olurdu.
+        if (auto* ns = m_registry.try_get<NativeScriptComponent>(node))
+            ScriptRegistry::destroyInstance(*ns);
+        if (!m_registry.valid(node)) continue;   // onDestroy nesneyi silmiş olabilir
 
         // Entity'ye bağlı bekleyen işleri iptal et: ölü nesneye dokunan bir geri
         // çağrı ya da onu hareket ettirmeye çalışan bir tween kalmasın.
@@ -127,11 +140,80 @@ void Scene::bindCollisionDispatch() {
     m_physicsWorld->onCollisionBegin([this](const CollisionInfo& info) {
         if (CollisionHandler handler = m_onBegin) handler(*this, info);
         m_events.emit(CollisionStarted{ info.a, info.b });
+        dispatchCollision(info.a, info.b, true);
+        dispatchCollision(info.b, info.a, true);
     });
     m_physicsWorld->onCollisionEnd([this](const CollisionInfo& info) {
         if (CollisionHandler handler = m_onEnd) handler(*this, info);
         m_events.emit(CollisionEnded{ info.a, info.b });
+        dispatchCollision(info.a, info.b, false);
+        dispatchCollision(info.b, info.a, false);
     });
+}
+
+std::uint64_t Scene::listenCollisions(entt::entity self, bool began, EntityCollisionFn fn) {
+    if (!fn || self == entt::null) return 0;
+    enableCollisionEvents();
+    const std::uint64_t id = ++m_nextCollisionListener;
+    CollisionListener listener;
+    listener.id = id;
+    listener.began = began;
+    listener.fn = std::make_shared<EntityCollisionFn>(std::move(fn));
+    m_collisionListeners[self].push_back(std::move(listener));
+    m_collisionListenerOwner[id] = self;
+    return id;
+}
+
+void Scene::unlistenCollisions(std::uint64_t id) {
+    const auto owner = m_collisionListenerOwner.find(id);
+    if (owner == m_collisionListenerOwner.end()) return;
+    const entt::entity self = owner->second;
+    m_collisionListenerOwner.erase(owner);
+    const auto it = m_collisionListeners.find(self);
+    if (it == m_collisionListeners.end()) return;
+    auto& list = it->second;
+    if (m_collisionDispatchDepth > 0) {
+        // Dağıtım sürüyor: işaretle, dağıtım bitince ayıklanır.
+        for (CollisionListener& l : list)
+            if (l.id == id) l.alive = false;
+        m_collisionListenersDirty = true;
+        return;
+    }
+    list.erase(std::remove_if(list.begin(), list.end(),
+                              [id](const CollisionListener& l) { return l.id == id; }),
+               list.end());
+    if (list.empty()) m_collisionListeners.erase(it);
+}
+
+void Scene::dispatchCollision(entt::entity self, entt::entity other, bool began) {
+    if (m_collisionListeners.empty()) return;
+    auto it = m_collisionListeners.find(self);
+    if (it == m_collisionListeners.end()) return;
+    if (!m_registry.valid(other)) return;
+    ++m_collisionDispatchDepth;
+    // Dinleyici çalışırken yeni dinleyici eklenebilir (harita/vektör büyür) ya
+    // da dinleyiciler sökülebilir: her adımda liste yeniden bulunur, bu
+    // dağıtımda yalnız başlangıçta var olanlar çağrılır.
+    const size_t count = it->second.size();
+    for (size_t i = 0; i < count; ++i) {
+        it = m_collisionListeners.find(self);
+        if (it == m_collisionListeners.end() || i >= it->second.size()) break;
+        const CollisionListener& l = it->second[i];
+        if (!l.alive || l.began != began) continue;
+        const std::shared_ptr<EntityCollisionFn> fn = l.fn;
+        if (!m_registry.valid(other)) break;
+        (*fn)(other);
+    }
+    if (--m_collisionDispatchDepth == 0 && m_collisionListenersDirty) {
+        m_collisionListenersDirty = false;
+        for (auto li = m_collisionListeners.begin(); li != m_collisionListeners.end();) {
+            auto& list = li->second;
+            list.erase(std::remove_if(list.begin(), list.end(),
+                                      [](const CollisionListener& l) { return !l.alive; }),
+                       list.end());
+            li = list.empty() ? m_collisionListeners.erase(li) : std::next(li);
+        }
+    }
 }
 
 void Scene::setOnCollisionBegin(CollisionHandler h) {
@@ -152,12 +234,13 @@ void Scene::enableCollisionEvents() {
 
 // ──────────────────────────────────────────────────────────────────────────────
 void Scene::queueDestroy(entt::entity e) {
-    if (!m_registry.valid(e) || isQueuedForDestroy(e)) return;
+    if (!m_registry.valid(e)) return;
+    if (!m_destroySet.insert(e).second) return;   // zaten kuyrukta
     m_destroyQueue.push_back(e);
 }
 
 bool Scene::isQueuedForDestroy(entt::entity e) const {
-    return std::find(m_destroyQueue.begin(), m_destroyQueue.end(), e) != m_destroyQueue.end();
+    return m_destroySet.count(e) != 0;
 }
 
 void Scene::flushDestroyQueue() {
@@ -165,6 +248,7 @@ void Scene::flushDestroyQueue() {
     for (int guard = 0; guard < 8 && !m_destroyQueue.empty(); ++guard) {
         std::vector<entt::entity> queue;
         queue.swap(m_destroyQueue);
+        m_destroySet.clear();
         for (const entt::entity e : queue)
             if (m_registry.valid(e)) destroyEntity(Entity{ e, this });
     }
@@ -174,6 +258,10 @@ void Scene::flushDestroyQueue() {
 void Scene::onUpdate(float dt) {
     // 0) Arayüz girdisi (fare, odak): script'ler bu karenin tıklamalarını görür.
     UI::update(*this);
+
+    // 0b) Yeni script'ler fizikten ÖNCE başlar: onCreate'te kurulan çarpışma
+    //     dinleyicileri sahnenin (ve yeni nesnenin) ilk temaslarını kaçırmaz.
+    startPendingScripts();
 
     // 1) Fizik
     if (m_physicsWorld) {
@@ -255,10 +343,88 @@ void Scene::onUpdate(float dt) {
     flushDestroyQueue();
 }
 
+// Script'i kurar ve onCreate'ini çağırır. Kurulamayan (onCreate istisna
+// atan, fabrikası boş dönen) script bir daha denenmez: her kare yeniden
+// kurulup aynı yan etkileri (nesne üretme) ve aynı hatayı tekrarlamasın.
+bool Scene::startScript(entt::entity entity) {
+    if (!m_registry.valid(entity)) return false;
+    auto* ns = m_registry.try_get<NativeScriptComponent>(entity);
+    if (!ns) return false;
+    if (ns->instance) return true;
+    if (ns->startFailed) return false;
+
+    // Sahne yüklenirken henüz kayıtlı olmayan script daha sonra kayıt
+    // edilmiş olabilir. Saklanan adı kaybetmeden gecikmeli resolve et.
+    if (!ns->instantiate && !ns->scriptName.empty() && ScriptRegistry::has(ns->scriptName)) {
+        ScriptRegistry::bindTo(m_registry, entity, ns->scriptName);
+        ns = m_registry.try_get<NativeScriptComponent>(entity);
+        if (!ns) return false;
+    }
+    if (!ns->instantiate) return false;
+
+    NativeScriptComponent::ScriptBase* created = nullptr;
+    const std::string scriptName = ns->scriptName;
+    auto fail = [&](const char* what) {
+        LOG_ERROR("Script onCreate failed (" << scriptName << "): " << what
+                  << " — script bu oyunda yeniden başlatılmayacak");
+        if (!m_registry.valid(entity)) return;
+        auto* current = m_registry.try_get<NativeScriptComponent>(entity);
+        if (!current) return;
+        if (current->instance == created) ScriptRegistry::destroyInstance(*current);
+        current = m_registry.try_get<NativeScriptComponent>(entity);   // onDestroy sonrası
+        if (current) current->startFailed = true;
+    };
+    try {
+        created = ns->instantiate();
+        if (!created) {
+            LOG_ERROR("Script factory returned null: " << scriptName);
+            ns->startFailed = true;
+            return false;
+        }
+        ns->instance = created;
+        created->entity = entity;
+        created->registry = &m_registry;
+        created->scene = this;
+        ScriptRegistry::applyProperties(*ns);
+        ScriptRegistry::RunningScope running(created);
+        created->onCreate();
+    }
+    catch (const std::exception& ex) {
+        fail(ex.what());
+        return false;
+    }
+    catch (...) {
+        fail("unknown exception");
+        return false;
+    }
+    // onCreate entity'yi silebilir ya da script'i değiştirebilir.
+    if (!m_registry.valid(entity)) return false;
+    const auto* current = m_registry.try_get<NativeScriptComponent>(entity);
+    return current && current->instance;
+}
+
+void Scene::startScripts(const std::vector<entt::entity>& entities) {
+    for (const entt::entity e : entities) startScript(e);
+}
+
+void Scene::startPendingScripts() {
+    // Liste önce alınır: onCreate yeni script'li nesne üretebilir ya da
+    // nesne silebilir (görünüm üzerinde dönerken değiştirmek tanımsız).
+    std::vector<entt::entity> pending;
+    {
+        auto view = m_registry.view<NativeScriptComponent>();
+        for (const entt::entity e : view) {
+            const auto& ns = view.get<NativeScriptComponent>(e);
+            if (!ns.instance && !ns.startFailed) pending.push_back(e);
+        }
+    }
+    startScripts(pending);
+}
+
 // Script'ler: önce bu karenin listesi alınır. Bir script başka bir nesneyi
 // (ya da kendini) silerse, ya da yeni script'li nesne yaratırsa EnTT'nin
 // görünümü üzerinde dönerken bu tanımsız davranıştır; listede dönmek güvenli.
-// Bu karede yaratılan nesnelerin script'leri bir sonraki karede başlar.
+// Bu karede yaratılan nesnelerin script'leri bir sonraki karede güncellenir.
 void Scene::updateScripts(float dt) {
     std::vector<entt::entity> order;
     order.swap(m_scriptOrder);   // önceki karenin belleğini kullan
@@ -267,66 +433,13 @@ void Scene::updateScripts(float dt) {
         order.assign(view.begin(), view.end());
     }
     for (const entt::entity entity : order) {
-        if (!m_registry.valid(entity)) continue;
-        auto* ns = m_registry.try_get<NativeScriptComponent>(entity);
-        if (!ns) continue;
-
-        // Sahne yüklenirken henüz kayıtlı olmayan script daha sonra kayıt
-        // edilmiş olabilir. Saklanan adı kaybetmeden gecikmeli resolve et.
-        if (!ns->instance && !ns->instantiate && !ns->scriptName.empty()
-            && ScriptRegistry::has(ns->scriptName)) {
-            ScriptRegistry::bindTo(m_registry, entity, ns->scriptName);
-            ns = m_registry.try_get<NativeScriptComponent>(entity);
-            if (!ns) continue;
-        }
-
-        if (!ns->instance && ns->instantiate) {
-            NativeScriptComponent::ScriptBase* created = nullptr;
-            const std::string scriptName = ns->scriptName;
-            try {
-                created = ns->instantiate();
-                if (!created) {
-                    LOG_ERROR("Script factory returned null: " << scriptName);
-                    continue;
-                }
-                ns->instance = created;
-                created->entity = entity;
-                created->registry = &m_registry;
-                created->scene = this;
-                ScriptRegistry::applyProperties(*ns);
-                ScriptRegistry::RunningScope running(created);
-                created->onCreate();
-            }
-            catch (const std::exception& ex) {
-                LOG_ERROR("Script onCreate failed (" << scriptName
-                          << "): " << ex.what());
-                if (m_registry.valid(entity)) {
-                    if (auto* current = m_registry.try_get<NativeScriptComponent>(entity);
-                        current && current->instance == created) {
-                        ScriptRegistry::destroyInstance(*current);
-                    }
-                }
-                continue;
-            }
-            catch (...) {
-                LOG_ERROR("Script onCreate failed (" << scriptName
-                          << "): unknown exception");
-                if (m_registry.valid(entity)) {
-                    if (auto* current = m_registry.try_get<NativeScriptComponent>(entity);
-                        current && current->instance == created) {
-                        ScriptRegistry::destroyInstance(*current);
-                    }
-                }
-                continue;
-            }
-        }
-
-        // onCreate entity/component'i silebilir ya da yeniden bind edebilir.
-        // Callback sonrası eski referansa dokunmadan güncel component'i edin.
-        if (!m_registry.valid(entity)) continue;
+        // Fizik adımında (çarpışma geri çağrısında) eklenen script'ler de
+        // burada başlar; başlamış olanlar için yalnız bir arama.
+        if (!startScript(entity)) continue;
         auto* current = m_registry.try_get<NativeScriptComponent>(entity);
         if (!current || !current->instance) continue;
         auto* instance = current->instance;
+        // Kopya: onUpdate nesnesini hemen silerse bileşen (ve adı) gider.
         const std::string scriptName = current->scriptName;
         try {
             ScriptRegistry::RunningScope running(instance);

@@ -243,8 +243,24 @@ void onRelationshipDestroyed(entt::registry& reg, entt::entity e) {
     }
     for (const entt::entity child : rel->children) {
         if (!reg.valid(child)) continue;
-        if (auto* cr = reg.try_get<RelationshipComponent>(child); cr && cr->parent == e)
-            cr->parent = entt::null;
+        auto* cr = reg.try_get<RelationshipComponent>(child);
+        if (!cr || cr->parent != e) continue;
+        // Ebeveyn ham registry.destroy ile silindi (Scene::destroyEntity
+        // çocukları önce siler): çocuk köke geçer ama dünyada YERİNDE kalır —
+        // yerel koordinatları dünya koordinatı sayılıp sıçramasın.
+        const bool parentHasTransform = reg.all_of<TransformComponent>(e);
+        const World w = parentHasTransform ? world(reg, child) : World{};
+        cr->parent = entt::null;
+        if (auto* t = reg.try_get<TransformComponent>(child); t && parentHasTransform) {
+            float rotation = 0.f;
+            glm::vec2 scale{ 1.f, 1.f };
+            axesToTransform(w.axisX, w.axisY, rotation, scale);
+            t->position.x = w.position.x;
+            t->position.y = w.position.y;
+            t->rotation.z = rotation;
+            t->scale.x = scale.x;
+            t->scale.y = scale.y;
+        }
     }
 }
 

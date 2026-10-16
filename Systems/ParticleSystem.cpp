@@ -35,6 +35,7 @@ namespace {
         p.maxLife = std::max(0.05f, frand(em.lifeMin, em.lifeMax));
         p.life = p.maxLife;
         em.pool.push_back(p);
+        em.hasEmitted = true;
     }
 }
 
@@ -81,7 +82,7 @@ void ParticleSystem::update(Scene& scene, float dt, bool onlyPreview) {
         // ── Tek seferlik FX: havuz boşaldı → entity'yi topla ─────────────
         // Yalnız oyunda: editörün önizlemesi düzenlenen sahneden nesne silmez
         // (yayması kapalı bir efekt editörde kayboluyordu).
-        if (!onlyPreview && em.autoDestroy && !em.emitting && em.pool.empty())
+        if (!onlyPreview && em.autoDestroy && em.hasEmitted && !em.emitting && em.pool.empty())
             toDestroy.push_back(e);
     }
 

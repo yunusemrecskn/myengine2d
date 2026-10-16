@@ -21,11 +21,15 @@
 #include "Renderer/RHI/RHITypes.h"
 #include "Scene/Hierarchy.h"
 #include "ECS/Components.h"
+#include "ECS/Script.h"
+#include "Core/Signal.h"
+#include "Systems/ParticleSystem.h"
 
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <stdexcept>
 #include <string>
 
 namespace {
@@ -40,6 +44,37 @@ int failures = 0;
         ++failures; std::printf("  [FAIL] %s (line %d)\n", label, __LINE__); \
     }                                                                    \
 } while (false)
+
+// ── A2: script yaşam döngüsü ve olaylar ─────────────────────────────────
+int g_triggerHits = 0;
+struct TriggerWatcher final : Script {
+    void onCreate() override { onCollision([](Entity) { ++g_triggerHits; }); }
+};
+int g_bulletHits = 0;
+struct BulletWatcher final : Script {
+    void onCreate() override { onCollision([](Entity) { ++g_bulletHits; }); }
+};
+int g_throwCreates = 0;
+struct ThrowingScript final : Script {
+    void onCreate() override {
+        ++g_throwCreates;
+        throw std::runtime_error("bozuk script");
+    }
+};
+glm::vec2 g_lastWords{ -1.f, -1.f };
+struct LastWords final : Script {
+    void onDestroy() override {
+        // onDestroy'da nesnenin bileşenleri hâlâ yerinde olmalı.
+        g_lastWords = has<TransformComponent>() ? position() : glm::vec2{ -2.f, -2.f };
+    }
+};
+struct ReloadOnDestroy final : Script {
+    void onDestroy() override {
+        reloadScene(0.f);
+        reloadScene(0.4f);
+        pushScene("yok.json");
+    }
+};
 
 struct LifecycleA final : NativeScriptComponent::ScriptBase {
     static int creates;
@@ -1150,6 +1185,188 @@ int main() {
         CHECK(!cache.empty() && cache.filename() == "Tarama_Test_1_", "game title is sanitized for folders");
         if (!cache.empty()) fs::remove_all(cache, ec);
         fs::remove_all(dir, ec);
+    }
+
+    std::printf("\n[A2] Script yasam dongusu ve olaylar\n");
+    {
+        namespace fs = std::filesystem;
+        ScriptRegistry::registerScript<TriggerWatcher>("A2TriggerWatcher");
+        ScriptRegistry::registerScript<BulletWatcher>("A2BulletWatcher");
+        ScriptRegistry::registerScript<ThrowingScript>("A2Throwing");
+        ScriptRegistry::registerScript<ReloadOnDestroy>("A2ReloadOnDestroy");
+        ScriptRegistry::registerScript<LastWords>("A2LastWords");
+        auto box = [](Scene& s, const char* name, glm::vec2 at, RigidBodyComponent::BodyType type,
+                      bool sensor) {
+            Entity e = s.createEntity(name);
+            e.getComponent<TransformComponent>().position = { at.x, at.y, 0.f };
+            auto& rb = e.addComponent<RigidBodyComponent>();
+            rb.type = type;
+            rb.gravityScale = 0.f;
+            auto& col = e.addComponent<BoxColliderComponent>();
+            col.size = { 32.f, 32.f };
+            col.isSensor = sensor;
+            return e;
+        };
+
+        {   // Başlangıçta tetik alanının içinde duran oyuncu ilk karede temas alır.
+            Scene scene("Tetik");
+            box(scene, "Alan", { 0.f, 0.f }, RigidBodyComponent::BodyType::Static, true);
+            Entity player = box(scene, "Oyuncu", { 4.f, 0.f }, RigidBodyComponent::BodyType::Dynamic, false);
+            ScriptRegistry::bindTo(scene.getRegistry(), player.getHandle(), "A2TriggerWatcher");
+            scene.enablePhysics({ 0.f, 0.f });
+            g_triggerHits = 0;
+            scene.onUpdate(1.f / 60.f);
+            CHECK(g_triggerHits >= 1, "onCollision sees contacts present on the first frame");
+        }
+        {   // Temas halinde spawn edilen mermi kendi onCollision'ını alır.
+            const fs::path dir = fs::temp_directory_path() / "myengine_a2_spawn";
+            fs::remove_all(dir);
+            fs::create_directories(dir);
+            const std::string bulletPath = (dir / "mermi.prefab.json").string();
+            {
+                Scene proto("Proto");
+                Entity b = box(proto, "Mermi", { 0.f, 0.f }, RigidBodyComponent::BodyType::Dynamic, false);
+                ScriptRegistry::bindTo(proto.getRegistry(), b.getHandle(), "A2BulletWatcher");
+                SceneSerializer::saveEntityAsPrefab(proto, b.getHandle(), bulletPath);
+            }
+            Scene scene("Spawn");
+            box(scene, "Dusman", { 0.f, 0.f }, RigidBodyComponent::BodyType::Static, false);
+            Entity gun = scene.createEntity("Silah");
+            scene.enablePhysics({ 0.f, 0.f });
+            scene.onUpdate(1.f / 60.f);
+            struct Probe : Script {} probe;
+            probe.scene = &scene;
+            probe.registry = &scene.getRegistry();
+            probe.entity = gun.getHandle();
+            g_bulletHits = 0;
+            Entity bullet = probe.spawn(bulletPath, { 8.f, 0.f });
+            const auto* ns = bullet ? scene.getRegistry().try_get<NativeScriptComponent>(bullet.getHandle()) : nullptr;
+            CHECK(ns && ns->instance, "spawn starts the new object's script immediately");
+            scene.onUpdate(1.f / 60.f);
+            CHECK(g_bulletHits >= 1, "a bullet spawned touching an enemy gets its own onCollision");
+            fs::remove_all(dir);
+        }
+        {   // onCreate'i istisna atan script her kare yeniden kurulmaz.
+            Scene scene("Bozuk");
+            Entity e = scene.createEntity("Bozuk");
+            ScriptRegistry::bindTo(scene.getRegistry(), e.getHandle(), "A2Throwing");
+            g_throwCreates = 0;
+            for (int i = 0; i < 5; ++i) scene.onUpdate(1.f / 60.f);
+            CHECK(g_throwCreates == 1, "a script whose onCreate throws is not re-created every frame");
+            ScriptRegistry::bindTo(scene.getRegistry(), e.getHandle(), "A2BulletWatcher");
+            scene.onUpdate(1.f / 60.f);
+            const auto& ns = scene.getRegistry().get<NativeScriptComponent>(e.getHandle());
+            CHECK(ns.instance && !ns.startFailed, "binding another script clears the failure");
+        }
+        {   // every() kare başına bir kez değil, aralığı kadar çalışır.
+            Scene scene("Zaman");
+            int ticks = 0;
+            scene.every(0.01f, [&] { ++ticks; });
+            for (int i = 0; i < 30; ++i) scene.onUpdate(1.f / 30.f);
+            CHECK(ticks >= 98 && ticks <= 101, "every(0.01) fires about 100 times per second at 30 FPS");
+        }
+        {   // Nesne başına çarpışma dağıtımı: yalnız o nesnenin dinleyicileri;
+            // dağıtım sırasında sökülen dinleyici çağrılmaz.
+            Scene scene("Dagitim");
+            Entity a = box(scene, "A", { 0.f, 0.f }, RigidBodyComponent::BodyType::Dynamic, false);
+            Entity b = box(scene, "B", { 10.f, 0.f }, RigidBodyComponent::BodyType::Dynamic, false);
+            Entity c = box(scene, "C", { 500.f, 0.f }, RigidBodyComponent::BodyType::Dynamic, false);
+            int aHits = 0, removedHits = 0, bHits = 0, cHits = 0;
+            entt::entity bSaw = entt::null;
+            std::uint64_t second = 0;
+            scene.listenCollisions(a.getHandle(), true, [&](entt::entity) {
+                ++aHits;
+                scene.unlistenCollisions(second);
+            });
+            second = scene.listenCollisions(a.getHandle(), true, [&](entt::entity) { ++removedHits; });
+            scene.listenCollisions(b.getHandle(), true, [&](entt::entity other) { ++bHits; bSaw = other; });
+            scene.listenCollisions(c.getHandle(), true, [&](entt::entity) { ++cHits; });
+            scene.enablePhysics({ 0.f, 0.f });
+            scene.onUpdate(1.f / 60.f);
+            CHECK(aHits == 1 && bHits == 1 && bSaw == a.getHandle() && cHits == 0,
+                  "collisions reach only the touching objects' listeners");
+            CHECK(removedHits == 0, "a listener removed during dispatch is not called");
+        }
+        {   // Signal: yayında sökülen çağrılmaz, eklenen sonraki yayında çağrılır.
+            Signal<int> signal;
+            int first = 0, removed = 0, added = 0;
+            SignalConnection victim = 0;
+            signal.connect([&](int) {
+                ++first;
+                signal.disconnect(victim);
+                if (first == 1) signal.connect([&](int) { ++added; });
+            });
+            victim = signal.connect([&](int) { ++removed; });
+            signal.emit(1);
+            CHECK(first == 1 && removed == 0 && added == 0,
+                  "signal: removed during emit is skipped, added waits for the next emit");
+            signal.emit(2);
+            CHECK(first == 2 && added == 1 && signal.size() == 2, "signal: added listener runs on the next emit");
+        }
+        {   // Durdur: kapanan sahnenin onDestroy'u yeni sahne açamaz.
+            const fs::path dir = fs::temp_directory_path() / "myengine_a2_teardown";
+            fs::remove_all(dir);
+            fs::create_directories(dir);
+            const std::string path = (dir / "level.json").string();
+            {
+                Scene level("level");
+                Entity e = level.createEntity("Yonetici");
+                ScriptRegistry::bindTo(level.getRegistry(), e.getHandle(), "A2ReloadOnDestroy");
+                SceneSerializer::serialize(level, path);
+            }
+            SceneManager::clear();
+            SceneManager::processPending();
+            SceneManager::loadScene(path);
+            SceneManager::processPending();
+            if (Scene* current = SceneManager::getCurrent()) current->onUpdate(1.f / 60.f);
+            SceneManager::clear();
+            SceneManager::processPending();
+            SceneManager::update(1.f);
+            SceneManager::processPending();
+            SceneManager::processPending();
+            CHECK(SceneManager::getStackSize() == 0 && !SceneManager::isTransitioning(),
+                  "after Stop, a closing scene's onDestroy cannot open a scene");
+            fs::remove_all(dir);
+        }
+        {   // Yayması kapalı bekleyen autoDestroy yayıcısı silinmez; yayıp sönünce silinir.
+            Scene scene("Efekt");
+            Entity fx = scene.createEntity("Patlama");
+            auto& em = fx.addComponent<ParticleEmitterComponent>();
+            em.emitting = false;
+            em.autoDestroy = true;
+            em.lifeMin = em.lifeMax = 0.1f;
+            scene.onUpdate(1.f / 60.f);
+            CHECK(scene.getRegistry().valid(fx.getHandle()), "a waiting autoDestroy emitter is kept");
+            fx.getComponent<ParticleEmitterComponent>().emitting = true;
+            scene.onUpdate(0.1f);
+            fx.getComponent<ParticleEmitterComponent>().emitting = false;
+            for (int i = 0; i < 20; ++i) scene.onUpdate(1.f / 60.f);
+            CHECK(!scene.getRegistry().valid(fx.getHandle()), "a burst autoDestroy emitter is collected");
+        }
+        {   // Script'in onDestroy'u nesnenin bileşenleri yerindeyken çalışır.
+            Scene scene("Veda");
+            Entity e = scene.createEntity("Kasa");
+            e.getComponent<TransformComponent>().position = { 42.f, 7.f, 0.f };
+            ScriptRegistry::bindTo(scene.getRegistry(), e.getHandle(), "A2LastWords");
+            scene.onUpdate(1.f / 60.f);
+            g_lastWords = { -1.f, -1.f };
+            scene.queueDestroy(e.getHandle());
+            scene.onUpdate(1.f / 60.f);
+            CHECK(g_lastWords == glm::vec2(42.f, 7.f), "onDestroy still sees the object's components");
+        }
+        {   // Ebeveyni ham registry.destroy ile silinen çocuk dünyada yerinde kalır.
+            Scene scene("Agac");
+            Entity parent = scene.createEntity("Ebeveyn");
+            parent.getComponent<TransformComponent>().position = { 100.f, 0.f, 0.f };
+            parent.getComponent<TransformComponent>().rotation.z = 90.f;
+            Entity child = scene.createChild(parent.getHandle(), "Cocuk");
+            child.getComponent<TransformComponent>().position = { 10.f, 0.f, 0.f };
+            scene.getRegistry().destroy(parent.getHandle());
+            const auto& t = child.getComponent<TransformComponent>();
+            CHECK(std::abs(t.position.x - 100.f) < 0.01f && std::abs(t.position.y - 10.f) < 0.01f &&
+                  std::abs(t.rotation.z - 90.f) < 0.01f,
+                  "an orphaned child keeps its world pose");
+        }
     }
 
     std::printf("\nResult: %d passed, %d failed\n", passes, failures);
