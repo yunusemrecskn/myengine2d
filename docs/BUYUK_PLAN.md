@@ -1,0 +1,488 @@
+# MyEngine 2D — Büyük Plan
+
+> Bu belge onaylanan planın TAMAMI + ilerleme durumu + sıradaki işin ayrıntılı
+> tasarım notlarıdır. Yeni bir oturum buradan devam eder. (Son güncelleme: 2026-10-16)
+
+## İLERLEME DURUMU
+
+| Adım | Durum | Commit |
+|---|---|---|
+| A1 Fizik ↔ Transform eşitlemesi (A1.1–A1.10) | ✅ Bitti, 19 test | 4643e1d |
+| A2 Script yaşam döngüsü ve olaylar (A2.1–A2.8) | ✅ Bitti, 15 test | 7e09e4b |
+| A3 Oynat oturumu yalıtımı | ⏳ Sıradaki (tasarım aşağıda, kod yazılmadı) | — |
+| A4 Yol bulma | ⬜ | — |
+| A5 Serializer / prefab / hiyerarşi | ⬜ (A5.3 kısmen: yetim çocuk yerinde kalıyor, A2'de yapıldı) | — |
+| A6 Çizim / RHI | ⬜ (+ A3'ten taşınan: değişen PNG'nin yeniden yüklenmesi, aşağıda) | — |
+| A7 Editör (14 hata) | ⬜ (A7'deki "Durdur hemen kapatır" A2'de yapıldı) | — |
+| A8 Kod tamamlama bağlantısı, v4.1 belgeleri/sürümü | ⬜ | — |
+| Faz B (B0–B11), Faz C | ⬜ | — |
+
+Her adımdan sonra: `cmake --build build/mac-debug && ctest --test-dir build/mac-debug`
+(6 test grubu). Yeni testlerin ESKİ kodda başarısız olduğu da denendi (A1'de 12/19).
+
+### A1/A2'de yapılanların özeti (kodda nerede)
+- `Physics/PhysicsWorld.cpp`: `syncBodiesBeforeStep` (Transform↔gövde iki yönlü:
+  `RigidBodyComponent::runtimeSyncedPose`; kinematik `b2Body_SetTargetTransform` ile
+  adımlara bölünerek sürülür, `drivenByTransform`), `refreshShapes` (çarpıştırıcı
+  `runtimeShapeKey/runtimeMaterialKey`), `applyBodyConfig` (`runtimeConfig`),
+  `refreshJoints` (`runtimeRebuildKey/MotorKey/RestLength/Connected`), kuvvet
+  biriktirme (`pendingForce/forceWritten/forceStale`, `Physics::applyForce`),
+  `buildShapes(onlyMissing)` (canlı gövdeye şekil ekleme), NaN koruması,
+  işaretli ölçekle ofset (`ShapeSpace`). `PhysicsQuery.cpp`: `b2World_OverlapShape`.
+- `Scene/Scene.cpp`: `startPendingScripts()` fizikten önce, `startScript` +
+  `NativeScriptComponent::startFailed`, `listenCollisions/unlistenCollisions/
+  dispatchCollision` (nesne başı), `m_destroySet`, ctor'da Tag/Transform havuzu önce
+  (EnTT havuzları TERS sırayla siler!), `destroyEntity` script onDestroy'u önce çalıştırır.
+- `Core/Signal.h` kopyasız emit; `Scene/Timers.cpp` every() telafisi (≤8);
+  `SceneManager` `TeardownScope/rejectDuringTeardown/popAndDestroy/activateTop`;
+  `RuntimeScene::activate()` (müzik); `Script::spawn` script'i hemen başlatır;
+  `Hierarchy::onRelationshipDestroyed` çocuğu yerinde bırakır; parçacık `hasEmitted`.
+
+### A3 — AYRINTILI TASARIM (sıradaki iş; henüz kod yok)
+1. **`Core/InputMap`**: `struct Snapshot { vector<pair<string, vector<Binding>>> actions; };`
+   `Snapshot snapshot(); void restore(const Snapshot&);` (g_actions + g_order kopyası).
+2. **`Core/Random`**: `detail::engine()` satır içi yerel statik → yeni `Core/Random.cpp`'de
+   tanımlı (Windows'ta DLL başına ayrı kopya sorunu). `void reseed();` (random_device).
+3. **`Audio/AudioEngine`**:
+   - `playSound` HER ZAMAN izlenen `s_oneShots`'a gitsin (ses ≈1 iken kullanılan
+     izlenemeyen `ma_engine_play_sound` yolu kalksın).
+   - `static void stopAllSounds();` (tek seferlikleri durdur + uninit).
+   - `static void setPaused(bool);` müzik + tek seferlikler + `s_sources` duraklar;
+     yalnız çalmakta olanları hatırlayıp sürdürür (`AudioSourceRuntime::pausedBySystem`).
+   - `AudioSource::pause/resume(AudioSourceComponent&)`.
+4. **Üstüne sahne itilince** alttaki sahnenin AudioSource'ları duraklar: `Scene::setCovered(bool)`
+   (AudioSourceComponent'leri pause/resume); `SceneManager` push'ta alttakine `true`,
+   pop'ta ortaya çıkana `false` çağırır. Müzik global, dokunulmaz.
+5. **`Editor/PlaySession.{h,cpp}`** (RAII; `EditorApp` `std::unique_ptr<PlaySession>`):
+   startPlay'de kur: ana ses düzeyi, `InputMap::snapshot()`, `Random::reseed()`.
+   stopPlay'de: `AudioEngine::stopAllSounds()`, `setPaused(false)`, ana ses düzeyini geri
+   koy, `InputMap::restore`, `Input::captureMouse(false)`, `Random::reseed()`.
+   Editör duraklatması (`EditorApp.cpp` ~1074 F6 ve ~4275 araç çubuğu): `AudioEngine::setPaused(m_paused)`.
+6. **`SceneManager::registerScene`** kaydı modül kimliğiyle (`ScriptRegistry::currentModule()`)
+   tutsun; `ScriptModule` modülü kapatırken `SceneManager::unregisterModule(id)` (sarkık fabrika).
+7. **Değişen PNG/WAV'ın yeniden yüklenmesi A6'ya taşındı**: `AssetManager::reloadChanged()`
+   (mtime); aynı boyut → `updateTexture`; farklı boyut → yeni RHI çağrısı
+   `replaceTexture(handle, desc)` (tanıtıcı aynı kalır; Vulkan'da A6.1 ertelenmiş silme gerekir).
+8. Testler (`tests/test_scene_correctness.cpp` [A3] bölümü): InputMap snapshot/restore,
+   Random seed'in oturumdan sızmaması, `stopAllSounds` sonrası `activeOneShots()==0`
+   (ses aygıtı yoksa atlanır), setCovered sonrası kaynak durumu.
+
+---
+
+# (Onaylanan plan) hatalar → saf mimari → yeni özellikler
+
+## Context
+
+Motor ~60 bin satır, özellik bakımından Godot 2D'ye yaklaştı (fizik, ışık, shader, UI, animasyon, hot reload, dışa aktarma). Ama:
+
+- **Gerçek hatalar var.** Üç alanda tarama yapıldı (çekirdek, çizim/RHI, editör). Ağır olanların hepsi kodda tek tek doğrulandı. Örnekler:
+  - Kök kinematik platform tween'le hareket ettirilince çarpıştırıcısı yerinde kalıyor.
+  - Vulkan, o an kaydedilen karenin kullandığı dokuyu siliyor. SubViewport dalındaki çökmenin olası nedeni bu.
+  - Pencere boyutlandırılırken HDR hedefleri GB'larca birikiyor.
+  - Komut paleti Esc ile kapanmıyor.
+- **Mimari düz değil.**
+  - Motor, editör ve ImGui tek kütüphanede (`CMakeLists.txt:219` her `.cpp`'yi topluyor). Bu yüzden dışa aktarılan oyun editörü ve ImGui'yi de taşıyor.
+  - Modüller arasında döngüler var: Scene↔Systems↔Renderer↔Physics. Ayrıca Core→Renderer (`Core/Window.h`), Renderer→Scene/Systems (`SceneRenderer.cpp`, `UIRenderer.cpp`) ve RHI→ImGui (`GraphicsDevice.h:137-143`).
+  - Her yerde statik singleton var: Input, Renderer2D, SceneManager, AssetManager, AudioEngine.
+  - Yeni bir bileşen eklemek 5–12 dosyaya elle dokunmak demek.
+  - `EditorApp.cpp` 5085 satır; aynı eylem listesi menü, palet, kısayol, sağ tık menüsü ve Hakkında'da olmak üzere 5 kez yazılmış.
+- **Eksikler var**: entity etkin/görünür bayrağı, fizik interpolasyonu ve `onFixedUpdate`, UUID'li varlık sistemi, çoklu seçim, sahne sekmeleri, ses veri yolları vb.
+
+Amaç: önce hataları mevcut yapıda düzeltip testlemek, sonra adım adım katmanlı ve saf bir mimariye geçmek, ardından yeni özellikleri bu yapının üstüne kurmak.
+
+**Kullanıcı kararları (2026-10-16):**
+- Mimari: katmanlı kütüphaneler + EngineContext. Script API'si (`<Engine.h>`, `Input::…`, `spawn…`) aynı kalır.
+- Klasörler: yeni düzen (`Engine/`, `Editor/`, `Apps/`, `ThirdParty/`).
+- Sıra: hatalar → mimari → özellik.
+- Özellik önceliği: oyun çalışma zamanı ve editör üretkenliği.
+
+Sürüm hedefleri: Faz A → **v4.1**, Faz B → **v5.0**, Faz C → **5.x**. Her alt adım ayrı commit olur; mesajlar Türkçe ve mevcut üslupta.
+
+---
+
+## Faz A — Hata düzeltmeleri (mevcut yapıda, her grup test ile)
+
+### A1. Fizik ↔ Transform senkronu (en ağır grup)
+- **A1.1 Kök gövde senkronu.** Script'in `setPosition/translate/setRotation/setGlobalPosition` çağrıları (`ECS/Script.h:94-115`) ile tween/animasyon yazmaları kök gövdeyi hiç taşımıyor. Tek senkron kodu `PhysicsWorld.cpp:713-733` ve yalnız ebeveynli nesnelere bakıyor.
+  - Her adımda statik/kinematik gövdelerin Transform'u son senkron pozla karşılaştırılır. Son poz `RigidBodyComponent`'te çalışma zamanı alanı olarak tutulur.
+  - Kinematik gövdeye **`b2Body_SetTargetTransform`** uygulanır (Box2D 3.1.1'de var). Böylece gövde hız kazanır ve platform üstündekini taşır; A1.2'yi de çözer.
+  - Dinamik gövdeye script yazması = ışınlama: `b2Body_SetTransform` + uyandırma.
+- **A1.2 Ebeveyni izleyen kinematik çocuk.** `SetTransform` yerine `SetTargetTransform` kullanılır. `CharacterBody.cpp:257-261` platform hızını artık doğru okur.
+- **A1.3 Ebeveyni hareket eden dinamik çocuk.** Ebeveyn hareket ettiğinde çocuğun yerel pozu, gövdenin dünya pozundan yeniden hesaplanır. Uyuyan gövdelerde de yapılır.
+- **A1.4 Çalışma zamanında alan değişikliği.** `gravityScale`, `isSensor`, maske, boyut, sürtünme gibi alanlar `registry.patch` ile ya da `on_update` kancalarıyla Box2D'ye yazılır (`b2Body_Set*` / `b2Shape_Set*`). `JointComponent` için `on_construct` eklenir.
+- **A1.5 Canlı gövdeye çarpıştırıcı ekleme.** Gövde baştan kurulmaz; şekil var olan gövdeye eklenir (`PhysicsWorld.cpp:268-316`). Eksik noktalı Polygon/Chain sürekli yeniden kurmayı tetiklemez.
+- **A1.6 Kuvvetler kare hızına bağlı** (`PhysicsHelpers.h:54-68`). Kuvvet ve tork çalışma zamanı alanında birikir ve her sabit adımdan önce uygulanır. En az bir adım çalıştıysa kare sonunda sıfırlanır.
+- **A1.7 Ayna ölçek.** Box/Circle ofsetleri ayna ölçeği yok sayıyor (`PhysicsWorld.cpp:381-432`). İşaretli ölçek, Capsule/Polygon'daki `toLocal` gibi kullanılır.
+- **A1.8 NaN koruması.** Box2D'ye NaN/Inf gitmez (`PhysicsWorld.cpp:363-373, 724-731`); değer reddedilir ve günlüğe yazılır.
+- **A1.9 Eklem bağlantısı.** Eklem, bağlı gövde silindikten sonra etiket üzerinden başka nesneye sessizce bağlanmaz (`PhysicsWorld.cpp:555-590`).
+- **A1.10 Tam örtüşme testi.** `overlapCircle/overlapBox` AABB yerine `b2World_OverlapShape` ile kesin test yapar (`PhysicsQuery.cpp:50-75`).
+- **Test.** `tests/test_gameplay.cpp`'ye şu senaryolar eklenir:
+  - tween'lenen kök kinematik platform oyuncuyu taşır;
+  - aynalı ofset;
+  - kuvvetin 30/60/144 Hz'de aynı sonucu vermesi;
+  - çalışma zamanında `isSensor` değişikliği;
+  - NaN'ın reddedilmesi.
+
+### A2. Script yaşam döngüsü ve olaylar
+- **A2.1 İlk kare ve spawn çarpışmaları kayboluyor** (`Scene.cpp:179-194`, `PhysicsWorld.cpp:794`, `Script.h:587`).
+  - Yeni script'lerin `onCreate` geçişi fizik adımından **önce** yapılır.
+  - `spawn` script'leri anında kurar (Godot'taki `add_child` → `_ready` gibi).
+  - Çarpışma olayları, `onCollision` kullanan bir script kaydolduğu anda toplanmaya başlar.
+- **A2.2 Hata veren `onCreate`.** `onCreate` istisna atan script her kare yeniden kuruluyor (`Scene.cpp:283-321`). Bileşene `failed` bayrağı eklenir ve bir daha denenmez. Factory'nin null döndüğü durum da böyle ele alınır.
+- **A2.3 Çarpışma yayını herkese gidiyor ve karesel maliyetli** (`Script.h:585-594`, `Core/Signal.h:58-75`). Dağıtım entity anahtarlı bir haritaya taşınır. `Signal::emit` her yayında `std::function` vektörünü kopyalamaz; indeksle dolaşır ve silinenleri işaretler.
+- **A2.4 `every()` karede en fazla bir kez çalışıyor** (`Timers.cpp:91-99`). Birikmiş süre tüketilir; tek karede en fazla N tetikleme yapılır.
+- **A2.5 Durdur'dan sonra sahne açılabiliyor** (`SceneManager.cpp:39-46`). Temizlik süresince, kapanan sahnelerin `onDestroy` istekleri yok sayılır.
+- **A2.6 Sahne geçiş sırası** (`SceneManager.cpp:178-186`). Önce eski sahne kapanır, sonra yenisi kurulur. Müzik ve `onDestroy` çakışmaz, bellekte iki sahne birden durmaz.
+- **A2.7 Çalışan işleyicinin değiştirilmesi.** Çarpışma işleyicisi çağrı ortasında değiştirilebiliyor (`PhysicsWorld.cpp:842`). Çağrıdan önce kopyası alınır.
+- **A2.8 Küçük düzeltmeler.**
+  - `isQueuedForDestroy` doğrusal arama yerine `unordered_set` kullanır.
+  - `emitting=false` olan autoDestroy yayıcısı ilk karede silinmez (`ParticleSystem.cpp:84`).
+  - Ham `reg().destroy` çocukları sıçratmaz: `RelationshipComponent` `on_destroy` kancası çocukları da yok eder.
+- **Test.** `tests/test_scene_correctness.cpp`'ye şunlar eklenir: başlangıçta tetik alanı içinde duran oyuncu, temasta spawn edilen mermi, istisna atan `onCreate`, `every(0.01)` sayımı, `onDestroy` içinden `reloadScene` + Durdur.
+
+### A3. Oynat oturumu yalıtımı (global durum sızıntıları)
+Oyunun bıraktığı durum editöre ve sonraki Oynat'a taşınıyor. Faz A'da `Editor/PlaySession` adında bir RAII yardımcısı yazılır; Faz B8'de EngineContext'e dönüşür. Oynat'ta anlık görüntü alır, Durdur'da geri yükler:
+- tek seferlik sesler ve ana ses düzeyi (`AudioEngine.cpp:141, 206-236, 352`);
+- `InputMap` bağlamaları;
+- `captureMouse` / göreli fare modu;
+- `Random` tohumu;
+- `SceneManager::s_factories` (hot reload modülünden gelenler).
+
+Ayrıca:
+- Oyun duraklatılınca ya da üstüne sahne itilince müzik ve döngülü AudioSource'lar da duraklar.
+- `AssetManager` değişen PNG/WAV dosyalarını değişiklik zamanına bakarak Oynat'ta yeniden yükler (`AssetManager.cpp:30-62`).
+- **`Random` statiği.** `Random::detail::engine()` satır içi bir fonksiyonun yerel statiği (`Core/Random.h:22`). Windows'ta her DLL kendi kopyasını alıyor; script'ten `Random::seed` çağrılınca motorun kullandığı üreteç etkilenmiyor. Üreteç satır dışı bir fonksiyona (`.cpp`) taşınır.
+
+### A4. Yol bulma
+- **A4.1 Dinamik gövdeli ajan.** Varınca hız sıfırlanır (`Navigation.cpp:480-499`, `Components.h:559`). Yerçekimi ölçeği 0 değilse yalnız yatay hız yazılır (platform oyunu).
+- **A4.2 Izgara ilk kuruluşta donuyor.** Statik çarpıştırıcı eklenince ya da silinince ızgara kirli işaretlenir. Sınırlar tilemap ve kamera sınırlarını da kapsar (`Navigation.cpp:325-383`).
+
+### A5. Serializer, prefab, hiyerarşi
+- **A5.1 Grupların temizlenmesi.** Prefab örneğinde bütün gruplar silinince bu kalıcı olmuyor (`SceneSerializer.cpp:459-460`). Prefab'dan farklıysa `"Groups": []` yazılır.
+- **A5.2 `spawn` yavaş.** Her çağrı O(sahne boyutu) maliyetinde ve prefab'ı iki kez kuruyor (`SceneSerializer.cpp:1847-1856, 2107-2134, 2221`).
+  - Prefab yol başına önbelleğe alınır (ayrıştırılmış JSON).
+  - `captureEntities` tüm sahneyi taramaz; kuruluş sırasında `on_construct` ile yeni nesneleri izler.
+- **A5.3 Sıfır ölçekli ebeveyn** çocuğu çökertiyor (`Hierarchy.cpp:23-31, 175-212`). Tekil matriste yerel konum korunur. `keepWorld` ile sıfır ölçekli ebeveyne taşınırken çocuğa 0 ölçek yazılmaz.
+- **Test.** Spawn başına süre ölçümü (10 bin nesneli sahnede, 100 spawn), boş grup round-trip, sıfır ölçek senaryosu.
+
+### A6. Çizim / RHI
+- **A6.1 Vulkan erken silme.** Vulkan, kaydedilen karenin kullandığı doku ve render target'ı siliyor (`VulkanDevice.cpp:1856-1871, 1973`). Silme kare yuvasına ertelenir (`FrameResources::deferredTextures`); tamponlar ve pipeline'lar zaten böyle siliniyor. **SubViewport'un önünü açar.**
+- **A6.2 HDR hedefi birikmesi.** Canlı boyutlandırmada post-process zincirleri birikiyor (`PostProcess.cpp:16, 35-64`). En fazla 2 zincir tutulur (en eskisi atılır).
+- **A6.3 Vulkan ImGui küçük resimleri.** 128 tanımlayıcı sonrası küçük resimler boş kalıyor (`VulkanDevice.cpp:2577`).
+  - Havuz büyütülebilir yapılır.
+  - `EditorWidgets.cpp:1518` küçük resim önbelleği en eski kullanılandan boşaltılır (LRU) ve tanımlayıcısını bırakır.
+  - `CheckVkResultFn` bağlanır.
+- **A6.4 Vulkan ekran görüntüsü.** Görüntü present'ten **önce** kopyalanır (`VulkanDevice.cpp:1425-1430`).
+- **A6.5 HiDPI'da yarım çözünürlük.** Editör görüntü alanları Retina'da yarım çözünürlükte (`EditorApp.cpp:1755, 1369, 1501`). FBO boyutu framebuffer ölçeğiyle çarpılır.
+- **A6.6 Doku tanıtıcı yeniden kullanımı.**
+  - Tanıtıcılara nesil sayacı eklenir; bayat tanıtıcı geçersiz döner ve başka bir resim çizilmez.
+  - `Renderer2D::destroyTexture` bekleyen batch yuvalarını temizler (`Renderer2D.cpp:693`).
+- **A6.7 Shader malzeme önbelleği.** `params/textures` doğrudan yazılınca önbellek bayatlıyor (`Components.h:154-156`). Alanlar setter arkasına alınır ya da içerik özeti karşılaştırılır.
+- **A6.8 Küçük düzeltmeler.**
+  - Metal kare ortasında kapatılınca kilitlenmez (`MetalDevice.mm:717`).
+  - 0..15 dışındaki tilemap katmanları sprite'lar gibi sıkıştırılır (`SceneRenderer.cpp:489`).
+  - 65536'dan çok köşeli mesh günlüğe yazılır.
+  - `SDL_WINDOWEVENT_DISPLAY_CHANGED` işlenir.
+  - Vulkan swapchain yeniden kurulunca ImGui `MinImageCount` güncellenir.
+- **Test.** `tests/rhi_parity.cpp`'ye "aynı karede çizilip silinen render target" durumu eklenir ve üç arka uçta `tools/rhi_parity.sh` çalıştırılır. Post-process'te 100 farklı boyutta bellek sınırı test edilir.
+
+### A7. Editör
+1. Ctrl/⌘+R kodu yeniden derlerken gizmo'yu da Ölçek moduna alıyor; Q/W/E/F aynı sorunu yaşıyor (`EditorApp.cpp:1124-1133`). Değiştirici tuşa basılıyken tek harf kısayolları çalışmaz.
+2. Komut paleti kapanmıyor (`EditorApp.cpp:4895-4958`). Esc ve kapatma düğmesi eklenir.
+3. Proje değişiminde "kaydedilmemiş değişiklik" sorusu hiç çıkmıyor (`checkProjectRoot` 3428 erken reddediyor). Kontrol, soru akışından sonraya alınır.
+4. 5000'den fazla nesnede `markDirty` atlanıyor; kapanışta soru ve otomatik kayıt kayboluyor (`EditorApp.cpp:2967-2971`). Geçmiş askıya alınsa da kirli bayrağı konur.
+5. Açık sahnenin JSON'u kod editöründe kaydedilince düzenlemeler sessizce atılıyor (`EditorApp.cpp:808-813`). Dış değişiklik olarak sorulur; geçmiş, kirli bayrağı ve animasyon önizlemesi sıfırlanır.
+6. Kurtarma ve sahne değişiminde `m_animation.reset()` eksik (`EditorApp.cpp:3599`).
+7. Hiç kaydedilmemiş sahnenin otomatik kaydı yeniden başlatmada siliniyor (`EditorApp.cpp:3090, 3552-3557`).
+8. Farklı Kaydet'te eski otomatik kayıt dosyası temizlenmiyor (`EditorApp.cpp:3367`).
+9. Görüntü alanına bırakılan her `.json` sahne sanılıyor (`EditorApp.cpp:3903`). `AssetTypes`/`AssetPanel`'in sahne algılaması kullanılır.
+10. Serbest sürükleme snap'i yok sayıyor ve ızgara 64 px, snap 16 px (`EditorApp.cpp:1875, 1424`). Izgara snap adımına bağlanır.
+11. İmleç görüntü alanından çıkınca sürükleme kopuyor (`EditorApp.cpp:1781, 1826`). Sürükleme sırasında fare yakalanır.
+12. macOS'ta nesne silme tuşu (Backspace) çalışmıyor (`EditorApp.cpp:1125`).
+13. Geri al/yinele, kaydedilmiş duruma dönülse bile sahneyi kirli işaretliyor. Kaydedilmiş anlık görüntüyle karşılaştırılır.
+14. Herhangi bir widget bırakılınca, kod editöründe yazarken bile, bütün sahne yeniden serileştiriliyor (`EditorApp.cpp:1705-1709`). Yalnız sahneyi değiştiren paneller tetikler.
+
+### A8. Yarım kalanlar
+- **Kod tamamlama.** `Editor/CodeCompletion` (motor + testler hazır) `CodeEditorPanel`'e bağlanır:
+  - `CallbackAlways` + `InsertChars` ile imleç izlenir ve öneri eklenir.
+  - Gezinme tuşları `InputTextMultiline` çağrılmadan önce `SetKeyOwner(..., LockThisFrame)` ile InputText'ten alınır.
+  - Ctrl+Boşluk/Tab/Enter/Esc bağlanır; şablondaki ipucu geri getirilir.
+- **`wip/subviewport` dalı.** Birleştirilmez. Dal eski bir tabana dayanıyor (e61e5f3) ve Faz B'nin yeniden düzenleyeceği 6 dosyaya dokunuyor. A6.1'den sonra kaynak olarak saklanır ve B9'dan sonra "yeni bileşen = 1 dosya" sınaması olarak yeniden yazılır (C1.10).
+- **Sürüm.** Faz A sonunda README/CHANGELOG v4.1 güncellenir; sürüm 4.1.0 olur.
+
+---
+
+## Faz B — Saf, katmanlı mimari (v5.0)
+
+### Hedef katmanlar (yalnız aşağı doğru bağımlılık)
+
+```
+Apps/            Editor/main.cpp · Player/main.cpp        (yalnız giriş noktası; EDITOR_BUILD makrosu kalkar)
+Editor/          ImGui editörü + ImGuiBackend + ScriptBuilder/Exporter → oyuna GİRMEZ
+─────────────────────────────── MyEngineRuntime (Windows: MyEngineCore.dll) ───
+Engine/Runtime     Application · EngineContext · SceneManager · GameLauncher (oyun/pak/game_boot)
+Engine/Gameplay    Script.h · ScriptRegistry · ScriptModule · ScriptProperties · ScriptSystem  (script API cephesi)
+Engine/SceneRender SceneRenderer · TilemapRenderer · UIRenderer · ParticleRenderer · LightGather · DebugOverlay
+Engine/Systems     Navigation · Animation · Particles · UI · AudioSources · Camera · SpriteAnim · Parallax
+Engine/Physics     PhysicsWorld · CharacterBody · Query · TilemapColliders
+Engine/Scene       Scene · Entity · Hierarchy · Components/* · Reflection · Serialization · Prefab
+                   SystemPipeline · Services · Events/Timers/Tweens · GameData · ProjectSettings · Import(Tiled)
+Engine/Assets      AssetManager · yükleyiciler
+Engine/Renderer    Renderer2D · Font · Shader* · PostProcess · Lighting2D(çekirdek) · Geometry2D · Framebuffer
+Engine/Audio       AudioEngine (bileşen bilmez)
+Engine/RHI         GraphicsDevice · GL/Metal/Vulkan  (ImGui YOK)
+Engine/Platform    Window · Input · InputMap · Process · PlatformPaths  (SDL yalnız Platform + RHI)
+Engine/Core        Log · Math · Signal · JobSystem · VirtualFS · Utf8 · Random · Localization · FileUtil (SDL'siz)
+ThirdParty/        entt · imgui · nlohmann (tek sürüm) · stb · miniaudio
+```
+
+- **Modül = klasör.** Derleme hedefleri yalnız üç tane: `MyEngineRuntime`, `myengine_editor`, uygulamalar. Modül başına CMake OBJECT kütüphanesi kurulmaz: tek include kökünde CMake katmanı zaten denetleyemez, bağımlılık grafiği de iki yerde tutulmuş olurdu.
+- **Katman kuralı.** `tools/check_layers.py` include'ları ayrıştırır ve izin tablosuna uymayan her include'da hata verir. CTest'te `architecture_layers` testi olarak koşar.
+- **Include kökü `Engine/` olur.** `"Core/Log.h"`, `"Scene/Scene.h"` gibi yollar değişmez. `<Engine.h>` → `Engine/Engine.h`.
+- **Kullanıcı projeleri bozulmaz.** Şablon ve script'ler yalnız `<Engine.h>` içeriyor. README'nin bahsettiği `ECS/Script.h`, `ECS/Components.h` ve `Core/Input.h` için 5.x boyunca yönlendirici başlıklar bırakılır.
+
+### Adımlar (her biri ayrı commit; her adımda bütün testler yeşil)
+
+Sıra, en görünür kazancı (editörsüz, ImGui'siz oyun) küçük diff'lerle öne alır. Her dosya yalnız bir kez taşınır. Sahne servisleri boru hattından sonra ayrılır.
+
+**B0. Güvenlik ağı.**
+- **Serializer altın dosyaları.** Biçim bayt-kararlı kalmalı: undo karşılaştırması buna dayanıyor. Yalnız iki şablon var ve çoğu "varsayılan değilse yaz" dalını hiç çalıştırmıyor. Bu yüzden altın dosyalar şunları kapsar:
+  - (a) iki şablonun bütün sahneleri;
+  - (b) üretilmiş bir sahne: her bileşen, her alan varsayılan dışı değerde;
+  - (c) tamamen varsayılan değerli bir sahne;
+  - (d) eski biçimli girdiler ve beklenen yeniden kayıt çıktıları:
+    - NaN yerine null;
+    - eski prefab `"entity"` biçimi (`SceneSerializer.cpp:1960`);
+    - ayarsız sahne;
+    - eksik isteğe bağlı anahtarlar;
+    - karo sayısı uyuşmayan tilemap;
+    - aralık dışı değerler.
+- **Sistem sırası testi.** Her karedeki sistem çağrı sırası kaydedilir; B6 bu sırayı değiştirmemeli.
+- **`check_layers.py`** "rapor" modunda eklenir; mevcut ihlal listesi taban çizgisi olur.
+- **SDK derleme testi.** `Engine.h`/`Script.h`'taki her genel fonksiyonu çağıran bir "her şey" script'i üretilen SDK'ya karşı derlenir.
+- **Taban çizgileri.** İkili dosya boyutları ve render bench sonuçları kaydedilir.
+
+**B1. ThirdParty ve kök temizliği.**
+- `stb_*.h`, `miniaudio.h`, `nlohmann/` ve `vendor/*` → `ThirdParty/`.
+- İki farklı json sürümü var (kök 3.12.0, `vendor` 3.11.3); 3.12.0'da birleşilir.
+- Silinecekler: `2D Game Engine.vcxproj*` (bayat, 9 dosya eksik), `x64/`, `imgui.ini`, boş `2D Game Engine/` klasörü.
+- `README_v2.md` ve `CHANGELOG_v2.md` → `docs/gecmis/`.
+- Güncellenecekler: CMake, `tools/make_script_sdk.py`, `EditorApp.cpp:655`'teki lisans listesi.
+
+**B2. Editör kütüphanesi ayrılır (klasörler yerinde).**
+- `Editor/*.cpp` → `myengine_editor` (STATIC); `myengine_imgui` yalnız buna bağlanır.
+- `MyEngine` ve `MyEnginePlayer` kendi hedeflerini alır.
+- `MyEngineRuntime` olduğu gibi kalır: Windows'ta SHARED `MyEngineCore.dll`, macOS'ta STATIC + WHOLE_ARCHIVE script host.
+- Editör artık DLL'i dışarıdan kullanır. Statik verili 6 sınıf zaten `MYENGINE_API` taşıyor; eksik dışa aktarım bağlamada hata verir.
+
+**B3. ImGui RHI'den çıkar.**
+- `imgui*` sanal fonksiyonları `GraphicsDevice`'ten kalkar; `GLDevice`, `MetalDevice` ve `VulkanDevice` içindeki `imgui.h` include'ları da.
+- RHI'ye dar bir uzantı eklenir:
+  - yerel tanıtıcı sorgusu (doku, MTLDevice ve aktif encoder, Vk instance/queue/aktif komut tamponu, swapchain biçimi);
+  - "geçerli pass'e dış kod kaydet" çağrısı (bağlama önbelleğini sıfırlar);
+  - doku-silindi geri çağrısı.
+- `Editor/ImGuiBackend/{GL,Metal,Vulkan,SDL}` bunları kullanır. `Framebuffer::getImGuiTextureID` editöre taşınır.
+
+**B4. ImGui'siz oyun.**
+- `MyEnginePlayer` yalnız runtime'a bağlanır; ImGui ve editör kodu oyuna girmez.
+- Kontroller: player'da ImGui sembolü olmadığı `nm` ile, SDK başlıklarında `Editor/` ya da imgui olmadığı betikle denetlenir.
+- Dışa aktarılan oyunun boyutu ölçülür ve README'ye yazılır.
+- CHANGELOG notu: `<imgui.h>` include eden bir script artık editörde derlenmez. Eskiden derleniyor ama dışa aktarılan oyunda yüklenmiyordu.
+
+**B5. Tek taşıma commit'i (yalnız `git mv` + betikle include düzeltme; mantık değişmez).**
+- Taşımalar:
+  - `Renderer/RHI` → `Engine/RHI`
+  - `Core/{Window,Input,InputMap,Process,PlatformPaths}` → `Engine/Platform`
+  - `ECS/Components*.h` → `Engine/Scene/Components/`, mekanik olarak alanlara bölünür: `Core, Render, Physics, Audio, Animation, Tilemap, Particles, UI, Navigation, Script`. `Components.h` toplayıcı başlık olarak kalır.
+  - `ECS/Script*` → `Engine/Gameplay/`
+  - `Application.*` → `Engine/Runtime/`
+  - Sahne çizimi (`SceneRenderer`, `TilemapRenderer`, `UIRenderer`, parçacık çizimi, Parallax) → `Engine/SceneRender/`
+  - `TiledImporter` → `Engine/Scene/Import/` (`Engine.h` onu içerdiği için motorda kalır)
+- Yönlendirici başlıklar eklenir; `.git-blame-ignore-revs` eklenir.
+- Güncellenecekler:
+  - `script_sdk.txt` üretimi, `make_script_sdk.py`'deki `ENGINE_DIRS`, `ScriptBuilder` SDK yolları;
+  - **`Editor/CodeCompletion.cpp:277-307`'deki sabit başlık yolları ve `"class MYENGINE_API Input"` deseni**;
+  - README "Depo yapısı".
+- Include'ları yeniden yazan betik scratchpad'de tutulur. Taşıma tek commit'tir, sonraki adımlar yalnız kod değiştirir; `git log --follow` çalışmaya devam eder.
+
+**B6. SystemPipeline (bugünkü sıra birebir korunur).**
+- `Scene::onUpdate`'in sabit kodlu sırası (`Scene.cpp:174-260`) kayıtlı sistemlerden oluşan bir boru hattına dönüşür. Sıra aynen kalır: UI → fizik → parallax → script'ler → yol bulma → sprite animasyonu → parçacık → ses → zamanlayıcı → tween → Animation → kamera → silme kuyruğu.
+- B0'daki sıra testi bunu doğrular. Sabit adımlı script aşaması ve `onFixedUpdate` davranış değiştirdiği için C1.2'ye kalır.
+- Script güncellemesi Gameplay'in kaydettiği bir `ScriptSystem` olur; serializer'ın `ScriptRegistry::bindTo` çağrısı da Gameplay'in kaydettiği bir yükleme kancasına geçer. Böylece gözden kaçan **Scene → Gameplay** bağımlılığı da kalkar.
+- Her sistemin süresi profiler'a gider.
+- `Runtime::installDefaultSystems(Scene&)` aynı kurulumu RuntimeScene'e, editör önizlemesine ve testlere verir.
+
+**B7. Döngüleri kır (yalnız kod; dosyalar B5'te taşındı).**
+- **Core** SDL'siz olur:
+  - `Window` ve `AppConfig` Platform'dadır.
+  - `RenderBackend` enum'u bağımlılıksız bir başlığa taşınır.
+  - Sistem dili sorgusu `Localization`'dan Platform'a geçer.
+  - Cihazı `Window` değil Runtime oluşturur: `RHI::createDevice(backend, window)`.
+- **Renderer** Scene/ECS/Systems bilmez:
+  - `PostProcess`, `Renderer/RenderSettings.h`'taki `PostProcessSettings`'i alır; `EnvironmentSettings` bunu içerir.
+  - `Geometry2D` nokta listesi alır.
+  - `ShaderLibrary` malzeme tanımı alır.
+  - Bileşenlerdeki opak önbellek yuvaları (`shared_ptr<…Runtime>`, `void*`) **yerinde kalır**: include bağımlılığı yaratmıyorlar. Entity anahtarlı harita her sprite'a bir hash araması ve bayat kayıt hataları eklerdi.
+- **Physics** Renderer bilmez:
+  - Çokgen ayrıştırma `Core/Geometry`'ye taşınır.
+  - Greedy tilemap çarpıştırıcısı `TilemapRenderer.cpp:225-296`'dan `Physics/TilemapColliders`'a taşınır.
+- **Scene** Physics/Systems/Audio bilmez:
+  - `m_physicsWorld` ve `m_navigation` kalkar. Yerlerine Scene'in sahip olduğu, `m_registry`'den **sonra** tanımlanan, sırayla kapatılan tür-silinmiş bir servis listesi gelir.
+  - `registry.ctx()` kullanılmaz: EnTT 3.13'te bağlam değişkenleri bileşen havuzlarından sonra yok edilir (`entt.hpp:38859`). `~PhysicsWorld` ise view gezip sinyal kopardığı için bu tanımsız davranış olurdu.
+  - `destroyEntity` için "silmeden önce" kancası eklenir.
+  - `Scene::getPhysicsWorld()` 5.x boyunca satır dışı, kullanımdan kalkmış bir yönlendirici olarak Physics `.cpp`'sinde kalır: `Script.h:321, 636`'daki satır içi kod onu çağırıyor.
+- **Audio** bileşen bilmez: `AudioSource` güncellemesi `Systems/AudioSources`'a taşınır.
+- `check_layers` **zorunlu** hale gelir.
+
+**B8. Bileşen yansıması (reflection), adım adım.** Hedef: yeni bileşen = 1 dosya.
+- **Kayıt:** `Scene/Reflection/ComponentRegistry`.
+  - `ComponentInfo`: JSON anahtarı, ad, simge, kategori, emplace/has/remove, `afterRead` kancası, isteğe bağlı özel serileştirme.
+  - `FieldInfo`: üye adından farklı olabilen JSON anahtarı (`nearPlane` → `"near"`), tür, erişim, Inspector min/max/adım, ipucu, Enum ad tablosu.
+  - Alan başına yazma politikası (Always / IfNotDefault / IfTrue). Örnek: Sprite `blend` alanını yalnız Mix değilse yazıyor, Polygon2D her zaman.
+  - Sayı türü korunur: int `3`, float `3.0` yazılır. Bileşik alanlar desteklenir (`nineSlice` + `sliceMargins` → tek anahtar).
+  - Yükleme sınırlamaları Inspector aralığından ayrı tutulur (`afterRead`).
+  - Bileşen ekleme sırası bugünküyle aynı kalır: PhysicsWorld `on_construct` dinliyor.
+  - Yan etkiler kanca olarak çalışır (`AssetManager::loadTexture`, Gameplay'in kaydettiği `bindTo`).
+- **B8a.** Kayıt girdileri bugünkü bileşen bloklarını özel kanca olarak aynen sarar. Çıktı bayt bayt aynıdır.
+- **B8b.** Basit bileşenler (Light2D, Parallax, Camera, Joint, SpriteAnimation, çarpıştırıcılar…) commit başına bir bileşen olarak genel alan tanımlarına çevrilir; her seferinde altın dosyalar karşılaştırılır.
+  - Kalıcı özel kancalar: Tilemap, ShaderMaterial parametreleri, script özellikleri, AnimationPlayer izleri, UI stili.
+  - Prefab örneğinin kısa yolu (yalnız Tag/Groups/Transform/Prefab/Children) döngü dışında elle kalır.
+- **B8c.** "Bileşen ekle" menüsü (`InspectorPanel.cpp:1706-1869`), simgeler (`InspectorPanel.cpp:119`, `SceneHierarchyPanel.cpp:87`, `EntityTemplates.cpp:111`) ve şablonlar kayıttan üretilir.
+- **B8d.** Animasyon özellik listesi (`AnimationSystem.cpp:30-175`) Animatable alanlardan üretilir.
+- Genel Inspector alan çizicisi asıl gerektiği yere, çoklu düzenlemeye (C2.1) bırakılır.
+
+**B9. EngineContext + GameSession.** Statikler tek bağlamda toplanır, ama iki sınıfa ayrılır:
+- **Süreç düzeyi** (tek GPU, tek ses aygıtı, tek script modülü): cihaz, Renderer2D durumu, AssetManager önbelleği, AudioEngine aygıtı, JobSystem, ScriptRegistry/ScriptModule.
+  - Tek bir `EngineContext` nesnesi bunların sahibidir; açılış ve kapanış sırası `Application`'da açıkça yazılır.
+  - `s_*` üyeleri `.cpp`'ye taşınır ve satır içi erişim kalmaz. `MYENGINE_API` gereksinimi kendiliğinden azalır.
+- **Oturum düzeyi** (`GameSession`; editörün kendi oturumu + her Oynat için taze bir oturum): SceneManager yığını/bekleyenler/geçiş/fabrikalar, GameData, Random, InputMap bağlamaları + eylem kenar durumu + fare yakalama + oyun görünümü, oturuma etiketli ses ve müzik (yıkıcı susturur), geçerli dil.
+  - Tek bir satır dışı `GameSession*` ile geçiş yapılır; `thread_local` **değildir** (JobSystem işçileri ve asenkron yükleme görebilsin).
+  - A3'teki PlaySession bunun kalıcı halidir.
+- **Neden her modüle "geçerli örnek" değil:** script'ler modül yüklenirken kaydolur ve o an hangi bağlam geçerliyse ona yazılırdı. Ayrıca her giriş noktasının (SDL olayları, canlı Inspector düzenlemesi, zamanlayıcı geri çağrıları, hot reload) bağlam kapsamı açması gerekirdi; biri unutulsa sessizce editör durumu okunurdu.
+- **Script modülü ABI denetimi (macOS).** Modül, SDK sürümünü ve bir motor sembolünün adresini döndüren `myengine_module_abi()` dışa aktarır. Uyuşmazsa `ScriptModule` modülü reddeder. Gerekçe: `-undefined dynamic_lookup` ile bağlanan bir dylib motor kodunu kendine gömerse statiklerin ikinci kopyasına bağlanır.
+- **Satır içi statik yasağı.** `check_layers`, script'lerin gördüğü satır içi kodda statik veri ya da yerel statik bulunmasını reddeder. A3'teki `Random` sorununun genel önlemi.
+- **Ölçüm.** Renderer2D'nin satır içi erişimcileri normal çağrıya dönüşür; Windows DLL IPO'suz derlendiği için `render_bench` ile ölçülür.
+
+**B10. Editörü böl.** `EditorApp.cpp` 5085 satırdan ince bir kabuğa iner.
+- `Editor/App/`: `EditorContext` (sahne belgesi, seçim, geçmiş, proje, durum) ve **`EditorActions`**.
+  - EditorActions tek eylem kaydıdır: kimlik, ad, kısayol, simge, etkinlik koşulu, çalıştır.
+  - Menü, palet, kısayollar, sağ tık menüsü ve Hakkında tablosu buradan üretilir. 5 kopya ve 3 ayrı "başlangıç sahnesi yap" kodu biter.
+- `Document/SceneDocument`: aç, kaydet, farklı kaydet, otomatik kayıt, kurtarma, oturum kilidi.
+- `Project/ProjectController`.
+- `Play/PlayController`: Oynat/Durdur/duraklat/adım, ayrı pencere.
+- `Viewport/`: `ViewportPanel`, saf ve test edilebilir `Picking` fonksiyonları (`EditorApp.cpp:1139-1336`), araçlar/snap/bırakma/tile boyama.
+- `Shell/`: başlık çubuğu, durum çubuğu, etkinlik çubuğu, dock düzeni, tema galerisi.
+- `Dialogs/`: dışa aktarma, yeni sahne, farklı kaydet, kurtarma, çıkış, derleyici kurulumu, komut paleti, hakkında.
+- `Panels/` (mevcut paneller), `Tools/` (ScriptBuilder, ScriptHotReload, GameExporter, UpdateChecker, CodeCompletion).
+- Panel geri çağrıları her kare değil bir kez bağlanır (`EditorApp.cpp:1592-1614`).
+- `main.cpp` ikiye ayrılır: `Apps/Player/main.cpp` → `Runtime::GameLauncher`; `Apps/Editor/main.cpp` → komut satırı + `EditorApp`.
+
+**B11. Belgeler ve sürüm.**
+- `docs/MIMARI.md` yeniden yazılır: katman diyagramı, kurallar, "yeni bileşen/sistem nasıl eklenir".
+- README "Depo yapısı" ve CHANGELOG v5.0 güncellenir; sürüm 5.0.0 olur.
+- Windows paketi en sonda bir kez üretilir (`gh workflow run windows.yml`).
+
+---
+
+## Faz C — Yeni özellikler (öncelik sırasıyla)
+
+### C1. Oyun çalışma zamanı (öncelik 1)
+1. **Etkin/görünür bayrakları ve işleme modu.** Nesneye `enabled` ve `visible` bayrakları eklenir; hiyerarşide miras alınır. İşleme modu `Pausable/Always/WhenPaused` olur (Godot `process_mode`). Duraklatma menüsü `pushScene` hilesine gerek kalmadan yapılabilir. Bugün entity düzeyinde böyle bir bayrak yok.
+2. **`onFixedUpdate` ve fizik interpolasyonu.** Boru hattına sabit adımlı bir script aşaması eklenir. Çizim pozu = önceki ve güncel adım arasında oranlı ara değer; 144 Hz'deki takılma biter. Yeni yaşam döngüsü kancaları: `onReady`, `onEnable/onDisable`, `onLateUpdate`.
+3. **Varlık sistemi v2.**
+   - UUID + `.meta` yan dosyası; içe aktarma ayarları: filtre/pixel-art, mipmap.
+   - Tipli tanıtıcılar: `AssetRef<Texture|Font|Audio|Scene|Shader>`.
+   - Referans sayımı ve sahne değişiminde boşaltma.
+   - Düzenlenen varlığın sıcak yeniden yüklenmesi.
+   - Asenkron yükleme ve `loadSceneAsync` / yükleme ekranı.
+4. **Ses veri yolları ve efektler.** Master/Müzik/SFX/UI yolları; ses düzeyi, sessiz, solo. Alçak geçiren filtre, yankı ve gecikme (miniaudio node grafiği). 2D konumsal ses (kaydırma ve uzaklık zayıflaması).
+5. **Prefab v2.** Örnek kökünde bileşen ve script özelliği geçersiz kılma, "prefab'a geri dön", hızlı spawn yolu.
+6. **Ekran ölçekleme.** Germe modları (canvas/viewport), en-boy oranı (keep/expand/letterbox), pixel-art için tam sayı ölçek ve pixel snap. Proje ayarı olur; bugün kamera pencereyi doğrudan izliyor.
+7. **Yazı.** Dinamik glif atlası: bugün sabit karakter kümesi dışındaki her şey (Kiril, CJK) "?" görünüyor. MSDF, zengin metin (renk, kalın, simge), otomatik kaydırma ve sığdırma.
+8. **UI v2.** ScrollContainer, metin girişi (LineEdit + IME), Dropdown, TabContainer, GridContainer, tema kaynağı, ipucu.
+9. **Yol bulma v2.** Dinamik engeller (artımlı ızgara), yerel kaçınma (RVO), ileride navmesh çokgenleri.
+10. **Çizim.**
+    - Katman içi y-sort.
+    - CanvasLayer: kendi dönüşümü olan kullanıcı katmanları.
+    - Işık cull maskeleri ve 16'dan fazla ışık.
+    - **SubViewport**: `wip/subviewport` dalını kaynak alıp B8'in "yeni bileşen = 1 dosya" sınaması olarak yeniden yazılır. Kendi hedefini örnekleme koruması eklenir: tilemap, çokgen, malzeme ve parçacık çizimleri, o an çizilen hedefin dokusunu örneklemez.
+    - Path2D/PathFollow2D.
+11. **Girdi.** Dokunmatik giriş, oyun içi tuş atama yardımcı API'si ve kalıcılığı.
+12. **Kayıt v2.** Sürümlü kayıtlar; seçilen nesneleri ve alanları otomatik kaydeden `Persist` bileşeni (yansımayı kullanır).
+13. *(İleride)* Ağ temeli: UDP taşıma + yansıma tabanlı çoğaltma.
+
+### C2. Editör üretkenliği (öncelik 1)
+1. **Çoklu seçim ve çoklu düzenleme.** Yansımaya dayalı genel Inspector alan çizicisi burada yazılır ve ortak alanları gösterir. Görüntü alanında kutu seçimi, toplu dönüşüm.
+2. **Pano.** Sahneler arası kes/kopyala/yapıştır (JSON; `duplicateEntity` altyapısı hazır).
+3. **Sahne sekmeleri.** Birden çok `SceneDocument`, her biri kendi geçmişiyle. Prefab düzenleme sekmede açılır.
+4. **Arama ve gezinme.** Hızlı Aç (Ctrl+P: dosya/sahne/script); `EditorActions` ile beslenen komut paleti; dosyalarda ara; kod editöründe bul/değiştir ve satıra git.
+5. **Varlık işlemleri.** Yeniden adlandır/taşı/sil, referanslar UUID ile güncellenir. Disk küçük resim önbelleği (`.myengine/thumbs`). İçe aktarma ayarları Inspector'ı.
+6. **Geri alma geçmişi paneli.** Etiketli anlık görüntülerle.
+7. **Izgara ve hizalama.** Kalıcı ızgara/snap ayarları, cetvel ve kılavuz çizgileri, diğer nesnelerin kenarına hizalama.
+8. **Canlı hata ayıklayıcı.** Ayrı pencerede oynatırken yerel TCP kanalı: sahne ağacı, Inspector'dan okuma/yazma, günlük, performans. Kesme noktaları için "lldb/Visual Studio ile iliştir" düğmesi.
+9. **Profiler v2.** Sistem bazında süre (B7'den), doku/VRAM istatistiği, Vulkan/GL GPU zaman damgaları.
+10. **Düzenleyiciler.** Kısayol düzenleyici (`EditorActions`'tan), çeviri tablosu düzenleyici (CSV ızgarası), tema renk düzenleyici.
+11. **Shader.** Hazır efekt galerisi (açık iş) ve daha dostça shader kartı.
+12. **Proje güven sorusu.** Güvenilmeyen projenin script'leri kullanıcı yetkisiyle çalışıyor; açmadan önce sorulur.
+
+### C3. İçerik araçları
+1. **Tileset v2.** Terrain/autotile (Godot terrain sets), dolgu/dikdörtgen/çizgi araçları, çoklu katman, karo başına çarpışma ve gölge şekli, animasyonlu karolar, karo özellikleri.
+2. **Animasyon durum makinesi (AnimationTree).** Durumlar, koşullu geçişler, çapraz geçiş, 1D blend space ve grafik editörü.
+3. **Path2D eğri editörü.** Hareketli platformlar ve düşman rotaları için.
+4. **Sprite araçları.** Sprite sheet dilimleyici, dışa aktarmada atlas paketleyici.
+5. *(İleride)* Skeleton2D: kemikler, IK, mesh deformasyonu.
+
+### C4. Platformlar ve dağıtım
+1. **Linux.** Script host + AppImage paketi + Linux CI.
+2. **Web.** Emscripten + WebGL2 (GLDevice'in GLES3 yolu), script'ler SDK ile wasm'a derlenir, html/zip olarak dışa aktarılır.
+3. **İmzalama.** macOS notarization (Developer ID gerekir), Windows Authenticode, dışa aktarılan oyuna özel .exe simgesi (açık iş).
+4. *(İleride)* iOS/Android.
+
+### C5. Kalite ve altyapı
+1. **CI.** macOS iş akışı (elle tetiklenir, Windows'taki gibi); ASan/UBSan işi; clang-tidy taban çizgisi.
+2. **Fuzz.** Sahne JSON'u, `game.pak` ve `project.json` okuyucuları libFuzzer ile denenir; güvenilmeyen içerik için.
+3. **Testler.** Ortak `tests/TestHarness.h` (tekrarlanan `CHECK` makrosu birleşir); dev test dosyaları modül bazında bölünür.
+4. **Belgeler.** `Script.h`/`Engine.h` yorumlarından API başvuru belgesi üretilir. Script SDK için semver kararlılık politikası.
+5. **Çökme işleyici.** Dışa aktarılan oyunda çökmede günlük + mesaj.
+
+---
+
+## Kritik dosyalar
+
+- **Faz A:**
+  - Fizik: `Physics/PhysicsWorld.cpp`, `Physics/PhysicsHelpers.h`, `Physics/PhysicsQuery.cpp`.
+  - Script ve sahne: `ECS/Script.h`, `Scene/Scene.cpp`, `Scene/SceneManager.cpp`, `Scene/Timers.cpp`, `Core/Signal.h`, `Scene/SceneSerializer.cpp`, `Scene/Hierarchy.cpp`.
+  - Yol bulma ve ses: `Systems/Navigation.cpp`, `Audio/AudioEngine.cpp`.
+  - Çizim: `Renderer/RHI/VulkanDevice.cpp`, `Renderer/PostProcess.cpp`, `Renderer/Renderer2D.cpp`.
+  - Editör: `Editor/EditorApp.cpp`, `Editor/EditorWidgets.cpp`, `Editor/CodeEditorPanel.cpp`.
+- **Faz B:**
+  - Derleme ve araçlar: `CMakeLists.txt` (runtime / editör / uygulamalar), `tools/make_script_sdk.py`, `Editor/ScriptBuilder.cpp` (SDK yolları), `Editor/CodeCompletion.cpp` (sabit yollar), yeni `tools/check_layers.py`.
+  - DLL ve hot reload: `Core/Random.h`, `ECS/ScriptRegistry.h`, `ECS/ScriptModule.cpp`.
+  - Çekirdek arayüzler: `Renderer/RHI/GraphicsDevice.h`, `Core/Window.*`, `Scene/Scene.*`, `ECS/Components.h`.
+  - Bölünecek büyük dosyalar: `Scene/SceneSerializer.cpp`, `Editor/InspectorPanel.cpp`, `Editor/EditorApp.*`, `main.cpp`.
+  - Belgeler: `docs/MIMARI.md`.
+- **Yeniden kullanılacaklar:**
+  - `SceneSerializer::duplicateEntity` (pano için).
+  - `ECS/ScriptProperties.h` alan türleri (yansıma için).
+  - `Editor/AssetTypes.h` (sahne algılama).
+  - `Core/SafeCall.h` (geri çağrı koruması).
+  - Vulkan'daki kare yuvası erteleme deseni (`VulkanDevice.cpp:2403`, doku silme için).
+  - `Hierarchy::world/setWorldPose`.
+
+## Doğrulama
+
+- **Her commit:**
+  - `cmake --preset mac-debug && cmake --build build/mac-debug && ctest --test-dir build/mac-debug` (engine_core, gameplay_layer, scene_correctness, demo_game, script_builder, game_exporter).
+  - Faz B'den itibaren `architecture_layers` da koşar.
+- **Çizim değişiklikleri:** `tools/rhi_parity.sh` ile GL, Metal ve Vulkan'da piksel eşliği.
+- **Editör ve arayüz:** `MYENGINE_EDITOR_NO_PERSIST=1 MYENGINE_SCREENSHOT=… MYENGINE_SCREENSHOT_FRAME=40 MYENGINE_SCREENSHOT_EXIT=1` ile ekran görüntüleri (palet, Inspector, çoklu seçim); kullanıcının tercihlerine dokunulmaz.
+- **Uçtan uca:**
+  - `MyEngine --export templates/platformer --out <scratchpad>` → dışa aktarılan oyun açılır ve `demo_game` testi geçer.
+  - B4 sonrası player'da ImGui sembolü olmadığı `nm` ile kontrol edilir.
+  - B5 ve B9 sonrası, B0'daki "her şey" script'i üretilen SDK'ya karşı derlenip yüklenir.
+- **Serializer:** Faz B boyunca çıktı B0'daki altın dosyalarla birebir aynı kalır; özellikle B8'in her commit'inde karşılaştırılır.
+- **Performans:** Faz B sonunda `tools/compare_godot.sh` ile önce/sonra karşılaştırması; prizde, makine boşta, eşzamanlı çalıştırma yok. Gerileme olmamalı.
+- **Windows:**
+  - DLL sınırı değiştiği için yalnız test işi Faz A sonunda ve B2, B4, B9 sonrasında çalıştırılır.
+  - Paket (Setup.exe) kullanıcının tercihiyle en sonda bir kez üretilir (`gh workflow run windows.yml`).
+  - Ara test koşuları istenmezse yalnız sonda çalıştırılır; DLL hataları o zaman toplu çıkar.
