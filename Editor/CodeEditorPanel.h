@@ -1,5 +1,6 @@
 #pragma once
 #include "Editor/CodeTheme.h"
+#include "Editor/CodeCompletion.h"
 #include <atomic>
 #include <cstdint>
 #include <string>
@@ -9,6 +10,7 @@
 #include <thread>
 
 struct ImGuiInputTextCallbackData;
+struct ImVec2;
 
 // ══════════════════════════════════════════════════════════════════════════════
 //  CodeEditorPanel — Basit metin/kod editörü (Scripts/*.h, .json, .glsl ...)
@@ -135,7 +137,34 @@ private:
         std::uint64_t textVersion = 0;
         int           jumpLine = 0, jumpColumn = 0, jumpFrames = 0;
         int           diagnosticCursor = -1;      // F8 / sayaç: son gidilen hata
+
+        // Kod tamamlama: kabul edilen öneri InputText'in kendi geri çağrısında
+        // (CallbackAlways) yazılır; liste gezilirken ok tuşlarının oynattığı
+        // imleç aynı yerde geri konur.
+        bool          hasPendingInsert = false;
+        std::string   pendingInsert;
+        std::size_t   pendingReplaceStart = 0;
+        int           pendingCursorBack = 0;
+        bool          insertedByCompletion = false;   // bu karenin değişikliği öneriden
+        int           restoreCursor = -1;
+        std::size_t   prevTextSize = 0;
     };
+
+    // Açık öneri listesi (aynı anda tek belgede).
+    struct CompletionState {
+        bool          open = false;
+        std::uint64_t docUid = 0;
+        std::size_t   replaceStart = 0;
+        std::size_t   anchorCursor = 0;   // listenin hesaplandığı imleç
+        std::vector<CodeCompletion::Item> items;
+        int           selected = 0;
+        int           first = 0;          // görünen ilk satır
+    };
+    CompletionState m_completion;
+    void closeCompletion() { m_completion.open = false; m_completion.items.clear(); }
+    // Öneriler yeniden hesaplanır; yoksa liste kapanır.
+    void refreshCompletion(Doc& d, bool explicitRequest);
+    void drawCompletionPopup(const Doc& d, const ImVec2& at);
 
     int findDoc(const std::string& path) const;
     int findDocNormalized(const std::string& path) const;

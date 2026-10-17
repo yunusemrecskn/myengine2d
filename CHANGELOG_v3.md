@@ -2,7 +2,67 @@
 
 ---
 
-# v4.1 (geliştiriliyor) — TARAMA: MANTIK HATALARI, KULLANILABİLİRLİK, ARAYÜZ
+# v4.1 — HATA DÜZELTMELERİ (Faz A), KOD TAMAMLAMA
+
+Bu sürüm yeni mimariye (v5.0) geçmeden önce motorun mevcut yapısındaki
+hataları kapatır. Plan ve ayrıntılar: `docs/BUYUK_PLAN.md`.
+
+## Fizik
+- Script, tween ya da Inspector'ın taşıdığı nesnenin çarpıştırıcısı da taşınır
+  (Transform ile gövde iki yönlü eşitlenir). Kinematik platform taşınınca hız
+  kazanır, üstündeki karakteri götürür.
+- Kuvvet (`applyForce`) 30, 60 ve 144 FPS'te aynı etkiyi verir.
+- Oyun sırasında değiştirilen gövde/çarpıştırıcı/eklem ayarları uygulanır;
+  canlı gövdeye eklenen çarpıştırıcı gövdeyi baştan kurmaz.
+- Aynalı ölçekte ofsetler, NaN koruması, eklemin silinen hedefin adaşına
+  bağlanmaması, kesin örtüşme sorguları (`overlapCircle/Box`).
+
+## Script yaşam döngüsü ve sahneler
+- İlk karedeki ve spawn anındaki çarpışmalar kaybolmaz (`onCreate` fizikten
+  önce çalışır; `spawn` script'i hemen başlatır).
+- `onCreate`'i hata veren script her kare yeniden kurulmaz; script `onDestroy`
+  çalışırken nesnenin bileşenleri yerindedir.
+- `every()` doğru sıklıkta çalışır; Durdur'dan sonra oyun sahnesi kendiliğinden
+  açılmaz; sahne geçişinde önce eski sahne kapanır.
+
+## Oynat oturumu
+- Durdur'da oyunun başlattığı bütün sesler susar; ana ses düzeyi, girdi
+  eylemleri, fare yakalama ve rastgele tohum Oynat'tan önceki haline döner.
+- Editörün Duraklat düğmesi müziği ve sesleri de dondurur; üstüne sahne
+  itilince alttaki sahnenin sesleri bekler.
+- Değişen PNG dosyaları Oynat'ta ve editöre dönünce yeniden yüklenir.
+
+## Yol bulma
+- Izgara statik engeller değişince kendiliğinden yenilenir, ilk karede de
+  engelleri görür; kamera sınırlarını ve ajan hedeflerini kapsar.
+- Dinamik gövdeli ajan varınca durur; yerçekimi altında yalnız yatay hız yazar.
+
+## Prefab ve hiyerarşi
+- `spawn` prefab'ı bir kez kurar; 10 bin nesneli sahnede bile hızlıdır.
+- Prefab örneğinin bütün grupları silinince bu kayda geçer.
+- Sıfır ölçekli ebeveyn çocuğu bozmaz.
+
+## Çizim
+- Vulkan, o an çizilen karenin kullandığı dokuyu silmez; ekran görüntüsü
+  sunumdan önce alınır; editör küçük resimleri 128'den sonra boş kalmaz.
+- Silinen dokunun tanıtıcısı başka bir resmi çizmez (Metal/Vulkan).
+- Pencere boyutlandırılırken HDR hedefleri birikmez.
+- Editör görüntü alanları Retina'da tam çözünürlükte çizilir.
+
+## Editör
+- Kod tamamlama (README > Kod tamamlama).
+- ⌘/Ctrl+R gizmo'yu Ölçek'e almaz; macOS'ta Backspace nesneyi siler; komut
+  paleti Esc ile kapanır.
+- Geri al kaydedilmiş hale dönünce sahne temiz sayılır; proje değişiminde
+  kaydedilmemiş sahne sorulur; açık sahnenin JSON'u kod editöründe
+  kaydedilince düzenlemeler sessizce atılmaz.
+- Serbest taşıma kenetlemeye uyar, ızgara kenetleme adımını gösterir;
+  sürükleme imleç görüntüden çıkınca kopmaz.
+- Hiç kaydedilmemiş sahnenin kurtarma kopyası silinmez.
+
+---
+
+# v4.1 öncesi tarama — MANTIK HATALARI, KULLANILABİLİRLİK, ARAYÜZ
 
 ## Mantık hataları
 - Kamera sarsıntısı konuma kalıcı yazılıyordu (takipsiz kamera kayardı).

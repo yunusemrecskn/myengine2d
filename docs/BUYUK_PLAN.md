@@ -13,9 +13,11 @@
 | A4 Yol bulma | ✅ Bitti, 8 test | 2e8ac68 |
 | A5 Serializer / prefab / hiyerarşi | ✅ Bitti, 6 test | 8abb9e3 |
 | A6 Çizim / RHI | ✅ Bitti (rhi_parity 3×5 + doku yaşam döngüsü denetimi) | 70c4a23 |
-| A7 Editör (14 hata) | ✅ Bitti, 6 test + ekran görüntüsü | (bu commit) |
-| A8 Kod tamamlama bağlantısı, v4.1 belgeleri/sürümü | ⏳ Sıradaki | — |
-| Faz B (B0–B11), Faz C | ⬜ | — |
+| A7 Editör (14 hata) | ✅ Bitti, 6 test + ekran görüntüsü | 3611fb1 |
+| A8 Kod tamamlama bağlantısı, v4.1 belgeleri/sürümü | ✅ Bitti (ekran görüntüsüyle doğrulandı), sürüm 4.1.0 | (bu commit) |
+| **Faz A tam kontrol** (2026-10-17) | ✅ ctest 6/6, rhi_parity 3×5, editör ekran görüntüleri (Metal/Vulkan), `--export templates/platformer` → oyun açıldı. Windows test işi push gerektirdiği için çalıştırılmadı. | — |
+| B0 Güvenlik ağı | ⏳ Sıradaki | — |
+| Faz B (B1–B11), Faz C | ⬜ | — |
 
 **Test temposu (kullanıcı kararı, 2026-10-17):** adım içinde yalnız ana hatalar için az sayıda
 test yazılır ve yalnız ilgili test ikilisi derlenip çalıştırılır. TAM KONTROL her faz sonunda:
@@ -52,6 +54,17 @@ bütün ctest grupları (`ctest --test-dir build/mac-debug`, 6 grup), çizim de�
   `hasScene`; `ScriptRegistry::addModuleUnloadHook` (modül kodu kapanmadan önce çağrılır).
 - `Editor/PlaySession.{h,cpp}`: `EditorApp::m_playSession` Oynat'ta kurulur, Durdur'da
   sahnelerden SONRA yıkılır; duraklatma `m_playSession->setPaused(m_scenePaused)`.
+
+### A8'de yapılanlar
+- `CodeEditorPanel`: `CallbackAlways` ile kabul edilen öneri yazılır (`pendingInsert`), liste
+  açıkken ↑↓ imleci geri koyar (`restoreCursor`; çok satırlı InputText ↑↓'yi her kare
+  sahiplendiği için kilit işe yaramaz), Tab/Enter/Esc `SetKeyOwner(..., LockThisFrame)`.
+  `refreshCompletion`, `drawCompletionPopup` (`BeginTooltipEx`, fare girdisi almaz).
+- `EditorApp`: `CodeCompletion::setProviders` (eylemler, ses/prefab/sahne dosyaları
+  `projectFiles`, nesne/grup/animasyon adları). Şablon ipucu geri geldi.
+- Görsel doğrulama kancaları: `MYENGINE_EDITOR_TYPE`, `_TYPE_LINE`, `_TYPE_ACCEPT`.
+- Sürüm 4.1.0 (CMakeLists, vcpkg.json), CHANGELOG v4.1, README "Kod tamamlama".
+- Bilinen: `Input::` önerilerinde motorun iç fonksiyonları da var (beginFrame, clearGameView).
 
 ### A7'de yapılanlar (EditorApp.cpp)
 1. Tek tuş kısayolları (Q/W/E/R/F/Delete) yalnız ⌘/Ctrl/Alt basılı değilken; 12. macOS'ta

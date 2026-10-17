@@ -1,4 +1,5 @@
 #include "Editor/EditorApp.h"
+#include "Editor/CodeCompletion.h"
 #include "Editor/AssetTypes.h"
 #include "Editor/ScriptTemplates.h"
 #include "Core/InputMap.h"
@@ -237,6 +238,28 @@ static void MenuSection(const char* label) {
 
 // Oyun görünümü penceresi. Görünen ad kısadır ("Oyun"); ### sonrası kimliktir.
 static constexpr const char* kGameViewWindow = "Oyun###GameView";
+
+// Proje klasöründeki dosyalar (köke göreli, '/' ayraçlı); gizli klasörler
+// (.myengine, .git) ve derleme çıktıları atlanır. Kod tamamlama için.
+static std::vector<std::string> projectFiles(const std::string& root,
+                                             const std::function<bool(const std::string&)>& match) {
+    namespace fs = std::filesystem;
+    std::vector<std::string> out;
+    if (root.empty()) return out;
+    std::error_code ec;
+    fs::recursive_directory_iterator it(fs::u8path(root), fs::directory_options::skip_permission_denied, ec), end;
+    for (; !ec && it != end; it.increment(ec)) {
+        const std::string name = it->path().filename().u8string();
+        if (it->is_directory(ec)) {
+            if (!name.empty() && (name[0] == '.' || name == "build")) it.disable_recursion_pending();
+            continue;
+        }
+        if (match(name)) out.push_back(it->path().lexically_relative(fs::u8path(root)).generic_u8string());
+        if (out.size() >= 2000) break;
+    }
+    std::sort(out.begin(), out.end());
+    return out;
+}
 
 // Arayüz fontunun mantıksal puntosu. Retina yoğunluğu ImGui tarafından
 // otomatik uygulanır; bu değer "kaç punto" demektir, "kaç piksel" değil.
@@ -836,6 +859,51 @@ void EditorApp::onInit() {
         }
     };
 
+    // Kod tamamlama: tırnak içindeki öneriler projeden ve açık sahneden gelir
+    // (action("…") eylemleri, playSound("…") sesler, spawn("…") prefab'lar...).
+    {
+        CodeCompletion::Providers providers;
+        providers.actions = [] { return InputMap::actionNames(); };
+        providers.audioFiles = [this] {
+            return projectFiles(m_hasProject ? m_projectRoot : std::string(),
+                                [](const std::string& name) {
+                                    return AssetTypes::isAudio(AssetTypes::lowerExtension(name));
+                                });
+        };
+        providers.prefabFiles = [this] {
+            return projectFiles(m_hasProject ? m_projectRoot : std::string(), [](const std::string& name) {
+                return name.size() > 12 && name.compare(name.size() - 12, 12, ".prefab.json") == 0;
+            });
+        };
+        providers.sceneFiles = [this] {
+            return m_hasProject ? ProjectSettings::findSceneFiles(m_projectRoot) : std::vector<std::string>{};
+        };
+        providers.entityNames = [this] {
+            std::vector<std::string> names;
+            if (!m_editScene) return names;
+            for (auto [e, tag] : m_editScene->getRegistry().view<TagComponent>().each())
+                if (std::find(names.begin(), names.end(), tag.name) == names.end()) names.push_back(tag.name);
+            return names;
+        };
+        providers.groupNames = [this] {
+            std::vector<std::string> names;
+            if (!m_editScene) return names;
+            for (auto [e, groups] : m_editScene->getRegistry().view<GroupComponent>().each())
+                for (const std::string& g : groups.groups)
+                    if (std::find(names.begin(), names.end(), g) == names.end()) names.push_back(g);
+            return names;
+        };
+        providers.animationNames = [this] {
+            std::vector<std::string> names;
+            if (!m_editScene) return names;
+            for (auto [e, player] : m_editScene->getRegistry().view<AnimationPlayerComponent>().each())
+                for (const AnimationClip& clip : player.animations)
+                    if (std::find(names.begin(), names.end(), clip.name) == names.end()) names.push_back(clip.name);
+            return names;
+        };
+        CodeCompletion::setProviders(std::move(providers));
+    }
+
     // Tekrarlanabilir UI doğrulaması ve geliştirici açılış akışı. Normal
     // kullanıcıda bu değişkenler yoktur; editör standart yerleşimle açılır.
     if (const char* openFile = std::getenv("MYENGINE_EDITOR_OPEN_FILE")) {
@@ -1037,6 +1105,22 @@ void EditorApp::onUpdate(float) {
         return (file && file[0]) || (focus && std::string(focus) == "code");
     }();
     if (envCodeFocus && ImGui::GetFrameCount() == 10) m_focusCodePanel = true;
+    // Görsel doğrulama: kod editöründe _TYPE_LINE satırının sonuna _TYPE metnini
+    // yazar (kod tamamlama listesinin ekran görüntüsü için).
+    static const char* envType = std::getenv("MYENGINE_EDITOR_TYPE");
+    if (envType && envType[0]) {
+        if (ImGui::GetFrameCount() == 20) {
+            const char* file = std::getenv("MYENGINE_EDITOR_OPEN_FILE");
+            const char* line = std::getenv("MYENGINE_EDITOR_TYPE_LINE");
+            if (file && file[0]) m_code.openFileAt(file, line ? std::atoi(line) : 1, 9999);
+        }
+        if (ImGui::GetFrameCount() == 30) ImGui::GetIO().AddInputCharactersUTF8(envType);
+        // _TYPE_ACCEPT=1: listede bir aşağı inip Tab ile kabul eder.
+        static const bool accept = std::getenv("MYENGINE_EDITOR_TYPE_ACCEPT") != nullptr;
+        const int f = ImGui::GetFrameCount();
+        if (accept && (f == 34 || f == 35)) ImGui::GetIO().AddKeyEvent(ImGuiKey_DownArrow, f == 34);
+        if (accept && (f == 38 || f == 39)) ImGui::GetIO().AddKeyEvent(ImGuiKey_Tab, f == 38);
+    }
     // Görsel doğrulama: zaman çizelgesi yerleşim oturduktan sonra da öne gelsin.
     static const bool envAnimFocus = [] {
         const char* focus = std::getenv("MYENGINE_EDITOR_FOCUS");

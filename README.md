@@ -1,4 +1,4 @@
-# MyEngine 2D v4.0
+# MyEngine 2D v4.1
 
 C++17 ile geliştirilen, masaüstü odaklı bir 2D oyun motoru ve editörü. Motor; OpenGL, Metal ve Vulkan arka uçlarını ortak bir RHI katmanı üzerinden kullanır. Kullanılabilir arka uçlar derleme seçeneklerine ve işletim sistemine bağlıdır.
 
@@ -66,7 +66,7 @@ Editör son açılan projeyle başlar; başka bir projeye geçmek için **Dosya 
 {
   "name": "Uzay Macerası",
   "formatVersion": 1,
-  "engineVersion": "4.0.0",
+  "engineVersion": "4.1.0",
   "startScene": "Menu.json",
   "game": { "title": "Uzay Macerası", "width": 1280, "height": 720, "fullscreen": false,
             "version": "1.0.0", "bundleId": "com.myengine.uzay-macerasi", "icon": "ikon.png" }
@@ -124,6 +124,16 @@ C++ script'i yazarken hatalar kaydetmeden görünür: yazmayı bıraktıktan kı
 - Script'in kendi başlığındaki hata, o başlığı içeren `#include` satırında gösterilir.
 - Kaydedince yapılan derlemenin sonuçları da aynı işaretlere yansır. **Konsol**'daki derleyici hatasına tıklamak dosyayı o satırda açar.
 - Denetim için derleyici gerekir (macOS'ta Xcode Komut Satırı Araçları, Windows'ta Visual Studio Build Tools); yoksa alt şerit bunu söyler.
+
+### Kod tamamlama
+
+C++ script'i yazarken öneri listesi kendiliğinden açılır; **Ctrl+Boşluk** onu kelime boşken de açar. Öneriler motorun kendi başlıklarından okunur, bu yüzden liste hep API ile aynıdır: Script'in yöntemleri imzası ve açıklamasıyla, `Input::` / `GameData::` / `Math::` / `Random::` / `Physics::` kapsamları, `Tween::Ease::` gibi sayımlar, belgedeki adlar ve C++ anahtar sözcükleri.
+
+Tırnak içinde bağlama göre öneri gelir: `action("…")` girdi eylemlerini, `playSound("…")` ses dosyalarını, `spawn("…")` prefab'ları, `loadScene("…")` sahneleri, `find("…")` açık sahnedeki nesne adlarını, `inGroup(…, "…")` grupları önerir.
+
+- **↑ / ↓** listede gezer (liste açıkken imleç satır değiştirmez).
+- **Tab** ya da **Enter** seçili öneriyi yazar; yöntemlerde imleç parantezin içine gelir.
+- **Esc** listeyi kapatır. Seçili önerinin açıklaması listenin altında görünür.
 
 ### Görünüm: renk şeması ve font
 

@@ -677,6 +677,25 @@ int CodeEditorPanel::inputCallback(ImGuiInputTextCallbackData* data) {
     if (data->EventFlag == ImGuiInputTextFlags_CallbackResize) {
         doc->text.resize(static_cast<std::size_t>(data->BufTextLen));
         data->Buf = doc->text.data();
+    } else if (data->EventFlag == ImGuiInputTextFlags_CallbackAlways) {
+        if (doc->hasPendingInsert) {
+            // Kabul edilen öneri: [başlangıç, imleç) aralığı öneri metniyle değişir.
+            doc->hasPendingInsert = false;
+            const int start = std::clamp(static_cast<int>(doc->pendingReplaceStart), 0, data->BufTextLen);
+            const int end = std::clamp(data->CursorPos, start, data->BufTextLen);
+            if (end > start) data->DeleteChars(start, end - start);
+            const std::string& insert = doc->pendingInsert;
+            data->InsertChars(start, insert.data(), insert.data() + insert.size());
+            const int cursor = std::clamp(start + static_cast<int>(insert.size()) - doc->pendingCursorBack,
+                                          start, data->BufTextLen);
+            data->CursorPos = data->SelectionStart = data->SelectionEnd = cursor;
+            doc->insertedByCompletion = true;
+        } else if (doc->restoreCursor >= 0) {
+            // Liste açıkken ok tuşları satır değiştirmez, listede gezer.
+            const int cursor = std::min(doc->restoreCursor, data->BufTextLen);
+            data->CursorPos = data->SelectionStart = data->SelectionEnd = cursor;
+        }
+        doc->restoreCursor = -1;
     } else if (data->EventFlag == ImGuiInputTextFlags_CallbackEdit) {
         std::string validationError;
         if (!validateText(data->Buf, static_cast<std::size_t>(data->BufTextLen),
@@ -697,6 +716,91 @@ int CodeEditorPanel::inputCallback(ImGuiInputTextCallbackData* data) {
         }
     }
     return 0;
+}
+
+void CodeEditorPanel::refreshCompletion(Doc& d, bool explicitRequest) {
+    std::size_t start = 0;
+    std::vector<CodeCompletion::Item> items;
+    if (!CodeCompletion::suggest(d.text, d.cursorByte, explicitRequest, start, items) || items.empty()) {
+        closeCompletion();
+        return;
+    }
+    // Aynı öneri hâlâ listedeyse seçim onda kalır (süzerken atlamasın).
+    std::string keep;
+    if (m_completion.open && m_completion.docUid == d.uid &&
+        m_completion.selected < static_cast<int>(m_completion.items.size()))
+        keep = m_completion.items[static_cast<std::size_t>(m_completion.selected)].label;
+    m_completion.open = true;
+    m_completion.docUid = d.uid;
+    m_completion.replaceStart = start;
+    m_completion.anchorCursor = d.cursorByte;
+    m_completion.items = std::move(items);
+    m_completion.selected = 0;
+    m_completion.first = 0;
+    for (std::size_t i = 0; !keep.empty() && i < m_completion.items.size(); ++i)
+        if (m_completion.items[i].label == keep) { m_completion.selected = static_cast<int>(i); break; }
+}
+
+void CodeEditorPanel::drawCompletionPopup(const Doc& d, const ImVec2& at) {
+    (void)d;
+    constexpr int kRows = 10;
+    CompletionState& c = m_completion;
+    const int count = static_cast<int>(c.items.size());
+    if (c.selected < c.first) c.first = c.selected;
+    if (c.selected >= c.first + kRows) c.first = c.selected - kRows + 1;
+    c.first = std::clamp(c.first, 0, std::max(0, count - kRows));
+
+    // Fare girdisi almayan, her zaman üstte duran pencere: odak kod alanında kalır.
+    const ImGuiViewport* viewport = ImGui::GetMainViewport();
+    ImVec2 pos = at;
+    const float maxWidth = 520.0f;
+    pos.x = std::min(pos.x, viewport->WorkPos.x + viewport->WorkSize.x - maxWidth);
+    ImGui::SetNextWindowPos(pos);
+    ImGui::SetNextWindowSizeConstraints(ImVec2(260.0f, 0.0f), ImVec2(maxWidth, FLT_MAX));
+    if (!ImGui::BeginTooltipEx(ImGuiTooltipFlags_OverridePrevious, ImGuiWindowFlags_NoInputs))
+        return;
+    const CodeTheme::Palette scheme = CodeTheme::palette(m_theme);
+    auto kindLetter = [](CodeCompletion::Kind kind) {
+        switch (kind) {
+        case CodeCompletion::Kind::Method:   return "m";
+        case CodeCompletion::Kind::Function: return "f";
+        case CodeCompletion::Kind::Scope:    return "::";
+        case CodeCompletion::Kind::Keyword:  return "k";
+        case CodeCompletion::Kind::Type:     return "T";
+        case CodeCompletion::Kind::Value:    return "v";
+        case CodeCompletion::Kind::File:     return "\"\"";
+        case CodeCompletion::Kind::Word:     return "w";
+        }
+        return "";
+    };
+    const float rowHeight = ImGui::GetTextLineHeightWithSpacing();
+    const float width = std::max(260.0f, ImGui::GetContentRegionAvail().x);
+    for (int i = c.first; i < std::min(count, c.first + kRows); ++i) {
+        const CodeCompletion::Item& item = c.items[static_cast<std::size_t>(i)];
+        const ImVec2 rowMin = ImGui::GetCursorScreenPos();
+        if (i == c.selected)
+            ImGui::GetWindowDrawList()->AddRectFilled(rowMin, ImVec2(rowMin.x + width, rowMin.y + rowHeight),
+                                                      scheme.selection, 3.0f);
+        ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(scheme.type));
+        ImGui::TextUnformatted(kindLetter(item.kind));
+        ImGui::PopStyleColor();
+        ImGui::SameLine(28.0f);
+        ImGui::TextUnformatted(item.label.c_str());
+        if (!item.detail.empty() && item.detail != item.label) {
+            ImGui::SameLine();
+            ImGui::TextDisabled("%s", item.detail.c_str());
+        }
+    }
+    if (count > kRows) ImGui::TextDisabled("%d / %d", c.selected + 1, count);
+    const CodeCompletion::Item& chosen = c.items[static_cast<std::size_t>(c.selected)];
+    if (!chosen.doc.empty()) {
+        ImGui::Separator();
+        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + maxWidth - 24.0f);
+        ImGui::TextWrapped("%s", chosen.doc.c_str());
+        ImGui::PopTextWrapPos();
+    }
+    ImGui::TextDisabled("Tab/Enter ekle  ·  ↑↓ seç  ·  Esc kapat");
+    ImGui::EndTooltip();
 }
 
 void CodeEditorPanel::rebuildSyntax(Doc& d) {
@@ -1043,7 +1147,48 @@ void CodeEditorPanel::drawDocument(Doc& d, float reserveBottom) {
     const ImGuiID inputId = ImGui::GetID(inputLabel.c_str());
     const ImGuiInputTextFlags flags = ImGuiInputTextFlags_AllowTabInput |
                                       ImGuiInputTextFlags_CallbackResize |
-                                      ImGuiInputTextFlags_CallbackEdit;
+                                      ImGuiInputTextFlags_CallbackEdit |
+                                      ImGuiInputTextFlags_CallbackAlways;
+
+    // ── Kod tamamlama: tuşlar InputText'ten ÖNCE okunur ──────────────────
+    // Liste açıkken Tab/Enter kabul eder, Esc kapatır, ↑↓ gezer. Tab/Enter/Esc
+    // bu kare için kilitlenir (InputText sekme/satır eklemez, odak kaybolmaz);
+    // ↑↓'yi çok satırlı InputText her kare sahiplendiği için imleç geri çağrıda
+    // eski yerine konur. Ctrl+Boşluk listeyi kelime boşken de açar.
+    const bool completes = d.language == Language::Cpp;
+    const bool inputActiveBefore = GImGui && GImGui->ActiveId == inputId;
+    bool explicitCompletion = false;
+    d.insertedByCompletion = false;
+    if (completes && inputActiveBefore) {
+        const ImGuiIO& io = ImGui::GetIO();
+        if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_Space, false)) explicitCompletion = true;
+        if (m_completion.open && m_completion.docUid == d.uid && !m_completion.items.empty()) {
+            const int count = static_cast<int>(m_completion.items.size());
+            if (ImGui::IsKeyPressed(ImGuiKey_DownArrow)) {
+                m_completion.selected = (m_completion.selected + 1) % count;
+                d.restoreCursor = static_cast<int>(d.cursorByte);
+            } else if (ImGui::IsKeyPressed(ImGuiKey_UpArrow)) {
+                m_completion.selected = (m_completion.selected + count - 1) % count;
+                d.restoreCursor = static_cast<int>(d.cursorByte);
+            }
+            const bool accept = ImGui::IsKeyPressed(ImGuiKey_Tab, false) ||
+                                ImGui::IsKeyPressed(ImGuiKey_Enter, false) ||
+                                ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false);
+            if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+                closeCompletion();
+            } else if (accept) {
+                const CodeCompletion::Item& item = m_completion.items[static_cast<std::size_t>(m_completion.selected)];
+                d.pendingInsert = item.insert;
+                d.pendingReplaceStart = m_completion.replaceStart;
+                d.pendingCursorBack = item.cursorBack;
+                d.hasPendingInsert = true;
+                closeCompletion();
+            }
+            const ImGuiID owner = ImGui::GetID("##code_completion");
+            for (ImGuiKey key : { ImGuiKey_Tab, ImGuiKey_Enter, ImGuiKey_KeypadEnter, ImGuiKey_Escape })
+                ImGui::SetKeyOwner(key, owner, ImGuiInputFlags_LockThisFrame);
+        }
+    }
 
     // InputText seçim, imleç, IME, undo/redo ve kaydırmayı yönetmeye devam eder.
     // Kendi düz metnini saydam yapıp renklendirilmiş görünür satırları üstüne çizeriz.
@@ -1106,6 +1251,24 @@ void CodeEditorPanel::drawDocument(Doc& d, float reserveBottom) {
     if (ImGuiInputTextState* state = ImGui::GetInputTextState(inputId))
         d.cursorByte = static_cast<std::size_t>(std::max(0, state->GetCursorPos()));
     d.cursorByte = std::min(d.cursorByte, d.text.size());
+
+    // Öneri listesi: yazarken kendiliğinden açılır/süzülür, silerken yalnız
+    // açıksa süzülür, imleç başka yere giderse yeniden hesaplanır (çoğu kez kapanır).
+    const bool inputActiveAfter = GImGui && GImGui->ActiveId == inputId;
+    if (completes && inputActiveAfter) {
+        const bool edited = changed && !d.rejectedEdit && !d.insertedByCompletion;
+        const bool grew = d.text.size() > d.prevTextSize;
+        const bool forThis = m_completion.open && m_completion.docUid == d.uid;
+        if (explicitCompletion || (edited && grew))
+            refreshCompletion(d, explicitCompletion);
+        else if (forThis && (edited || d.cursorByte != m_completion.anchorCursor))
+            refreshCompletion(d, false);
+        else if (d.insertedByCompletion)
+            closeCompletion();
+    } else if (m_completion.open && m_completion.docUid == d.uid) {
+        closeCompletion();   // odak kod alanından çıktı
+    }
+    d.prevTextSize = d.text.size();
 
     // InputTextMultiline dahili bir child window açar. Child pencerenin kendi
     // Window::ID'si item ID değildir; eşleşme ChildId üzerinden yapılır.
@@ -1336,6 +1499,17 @@ void CodeEditorPanel::drawDocument(Doc& d, float reserveBottom) {
         }
     }
     codeDrawList->PopClipRect();
+
+    // Öneri listesi imlecin altında açılır.
+    if (inputActive && currentLine < d.lines.size() && m_completion.open &&
+        m_completion.docUid == d.uid && !m_completion.items.empty()) {
+        const Line& line = d.lines[currentLine];
+        const std::size_t start = std::clamp(m_completion.replaceStart, line.begin, line.end);
+        const float x = textOrigin.x + font->CalcTextSizeA(fontSize, FLT_MAX, 0.0f,
+                                                           d.text.data() + line.begin,
+                                                           d.text.data() + start).x;
+        drawCompletionPopup(d, ImVec2(std::max(x, clip.Min.x), currentY + lineHeight + 2.0f));
+    }
 
     // Satır numaraları, editörün dikey kaydırmasıyla aynı kökeni kullanır.
     parentDrawList->AddRectFilled(gutterMin, gutterMax, scheme.gutter);
