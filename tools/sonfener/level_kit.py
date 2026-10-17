@@ -37,11 +37,12 @@ THEME_DUST = {
 
 class Level:
     def __init__(self, scene_name, file, w, h, theme, title_key, sub_key, next_scene, music,
-                 seed=1):
+                 seed=1, bg_scroll_y=0.04):
         self.name, self.file = scene_name, file
         self.w, self.h, self.theme = w, h, theme
         self.title_key, self.sub_key, self.next = title_key, sub_key, next_scene
         self.music = music
+        self.bg_scroll_y = bg_scroll_y
         self.grid = np.ones((h, w), dtype=np.uint8)   # 1 dolu, 0 hava
         self.items = []
         self.extra = []          # hazır sahne nesneleri
@@ -154,14 +155,14 @@ class Level:
     def backgrounds(self):
         # Parallax kayması dünya kökenine göredir: (0,0)'daki katman kamerayla ortalanır.
         far = entity("ArkaPlanUzak", 0, 0,
-                     Sprite=sprite(f"art/bg_{self.theme}_far.png", 1280, 760, layer=-30,
+                     Sprite=sprite(f"art/bg_{self.theme}_far.png", 1280, 760, layer=0,
                                    unshaded=True, nearest=False),
                      Parallax={"scrollScale": [0.12, 0.0], "repeatSize": [1280.0, 0.0],
                                "autoScroll": [0.0, 0.0]})
         near = entity("ArkaPlanYakin", 0, 0,
-                      Sprite=sprite(f"art/bg_{self.theme}_near.png", 1280, 760, layer=-20,
+                      Sprite=sprite(f"art/bg_{self.theme}_near.png", 1280, 760, layer=1,
                                     unshaded=True, nearest=False),
-                      Parallax={"scrollScale": [0.32, 0.04], "repeatSize": [1280.0, 0.0],
+                      Parallax={"scrollScale": [0.32, self.bg_scroll_y], "repeatSize": [1280.0, 0.0],
                                 "autoScroll": [0.0, 0.0]})
         return [far, near]
 
@@ -175,11 +176,16 @@ class Level:
                 mask = (1 if self.is_solid(x, y - 1) else 0) | (2 if self.is_solid(x + 1, y) else 0) \
                     | (4 if self.is_solid(x, y + 1) else 0) | (8 if self.is_solid(x - 1, y) else 0)
                 if mask == 15:
-                    # Yalnız iç dolgu: dört çaprazı da doluysa çeşit, değilse düz dolgu
-                    tiles.append(17 + self.rng.randint(0, 7))
+                    # İç dolgu; yüzeyden 2+ hücre derindeyse koyu çeşit (fener
+                    # ışığı kayanın derinine yayılmış görünmesin).
+                    def surrounded(r):
+                        return all(self.is_solid(x + dx, y + dy) for dx in range(-r, r + 1)
+                                   for dy in range(-r, r + 1))
+                    base = 33 if surrounded(3) else (41 if surrounded(2) else 17)
+                    tiles.append(base + self.rng.randint(0, 7))
                 else:
                     tiles.append(mask + 1)
-        tm = {"tilesetPath": f"art/tiles_{self.theme}.png", "tilesetColumns": 8, "tilesetRows": 4,
+        tm = {"tilesetPath": f"art/tiles_{self.theme}.png", "tilesetColumns": 8, "tilesetRows": 6,
               "width": self.w, "height": self.h, "cellSize": float(TILE), "tiles": tiles,
               "layer": 5, "tint": [1.0, 1.0, 1.0, 1.0], "generateColliders": True,
               "filter": "nearest", "castShadows": True}
@@ -212,7 +218,7 @@ class Level:
                         tiles[y * self.w + x] = 27          # yosun / zincir
                     elif r < 0.31:
                         tiles[y * self.w + x] = 31          # kök
-        tm = {"tilesetPath": f"art/tiles_{self.theme}.png", "tilesetColumns": 8, "tilesetRows": 4,
+        tm = {"tilesetPath": f"art/tiles_{self.theme}.png", "tilesetColumns": 8, "tilesetRows": 6,
               "width": self.w, "height": self.h, "cellSize": float(TILE), "tiles": tiles,
               "layer": 4, "tint": [0.85, 0.85, 0.9, 1.0], "generateColliders": False,
               "filter": "nearest", "castShadows": False}
@@ -237,7 +243,7 @@ class Level:
                     tiles.append(8 if x % 14 == 0 else 1 + self.rng.randint(0, 6))
         tm = {"tilesetPath": "art/backwall_temple.png", "tilesetColumns": 8, "tilesetRows": 1,
               "width": self.w, "height": self.h, "cellSize": float(TILE), "tiles": tiles,
-              "layer": -5, "tint": [0.85, 0.85, 0.95, 1.0], "generateColliders": False,
+              "layer": 2, "tint": [0.85, 0.85, 0.95, 1.0], "generateColliders": False,
               "filter": "nearest", "castShadows": False}
         return entity("ArkaDuvar", 0, self.h * TILE, Tilemap=tm)
 
@@ -284,7 +290,7 @@ class Level:
                                 self.floor_y(y) + TILE - 7)
 
     def make_hint(self, x, y, key, radius=240):
-        t = text(key, size=20, color=(0.86, 0.9, 1.0, 0.0), layer=13)
+        t = text(key, size=24, color=(0.88, 0.92, 1.0, 0.0), layer=13)
         return entity(self.uid("Ipucu"), self.cx(x), self.cy(y), Text=t,
                       Script=script("Hint", radius=float(radius)))
 
@@ -308,7 +314,7 @@ class Level:
         n = x1 - x0 + 1
         cx = (x0 + x1 + 1) * TILE / 2
         top = self.floor_y(y) + TILE
-        tint = {"cave": (0.75, 0.7, 0.7, 1), "temple": (0.7, 0.72, 0.85, 1), "ember": (0.6, 0.45, 0.42, 1)}[self.theme]
+        tint = {"cave": (0.95, 0.88, 0.8, 1), "temple": (0.9, 0.9, 1.0, 1), "ember": (1.0, 0.72, 0.55, 1)}[self.theme]
         return entity(self.uid("Raf"), cx, top - 4,
                       RigidBody=body("Static"),
                       BoxCollider=box(n * TILE, 8, friction=0.8, one_way=True),
@@ -423,7 +429,7 @@ class Level:
         # Geri dönüş: ileri-geri döngü
         trk = track("", "position", keys)
         c = clip("yol", t, [trk], loop="pingpong")
-        return entity(self.uid("Asansor"), cx0, cy0,
+        return entity(self.uid("Asansor"), cx0, cy0, groups=["guvensiz"],
                       RigidBody=body("Kinematic"), BoxCollider=box(94, 14, friction=0.9),
                       Sprite=sprite("art/mover.png", 96, 16, layer=6),
                       AnimationPlayer=anim_player([c], autoplay="yol"))
@@ -442,7 +448,7 @@ class Level:
                        AnimationPlayer=ap)
         return pivot
 
-    def make_bridge(self, x0, x1, y):
+    def make_bridge(self, x0, y, x1):
         """x0 ve x1 zemin kenarındaki sütunlar; aradaki her hücreye bir tahta."""
         name = self.uid("Kopru")
         top = self.floor_y(y)
@@ -511,13 +517,16 @@ class Level:
             ShaderMaterial=shader("shaders/isi_titremesi.shader", {"siddet": 0.006},
                                   {"gurultu": "shaders/gurultu.png"})))
         stop_y = self.floor_y(stop_row) + TILE - h / 2
+        # Bir nesnede tek script: yükselme kökte, öldürücü temas çocukta.
+        kids.append(entity("Temas", 0, 0, Script=script("Hazard", half=(w / 2, h / 2 - 8),
+                                                        offset=(0.0, -2.0), respawn=False,
+                                                        lethal=True)))
         return entity("YukselenLav", cx, top - h / 2, children=kids,
                       Sprite=sprite("art/lava.png", w, h, layer=15, unshaded=True, nearest=False),
                       ShaderMaterial=shader("shaders/lav.shader", {"dalga": 8.0},
                                             {"gurultu": "shaders/gurultu.png"}),
-                      Script=script("Hazard", half=(w / 2, h / 2 - 8), offset=(0.0, -2.0),
-                                    respawn=False, lethal=True),
-                      )
+                      Script=script("RisingLava", trigger="lav", speed=float(speed),
+                                    stopY=float(stop_y)))
 
     # ── Önizleme ───────────────────────────────────────────────────────
     def preview(self, path):
@@ -549,7 +558,7 @@ class Level:
             elif kind == "oneway":
                 img[y * s:y * s + 2, x * s:(kw["x1"] + 1) * s] = c
             elif kind == "bridge":
-                img[kw["y"] * s + s - 2:(kw["y"] + 1) * s, (x + 1) * s:kw["x1"] * s] = c
+                img[y * s + s - 2:(y + 1) * s, (x + 1) * s:kw["x1"] * s] = c
             elif kind == "mover":
                 img[y * s:y * s + 3, x * s:(x + 3) * s] = c
                 ox, oy = x, y
@@ -576,12 +585,12 @@ def hud(title_key, sub_key):
                        ui("KivilcimSimge", rect(min_size=(26, 26), mouse="ignore"),
                           UIImage=image("art/ui_spark.png")),
                        ui("KivilcimSayi", rect(min_size=(120, 30), mouse="ignore"),
-                          UILabel=label("0 / 0", 24, (1.0, 0.88, 0.55, 1), h="begin")),
+                          UILabel=label("0 / 0", 28, (1.0, 0.88, 0.55, 1), h="begin")),
                    ], UIContainer=container("hbox", 8, align="begin"))
     title = ui("BolumAdi", anchored((0.5, 1), (900, 70), (0, -120), mouse="ignore"),
                UILabel=label(title_key, 46, (1.0, 0.86, 0.58, 0)))
     sub = ui("BolumAlt", anchored((0.5, 1), (900, 40), (0, -168), mouse="ignore"),
-             UILabel=label(sub_key, 22, (0.82, 0.85, 0.98, 0)))
+             UILabel=label(sub_key, 26, (0.82, 0.85, 0.98, 0)))
     toast = ui("Bildirim", anchored((0.5, 0), (900, 40), (0, 80), mouse="ignore"),
                UILabel=label("", 24, (1.0, 0.9, 0.7, 0)))
     curtain = ui("Perde", full_rect(mouse="ignore"),

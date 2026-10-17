@@ -67,6 +67,7 @@ struct FallingPlatformScript : Script {
     void onCreate() override {
         home = globalPosition();
         visual = findChild("Gorsel");
+        addToGroup("guvensiz");
     }
 
     void onUpdate(float dt) override {

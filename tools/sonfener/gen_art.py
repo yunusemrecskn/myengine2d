@@ -640,7 +640,13 @@ def tileset(theme, seed):
     for v in range(8):
         tiles.append(tile_base(theme, rng, v + 16))
     tiles.extend(decor_tiles(theme, rng))
-    atlas = Canvas(16 * 8, 16 * 4)
+    # 32-39: derin iç dolgu (koyu), 40-47: orta derinlik
+    for factor in (0.55, 0.76):
+        for v in range(8):
+            c = tile_base(theme, rng, v + 40)
+            c.a[:, :, :3] = (c.a[:, :, :3].astype(float) * factor).astype(np.uint8)
+            tiles.append(c)
+    atlas = Canvas(16 * 8, 16 * 6)
     for i, t in enumerate(tiles):
         atlas.blit(t, (i % 8) * 16, (i // 8) * 16)
     return atlas
@@ -718,8 +724,9 @@ def bg_layer(theme, layer, seed):
             for cx in rng.integers(0, W, 4):
                 for y in range(int(ceil[cx % W]), H):
                     t = y / H
-                    for dx in range(-2, 3):
-                        col = np.array([255, 110 + int(60 * (1 - t)), 40]) * (0.35 + 0.25 * t)
+                    for dx in range(-3, 4):
+                        fall = 1.0 - abs(dx) / 4.0
+                        col = np.array([255, 110 + int(60 * (1 - t)), 40]) * (0.12 + 0.12 * t) * fall
                         img[y, (cx + dx) % W, :3] = np.minimum(255, img[y, (cx + dx) % W, :3] + col).astype(np.uint8)
     else:
         # Yakın katman: daha açık silüetler, arası saydam
@@ -739,10 +746,10 @@ def bg_layer(theme, layer, seed):
                 img[60:H, cx - 14: cx + 14] = sil
                 img[60:72, cx - 22: cx + 22] = sil
         if theme == "ember":
+            # Bazalt sütunlar: koyu ve kapaksız (ön plandaki basamaklarla karışmasın)
             for cx in range(30, W, 90):
                 hh = rng.integers(80, 200)
-                img[H - hh:, cx: cx + 18] = sil
-                img[H - hh: H - hh + 3, cx: cx + 18] = hexc("#3a2026")
+                img[H - hh:, cx: cx + 18] = hexc("#1c0f13")
     return upscale(img, 2)
 
 

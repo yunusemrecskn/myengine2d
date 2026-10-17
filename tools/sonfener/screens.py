@@ -18,7 +18,7 @@ def ground_strip(name, x, y, cols, rows, theme="cave", seed=5):
     for r in range(rows):
         for c in range(cols):
             tiles.append(15 if r == 0 else 17 + rng.randint(0, 7))
-    tm = {"tilesetPath": f"art/tiles_{theme}.png", "tilesetColumns": 8, "tilesetRows": 4,
+    tm = {"tilesetPath": f"art/tiles_{theme}.png", "tilesetColumns": 8, "tilesetRows": 6,
           "width": cols, "height": rows, "cellSize": 32.0, "tiles": tiles, "layer": 5,
           "tint": [1.0, 1.0, 1.0, 1.0], "generateColliders": False, "filter": "nearest",
           "castShadows": True}
@@ -67,11 +67,11 @@ def eyes(name, x, y, period, delay):
 
 def bg(theme, scroll=True):
     out = [
-        entity("ArkaPlanUzak", 0, 0, Sprite=sprite(f"art/bg_{theme}_far.png", 1280, 760, layer=-30,
+        entity("ArkaPlanUzak", 0, 0, Sprite=sprite(f"art/bg_{theme}_far.png", 1280, 760, layer=0,
                                                    unshaded=True, nearest=False),
                Parallax={"scrollScale": [0.0, 0.0], "repeatSize": [1280.0, 0.0],
                          "autoScroll": [-5.0 if scroll else 0.0, 0.0]}),
-        entity("ArkaPlanYakin", 0, 0, Sprite=sprite(f"art/bg_{theme}_near.png", 1280, 760, layer=-20,
+        entity("ArkaPlanYakin", 0, 0, Sprite=sprite(f"art/bg_{theme}_near.png", 1280, 760, layer=1,
                                                     unshaded=True, nearest=False),
                Parallax={"scrollScale": [0.0, 0.0], "repeatSize": [1280.0, 0.0],
                          "autoScroll": [-14.0 if scroll else 0.0, 0.0]}),
@@ -106,10 +106,10 @@ def menu():
                                                          blend="add", unshaded=True, nearest=False,
                                                          color=(0.85, 0.9, 1.0, 0.22))))
     ents.append(dust())
-    ents.append(entity("Baslik", 0, 236, Text=text("SON FENER", size=104, color=(1.45, 1.05, 0.55, 1),
+    ents.append(entity("Baslik", 0, 236, Text=text("SON FENER", size=112, color=(1.35, 0.9, 0.42, 1),
                                                    layer=13)))
-    ents.append(entity("AltBaslik", 0, 168, Text=text("MENU_ALT", size=24,
-                                                      color=(0.78, 0.82, 0.98, 0.95), layer=13)))
+    ents.append(entity("AltBaslik", 0, 160, Text=text("MENU_ALT", size=28,
+                                                      color=(0.8, 0.84, 1.0, 0.95), layer=13)))
     buttons = [ui(n, rect(min_size=(320, 56), autofocus=(n == "BtnYeni")), UIButton=button(k))
                for n, k in (("BtnYeni", "MENU_YENI"), ("BtnDevam", "MENU_DEVAM"),
                             ("BtnAyarlar", "MENU_AYARLAR"), ("BtnCikis", "MENU_CIKIS"))]

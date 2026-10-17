@@ -75,7 +75,7 @@
      1.0,
      1.0
     ],
-    "layer": -30,
+    "layer": 0,
     "unshaded": true
    },
    "Parallax": {
@@ -126,7 +126,7 @@
      1.0,
      1.0
     ],
-    "layer": -20,
+    "layer": 1,
     "unshaded": true
    },
    "Parallax": {
@@ -404,7 +404,7 @@
    "Tilemap": {
     "tilesetPath": "art/tiles_cave.png",
     "tilesetColumns": 8,
-    "tilesetRows": 4,
+    "tilesetRows": 6,
     "width": 42,
     "height": 6,
     "cellSize": 32.0,

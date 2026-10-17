@@ -75,7 +75,7 @@
      1.0,
      1.0
     ],
-    "layer": -30,
+    "layer": 0,
     "unshaded": true
    },
    "Parallax": {
@@ -126,7 +126,7 @@
      1.0,
      1.0
     ],
-    "layer": -20,
+    "layer": 1,
     "unshaded": true
    },
    "Parallax": {
@@ -168,7 +168,7 @@
    "Tilemap": {
     "tilesetPath": "art/tiles_cave.png",
     "tilesetColumns": 8,
-    "tilesetRows": 4,
+    "tilesetRows": 6,
     "width": 42,
     "height": 5,
     "cellSize": 32.0,
@@ -1334,11 +1334,11 @@
    "Text": {
     "text": "SON FENER",
     "fontPath": "fonts/PixelifySans.ttf",
-    "fontSize": 104.0,
+    "fontSize": 112.0,
     "color": [
-     1.45,
-     1.05,
-     0.55,
+     1.35,
+     0.9,
+     0.42,
      1.0
     ],
     "layer": 13,
@@ -1348,7 +1348,8 @@
     "anchor": [
      0.0,
      1.0
-    ]
+    ],
+    "unshaded": true
    }
   },
   {
@@ -1358,7 +1359,7 @@
    "Transform": {
     "position": [
      0.0,
-     168.0,
+     160.0,
      0.0
     ],
     "rotation": [
@@ -1375,11 +1376,11 @@
    "Text": {
     "text": "MENU_ALT",
     "fontPath": "fonts/PixelifySans.ttf",
-    "fontSize": 24.0,
+    "fontSize": 28.0,
     "color": [
-     0.78,
-     0.82,
-     0.98,
+     0.8,
+     0.84,
+     1.0,
      0.95
     ],
     "layer": 13,
@@ -1389,7 +1390,8 @@
     "anchor": [
      0.0,
      1.0
-    ]
+    ],
+    "unshaded": true
    }
   },
   {

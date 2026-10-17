@@ -85,7 +85,146 @@ def level1():
     return L
 
 
-LEVELS = [level1]
+# ══════════════════════════════════════════════════════════════════════════════
+#  Bölüm 2 — Batık Mabet (bulmaca, hareketli platformlar, köprü, labirent)
+# ══════════════════════════════════════════════════════════════════════════════
+def level2():
+    L = Level("Level2", "Level2.json", 206, 32, "temple", "BOLUM2_AD", "BOLUM2_ALT", "Level3.json",
+              "music/mabet.mp3", seed=22)
+    # ── Giriş salonu: sandık → plaka → kapı ─────────────────────────────
+    L.room(2, 30, 14, 24)
+    L.solid(27, 15, 29, 20)                 # kapının üstü: geçit 3 karo
+    # ── Kara su havuzu ve hareketli platformlar ─────────────────────────
+    L.room(31, 72, 10, 22)
+    L.room(35, 66, 10, 29)
+    L.solid(48, 19, 50, 28)                 # ortadaki ada
+    # ── İp köprü, altında kara su ───────────────────────────────────────
+    L.room(73, 112, 9, 18)
+    L.room(79, 97, 9, 29)
+    # ── İki katlı labirent ──────────────────────────────────────────────
+    L.room(113, 152, 6, 18)
+    L.solid(116, 14, 148, 14)               # galeri zemini
+    L.air(119, 14, 120, 14)                 # tek yönlü raf deliği
+    L.solid(118, 17, 118, 17)               # basamak
+    L.air(146, 14, 147, 14)                 # inme deliği
+    L.solid(144, 13, 144, 13)               # sandığı durduran çıkıntı
+    L.solid(149, 7, 151, 14)                # kapının üstü
+    L.air(122, 3, 125, 6)                   # gizli Kor oyuğu
+    # ── Sarkaçlı diken tarlası ──────────────────────────────────────────
+    L.room(152, 185, 6, 20)
+    L.solid(162, 17, 163, 19)
+    L.solid(169, 16, 170, 19)
+    L.solid(176, 17, 177, 19)
+    L.solid(179, 18, 185, 19)
+    # ── Işık Taşı odası ─────────────────────────────────────────────────
+    L.room(186, 204, 6, 18)
+    L.roughen(31, 72, 1)
+
+    L.put("player", 5, 23)
+    L.put("torch", 9, 23)
+    L.put("hint", 16, 19, key="HINT_SANDIK")
+    L.put("crate", 14, 23)
+    L.put("plate", 24, 23, door="Kapi1", sticky=True)
+    L.put("door", 28, 23, name="Kapi1")
+    L.put("hint", 36, 16, key="HINT_ASANSOR")
+    L.put("water", 35, 23, x1=66, y1=28)
+    L.put("mover", 36, 20, path=[(8, 0)], seg_time=2.4, pause=0.7)
+    L.put("torch", 49, 18)
+    L.put("mover", 52, 19, path=[(0, -4)], seg_time=2.0, pause=0.8)
+    L.put("mover", 57, 15, path=[(6, 0)], seg_time=2.2, pause=0.7)
+    L.put("shade", 56, 12)
+    L.put("hint", 76, 14, key="HINT_KOPRU")
+    L.put("water", 79, 25, x1=97, y1=28)
+    L.put("bridge", 78, 17, x1=98)
+    L.put("pendulum", 88, 10, length=6, period=1.9, swing=58.0)
+    L.put("torch", 101, 17)
+    L.put("torch", 114, 17)
+    L.put("oneway", 119, 14, x1=120)
+    L.put("crate", 126, 13)
+    L.put("plate", 143, 13, door="Kapi2", sticky=True)
+    L.put("door", 150, 17, name="Kapi2")
+    L.put("ember", 123, 4)
+    L.put("shade", 129, 16)
+    L.put("shade", 139, 16)
+    L.put("shade", 134, 9)
+    L.put("torch", 155, 19)
+    L.put("hint", 157, 14, key="HINT_SARKAC")
+    L.put("spikes", 158, 19, x1=178)
+    L.put("pendulum", 166, 7, length=7, period=1.6, swing=50.0)
+    L.put("pendulum", 173, 7, length=6, period=2.1, swing=55.0)
+    L.put("beacon", 198, 17)
+    for x, y in [(8, 22), (11, 22), (19, 22), (21, 21), (33, 20), (38, 17), (42, 17), (46, 17),
+                 (49, 15), (53, 14), (55, 12), (60, 12), (63, 12), (69, 20), (75, 16), (83, 15),
+                 (86, 15), (90, 15), (93, 15), (105, 16), (117, 16), (124, 11), (130, 11),
+                 (136, 11), (131, 16), (142, 16), (148, 16), (160, 15), (162, 14), (167, 12),
+                 (170, 13), (174, 12), (177, 14), (190, 17), (194, 17)]:
+        L.put("spark", x, y)
+    return L
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  Bölüm 3 — Kor Derinlikleri (lav, yaylar, çöken taşlar, yükselen lavdan kaçış)
+# ══════════════════════════════════════════════════════════════════════════════
+def level3():
+    L = Level("Level3", "Level3.json", 164, 56, "ember", "BOLUM3_AD", "BOLUM3_ALT", "Ending.json",
+              "music/kor.mp3", seed=33, bg_scroll_y=0.0)
+    # ── Başlangıç ve ilk lav çukuru (yay mantarıyla) ────────────────────
+    L.room(2, 30, 39, 50)
+    L.room(14, 22, 39, 55)
+    # ── Lav denizi ve çöken taşlar ──────────────────────────────────────
+    L.room(31, 80, 38, 55)
+    L.solid(75, 49, 80, 55)                 # karşı kıyı
+    # ── Mantar zinciri ──────────────────────────────────────────────────
+    L.room(81, 110, 26, 50)
+    L.solid(88, 43, 92, 44)
+    L.solid(96, 36, 100, 37)
+    L.solid(104, 29, 110, 30)
+    L.room(111, 119, 24, 29)                # kaçıştan önceki koridor
+    # ── Kaçış bacası ────────────────────────────────────────────────────
+    L.room(120, 160, 3, 53)
+    L.solid(120, 29, 126, 30)               # giriş çıkıntısı
+    L.solid(140, 21, 142, 22)               # mantar platformu
+    L.solid(146, 14, 150, 15)               # büyük çıkıntı
+    L.solid(121, 6, 126, 7)                 # tepe: Işık Taşı
+    L.roughen(31, 80, 1)
+
+    L.put("player", 4, 49)
+    L.put("torch", 8, 49)
+    L.put("hint", 10, 44, key="HINT_YAY")
+    L.put("spring", 12, 49)
+    L.put("lava", 14, 51, x1=22, y1=55)
+    L.put("lava", 31, 51, x1=74, y1=55)
+    L.put("hint", 33, 44, key="HINT_DUSEN")
+    for i, (x, y) in enumerate([(35, 48), (41, 47), (47, 48), (53, 46), (59, 47), (65, 48), (70, 47)]):
+        L.put("falling", x, y)
+    L.put("shade", 44, 42)
+    L.put("shade", 62, 41)
+    L.put("torch", 78, 48)
+    L.put("spring", 84, 49)
+    L.put("spring", 91, 42)
+    L.put("spring", 99, 35)
+    L.put("beetle", 107, 28)
+    L.put("torch", 114, 28)
+    L.put("trigger", 124, 27, event="lav", half=(40, 120), toast="BILDIRIM_KAC")
+    L.put("oneway", 129, 26, x1=132)
+    L.put("oneway", 135, 23, x1=138)
+    L.put("spring", 141, 20)
+    L.put("shade", 152, 10)
+    L.put("oneway", 141, 11, x1=144)
+    L.put("falling", 135, 9)
+    L.put("falling", 130, 8)
+    L.put("rising_lava", 120, 160, start_row=50, stop_row=8, speed=62.0)
+    L.put("beacon", 123, 5)
+    L.put("ember", 157, 12)
+    for x, y in [(6, 48), (10, 48), (15, 44), (18, 42), (21, 44), (26, 48), (36, 45), (42, 44),
+                 (48, 45), (54, 43), (60, 44), (66, 45), (71, 44), (86, 44), (89, 39), (93, 37),
+                 (98, 32), (101, 30), (106, 26), (112, 27), (116, 27), (130, 24), (136, 21),
+                 (147, 12), (149, 12), (142, 9), (136, 7), (131, 6), (124, 4)]:
+        L.put("spark", x, y)
+    return L
+
+
+LEVELS = [level1, level2, level3]
 
 
 def main():

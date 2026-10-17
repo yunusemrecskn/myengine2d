@@ -111,10 +111,14 @@ def script(name, **props):
     return s
 
 
-def text(value, size=24, color=(1, 1, 1, 1), layer=12, centered=True, screen=False, anchor=(0, 1)):
-    return {"text": value, "fontPath": FONT, "fontSize": float(size),
-            "color": [float(c) for c in color], "layer": layer, "scale": 1.0, "centered": centered,
-            "screenSpace": screen, "anchor": [float(anchor[0]), float(anchor[1])]}
+def text(value, size=24, color=(1, 1, 1, 1), layer=12, centered=True, screen=False, anchor=(0, 1),
+         unshaded=True):
+    t = {"text": value, "fontPath": FONT, "fontSize": float(size),
+         "color": [float(c) for c in color], "layer": layer, "scale": 1.0, "centered": centered,
+         "screenSpace": screen, "anchor": [float(anchor[0]), float(anchor[1])]}
+    if unshaded:
+        t["unshaded"] = True
+    return t
 
 
 def emitter(rate=40, max_particles=256, radius=4, life=(0.6, 1.2), vel_min=(-40, 60),

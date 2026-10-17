@@ -58,6 +58,8 @@ struct PlayerScript : Script {
     float dashT = 0.f, dashCooldownT = 0.f, invulnT = 0.f, hurtT = 0.f, respawnT = -1.f;
     float airTime = 0.f, lifeTime = 0.f, safeTimer = 0.f, idleTimer = 0.f, blinkT = 0.f;
     float flare = 0.f;            // atılma parlaması (0..1)
+    float lastRespawn = -100.f;
+    glm::vec2 startPos{ 0.f, 0.f };
     float landSquash = 0.f;       // iniş/zıplama ezilmesi (-1 uzar, +1 ezilir)
     float lanternAngle = 0.f, lanternSpin = 0.f;
     bool  canDash = true, jumpCut = false, wasOnFloor = false, dead = false, locked = false;
@@ -82,6 +84,7 @@ struct PlayerScript : Script {
         const glm::vec2 p = globalPosition();
         for (int i = 0; i < kScarfPoints; ++i) scarf[i] = scarfPrev[i] = p + glm::vec2(-4.f * i, 10.f);
         safeHistory.push_back({ 0.f, p });
+        startPos = p;
 
         on<sf::HurtPlayer>([this](const sf::HurtPlayer& e) { hurt(e); });
         on<sf::BouncePlayer>([this](const sf::BouncePlayer& e) { bounce(e.speed); });
@@ -231,7 +234,8 @@ struct PlayerScript : Script {
         // Son güvenli zemin (diken/çukurdan dönüş noktası): hareketli
         // platformda değil, hasar sonrasında değil.
         safeTimer -= dt;
-        if (onFloor && cb.platformVelocity == glm::vec2(0.f) && hurtT <= 0.f && safeTimer <= 0.f) {
+        if (onFloor && cb.platformVelocity == glm::vec2(0.f) && hurtT <= 0.f && safeTimer <= 0.f &&
+            !onUnsafeFloor()) {
             safeTimer = 0.1f;
             safeHistory.push_back({ lifeTime, globalPosition() });
             while (safeHistory.size() > 40) safeHistory.pop_front();
@@ -260,8 +264,11 @@ struct PlayerScript : Script {
         if (flames <= 0) { die(); return; }
         if (e.respawn) {
             // Diken, çukur, kara su: kısa kararma, son güvenli zemine dönüş.
+            // Dönüşten hemen sonra yine düşüldüyse (güvenli nokta da tehlikeli
+            // çıktı) son meşaleye dönülür: oyuncu döngüye girmez.
             respawnT = 0.f;
-            respawnAt = safePosition();
+            respawnAt = lifeTime - lastRespawn < 1.5f ? checkpointPosition() : safePosition();
+            lastRespawn = lifeTime;
             emit(sf::PlayerRespawning{});
             return;
         }
@@ -293,6 +300,18 @@ struct PlayerScript : Script {
         for (auto it = safeHistory.rbegin(); it != safeHistory.rend(); ++it)
             if (lifeTime - it->first >= 0.6f) return it->second;
         return safeHistory.empty() ? globalPosition() : safeHistory.front().second;
+    }
+    // Ayağın altındaki zemin "guvensiz" grubunda mı (çöken taş, hareketli
+    // platform)? Orası dönüş noktası olamaz: zemin kaybolabilir.
+    bool onUnsafeFloor() {
+        const auto hit = raycast({ 0.f, -1.f }, 30.f, CollisionLayer::Default | CollisionLayer::Ground);
+        return hit && inGroup(Entity{ hit.entity, &world() }, "guvensiz");
+    }
+    glm::vec2 checkpointPosition() {
+        const std::string cp = GameData::getString(sf::key::checkpoint);
+        if (Entity torch = cp.empty() ? Entity{} : find(cp))
+            return sf::worldPos(*this, torch) + glm::vec2(28.f, -18.f);
+        return startPos;
     }
     void updateRespawn(float dt, CharacterBodyComponent& cb) {
         respawnT += dt;

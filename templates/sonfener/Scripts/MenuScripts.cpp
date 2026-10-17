@@ -78,7 +78,7 @@ struct MenuScript : Script {
         if (Entity title = find("Baslik"))
             if (auto* txt = reg().try_get<TextComponent>(title.getHandle())) {
                 const float k = 1.f + 0.12f * std::sin(t * 1.4f);
-                txt->color = { 1.45f * k, 1.05f * k, 0.55f * k, 1.f };
+                txt->color = { 1.35f * k, 0.9f * k, 0.42f * k, 1.f };
             }
     }
 
