@@ -1,0 +1,1 @@
+{"name":"Karo","entities":[{"Tag":{"name":"Harita"},"Transform":{"position":[0.0,0.0,0.0],"rotation":[0.0,0.0,0.0],"scale":[1.0,1.0,1.0]},"Tilemap":{"tilesetPath":"","tilesetColumns":4,"tilesetRows":4,"width":3,"height":2,"cellSize":16.0,"layer":0,"tint":[1.0,1.0,1.0,1.0],"generateColliders":true,"tiles":[1,2,3]}}]}

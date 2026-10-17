@@ -1,0 +1,2306 @@
+{
+ "entities": [
+  {
+   "Tag": {
+    "name": "Yeni Nesne"
+   },
+   "Transform": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   }
+  },
+  {
+   "Sprite": {
+    "color": [
+     1.0,
+     1.0,
+     1.0,
+     1.0
+    ],
+    "flipX": false,
+    "flipY": false,
+    "layer": 1,
+    "size": [
+     64.0,
+     64.0
+    ],
+    "texturePath": "",
+    "uvOffset": [
+     0.0,
+     0.0
+    ],
+    "uvSize": [
+     1.0,
+     1.0
+    ]
+   },
+   "Tag": {
+    "name": "Sprite"
+   },
+   "Transform": {
+    "position": [
+     20.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   }
+  },
+  {
+   "Tag": {
+    "name": "Metin"
+   },
+   "Text": {
+    "anchor": [
+     0.0,
+     1.0
+    ],
+    "centered": true,
+    "color": [
+     1.0,
+     1.0,
+     1.0,
+     1.0
+    ],
+    "fontPath": "fonts/Inter.ttf",
+    "fontSize": 32.0,
+    "layer": 6,
+    "scale": 1.0,
+    "screenSpace": false,
+    "text": "Metin"
+   },
+   "Transform": {
+    "position": [
+     40.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   }
+  },
+  {
+   "Tag": {
+    "name": "Ekran Metni"
+   },
+   "Text": {
+    "anchor": [
+     0.0,
+     1.0
+    ],
+    "centered": false,
+    "color": [
+     1.0,
+     1.0,
+     1.0,
+     1.0
+    ],
+    "fontPath": "fonts/Inter.ttf",
+    "fontSize": 28.0,
+    "layer": 20,
+    "scale": 1.0,
+    "screenSpace": true,
+    "text": "Skor: 0"
+   },
+   "Transform": {
+    "position": [
+     24.0,
+     -24.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   }
+  },
+  {
+   "Camera": {
+    "far": 1.0,
+    "followOffset": [
+     0.0,
+     0.0
+    ],
+    "followSmoothing": 0.15000000596046448,
+    "followTag": "",
+    "limits": [
+     -2000.0,
+     -2000.0,
+     2000.0,
+     2000.0
+    ],
+    "near": -1.0,
+    "primary": true,
+    "useLimits": false,
+    "zoom": 1.0
+   },
+   "Tag": {
+    "name": "Kamera"
+   },
+   "Transform": {
+    "position": [
+     80.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   }
+  },
+  {
+   "BoxCollider": {
+    "category": 1,
+    "density": 1.0,
+    "friction": 0.5,
+    "isSensor": false,
+    "mask": 65535,
+    "offset": [
+     0.0,
+     0.0
+    ],
+    "restitution": 0.0,
+    "size": [
+     48.0,
+     48.0
+    ]
+   },
+   "RigidBody": {
+    "angularDamping": 0.10000000149011612,
+    "bullet": false,
+    "canSleep": true,
+    "fixedRotation": false,
+    "gravityScale": 1.0,
+    "linearDamping": 0.0,
+    "type": "Dynamic"
+   },
+   "Sprite": {
+    "color": [
+     0.949999988079071,
+     0.6200000047683716,
+     0.30000001192092896,
+     1.0
+    ],
+    "flipX": false,
+    "flipY": false,
+    "layer": 2,
+    "size": [
+     48.0,
+     48.0
+    ],
+    "texturePath": "",
+    "uvOffset": [
+     0.0,
+     0.0
+    ],
+    "uvSize": [
+     1.0,
+     1.0
+    ]
+   },
+   "Tag": {
+    "name": "Fizik Kutusu"
+   },
+   "Transform": {
+    "position": [
+     100.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   }
+  },
+  {
+   "BoxCollider": {
+    "category": 1,
+    "density": 1.0,
+    "friction": 0.5,
+    "isSensor": false,
+    "mask": 65535,
+    "offset": [
+     0.0,
+     0.0
+    ],
+    "restitution": 0.0,
+    "size": [
+     320.0,
+     32.0
+    ]
+   },
+   "RigidBody": {
+    "angularDamping": 0.10000000149011612,
+    "bullet": false,
+    "canSleep": true,
+    "fixedRotation": false,
+    "gravityScale": 1.0,
+    "linearDamping": 0.0,
+    "type": "Static"
+   },
+   "Sprite": {
+    "color": [
+     0.36000001430511475,
+     0.44999998807907104,
+     0.5600000023841858,
+     1.0
+    ],
+    "flipX": false,
+    "flipY": false,
+    "layer": 1,
+    "size": [
+     320.0,
+     32.0
+    ],
+    "texturePath": "",
+    "uvOffset": [
+     0.0,
+     0.0
+    ],
+    "uvSize": [
+     1.0,
+     1.0
+    ]
+   },
+   "Tag": {
+    "name": "Zemin"
+   },
+   "Transform": {
+    "position": [
+     120.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   }
+  },
+  {
+   "BoxCollider": {
+    "category": 1,
+    "density": 1.0,
+    "friction": 0.5,
+    "isSensor": true,
+    "mask": 65535,
+    "offset": [
+     0.0,
+     0.0
+    ],
+    "restitution": 0.0,
+    "size": [
+     96.0,
+     96.0
+    ]
+   },
+   "RigidBody": {
+    "angularDamping": 0.10000000149011612,
+    "bullet": false,
+    "canSleep": true,
+    "fixedRotation": false,
+    "gravityScale": 1.0,
+    "linearDamping": 0.0,
+    "type": "Static"
+   },
+   "Tag": {
+    "name": "Tetik Alanı"
+   },
+   "Transform": {
+    "position": [
+     140.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   }
+  },
+  {
+   "CapsuleCollider": {
+    "category": 2,
+    "density": 1.0,
+    "friction": 0.5,
+    "height": 48.0,
+    "horizontal": false,
+    "isSensor": false,
+    "mask": 65535,
+    "offset": [
+     0.0,
+     0.0
+    ],
+    "radius": 15.0,
+    "restitution": 0.0
+   },
+   "CharacterBody": {
+    "floorMaxAngle": 46.0,
+    "floorSnap": 8.0,
+    "gravityScale": 1.0,
+    "pushForce": 1.0,
+    "stopOnSlope": true
+   },
+   "RigidBody": {
+    "angularDamping": 0.10000000149011612,
+    "bullet": false,
+    "canSleep": true,
+    "fixedRotation": true,
+    "gravityScale": 1.0,
+    "linearDamping": 0.0,
+    "type": "Kinematic"
+   },
+   "Sprite": {
+    "color": [
+     0.36000001430511475,
+     0.7799999713897705,
+     0.949999988079071,
+     1.0
+    ],
+    "flipX": false,
+    "flipY": false,
+    "layer": 3,
+    "size": [
+     32.0,
+     48.0
+    ],
+    "texturePath": "",
+    "uvOffset": [
+     0.0,
+     0.0
+    ],
+    "uvSize": [
+     1.0,
+     1.0
+    ]
+   },
+   "Tag": {
+    "name": "Karakter"
+   },
+   "Transform": {
+    "position": [
+     160.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   }
+  },
+  {
+   "BoxCollider": {
+    "category": 1,
+    "density": 1.0,
+    "friction": 0.5,
+    "isSensor": false,
+    "mask": 65535,
+    "offset": [
+     0.0,
+     0.0
+    ],
+    "oneWay": true,
+    "restitution": 0.0,
+    "size": [
+     160.0,
+     16.0
+    ]
+   },
+   "RigidBody": {
+    "angularDamping": 0.10000000149011612,
+    "bullet": false,
+    "canSleep": true,
+    "fixedRotation": false,
+    "gravityScale": 1.0,
+    "linearDamping": 0.0,
+    "type": "Static"
+   },
+   "Sprite": {
+    "color": [
+     0.550000011920929,
+     0.47999998927116394,
+     0.36000001430511475,
+     1.0
+    ],
+    "flipX": false,
+    "flipY": false,
+    "layer": 1,
+    "size": [
+     160.0,
+     16.0
+    ],
+    "texturePath": "",
+    "uvOffset": [
+     0.0,
+     0.0
+    ],
+    "uvSize": [
+     1.0,
+     1.0
+    ]
+   },
+   "Tag": {
+    "name": "Tek yönlü platform"
+   },
+   "Transform": {
+    "position": [
+     180.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   }
+  },
+  {
+   "ParticleEmitter": {
+    "autoDestroy": false,
+    "blend": "add",
+    "colorEnd": [
+     0.8999999761581421,
+     0.10000000149011612,
+     0.05000000074505806,
+     0.0
+    ],
+    "colorStart": [
+     1.0,
+     0.75,
+     0.20000000298023224,
+     0.949999988079071
+    ],
+    "emissionRate": 60.0,
+    "emitting": true,
+    "gravity": 40.0,
+    "layer": 8,
+    "lifeMax": 1.0,
+    "lifeMin": 0.5,
+    "maxParticles": 512,
+    "preview": true,
+    "sizeEnd": 0.0,
+    "sizeStart": 14.0,
+    "spawnRadius": 4.0,
+    "texturePath": "",
+    "unshaded": true,
+    "velMax": [
+     30.0,
+     160.0
+    ],
+    "velMin": [
+     -30.0,
+     70.0
+    ]
+   },
+   "Tag": {
+    "name": "Parçacık Yayıcı"
+   },
+   "Transform": {
+    "position": [
+     200.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   }
+  },
+  {
+   "Tag": {
+    "name": "Tilemap"
+   },
+   "Tilemap": {
+    "cellSize": 32.0,
+    "generateColliders": true,
+    "height": 8,
+    "layer": 0,
+    "tiles": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "tilesetColumns": 1,
+    "tilesetPath": "",
+    "tilesetRows": 1,
+    "tint": [
+     1.0,
+     1.0,
+     1.0,
+     1.0
+    ],
+    "width": 16
+   },
+   "Transform": {
+    "position": [
+     220.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   }
+  },
+  {
+   "GPUParticles": {
+    "alignToVelocity": false,
+    "amount": 3000,
+    "aspect": 1.0,
+    "blend": "add",
+    "colorEnd": [
+     0.8999999761581421,
+     0.11999999731779099,
+     0.03999999910593033,
+     0.0
+    ],
+    "colorStart": [
+     1.0,
+     0.7200000286102295,
+     0.25,
+     0.8999999761581421
+    ],
+    "damping": 0.6000000238418579,
+    "direction": 90.0,
+    "emitting": true,
+    "explosiveness": 0.0,
+    "extents": [
+     18.0,
+     18.0
+    ],
+    "gravity": [
+     0.0,
+     60.0
+    ],
+    "layer": 8,
+    "lifetime": 1.100000023841858,
+    "oneShot": false,
+    "preprocess": 0.0,
+    "preview": true,
+    "seed": 0,
+    "shape": "circle",
+    "sizeEnd": 4.0,
+    "sizeRandom": 0.4000000059604645,
+    "sizeStart": 22.0,
+    "speedMax": 140.0,
+    "speedMin": 60.0,
+    "speedScale": 1.0,
+    "spinMax": 0.0,
+    "spinMin": 0.0,
+    "spread": 12.0,
+    "texturePath": "",
+    "unshaded": true
+   },
+   "Tag": {
+    "name": "GPU Ateş"
+   },
+   "Transform": {
+    "position": [
+     240.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   }
+  },
+  {
+   "GPUParticles": {
+    "alignToVelocity": true,
+    "amount": 6000,
+    "aspect": 9.0,
+    "blend": "mix",
+    "colorEnd": [
+     0.699999988079071,
+     0.8199999928474426,
+     1.0,
+     0.3499999940395355
+    ],
+    "colorStart": [
+     0.699999988079071,
+     0.8199999928474426,
+     1.0,
+     0.550000011920929
+    ],
+    "damping": 0.0,
+    "direction": -100.0,
+    "emitting": true,
+    "explosiveness": 0.0,
+    "extents": [
+     900.0,
+     10.0
+    ],
+    "gravity": [
+     0.0,
+     -200.0
+    ],
+    "layer": 8,
+    "lifetime": 1.399999976158142,
+    "oneShot": false,
+    "preprocess": 1.399999976158142,
+    "preview": true,
+    "seed": 0,
+    "shape": "box",
+    "sizeEnd": 2.5,
+    "sizeRandom": 0.0,
+    "sizeStart": 2.5,
+    "speedMax": 700.0,
+    "speedMin": 520.0,
+    "speedScale": 1.0,
+    "spinMax": 0.0,
+    "spinMin": 0.0,
+    "spread": 3.0,
+    "texturePath": "",
+    "unshaded": true
+   },
+   "Tag": {
+    "name": "GPU Yağmur"
+   },
+   "Transform": {
+    "position": [
+     260.0,
+     360.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   }
+  },
+  {
+   "GPUParticles": {
+    "alignToVelocity": false,
+    "amount": 1500,
+    "aspect": 1.0,
+    "blend": "add",
+    "colorEnd": [
+     1.0,
+     0.3499999940395355,
+     0.10000000149011612,
+     0.0
+    ],
+    "colorStart": [
+     1.0,
+     0.949999988079071,
+     0.6000000238418579,
+     1.0
+    ],
+    "damping": 1.2000000476837158,
+    "direction": 90.0,
+    "emitting": true,
+    "explosiveness": 1.0,
+    "extents": [
+     24.0,
+     24.0
+    ],
+    "gravity": [
+     0.0,
+     -300.0
+    ],
+    "layer": 8,
+    "lifetime": 0.8999999761581421,
+    "oneShot": true,
+    "preprocess": 0.0,
+    "preview": true,
+    "seed": 0,
+    "shape": "point",
+    "sizeEnd": 1.0,
+    "sizeRandom": 0.5,
+    "sizeStart": 10.0,
+    "speedMax": 420.0,
+    "speedMin": 120.0,
+    "speedScale": 1.0,
+    "spinMax": 0.0,
+    "spinMin": 0.0,
+    "spread": 180.0,
+    "texturePath": "",
+    "unshaded": true
+   },
+   "Tag": {
+    "name": "GPU Patlama"
+   },
+   "Transform": {
+    "position": [
+     280.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   }
+  },
+  {
+   "Light2D": {
+    "color": [
+     1.0,
+     0.8600000143051147,
+     0.6200000047683716
+    ],
+    "enabled": true,
+    "energy": 1.0,
+    "falloff": 1.0,
+    "height": 48.0,
+    "radius": 280.0,
+    "shadowSoftness": 2.0,
+    "shadows": true
+   },
+   "Tag": {
+    "name": "Işık"
+   },
+   "Transform": {
+    "position": [
+     300.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   }
+  },
+  {
+   "LightOccluder2D": {
+    "closed": true,
+    "frontLit": true,
+    "points": [
+     [
+      -32.0,
+      -32.0
+     ],
+     [
+      32.0,
+      -32.0
+     ],
+     [
+      32.0,
+      32.0
+     ],
+     [
+      -32.0,
+      32.0
+     ]
+    ]
+   },
+   "Tag": {
+    "name": "Işık engelleyici"
+   },
+   "Transform": {
+    "position": [
+     320.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   }
+  },
+  {
+   "Polygon2D": {
+    "blend": "mix",
+    "color": [
+     0.3499999940395355,
+     0.75,
+     0.550000011920929,
+     1.0
+    ],
+    "filter": "default",
+    "layer": 0,
+    "points": [
+     [
+      -48.0,
+      -32.0
+     ],
+     [
+      48.0,
+      -32.0
+     ],
+     [
+      64.0,
+      24.0
+     ],
+     [
+      0.0,
+      48.0
+     ],
+     [
+      -64.0,
+      24.0
+     ]
+    ],
+    "textureOffset": [
+     0.0,
+     0.0
+    ],
+    "texturePath": "",
+    "textureRotation": 0.0,
+    "textureScale": [
+     1.0,
+     1.0
+    ],
+    "unshaded": false,
+    "wrap": "repeat"
+   },
+   "Tag": {
+    "name": "Çokgen"
+   },
+   "Transform": {
+    "position": [
+     340.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   }
+  },
+  {
+   "Line2D": {
+    "beginCap": "round",
+    "blend": "mix",
+    "closed": false,
+    "color": [
+     0.949999988079071,
+     0.75,
+     0.30000001192092896,
+     1.0
+    ],
+    "endCap": "round",
+    "endColor": [
+     1.0,
+     1.0,
+     1.0,
+     1.0
+    ],
+    "gradient": false,
+    "joint": "round",
+    "layer": 0,
+    "points": [
+     [
+      -64.0,
+      0.0
+     ],
+     [
+      0.0,
+      32.0
+     ],
+     [
+      64.0,
+      0.0
+     ]
+    ],
+    "sharpLimit": 2.0,
+    "textureMode": "stretch",
+    "texturePath": "",
+    "unshaded": false,
+    "width": 10.0
+   },
+   "Tag": {
+    "name": "Çizgi"
+   },
+   "Transform": {
+    "position": [
+     360.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   }
+  },
+  {
+   "Tag": {
+    "name": "Panel"
+   },
+   "Transform": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   },
+   "UIPanel": {
+    "style": {
+     "borderColor": [
+      1.0,
+      1.0,
+      1.0,
+      0.10000000149011612
+     ],
+     "borderWidth": 1.0,
+     "color": [
+      0.10999999940395355,
+      0.12999999523162842,
+      0.18000000715255737,
+      0.9399999976158142
+     ],
+     "cornerRadius": 10.0
+    }
+   },
+   "UIRect": {
+    "anchorMax": [
+     0.5,
+     0.5
+    ],
+    "anchorMin": [
+     0.5,
+     0.5
+    ],
+    "offsetMax": [
+     180.0,
+     120.0
+    ],
+    "offsetMin": [
+     -180.0,
+     -120.0
+    ]
+   }
+  },
+  {
+   "Tag": {
+    "name": "Etiket"
+   },
+   "Transform": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   },
+   "UILabel": {
+    "color": [
+     1.0,
+     1.0,
+     1.0,
+     1.0
+    ],
+    "fontPath": "fonts/Inter.ttf",
+    "fontSize": 26.0,
+    "hAlign": "center",
+    "text": "Yazı",
+    "vAlign": "center",
+    "wrap": false
+   },
+   "UIRect": {
+    "anchorMax": [
+     0.5,
+     0.5
+    ],
+    "anchorMin": [
+     0.5,
+     0.5
+    ],
+    "mouseFilter": "ignore",
+    "offsetMax": [
+     120.0,
+     20.0
+    ],
+    "offsetMin": [
+     -120.0,
+     -20.0
+    ]
+   }
+  },
+  {
+   "Tag": {
+    "name": "Düğme"
+   },
+   "Transform": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   },
+   "UIButton": {
+    "disabled": false,
+    "disabledStyle": {
+     "borderColor": [
+      1.0,
+      1.0,
+      1.0,
+      0.10000000149011612
+     ],
+     "borderWidth": 0.0,
+     "color": [
+      0.17000000178813934,
+      0.18000000715255737,
+      0.20999999344348907,
+      0.75
+     ],
+     "cornerRadius": 10.0
+    },
+    "focusColor": [
+     0.4000000059604645,
+     0.800000011920929,
+     0.9800000190734863,
+     1.0
+    ],
+    "fontPath": "fonts/Inter.ttf",
+    "fontSize": 26.0,
+    "hover": {
+     "borderColor": [
+      1.0,
+      1.0,
+      1.0,
+      0.11999999731779099
+     ],
+     "borderWidth": 1.0,
+     "color": [
+      0.25999999046325684,
+      0.3199999928474426,
+      0.4399999976158142,
+      1.0
+     ],
+     "cornerRadius": 10.0
+    },
+    "normal": {
+     "borderColor": [
+      1.0,
+      1.0,
+      1.0,
+      0.11999999731779099
+     ],
+     "borderWidth": 1.0,
+     "color": [
+      0.20000000298023224,
+      0.25,
+      0.3400000035762787,
+      1.0
+     ],
+     "cornerRadius": 10.0
+    },
+    "pressed": {
+     "borderColor": [
+      1.0,
+      1.0,
+      1.0,
+      0.11999999731779099
+     ],
+     "borderWidth": 1.0,
+     "color": [
+      0.14000000059604645,
+      0.18000000715255737,
+      0.25,
+      1.0
+     ],
+     "cornerRadius": 10.0
+    },
+    "text": "Düğme",
+    "textColor": [
+     1.0,
+     1.0,
+     1.0,
+     1.0
+    ],
+    "toggleMode": false,
+    "toggled": false
+   },
+   "UIRect": {
+    "anchorMax": [
+     0.5,
+     0.5
+    ],
+    "anchorMin": [
+     0.5,
+     0.5
+    ],
+    "offsetMax": [
+     110.0,
+     26.0
+    ],
+    "offsetMin": [
+     -110.0,
+     -26.0
+    ]
+   }
+  },
+  {
+   "Tag": {
+    "name": "Resim"
+   },
+   "Transform": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   },
+   "UIImage": {
+    "color": [
+     1.0,
+     1.0,
+     1.0,
+     1.0
+    ],
+    "keepAspect": true,
+    "texturePath": ""
+   },
+   "UIRect": {
+    "anchorMax": [
+     0.5,
+     0.5
+    ],
+    "anchorMin": [
+     0.5,
+     0.5
+    ],
+    "mouseFilter": "ignore",
+    "offsetMax": [
+     64.0,
+     64.0
+    ],
+    "offsetMin": [
+     -64.0,
+     -64.0
+    ]
+   }
+  },
+  {
+   "Tag": {
+    "name": "İlerleme"
+   },
+   "Transform": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   },
+   "UIProgressBar": {
+    "background": {
+     "borderColor": [
+      1.0,
+      1.0,
+      1.0,
+      0.10000000149011612
+     ],
+     "borderWidth": 0.0,
+     "color": [
+      0.07999999821186066,
+      0.09000000357627869,
+      0.11999999731779099,
+      0.9200000166893005
+     ],
+     "cornerRadius": 6.0
+    },
+    "fillColor": [
+     0.3199999928474426,
+     0.7799999713897705,
+     0.46000000834465027,
+     1.0
+    ],
+    "fontPath": "",
+    "fontSize": 20.0,
+    "max": 100.0,
+    "min": 0.0,
+    "showPercent": false,
+    "textColor": [
+     1.0,
+     1.0,
+     1.0,
+     1.0
+    ],
+    "value": 60.0,
+    "vertical": false
+   },
+   "UIRect": {
+    "anchorMax": [
+     0.5,
+     0.5
+    ],
+    "anchorMin": [
+     0.5,
+     0.5
+    ],
+    "mouseFilter": "ignore",
+    "offsetMax": [
+     140.0,
+     11.0
+    ],
+    "offsetMin": [
+     -140.0,
+     -11.0
+    ]
+   }
+  },
+  {
+   "Tag": {
+    "name": "Kaydırıcı"
+   },
+   "Transform": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   },
+   "UIRect": {
+    "anchorMax": [
+     0.5,
+     0.5
+    ],
+    "anchorMin": [
+     0.5,
+     0.5
+    ],
+    "offsetMax": [
+     140.0,
+     15.0
+    ],
+    "offsetMin": [
+     -140.0,
+     -15.0
+    ]
+   },
+   "UISlider": {
+    "disabled": false,
+    "fillColor": [
+     0.4000000059604645,
+     0.800000011920929,
+     0.9800000190734863,
+     1.0
+    ],
+    "knobColor": [
+     0.9599999785423279,
+     0.9700000286102295,
+     0.9900000095367432,
+     1.0
+    ],
+    "max": 100.0,
+    "min": 0.0,
+    "step": 1.0,
+    "trackColor": [
+     0.07999999821186066,
+     0.09000000357627869,
+     0.11999999731779099,
+     0.949999988079071
+    ],
+    "value": 50.0
+   }
+  },
+  {
+   "Tag": {
+    "name": "Onay Kutusu"
+   },
+   "Transform": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   },
+   "UICheckBox": {
+    "boxColor": [
+     0.07999999821186066,
+     0.09000000357627869,
+     0.11999999731779099,
+     0.949999988079071
+    ],
+    "checkColor": [
+     0.4000000059604645,
+     0.800000011920929,
+     0.9800000190734863,
+     1.0
+    ],
+    "checked": false,
+    "disabled": false,
+    "fontPath": "fonts/Inter.ttf",
+    "fontSize": 24.0,
+    "text": "Seçenek",
+    "textColor": [
+     1.0,
+     1.0,
+     1.0,
+     1.0
+    ]
+   },
+   "UIRect": {
+    "anchorMax": [
+     0.5,
+     0.5
+    ],
+    "anchorMin": [
+     0.5,
+     0.5
+    ],
+    "offsetMax": [
+     120.0,
+     17.0
+    ],
+    "offsetMin": [
+     -120.0,
+     -17.0
+    ]
+   }
+  },
+  {
+   "Tag": {
+    "name": "Dikey Kutu"
+   },
+   "Transform": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   },
+   "UIContainer": {
+    "align": "begin",
+    "columns": 2,
+    "padding": [
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    "spacing": 10.0,
+    "type": "vbox"
+   },
+   "UIRect": {
+    "anchorMax": [
+     0.5,
+     0.5
+    ],
+    "anchorMin": [
+     0.5,
+     0.5
+    ],
+    "mouseFilter": "ignore",
+    "offsetMax": [
+     130.0,
+     100.0
+    ],
+    "offsetMin": [
+     -130.0,
+     -100.0
+    ]
+   }
+  },
+  {
+   "Tag": {
+    "name": "Yatay Kutu"
+   },
+   "Transform": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   },
+   "UIContainer": {
+    "align": "begin",
+    "columns": 2,
+    "padding": [
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    "spacing": 10.0,
+    "type": "hbox"
+   },
+   "UIRect": {
+    "anchorMax": [
+     0.5,
+     0.5
+    ],
+    "anchorMin": [
+     0.5,
+     0.5
+    ],
+    "mouseFilter": "ignore",
+    "offsetMax": [
+     210.0,
+     30.0
+    ],
+    "offsetMin": [
+     -210.0,
+     -30.0
+    ]
+   }
+  },
+  {
+   "Children": [
+    {
+     "Tag": {
+      "name": "Başlık"
+     },
+     "Transform": {
+      "position": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "rotation": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "scale": [
+       1.0,
+       1.0,
+       1.0
+      ]
+     },
+     "UILabel": {
+      "color": [
+       1.0,
+       1.0,
+       1.0,
+       1.0
+      ],
+      "fontPath": "fonts/Inter.ttf",
+      "fontSize": 44.0,
+      "hAlign": "center",
+      "text": "Oyunum",
+      "vAlign": "center",
+      "wrap": false
+     },
+     "UIRect": {
+      "anchorMax": [
+       0.5,
+       0.5
+      ],
+      "anchorMin": [
+       0.5,
+       0.5
+      ],
+      "minSize": [
+       0.0,
+       64.0
+      ],
+      "mouseFilter": "ignore",
+      "offsetMax": [
+       0.0,
+       0.0
+      ],
+      "offsetMin": [
+       0.0,
+       0.0
+      ]
+     }
+    },
+    {
+     "Tag": {
+      "name": "Başla"
+     },
+     "Transform": {
+      "position": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "rotation": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "scale": [
+       1.0,
+       1.0,
+       1.0
+      ]
+     },
+     "UIButton": {
+      "disabled": false,
+      "disabledStyle": {
+       "borderColor": [
+        1.0,
+        1.0,
+        1.0,
+        0.10000000149011612
+       ],
+       "borderWidth": 0.0,
+       "color": [
+        0.17000000178813934,
+        0.18000000715255737,
+        0.20999999344348907,
+        0.75
+       ],
+       "cornerRadius": 10.0
+      },
+      "focusColor": [
+       0.4000000059604645,
+       0.800000011920929,
+       0.9800000190734863,
+       1.0
+      ],
+      "fontPath": "fonts/Inter.ttf",
+      "fontSize": 26.0,
+      "hover": {
+       "borderColor": [
+        1.0,
+        1.0,
+        1.0,
+        0.11999999731779099
+       ],
+       "borderWidth": 1.0,
+       "color": [
+        0.25999999046325684,
+        0.3199999928474426,
+        0.4399999976158142,
+        1.0
+       ],
+       "cornerRadius": 10.0
+      },
+      "normal": {
+       "borderColor": [
+        1.0,
+        1.0,
+        1.0,
+        0.11999999731779099
+       ],
+       "borderWidth": 1.0,
+       "color": [
+        0.20000000298023224,
+        0.25,
+        0.3400000035762787,
+        1.0
+       ],
+       "cornerRadius": 10.0
+      },
+      "pressed": {
+       "borderColor": [
+        1.0,
+        1.0,
+        1.0,
+        0.11999999731779099
+       ],
+       "borderWidth": 1.0,
+       "color": [
+        0.14000000059604645,
+        0.18000000715255737,
+        0.25,
+        1.0
+       ],
+       "cornerRadius": 10.0
+      },
+      "text": "Başla",
+      "textColor": [
+       1.0,
+       1.0,
+       1.0,
+       1.0
+      ],
+      "toggleMode": false,
+      "toggled": false
+     },
+     "UIRect": {
+      "anchorMax": [
+       0.5,
+       0.5
+      ],
+      "anchorMin": [
+       0.5,
+       0.5
+      ],
+      "autoFocus": true,
+      "minSize": [
+       0.0,
+       54.0
+      ],
+      "offsetMax": [
+       0.0,
+       0.0
+      ],
+      "offsetMin": [
+       0.0,
+       0.0
+      ]
+     }
+    },
+    {
+     "Tag": {
+      "name": "Ayarlar"
+     },
+     "Transform": {
+      "position": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "rotation": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "scale": [
+       1.0,
+       1.0,
+       1.0
+      ]
+     },
+     "UIButton": {
+      "disabled": false,
+      "disabledStyle": {
+       "borderColor": [
+        1.0,
+        1.0,
+        1.0,
+        0.10000000149011612
+       ],
+       "borderWidth": 0.0,
+       "color": [
+        0.17000000178813934,
+        0.18000000715255737,
+        0.20999999344348907,
+        0.75
+       ],
+       "cornerRadius": 10.0
+      },
+      "focusColor": [
+       0.4000000059604645,
+       0.800000011920929,
+       0.9800000190734863,
+       1.0
+      ],
+      "fontPath": "fonts/Inter.ttf",
+      "fontSize": 26.0,
+      "hover": {
+       "borderColor": [
+        1.0,
+        1.0,
+        1.0,
+        0.11999999731779099
+       ],
+       "borderWidth": 1.0,
+       "color": [
+        0.25999999046325684,
+        0.3199999928474426,
+        0.4399999976158142,
+        1.0
+       ],
+       "cornerRadius": 10.0
+      },
+      "normal": {
+       "borderColor": [
+        1.0,
+        1.0,
+        1.0,
+        0.11999999731779099
+       ],
+       "borderWidth": 1.0,
+       "color": [
+        0.20000000298023224,
+        0.25,
+        0.3400000035762787,
+        1.0
+       ],
+       "cornerRadius": 10.0
+      },
+      "pressed": {
+       "borderColor": [
+        1.0,
+        1.0,
+        1.0,
+        0.11999999731779099
+       ],
+       "borderWidth": 1.0,
+       "color": [
+        0.14000000059604645,
+        0.18000000715255737,
+        0.25,
+        1.0
+       ],
+       "cornerRadius": 10.0
+      },
+      "text": "Ayarlar",
+      "textColor": [
+       1.0,
+       1.0,
+       1.0,
+       1.0
+      ],
+      "toggleMode": false,
+      "toggled": false
+     },
+     "UIRect": {
+      "anchorMax": [
+       0.5,
+       0.5
+      ],
+      "anchorMin": [
+       0.5,
+       0.5
+      ],
+      "minSize": [
+       0.0,
+       54.0
+      ],
+      "offsetMax": [
+       0.0,
+       0.0
+      ],
+      "offsetMin": [
+       0.0,
+       0.0
+      ]
+     }
+    },
+    {
+     "Tag": {
+      "name": "Çıkış"
+     },
+     "Transform": {
+      "position": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "rotation": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "scale": [
+       1.0,
+       1.0,
+       1.0
+      ]
+     },
+     "UIButton": {
+      "disabled": false,
+      "disabledStyle": {
+       "borderColor": [
+        1.0,
+        1.0,
+        1.0,
+        0.10000000149011612
+       ],
+       "borderWidth": 0.0,
+       "color": [
+        0.17000000178813934,
+        0.18000000715255737,
+        0.20999999344348907,
+        0.75
+       ],
+       "cornerRadius": 10.0
+      },
+      "focusColor": [
+       0.4000000059604645,
+       0.800000011920929,
+       0.9800000190734863,
+       1.0
+      ],
+      "fontPath": "fonts/Inter.ttf",
+      "fontSize": 26.0,
+      "hover": {
+       "borderColor": [
+        1.0,
+        1.0,
+        1.0,
+        0.11999999731779099
+       ],
+       "borderWidth": 1.0,
+       "color": [
+        0.25999999046325684,
+        0.3199999928474426,
+        0.4399999976158142,
+        1.0
+       ],
+       "cornerRadius": 10.0
+      },
+      "normal": {
+       "borderColor": [
+        1.0,
+        1.0,
+        1.0,
+        0.11999999731779099
+       ],
+       "borderWidth": 1.0,
+       "color": [
+        0.20000000298023224,
+        0.25,
+        0.3400000035762787,
+        1.0
+       ],
+       "cornerRadius": 10.0
+      },
+      "pressed": {
+       "borderColor": [
+        1.0,
+        1.0,
+        1.0,
+        0.11999999731779099
+       ],
+       "borderWidth": 1.0,
+       "color": [
+        0.14000000059604645,
+        0.18000000715255737,
+        0.25,
+        1.0
+       ],
+       "cornerRadius": 10.0
+      },
+      "text": "Çıkış",
+      "textColor": [
+       1.0,
+       1.0,
+       1.0,
+       1.0
+      ],
+      "toggleMode": false,
+      "toggled": false
+     },
+     "UIRect": {
+      "anchorMax": [
+       0.5,
+       0.5
+      ],
+      "anchorMin": [
+       0.5,
+       0.5
+      ],
+      "minSize": [
+       0.0,
+       54.0
+      ],
+      "offsetMax": [
+       0.0,
+       0.0
+      ],
+      "offsetMin": [
+       0.0,
+       0.0
+      ]
+     }
+    }
+   ],
+   "Tag": {
+    "name": "Menü"
+   },
+   "Transform": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   },
+   "UIContainer": {
+    "align": "begin",
+    "columns": 2,
+    "padding": [
+     32.0,
+     28.0,
+     32.0,
+     32.0
+    ],
+    "spacing": 14.0,
+    "type": "vbox"
+   },
+   "UIPanel": {
+    "style": {
+     "borderColor": [
+      1.0,
+      1.0,
+      1.0,
+      0.10000000149011612
+     ],
+     "borderWidth": 1.0,
+     "color": [
+      0.10999999940395355,
+      0.12999999523162842,
+      0.18000000715255737,
+      0.9399999976158142
+     ],
+     "cornerRadius": 16.0
+    }
+   },
+   "UIRect": {
+    "anchorMax": [
+     0.5,
+     0.5
+    ],
+    "anchorMin": [
+     0.5,
+     0.5
+    ],
+    "offsetMax": [
+     190.0,
+     0.0
+    ],
+    "offsetMin": [
+     -190.0,
+     0.0
+    ]
+   }
+  }
+ ],
+ "name": "Nesneler",
+ "settings": {
+  "gravity": [
+   0.0,
+   -800.0
+  ],
+  "music": "",
+  "musicVolume": 0.5
+ }
+}

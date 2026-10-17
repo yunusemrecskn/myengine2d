@@ -1,0 +1,59 @@
+{
+ "entities": [
+  {
+   "Sprite": {
+    "color": [
+     1.0,
+     1.0,
+     1.0,
+     1.0
+    ],
+    "flipX": false,
+    "flipY": false,
+    "layer": 0,
+    "size": [
+     32.0,
+     32.0
+    ],
+    "texturePath": "",
+    "uvOffset": [
+     0.0,
+     0.0
+    ],
+    "uvSize": [
+     1.0,
+     1.0
+    ]
+   },
+   "Tag": {
+    "name": "Kutu"
+   },
+   "Transform": {
+    "position": [
+     0.0,
+     5.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   }
+  }
+ ],
+ "name": "NaN",
+ "settings": {
+  "gravity": [
+   0.0,
+   -800.0
+  ],
+  "music": "",
+  "musicVolume": 0.5
+ }
+}

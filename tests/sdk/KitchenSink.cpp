@@ -1,0 +1,122 @@
+#include <Engine.h>
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  KitchenSink — script SDK'sının geniş kesiti (Faz B0 güvenlik ağı)
+//
+//  tests/test_scripts.cpp bu dosyayı ÜRETİLEN SDK'ya karşı bir kullanıcı
+//  projesindeymiş gibi derler, modülü oyun gibi yükler (bütün semboller
+//  açılışta çözülmeli) ve bir sahnede çalıştırır. Başlıklar taşınınca (B5),
+//  statikler bağlama toplanınca (B9) ya da bir API değişince burada kırılır.
+//  Script'in yaptığı her adım tamamlanınca GameData'ya "kitchen_sink" = 1 yazar.
+//
+//  Yeni bir genel API eklendiğinde buraya da bir çağrısı eklenir.
+// ══════════════════════════════════════════════════════════════════════════════
+struct KitchenSinkEvent { int value = 0; };
+
+struct KitchenSink : Script {
+    float speed = 120.f;
+    int   lives = 3;
+    bool  flying = false;
+    int   frames = 0;
+    int   timerFired = 0;
+    int   eventValue = 0;
+    int   collisions = 0;
+
+    void properties(ScriptProperties& p) override {
+        p.add("speed", speed, 0.f, 600.f, "hız");
+        p.add("lives", lives, 1, 20);
+        p.add("flying", flying);
+    }
+
+    void onCreate() override {
+        // Dönüşüm ve hiyerarşi
+        setPosition({ 10.f, 20.f });
+        translate({ 1.f, 1.f });
+        setRotation(15.f);
+        setGlobalPosition(globalPosition() + glm::vec2(0.f, 1.f));
+        (void)rotation();
+        (void)globalRotation();
+        Entity child = createChild("KitchenChild");
+        (void)findChild("KitchenChild");
+        (void)children();
+        (void)child.getComponent<TransformComponent>();
+
+        // Arama ve gruplar
+        addToGroup("kitchen");
+        (void)inGroup("kitchen");
+        (void)findInGroup("kitchen");
+        (void)findAllInGroup("kitchen");
+        (void)find("KitchenTarget");
+        (void)findAll("KitchenTarget");
+        removeFromGroup("kitchen");
+        addToGroup("kitchen");
+
+        // Geometri yardımcıları
+        Entity target = find("KitchenTarget");
+        (void)distanceTo(target);
+        (void)directionTo(glm::vec2(100.f, 0.f));
+        (void)isNear(target, 1000.f);
+        moveToward(glm::vec2(12.f, 22.f), 0.5f);
+
+        // Zamanlayıcı, tween, olaylar
+        after(0.01f, [this] { ++timerFired; });
+        every(0.02f, [this] { ++timerFired; });
+        tween().ease(Tween::Ease::InOutSine).moveBy({ 0.f, 4.f }, 0.1f);
+        on<KitchenSinkEvent>([this](const KitchenSinkEvent& e) { eventValue = e.value; });
+        emit(KitchenSinkEvent{ 7 });
+        onCollision([this](Entity) { ++collisions; });
+        onCollisionEnd([](Entity) {});
+
+        // Fizik
+        setVelocity({ 1.f, 0.f });
+        (void)velocity();
+        applyImpulse({ 0.f, 0.1f });
+        applyForce({ 0.f, 1.f });
+        applyTorque(0.1f);
+        (void)Physics::raycast(*scene, { -500.f, 0.f }, { 500.f, 0.f });
+        (void)Physics::overlapCircle(*scene, { 0.f, 0.f }, 50.f);
+        (void)overlaps("KitchenTarget");
+
+        // Girdi
+        (void)Input::isKeyHeld(SDLK_SPACE);
+        (void)Input::action("jump").pressed();
+        (void)Input::axis("move_left", "move_right");
+        (void)mouseWorldPosition();
+        (void)InputMap::hasAction("jump");
+
+        // Veri, rastgele, matematik, çeviri, günlük
+        GameData::setInt("kitchen_coins", 3);
+        GameData::addInt("kitchen_coins", 1);
+        (void)GameData::getInt("kitchen_coins");
+        GameData::setString("kitchen_name", "mutfak");
+        (void)Random::range(0, 10);
+        (void)Random::chance(0.5f);
+        (void)Math::wrap(370.f, 360.f);
+        (void)Math::moveToward(glm::vec2(0.f), glm::vec2(10.f), 1.f);
+        (void)tr("kitchen.key");
+        (void)language();
+        LOG_INFO("KitchenSink onCreate");
+
+        // Ses (cihaz yoksa sessizce hiçbir şey yapmaz), parçacık, kamera, yol bulma
+        playSound("yok.wav", 0.5f);
+        (void)AudioEngine::isMusicPlaying();
+        ParticleSystem::spawnBurst(*scene, globalPosition(), 4, { 1.f, 1.f, 1.f, 1.f },
+                                   { 1.f, 1.f, 1.f, 0.f });
+        shakeCamera(2.f, 0.1f);
+        (void)findPath({ 50.f, 0.f });
+
+        // Sahne yöneticisi (istek kuyruğa girer; test sonra temizler)
+        (void)SceneManager::getStackSize();
+        (void)SceneManager::currentScenePath();
+    }
+
+    void onUpdate(float dt) override {
+        ++frames;
+        translate({ speed * dt * 0.01f, 0.f });
+        if (frames == 3 && timerFired > 0 && eventValue == 7 && valid() && has<TransformComponent>())
+            GameData::setInt("kitchen_sink", 1);
+    }
+
+    void onDestroy() override { GameData::setInt("kitchen_sink_destroyed", 1); }
+};
+MYENGINE_REGISTER_SCRIPT(KitchenSink, "KitchenSink");

@@ -1,0 +1,8 @@
+{"name":"Eksik","entities":[
+ {"Tag":{"name":"Yalniz Ad"}},
+ {"Tag":{"name":"Sprite"},"Sprite":{}},
+ {"Transform":{"position":[3.0,4.0,0.0]},"RigidBody":{},"BoxCollider":{}},
+ {"Tag":{"name":"Metin"},"Text":{"text":"Selam"}},
+ {"Tag":{"name":"Isik"},"Light2D":{}},
+ {"Tag":{"name":"Ses"},"AudioSource":{}}
+]}

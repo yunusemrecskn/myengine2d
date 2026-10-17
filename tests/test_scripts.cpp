@@ -3,7 +3,13 @@
 // hata satırlarının proje köküne göre yazılması.
 #include "Editor/ScriptBuilder.h"
 #include "Core/FileUtil.h"
+#include "ECS/Components.h"
+#include "ECS/ScriptModule.h"
+#include "ECS/ScriptRegistry.h"
+#include "Scene/GameData.h"
 #include "Scene/ProjectSettings.h"
+#include "Scene/Scene.h"
+#include "Scene/SceneManager.h"
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
@@ -243,6 +249,55 @@ int main() {
                 mapped |= d.file.filename() == "Bozuk.h" &&
                           (d.originLine == 3 || d.originFile.empty());   // MSVC zincir yazmaz
             CHECK(viaHeader.ran && mapped, "başlıktaki hata bulunur (#include satırına bağlanır)");
+
+            // ── [5] SDK'nın geniş kesiti: derlenir, oyun gibi yüklenir, çalışır ──
+            std::puts("\n[5] Her şey script'i (tests/sdk/KitchenSink.cpp)");
+            const fs::path sinkRoot = fs::temp_directory_path() / "myengine_kitchen_sink";
+            fs::remove_all(sinkRoot);
+            std::string source;
+            FileUtil::readFile(fs::path(MYENGINE_TEST_SOURCE_DIR) / "tests" / "sdk" / "KitchenSink.cpp", source);
+            writeFile(sinkRoot / "Scripts" / "KitchenSink.cpp", source);
+            ScriptBuilder::Request sinkRequest;
+            sinkRequest.projectRoot = sinkRoot;
+            lines.clear();
+            const ScriptBuilder::Result built = ScriptBuilder::build(sinkRequest, sink);
+            if (!built.ok)
+                for (const std::string& l : lines) std::printf("    | %s\n", l.c_str());
+            CHECK(built.ok && fs::is_regular_file(built.module),
+                  "üretilen SDK'ya karşı derlenir ve bağlanır");
+            if (built.ok) {
+                std::string loadError;
+                ScriptModule::setModulePath(built.module);
+                const bool loaded = ScriptModule::load(loadError);   // RTLD_NOW: her sembol çözülmeli
+                if (!loaded) std::printf("    | %s\n", loadError.c_str());
+                CHECK(loaded && ScriptRegistry::has("KitchenSink"),
+                      "modül yüklenir (motor sembollerinin hepsi bulunur), script kaydolur");
+                if (loaded) {
+                    GameData::clear();
+                    {
+                        Scene scene("Mutfak");
+                        Entity target = scene.createEntity("KitchenTarget");
+                        target.getComponent<TransformComponent>().position = { 40.f, 0.f, 0.f };
+                        target.addComponent<RigidBodyComponent>().type = RigidBodyComponent::BodyType::Static;
+                        target.addComponent<BoxColliderComponent>().size = { 10.f, 10.f };
+                        Entity actor = scene.createEntity("Kitchen");
+                        actor.addComponent<RigidBodyComponent>().gravityScale = 0.f;
+                        actor.addComponent<BoxColliderComponent>().size = { 8.f, 8.f };
+                        scene.enablePhysics({ 0.f, 0.f });
+                        ScriptRegistry::bindTo(scene.getRegistry(), actor.getHandle(), "KitchenSink");
+                        for (int i = 0; i < 5; ++i) scene.onUpdate(1.f / 60.f);
+                        CHECK(GameData::getInt("kitchen_sink") == 1 && GameData::getInt("kitchen_coins") == 4,
+                              "script API çağrıları çalışır (zamanlayıcı, olay, veri, fizik, arama)");
+                        ScriptRegistry::releaseBindings(scene.getRegistry());
+                    }
+                    CHECK(GameData::getInt("kitchen_sink_destroyed") == 1, "onDestroy modül kapanmadan çalışır");
+                    SceneManager::clear();
+                    SceneManager::processPending();
+                    ScriptModule::unload();
+                    CHECK(!ScriptRegistry::has("KitchenSink"), "modül kapanınca kaydı silinir");
+                }
+            }
+            fs::remove_all(sinkRoot);
         }
     }
     fs::remove_all(root);

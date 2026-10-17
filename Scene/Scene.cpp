@@ -290,21 +290,27 @@ void Scene::flushDestroyQueue() {
 // ──────────────────────────────────────────────────────────────────────────────
 void Scene::onUpdate(float dt) {
     m_navigationAge += dt;
+    // Sistem sırası kaydı (testler): adımların adları çağrı sırasıyla.
+    auto trace = [this](const char* system) { if (m_systemTrace) m_systemTrace->push_back(system); };
 
     // 0) Arayüz girdisi (fare, odak): script'ler bu karenin tıklamalarını görür.
+    trace("ui");
     UI::update(*this);
 
     // 0b) Yeni script'ler fizikten ÖNCE başlar: onCreate'te kurulan çarpışma
     //     dinleyicileri sahnenin (ve yeni nesnenin) ilk temaslarını kaçırmaz.
+    trace("scripts.start");
     startPendingScripts();
 
     // 1) Fizik
+    trace("physics");
     if (m_physicsWorld) {
         m_physicsWorld->step(dt);
     }
 
     // Parallax kendiliğinden kayması (bulutlar, akan arka plan). Tekrar aralığı
     // olan eksende sarılır: uzun oyunda float hassasiyeti kaybolmasın.
+    trace("parallax");
     m_registry.view<ParallaxComponent>().each([dt](ParallaxComponent& p) {
         if (p.autoScroll == glm::vec2(0.f)) return;
         p.autoOffset += p.autoScroll * dt;
@@ -314,12 +320,15 @@ void Scene::onUpdate(float dt) {
     });
 
     // 2) Native scripts (registry'den veya elle bind'den gelenler)
+    trace("scripts.update");
     updateScripts(dt);
 
     // 2b) Yol bulma ajanları (script'lerin verdiği hedeflere)
+    trace("navigation");
     Navigation::updateAgents(*this, dt);
 
     // 3) Sprite animation
+    trace("sprite_animation");
     m_registry.view<SpriteAnimationComponent, SpriteComponent>().each(
         [dt](auto& anim, auto& sprite) {
             if (anim.frameCount <= 1 || anim.columns < 1 || anim.rows < 1) return;
@@ -359,22 +368,29 @@ void Scene::onUpdate(float dt) {
     );
 
     // 4) Parçacık sistemleri (v3) — yayma, entegrasyon, autoDestroy toplama
+    trace("particles");
     ParticleSystem::update(*this, dt, /*onlyPreview=*/false);
 
     // 4b) Ses kaynakları: "başlangıçta çal" ve ses düzeyi.
+    trace("audio_sources");
     m_registry.view<AudioSourceComponent>().each([](AudioSourceComponent& a) { AudioSource::update(a); });
 
     // 5) Sahne servisleri — script'lerden SONRA çalışır ki aynı karede
     //    kurulan bir zamanlayıcı/tween hemen bir kare ilerlemiş olmasın.
+    trace("timers");
     m_timers.update(dt, &m_registry);
+    trace("tweens");
     m_tweens.update(dt, m_registry);
     // Animasyonlar script'lerden sonra: aynı özelliği ikisi de değiştirirse animasyon kazanır.
+    trace("animation");
     Animation::update(*this, dt);
 
     // 6) Kamera takibi/sınırları/sarsıntısı
+    trace("cameras");
     updateCameras(dt);
 
     // 7) Bu karede queueDestroy ile silinmesi istenenler
+    trace("destroy_queue");
     flushDestroyQueue();
 }
 

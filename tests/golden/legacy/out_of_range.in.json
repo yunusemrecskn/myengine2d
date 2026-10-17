@@ -1,0 +1,5 @@
+{"name":"Aralik","entities":[{"Tag":{"name":"Uc"},"Transform":{"position":[0.0,0.0,0.0],"rotation":[0.0,0.0,0.0],"scale":[1.0,1.0,1.0]},
+ "Sprite":{"texturePath":"","color":[2.0,-1.0,0.5,1.0],"size":[-10.0,32.0],"uvOffset":[0.0,0.0],"uvSize":[1.0,1.0],"layer":999,"flipX":false,"flipY":false},
+ "Camera":{"zoom":-3.0,"primary":true},
+ "Tilemap":{"width":-4,"height":0,"cellSize":-1.0,"tilesetColumns":0,"tilesetRows":-2,"tiles":[]},
+ "ParticleEmitter":{"maxParticles":-5,"emissionRate":-1.0,"lifeMin":2.0,"lifeMax":1.0}}]}

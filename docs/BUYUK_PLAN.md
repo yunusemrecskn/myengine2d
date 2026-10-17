@@ -14,10 +14,11 @@
 | A5 Serializer / prefab / hiyerarşi | ✅ Bitti, 6 test | 8abb9e3 |
 | A6 Çizim / RHI | ✅ Bitti (rhi_parity 3×5 + doku yaşam döngüsü denetimi) | 70c4a23 |
 | A7 Editör (14 hata) | ✅ Bitti, 6 test + ekran görüntüsü | 3611fb1 |
-| A8 Kod tamamlama bağlantısı, v4.1 belgeleri/sürümü | ✅ Bitti (ekran görüntüsüyle doğrulandı), sürüm 4.1.0 | (bu commit) |
+| A8 Kod tamamlama bağlantısı, v4.1 belgeleri/sürümü | ✅ Bitti (ekran görüntüsüyle doğrulandı), sürüm 4.1.0 | 2515309 |
 | **Faz A tam kontrol** (2026-10-17) | ✅ ctest 6/6, rhi_parity 3×5, editör ekran görüntüleri (Metal/Vulkan), `--export templates/platformer` → oyun açıldı. Windows test işi push gerektirdiği için çalıştırılmadı. | — |
-| B0 Güvenlik ağı | ⏳ Sıradaki | — |
-| Faz B (B1–B11), Faz C | ⬜ | — |
+| B0 Güvenlik ağı | ✅ Bitti (render ölçümü prize takılıyken alınacak) | (bu commit) |
+| B1 ThirdParty + kök temizliği | ⏳ Sıradaki | — |
+| Faz B (B2–B11), Faz C | ⬜ | — |
 
 **Test temposu (kullanıcı kararı, 2026-10-17):** adım içinde yalnız ana hatalar için az sayıda
 test yazılır ve yalnız ilgili test ikilisi derlenip çalıştırılır. TAM KONTROL her faz sonunda:
@@ -54,6 +55,23 @@ bütün ctest grupları (`ctest --test-dir build/mac-debug`, 6 grup), çizim de�
   `hasScene`; `ScriptRegistry::addModuleUnloadHook` (modül kodu kapanmadan önce çağrılır).
 - `Editor/PlaySession.{h,cpp}`: `EditorApp::m_playSession` Oynat'ta kurulur, Durdur'da
   sahnelerden SONRA yıkılır; duraklatma `m_playSession->setPaused(m_scenePaused)`.
+
+### B0'da yapılanlar
+- `tests/test_baseline.cpp` (ctest `baseline`): `tests/golden/` altın dosyaları — şablon sahneleri,
+  editör sahne/nesne şablonları, `generated/all_defaults` ve `all_fields` (yazılan her sayı/bool
+  değiştirilerek), `legacy/*.in.json → *.out.json` (NaN=null, eski prefab `"entity"`, ayarsız,
+  eksik anahtar, uyuşmayan tilemap, aralık dışı). Her çıktı ayrıca yeniden yüklemede kararlı.
+  Dosyalar girintili saklanır, karşılaştırma sıkışık metinle bayt bayt. `MYENGINE_UPDATE_GOLDEN=1`.
+- Sistem sırası: `Scene::setSystemTrace`; beklenen sıra testte (B6 pipeline aynı adları kullanmalı):
+  ui, scripts.start, physics, parallax, scripts.update, navigation, sprite_animation, particles,
+  audio_sources, timers, tweens, animation, cameras, destroy_queue.
+- `tools/check_layers.py` (ctest `architecture_layers`): katman tablosu + `FORBIDDEN`
+  (Physics→Renderer/RHI), ImGui yalnız Editor/Apps, SDL Platform altında yok. Rapor kipi:
+  `tools/layers_baseline.txt`'e (32 ihlal) YENİ ihlal eklenemez; `--update`, `--strict`, `--list`.
+- `tests/sdk/KitchenSink.cpp`: script_builder testi bunu üretilen SDK'ya karşı derler, oyun gibi
+  `RTLD_NOW` ile yükler (test ikilisi macOS'ta WHOLE_ARCHIVE + export_dynamic script host) ve
+  sahnede çalıştırır. İlk koşuda `listen<E>`'nin özel olduğunu yakaladı (genel API `on<E>`).
+- `docs/TABAN_CIZGILERI.md`: ikili boyutları (player'da 1311 ImGui sembolü), render ölçümü bekliyor.
 
 ### A8'de yapılanlar
 - `CodeEditorPanel`: `CallbackAlways` ile kabul edilen öneri yazılır (`pendingInsert`), liste

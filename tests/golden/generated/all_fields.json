@@ -1,0 +1,1747 @@
+{
+ "entities": [
+  {
+   "Sprite": {
+    "blend": "add",
+    "color": [
+     0.75,
+     0.875,
+     1.0,
+     1.125
+    ],
+    "filter": "nearest",
+    "flipX": true,
+    "flipY": true,
+    "layer": 1,
+    "nineSlice": [
+     4.375,
+     4.5,
+     4.625,
+     4.25
+    ],
+    "normalMap": "normal.png",
+    "size": [
+     0.875,
+     1.0
+    ],
+    "texturePath": "",
+    "tiling": [
+     1.625,
+     1.75
+    ],
+    "uvOffset": [
+     0.375,
+     0.5
+    ],
+    "uvSize": [
+     1.125,
+     0.75
+    ],
+    "wrap": "repeat"
+   },
+   "Tag": {
+    "name": "Sprite"
+   },
+   "Transform": {
+    "position": [
+     5.375,
+     0.5,
+     0.625
+    ],
+    "rotation": [
+     0.25,
+     0.375,
+     0.5
+    ],
+    "scale": [
+     1.125,
+     0.75,
+     0.875
+    ]
+   }
+  },
+  {
+   "Camera": {
+    "far": 1.0,
+    "followOffset": [
+     0.625,
+     0.25
+    ],
+    "followSmoothing": 0.44999998807907104,
+    "followTag": "",
+    "limits": [
+     -999.5,
+     -999.375,
+     1000.25,
+     1000.375
+    ],
+    "near": 0.0,
+    "primary": false,
+    "useLimits": true,
+    "zoom": 1.125
+   },
+   "Tag": {
+    "name": "Kamera"
+   },
+   "Transform": {
+    "position": [
+     10.25,
+     0.375,
+     0.5
+    ],
+    "rotation": [
+     0.625,
+     0.25,
+     0.375
+    ],
+    "scale": [
+     1.0,
+     1.125,
+     0.75
+    ]
+   }
+  },
+  {
+   "BoxCollider": {
+    "category": 3,
+    "density": 1.0,
+    "friction": 0.875,
+    "isSensor": true,
+    "mask": 0,
+    "offset": [
+     0.375,
+     0.5
+    ],
+    "restitution": 0.625,
+    "size": [
+     0.75,
+     0.875
+    ]
+   },
+   "RigidBody": {
+    "angularDamping": 0.550000011920929,
+    "bullet": true,
+    "canSleep": false,
+    "fixedRotation": true,
+    "gravityScale": 1.125,
+    "linearDamping": 0.25,
+    "type": "Dynamic"
+   },
+   "Tag": {
+    "name": "Govde"
+   },
+   "Transform": {
+    "position": [
+     15.375,
+     0.5,
+     0.625
+    ],
+    "rotation": [
+     0.25,
+     0.375,
+     0.5
+    ],
+    "scale": [
+     1.125,
+     0.75,
+     0.875
+    ]
+   }
+  },
+  {
+   "CircleCollider": {
+    "category": 2,
+    "density": 1.125,
+    "friction": 0.5,
+    "isSensor": true,
+    "mask": 1,
+    "offset": [
+     0.5,
+     0.625
+    ],
+    "radius": 0.5,
+    "restitution": 0.375
+   },
+   "RigidBody": {
+    "angularDamping": 0.550000011920929,
+    "bullet": true,
+    "canSleep": false,
+    "fixedRotation": true,
+    "gravityScale": 1.125,
+    "linearDamping": 0.25,
+    "type": "Dynamic"
+   },
+   "Tag": {
+    "name": "Daire"
+   },
+   "Transform": {
+    "position": [
+     20.375,
+     0.5,
+     0.625
+    ],
+    "rotation": [
+     0.25,
+     0.375,
+     0.5
+    ],
+    "scale": [
+     1.125,
+     0.75,
+     0.875
+    ]
+   }
+  },
+  {
+   "CapsuleCollider": {
+    "category": 2,
+    "density": 1.125,
+    "friction": 0.5,
+    "height": 32.375,
+    "horizontal": true,
+    "isSensor": true,
+    "mask": 0,
+    "offset": [
+     0.625,
+     0.25
+    ],
+    "radius": 8.375,
+    "restitution": 0.5
+   },
+   "RigidBody": {
+    "angularDamping": 0.675000011920929,
+    "bullet": true,
+    "canSleep": false,
+    "fixedRotation": true,
+    "gravityScale": 0.75,
+    "linearDamping": 0.375,
+    "type": "Dynamic"
+   },
+   "Tag": {
+    "name": "Kapsul"
+   },
+   "Transform": {
+    "position": [
+     25.5,
+     0.625,
+     0.25
+    ],
+    "rotation": [
+     0.375,
+     0.5,
+     0.625
+    ],
+    "scale": [
+     0.75,
+     0.875,
+     1.0
+    ]
+   }
+  },
+  {
+   "PolygonCollider": {
+    "category": 3,
+    "density": 0.75,
+    "friction": 0.625,
+    "isSensor": true,
+    "mask": 0,
+    "oneWay": true,
+    "points": [
+     [
+      0.625,
+      0.25
+     ],
+     [
+      5.375,
+      0.5
+     ],
+     [
+      3.125,
+      4.25
+     ]
+    ],
+    "restitution": 0.375
+   },
+   "RigidBody": {
+    "angularDamping": 0.550000011920929,
+    "bullet": true,
+    "canSleep": false,
+    "fixedRotation": true,
+    "gravityScale": 1.125,
+    "linearDamping": 0.25,
+    "type": "Dynamic"
+   },
+   "Tag": {
+    "name": "Cokgen"
+   },
+   "Transform": {
+    "position": [
+     30.375,
+     0.5,
+     0.625
+    ],
+    "rotation": [
+     0.25,
+     0.375,
+     0.5
+    ],
+    "scale": [
+     1.125,
+     0.75,
+     0.875
+    ]
+   }
+  },
+  {
+   "ChainCollider": {
+    "category": 2,
+    "closed": true,
+    "friction": 0.925000011920929,
+    "mask": 0,
+    "oneWay": true,
+    "points": [
+     [
+      0.375,
+      0.5
+     ],
+     [
+      5.625,
+      0.25
+     ],
+     [
+      10.375,
+      3.0
+     ]
+    ],
+    "restitution": 0.625
+   },
+   "RigidBody": {
+    "angularDamping": 0.30000001192092896,
+    "bullet": true,
+    "canSleep": false,
+    "fixedRotation": true,
+    "gravityScale": 0.875,
+    "linearDamping": 0.5,
+    "type": "Dynamic"
+   },
+   "Tag": {
+    "name": "Zincir"
+   },
+   "Transform": {
+    "position": [
+     35.625,
+     0.25,
+     0.375
+    ],
+    "rotation": [
+     0.5,
+     0.625,
+     0.25
+    ],
+    "scale": [
+     0.875,
+     1.0,
+     1.125
+    ]
+   }
+  },
+  {
+   "CharacterBody": {
+    "floorMaxAngle": 23.25,
+    "floorSnap": 4.375,
+    "gravityScale": 1.0,
+    "pushForce": 1.125,
+    "stopOnSlope": false
+   },
+   "Tag": {
+    "name": "Karakter"
+   },
+   "Transform": {
+    "position": [
+     40.25,
+     0.375,
+     0.5
+    ],
+    "rotation": [
+     0.625,
+     0.25,
+     0.375
+    ],
+    "scale": [
+     1.0,
+     1.125,
+     0.75
+    ]
+   }
+  },
+  {
+   "Joint": {
+    "anchor": [
+     0.375,
+     0.5
+    ],
+    "axis": [
+     0.625,
+     0.75
+    ],
+    "collideConnected": true,
+    "connectedAnchor": [
+     0.375,
+     0.5
+    ],
+    "connectedTo": "Govde",
+    "damping": 0.875,
+    "length": 0.25,
+    "lower": -22.125,
+    "maxMotorForce": 250.5,
+    "motor": true,
+    "motorSpeed": 45.625,
+    "stiffness": 2.25,
+    "type": "pin",
+    "upper": 22.875,
+    "useLimits": true
+   },
+   "RigidBody": {
+    "angularDamping": 0.550000011920929,
+    "bullet": true,
+    "canSleep": false,
+    "fixedRotation": true,
+    "gravityScale": 1.125,
+    "linearDamping": 0.25,
+    "type": "Dynamic"
+   },
+   "Tag": {
+    "name": "Eklem"
+   },
+   "Transform": {
+    "position": [
+     45.375,
+     0.5,
+     0.625
+    ],
+    "rotation": [
+     0.25,
+     0.375,
+     0.5
+    ],
+    "scale": [
+     1.125,
+     0.75,
+     0.875
+    ]
+   }
+  },
+  {
+   "Light2D": {
+    "color": [
+     1.0,
+     1.125,
+     0.75
+    ],
+    "enabled": false,
+    "energy": 0.875,
+    "falloff": 1.0,
+    "height": 24.625,
+    "radius": 128.25,
+    "shadowSoftness": 1.375,
+    "shadows": true
+   },
+   "Tag": {
+    "name": "Isik"
+   },
+   "Transform": {
+    "position": [
+     50.5,
+     0.625,
+     0.25
+    ],
+    "rotation": [
+     0.375,
+     0.5,
+     0.625
+    ],
+    "scale": [
+     0.75,
+     0.875,
+     1.0
+    ]
+   }
+  },
+  {
+   "LightOccluder2D": {
+    "closed": false,
+    "frontLit": false,
+    "points": [
+     [
+      -7.375,
+      -7.75
+     ],
+     [
+      8.375,
+      -7.5
+     ],
+     [
+      8.625,
+      8.25
+     ],
+     [
+      -7.625,
+      8.5
+     ]
+    ]
+   },
+   "Tag": {
+    "name": "Engel"
+   },
+   "Transform": {
+    "position": [
+     55.625,
+     0.25,
+     0.375
+    ],
+    "rotation": [
+     0.5,
+     0.625,
+     0.25
+    ],
+    "scale": [
+     0.875,
+     1.0,
+     1.125
+    ]
+   }
+  },
+  {
+   "Line2D": {
+    "beginCap": "none",
+    "blend": "mix",
+    "closed": true,
+    "color": [
+     0.75,
+     0.875,
+     1.0,
+     1.125
+    ],
+    "endCap": "none",
+    "endColor": [
+     0.75,
+     0.875,
+     1.0,
+     1.125
+    ],
+    "gradient": true,
+    "joint": "sharp",
+    "layer": 1,
+    "points": [
+     [
+      0.375,
+      0.5
+     ],
+     [
+      15.625,
+      5.25
+     ]
+    ],
+    "sharpLimit": 1.375,
+    "textureMode": "stretch",
+    "texturePath": "",
+    "unshaded": true,
+    "width": 4.5
+   },
+   "Tag": {
+    "name": "Cizgi"
+   },
+   "Transform": {
+    "position": [
+     60.625,
+     0.25,
+     0.375
+    ],
+    "rotation": [
+     0.5,
+     0.625,
+     0.25
+    ],
+    "scale": [
+     0.875,
+     1.0,
+     1.125
+    ]
+   }
+  },
+  {
+   "Polygon2D": {
+    "blend": "mix",
+    "color": [
+     0.75,
+     0.875,
+     1.0,
+     1.125
+    ],
+    "filter": "default",
+    "layer": 1,
+    "points": [
+     [
+      0.375,
+      0.5
+     ],
+     [
+      4.625,
+      0.25
+     ],
+     [
+      2.375,
+      3.5
+     ]
+    ],
+    "textureOffset": [
+     0.625,
+     0.25
+    ],
+    "texturePath": "",
+    "textureRotation": 0.375,
+    "textureScale": [
+     1.0,
+     1.125
+    ],
+    "unshaded": true,
+    "wrap": "repeat"
+   },
+   "Tag": {
+    "name": "Poligon"
+   },
+   "Transform": {
+    "position": [
+     65.25,
+     0.375,
+     0.5
+    ],
+    "rotation": [
+     0.625,
+     0.25,
+     0.375
+    ],
+    "scale": [
+     1.0,
+     1.125,
+     0.75
+    ]
+   }
+  },
+  {
+   "Tag": {
+    "name": "Metin"
+   },
+   "Text": {
+    "anchor": [
+     0.375,
+     1.0
+    ],
+    "centered": true,
+    "color": [
+     1.125,
+     0.75,
+     0.875,
+     1.0
+    ],
+    "fontPath": "font.ttf",
+    "fontSize": 14.625,
+    "layer": 6,
+    "scale": 0.875,
+    "screenSpace": true,
+    "text": "Merhaba"
+   },
+   "Transform": {
+    "position": [
+     70.5,
+     0.625,
+     0.25
+    ],
+    "rotation": [
+     0.375,
+     0.5,
+     0.625
+    ],
+    "scale": [
+     0.75,
+     0.875,
+     1.0
+    ]
+   }
+  },
+  {
+   "Parallax": {
+    "autoScroll": [
+     0.625,
+     0.25
+    ],
+    "repeatSize": [
+     0.375,
+     0.5
+    ],
+    "scrollScale": [
+     0.875,
+     0.5
+    ]
+   },
+   "Tag": {
+    "name": "Parallax"
+   },
+   "Transform": {
+    "position": [
+     75.375,
+     0.5,
+     0.625
+    ],
+    "rotation": [
+     0.25,
+     0.375,
+     0.5
+    ],
+    "scale": [
+     1.125,
+     0.75,
+     0.875
+    ]
+   }
+  },
+  {
+   "AudioSource": {
+    "filePath": "ses.wav",
+    "loop": true,
+    "playOnStart": true,
+    "volume": 1.0
+   },
+   "Tag": {
+    "name": "Ses"
+   },
+   "Transform": {
+    "position": [
+     80.625,
+     0.25,
+     0.375
+    ],
+    "rotation": [
+     0.5,
+     0.625,
+     0.25
+    ],
+    "scale": [
+     0.875,
+     1.0,
+     1.125
+    ]
+   }
+  },
+  {
+   "Sprite": {
+    "color": [
+     0.75,
+     0.875,
+     1.0,
+     1.125
+    ],
+    "flipX": true,
+    "flipY": true,
+    "layer": 1,
+    "size": [
+     0.875,
+     1.0
+    ],
+    "texturePath": "",
+    "uvOffset": [
+     0.625,
+     0.25
+    ],
+    "uvSize": [
+     0.875,
+     1.0
+    ]
+   },
+   "SpriteAnimation": {
+    "columns": 3,
+    "currentFrame": 1,
+    "fps": 6.375,
+    "frameCount": 2,
+    "loop": false,
+    "playing": false,
+    "rows": 3
+   },
+   "Tag": {
+    "name": "Animasyon"
+   },
+   "Transform": {
+    "position": [
+     85.25,
+     0.375,
+     0.5
+    ],
+    "rotation": [
+     0.625,
+     0.25,
+     0.375
+    ],
+    "scale": [
+     1.0,
+     1.125,
+     0.75
+    ]
+   }
+  },
+  {
+   "ParticleEmitter": {
+    "autoDestroy": true,
+    "colorEnd": [
+     0.875,
+     0.6000000238418579,
+     0.625,
+     0.25
+    ],
+    "colorStart": [
+     0.875,
+     0.8999999761581421,
+     0.7250000238418579,
+     0.75
+    ],
+    "emissionRate": 20.375,
+    "emitting": false,
+    "gravity": -149.5,
+    "layer": 10,
+    "lifeMax": 0.8500000238418579,
+    "lifeMin": 0.675000011920929,
+    "maxParticles": 513,
+    "preview": false,
+    "sizeEnd": 0.625,
+    "sizeStart": 5.25,
+    "spawnRadius": 2.375,
+    "texturePath": "",
+    "velMax": [
+     20.5,
+     70.625
+    ],
+    "velMin": [
+     -19.75,
+     30.375
+    ]
+   },
+   "Tag": {
+    "name": "Parcacik"
+   },
+   "Transform": {
+    "position": [
+     90.5,
+     0.625,
+     0.25
+    ],
+    "rotation": [
+     0.375,
+     0.5,
+     0.625
+    ],
+    "scale": [
+     0.75,
+     0.875,
+     1.0
+    ]
+   }
+  },
+  {
+   "GPUParticles": {
+    "alignToVelocity": true,
+    "amount": 2002,
+    "aspect": 0.75,
+    "blend": "add",
+    "colorEnd": [
+     0.875,
+     0.625,
+     0.6499999761581421,
+     0.25
+    ],
+    "colorStart": [
+     0.875,
+     0.925000011920929,
+     0.7749999761581421,
+     0.75
+    ],
+    "damping": 0.375,
+    "direction": 45.5,
+    "emitting": false,
+    "explosiveness": 0.625,
+    "extents": [
+     12.25,
+     12.375
+    ],
+    "gravity": [
+     0.5,
+     -124.375
+    ],
+    "layer": 9,
+    "lifetime": 1.125,
+    "oneShot": true,
+    "preprocess": 0.5,
+    "preview": false,
+    "seed": 2,
+    "shape": "point",
+    "sizeEnd": 1.25,
+    "sizeRandom": 0.375,
+    "sizeStart": 5.5,
+    "speedMax": 110.625,
+    "speedMin": 60.25,
+    "speedScale": 0.875,
+    "spinMax": 0.5,
+    "spinMin": 0.625,
+    "spread": 10.25,
+    "texturePath": "",
+    "unshaded": false
+   },
+   "Tag": {
+    "name": "GPUParcacik"
+   },
+   "Transform": {
+    "position": [
+     95.375,
+     0.5,
+     0.625
+    ],
+    "rotation": [
+     0.25,
+     0.375,
+     0.5
+    ],
+    "scale": [
+     1.125,
+     0.75,
+     0.875
+    ]
+   }
+  },
+  {
+   "Tag": {
+    "name": "Tilemap"
+   },
+   "Tilemap": {
+    "cellSize": 16.5,
+    "generateColliders": false,
+    "height": 4,
+    "layer": 1,
+    "tiles": [
+     3,
+     1,
+     4,
+     1,
+     5,
+     5,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "tilesetColumns": 3,
+    "tilesetPath": "",
+    "tilesetRows": 2,
+    "tint": [
+     0.875,
+     1.0,
+     1.125,
+     0.75
+    ],
+    "width": 5
+   },
+   "Transform": {
+    "position": [
+     100.5,
+     0.625,
+     0.25
+    ],
+    "rotation": [
+     0.375,
+     0.5,
+     0.625
+    ],
+    "scale": [
+     0.75,
+     0.875,
+     1.0
+    ]
+   }
+  },
+  {
+   "NavigationAgent": {
+    "arriveDistance": 3.625,
+    "autoMove": false,
+    "followTarget": "Hedef",
+    "repathInterval": 0.44999998807907104,
+    "speed": 70.375
+   },
+   "Tag": {
+    "name": "Ajan"
+   },
+   "Transform": {
+    "position": [
+     105.5,
+     0.625,
+     0.25
+    ],
+    "rotation": [
+     0.375,
+     0.5,
+     0.625
+    ],
+    "scale": [
+     0.75,
+     0.875,
+     1.0
+    ]
+   }
+  },
+  {
+   "Script": {
+    "name": "OlmayanScript"
+   },
+   "Tag": {
+    "name": "Script"
+   },
+   "Transform": {
+    "position": [
+     110.625,
+     0.25,
+     0.375
+    ],
+    "rotation": [
+     0.5,
+     0.625,
+     0.25
+    ],
+    "scale": [
+     0.875,
+     1.0,
+     1.125
+    ]
+   }
+  },
+  {
+   "ShaderMaterial": {
+    "params": {
+     "guc": 0.5
+    },
+    "shader": "efekt.shader",
+    "textures": {
+     "maske": "maske.png"
+    }
+   },
+   "Sprite": {
+    "color": [
+     0.875,
+     1.0,
+     1.125,
+     0.75
+    ],
+    "flipX": true,
+    "flipY": true,
+    "layer": 2,
+    "size": [
+     1.0,
+     1.125
+    ],
+    "texturePath": "",
+    "uvOffset": [
+     0.25,
+     0.375
+    ],
+    "uvSize": [
+     1.0,
+     1.125
+    ]
+   },
+   "Tag": {
+    "name": "Malzeme"
+   },
+   "Transform": {
+    "position": [
+     115.25,
+     0.375,
+     0.5
+    ],
+    "rotation": [
+     0.625,
+     0.25,
+     0.375
+    ],
+    "scale": [
+     1.0,
+     1.125,
+     0.75
+    ]
+   }
+  },
+  {
+   "AnimationPlayer": {
+    "animations": [
+     {
+      "length": 0.875,
+      "loop": "none",
+      "name": "yuru",
+      "tracks": []
+     }
+    ],
+    "autoplay": "",
+    "speed": 1.0
+   },
+   "Tag": {
+    "name": "Oynatici"
+   },
+   "Transform": {
+    "position": [
+     120.625,
+     0.25,
+     0.375
+    ],
+    "rotation": [
+     0.5,
+     0.625,
+     0.25
+    ],
+    "scale": [
+     0.875,
+     1.0,
+     1.125
+    ]
+   }
+  },
+  {
+   "Groups": [
+    "dusman"
+   ],
+   "Tag": {
+    "name": "Gruplu"
+   },
+   "Transform": {
+    "position": [
+     125.25,
+     0.375,
+     0.5
+    ],
+    "rotation": [
+     0.625,
+     0.25,
+     0.375
+    ],
+    "scale": [
+     1.0,
+     1.125,
+     0.75
+    ]
+   }
+  },
+  {
+   "Tag": {
+    "name": "Panel"
+   },
+   "Transform": {
+    "position": [
+     130.375,
+     0.5,
+     0.625
+    ],
+    "rotation": [
+     0.25,
+     0.375,
+     0.5
+    ],
+    "scale": [
+     1.125,
+     0.75,
+     0.875
+    ]
+   },
+   "UIPanel": {
+    "style": {
+     "borderColor": [
+      1.0,
+      1.125,
+      0.75,
+      0.42500001192092896
+     ],
+     "borderWidth": 1.0,
+     "color": [
+      0.6800000071525574,
+      0.3149999976158142,
+      0.4650000035762787,
+      0.9700000286102295
+     ],
+     "cornerRadius": 5.625
+    }
+   },
+   "UIRect": {
+    "anchorMax": [
+     0.5,
+     0.625
+    ],
+    "anchorMin": [
+     0.75,
+     0.875
+    ],
+    "offsetMax": [
+     50.25,
+     12.875
+    ],
+    "offsetMin": [
+     -49.5,
+     -11.875
+    ]
+   }
+  },
+  {
+   "Tag": {
+    "name": "Etiket"
+   },
+   "Transform": {
+    "position": [
+     135.25,
+     0.375,
+     0.5
+    ],
+    "rotation": [
+     0.625,
+     0.25,
+     0.375
+    ],
+    "scale": [
+     1.0,
+     1.125,
+     0.75
+    ]
+   },
+   "UILabel": {
+    "color": [
+     0.875,
+     1.0,
+     1.125,
+     0.75
+    ],
+    "fontPath": "",
+    "fontSize": 13.375,
+    "hAlign": "begin",
+    "text": "Etiket",
+    "vAlign": "center",
+    "wrap": true
+   },
+   "UIRect": {
+    "anchorMax": [
+     0.75,
+     0.875
+    ],
+    "anchorMin": [
+     0.5,
+     0.625
+    ],
+    "offsetMax": [
+     50.5,
+     13.125
+    ],
+    "offsetMin": [
+     -49.75,
+     -12.125
+    ]
+   }
+  },
+  {
+   "Tag": {
+    "name": "Dugme"
+   },
+   "Transform": {
+    "position": [
+     140.5,
+     0.625,
+     0.25
+    ],
+    "rotation": [
+     0.375,
+     0.5,
+     0.625
+    ],
+    "scale": [
+     0.75,
+     0.875,
+     1.0
+    ]
+   },
+   "UIButton": {
+    "disabled": true,
+    "disabledStyle": {
+     "borderColor": [
+      1.125,
+      0.75,
+      0.875,
+      0.550000011920929
+     ],
+     "borderWidth": 0.625,
+     "color": [
+      0.33500000834465027,
+      0.4650000035762787,
+      0.6050000190734863,
+      1.0
+     ],
+     "cornerRadius": 5.25
+    },
+    "focusColor": [
+     0.574999988079071,
+     0.8999999761581421,
+     1.1150000095367432,
+     0.75
+    ],
+    "fontPath": "",
+    "fontSize": 13.375,
+    "hover": {
+     "borderColor": [
+      1.0,
+      1.125,
+      0.75,
+      0.4350000023841858
+     ],
+     "borderWidth": 1.0,
+     "color": [
+      0.7549999952316284,
+      0.4099999964237213,
+      0.5950000286102295,
+      1.0
+     ],
+     "cornerRadius": 5.625
+    },
+    "normal": {
+     "borderColor": [
+      0.75,
+      0.875,
+      1.0,
+      0.6850000023841858
+     ],
+     "borderWidth": 0.75,
+     "color": [
+      0.4749999940395355,
+      0.625,
+      0.7950000166893005,
+      0.75
+     ],
+     "cornerRadius": 5.375
+    },
+    "pressed": {
+     "borderColor": [
+      1.0,
+      1.125,
+      0.75,
+      0.4350000023841858
+     ],
+     "borderWidth": 1.0,
+     "color": [
+      0.6949999928474426,
+      0.3400000035762787,
+      0.5,
+      1.0
+     ],
+     "cornerRadius": 5.625
+    },
+    "text": "Dugme",
+    "textColor": [
+     0.75,
+     0.875,
+     1.0,
+     1.125
+    ],
+    "toggleMode": true,
+    "toggled": true
+   },
+   "UIRect": {
+    "anchorMax": [
+     0.5,
+     0.625
+    ],
+    "anchorMin": [
+     0.75,
+     0.875
+    ],
+    "offsetMax": [
+     50.25,
+     12.875
+    ],
+    "offsetMin": [
+     -49.5,
+     -11.875
+    ]
+   }
+  },
+  {
+   "Tag": {
+    "name": "Resim"
+   },
+   "Transform": {
+    "position": [
+     145.25,
+     0.375,
+     0.5
+    ],
+    "rotation": [
+     0.625,
+     0.25,
+     0.375
+    ],
+    "scale": [
+     1.0,
+     1.125,
+     0.75
+    ]
+   },
+   "UIImage": {
+    "color": [
+     0.875,
+     1.0,
+     1.125,
+     0.75
+    ],
+    "keepAspect": false,
+    "texturePath": ""
+   },
+   "UIRect": {
+    "anchorMax": [
+     0.625,
+     0.75
+    ],
+    "anchorMin": [
+     0.875,
+     0.5
+    ],
+    "offsetMax": [
+     50.375,
+     13.0
+    ],
+    "offsetMin": [
+     -49.375,
+     -12.25
+    ]
+   }
+  },
+  {
+   "Tag": {
+    "name": "Cubuk"
+   },
+   "Transform": {
+    "position": [
+     150.375,
+     0.5,
+     0.625
+    ],
+    "rotation": [
+     0.25,
+     0.375,
+     0.5
+    ],
+    "scale": [
+     1.125,
+     0.75,
+     0.875
+    ]
+   },
+   "UIProgressBar": {
+    "background": {
+     "borderColor": [
+      1.0,
+      1.125,
+      0.75,
+      0.42500001192092896
+     ],
+     "borderWidth": 0.5,
+     "color": [
+      0.6650000214576721,
+      0.29500001668930054,
+      0.4350000023841858,
+      0.9600000381469727
+     ],
+     "cornerRadius": 3.625
+    },
+    "fillColor": [
+     0.4099999964237213,
+     0.7649999856948853,
+     0.7300000190734863,
+     1.125
+    ],
+    "fontPath": "",
+    "fontSize": 10.25,
+    "max": 50.375,
+    "min": 0.5,
+    "showPercent": true,
+    "textColor": [
+     1.125,
+     0.75,
+     0.875,
+     1.0
+    ],
+    "value": 25.625,
+    "vertical": true
+   },
+   "UIRect": {
+    "anchorMax": [
+     0.5,
+     0.625
+    ],
+    "anchorMin": [
+     0.75,
+     0.875
+    ],
+    "offsetMax": [
+     50.25,
+     12.875
+    ],
+    "offsetMin": [
+     -49.5,
+     -11.875
+    ]
+   }
+  },
+  {
+   "Tag": {
+    "name": "Kaydirici"
+   },
+   "Transform": {
+    "position": [
+     155.25,
+     0.375,
+     0.5
+    ],
+    "rotation": [
+     0.625,
+     0.25,
+     0.375
+    ],
+    "scale": [
+     1.0,
+     1.125,
+     0.75
+    ]
+   },
+   "UIRect": {
+    "anchorMax": [
+     0.625,
+     0.75
+    ],
+    "anchorMin": [
+     0.875,
+     0.5
+    ],
+    "offsetMax": [
+     50.375,
+     13.0
+    ],
+    "offsetMin": [
+     -49.375,
+     -12.25
+    ]
+   },
+   "UISlider": {
+    "disabled": true,
+    "fillColor": [
+     0.574999988079071,
+     0.8999999761581421,
+     1.1150000095367432,
+     0.75
+    ],
+    "knobColor": [
+     0.8550000190734863,
+     0.9850000143051147,
+     1.1200000047683716,
+     0.75
+    ],
+    "max": 50.375,
+    "min": 0.5,
+    "step": 1.125,
+    "trackColor": [
+     0.28999999165534973,
+     0.42000001668930054,
+     0.5600000023841858,
+     1.100000023841858
+    ],
+    "value": 25.25
+   }
+  },
+  {
+   "Tag": {
+    "name": "Onay"
+   },
+   "Transform": {
+    "position": [
+     160.375,
+     0.5,
+     0.625
+    ],
+    "rotation": [
+     0.25,
+     0.375,
+     0.5
+    ],
+    "scale": [
+     1.125,
+     0.75,
+     0.875
+    ]
+   },
+   "UICheckBox": {
+    "boxColor": [
+     0.5400000214576721,
+     0.6700000166893005,
+     0.3100000023841858,
+     0.8500000238418579
+    ],
+    "checkColor": [
+     0.699999988079071,
+     1.024999976158142,
+     0.7400000095367432,
+     0.875
+    ],
+    "checked": true,
+    "disabled": true,
+    "fontPath": "",
+    "fontSize": 12.5,
+    "text": "Seçenek",
+    "textColor": [
+     1.125,
+     0.75,
+     0.875,
+     1.0
+    ]
+   },
+   "UIRect": {
+    "anchorMax": [
+     0.875,
+     0.5
+    ],
+    "anchorMin": [
+     0.625,
+     0.75
+    ],
+    "offsetMax": [
+     50.625,
+     12.75
+    ],
+    "offsetMin": [
+     -49.625,
+     -12.0
+    ]
+   }
+  },
+  {
+   "Tag": {
+    "name": "Kutu"
+   },
+   "Transform": {
+    "position": [
+     165.625,
+     0.25,
+     0.375
+    ],
+    "rotation": [
+     0.5,
+     0.625,
+     0.25
+    ],
+    "scale": [
+     0.875,
+     1.0,
+     1.125
+    ]
+   },
+   "UIContainer": {
+    "align": "begin",
+    "columns": 3,
+    "padding": [
+     0.375,
+     0.5,
+     0.625,
+     0.25
+    ],
+    "spacing": 5.375,
+    "type": "vbox"
+   },
+   "UIRect": {
+    "anchorMax": [
+     0.75,
+     0.875
+    ],
+    "anchorMin": [
+     0.5,
+     0.625
+    ],
+    "offsetMax": [
+     50.5,
+     13.125
+    ],
+    "offsetMin": [
+     -49.75,
+     -12.125
+    ]
+   }
+  },
+  {
+   "Children": [
+    {
+     "Tag": {
+      "name": "Cocuk"
+     },
+     "Transform": {
+      "position": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "rotation": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "scale": [
+       1.0,
+       1.0,
+       1.0
+      ]
+     }
+    }
+   ],
+   "Tag": {
+    "name": "Ebeveyn"
+   },
+   "Transform": {
+    "position": [
+     0.5,
+     0.625,
+     0.25
+    ],
+    "rotation": [
+     0.375,
+     0.5,
+     0.625
+    ],
+    "scale": [
+     0.75,
+     0.875,
+     1.0
+    ]
+   }
+  }
+ ],
+ "name": "Varsayilan",
+ "settings": {
+  "gravity": [
+   0.0,
+   -800.0
+  ],
+  "music": "",
+  "musicVolume": 0.5
+ }
+}

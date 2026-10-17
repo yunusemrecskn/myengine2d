@@ -153,6 +153,10 @@ public:
     void setCovered(bool covered);
     bool isCovered() const { return m_covered; }
 
+    // Testler için: onUpdate her sistem adımının adını (çağrı sırasıyla) bu
+    // listeye ekler. nullptr kapatır. Mimari değişiklikleri sırayı korumalı.
+    void setSystemTrace(std::vector<std::string>* out) { m_systemTrace = out; }
+
     // Erişim
     entt::registry& getRegistry() { return m_registry; }
     const std::string& getName() const { return m_name; }
@@ -281,6 +285,7 @@ protected:
     std::unordered_set<entt::entity> m_destroySet;   // isQueuedForDestroy: O(1)
     std::vector<entt::entity> m_scriptOrder;    // updateScripts'in kare listesi
     bool m_covered = false;
+    std::vector<std::string>* m_systemTrace = nullptr;
     std::vector<entt::entity> m_coverPaused;    // setCovered(true)'nun beklettiği sesler
 
     // Nesne başına çarpışma dinleyicileri (listenCollisions).

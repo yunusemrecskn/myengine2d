@@ -1,0 +1,132 @@
+{
+ "entities": [
+  {
+   "Camera": {
+    "far": 1.0,
+    "followOffset": [
+     0.0,
+     0.0
+    ],
+    "followSmoothing": 0.15000000596046448,
+    "followTag": "",
+    "limits": [
+     -2000.0,
+     -2000.0,
+     2000.0,
+     2000.0
+    ],
+    "near": -1.0,
+    "primary": true,
+    "useLimits": false,
+    "zoom": -3.0
+   },
+   "ParticleEmitter": {
+    "autoDestroy": false,
+    "colorEnd": [
+     1.0,
+     0.20000000298023224,
+     0.0,
+     0.0
+    ],
+    "colorStart": [
+     1.0,
+     0.800000011920929,
+     0.20000000298023224,
+     1.0
+    ],
+    "emissionRate": 0.0,
+    "emitting": true,
+    "gravity": -300.0,
+    "layer": 8,
+    "lifeMax": 2.0,
+    "lifeMin": 2.0,
+    "maxParticles": 0,
+    "preview": true,
+    "sizeEnd": 0.0,
+    "sizeStart": 10.0,
+    "spawnRadius": 4.0,
+    "texturePath": "",
+    "velMax": [
+     40.0,
+     140.0
+    ],
+    "velMin": [
+     -40.0,
+     60.0
+    ]
+   },
+   "Sprite": {
+    "color": [
+     2.0,
+     -1.0,
+     0.5,
+     1.0
+    ],
+    "flipX": false,
+    "flipY": false,
+    "layer": 999,
+    "size": [
+     -10.0,
+     32.0
+    ],
+    "texturePath": "",
+    "uvOffset": [
+     0.0,
+     0.0
+    ],
+    "uvSize": [
+     1.0,
+     1.0
+    ]
+   },
+   "Tag": {
+    "name": "Uc"
+   },
+   "Tilemap": {
+    "cellSize": 32.0,
+    "generateColliders": true,
+    "height": 1,
+    "layer": 0,
+    "tiles": [
+     0
+    ],
+    "tilesetColumns": 1,
+    "tilesetPath": "",
+    "tilesetRows": 1,
+    "tint": [
+     1.0,
+     1.0,
+     1.0,
+     1.0
+    ],
+    "width": 1
+   },
+   "Transform": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   }
+  }
+ ],
+ "name": "Aralik",
+ "settings": {
+  "gravity": [
+   0.0,
+   -800.0
+  ],
+  "music": "",
+  "musicVolume": 0.5
+ }
+}

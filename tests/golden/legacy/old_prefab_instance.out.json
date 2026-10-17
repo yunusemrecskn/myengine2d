@@ -1,0 +1,41 @@
+{
+ "entities": [
+  {
+   "Groups": [
+    "eski"
+   ],
+   "Prefab": {
+    "source": "old_prefab.prefab.json"
+   },
+   "Tag": {
+    "name": "Ornek"
+   },
+   "Transform": {
+    "position": [
+     40.0,
+     20.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   }
+  }
+ ],
+ "name": "EskiPrefabSahnesi",
+ "settings": {
+  "gravity": [
+   0.0,
+   -800.0
+  ],
+  "music": "",
+  "musicVolume": 0.5
+ }
+}

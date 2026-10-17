@@ -672,12 +672,31 @@ if(BUILD_TESTING)
     add_test(NAME game_exporter COMMAND MyEngineExporterTests)
 
     add_executable(MyEngineScriptBuilderTests tests/test_scripts.cpp)
-    target_link_libraries(MyEngineScriptBuilderTests PRIVATE MyEngineRuntime)
+    target_compile_definitions(MyEngineScriptBuilderTests PRIVATE
+        MYENGINE_TEST_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+    if(APPLE)
+        # Oyun gibi script host: tests/sdk/KitchenSink.cpp modülü bu sürece
+        # yüklenir; motorun bütün sembolleri (kullanılmayanlar da) dışa açık olmalı.
+        target_link_libraries(MyEngineScriptBuilderTests PRIVATE
+            "$<LINK_LIBRARY:WHOLE_ARCHIVE,MyEngineRuntime>")
+        set_target_properties(MyEngineScriptBuilderTests PROPERTIES ENABLE_EXPORTS ON)
+        target_link_options(MyEngineScriptBuilderTests PRIVATE "LINKER:-export_dynamic"
+                            ${MYENGINE_SCRIPT_HOST_FORCE_LOAD})
+    else()
+        target_link_libraries(MyEngineScriptBuilderTests PRIVATE MyEngineRuntime)
+    endif()
     add_test(NAME script_builder COMMAND MyEngineScriptBuilderTests)
 
     add_executable(MyEngineGameplayTests tests/test_gameplay.cpp)
     target_link_libraries(MyEngineGameplayTests PRIVATE MyEngineRuntime)
     add_test(NAME gameplay_layer COMMAND MyEngineGameplayTests)
+
+    # Mimari geçişin güvenlik ağı: serileştirici altın dosyaları + sistem sırası.
+    add_executable(MyEngineBaselineTests tests/test_baseline.cpp)
+    target_link_libraries(MyEngineBaselineTests PRIVATE MyEngineRuntime)
+    target_compile_definitions(MyEngineBaselineTests PRIVATE
+        MYENGINE_TEST_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+    add_test(NAME baseline COMMAND MyEngineBaselineTests)
 
     add_executable(MyEngineSceneCorrectnessTests tests/test_scene_correctness.cpp)
     target_link_libraries(MyEngineSceneCorrectnessTests PRIVATE MyEngineRuntime)
@@ -697,8 +716,16 @@ if(BUILD_TESTING)
     add_test(NAME demo_game COMMAND MyEngineDemoGameTests)
     set_tests_properties(demo_game PROPERTIES WORKING_DIRECTORY "${MYENGINE_DEMO_PROJECT_DIR}")
 
+    # Katman kuralı (tools/check_layers.py): taban çizgisine YENİ ihlal eklenemez.
+    find_package(Python3 COMPONENTS Interpreter)
+    if(Python3_Interpreter_FOUND)
+        add_test(NAME architecture_layers
+                 COMMAND ${Python3_EXECUTABLE} "${CMAKE_SOURCE_DIR}/tools/check_layers.py")
+        set_tests_properties(architecture_layers PROPERTIES TIMEOUT 60 LABELS "headless")
+    endif()
+
     set_tests_properties(engine_core game_exporter gameplay_layer scene_correctness demo_game
-        script_builder PROPERTIES
+        script_builder baseline PROPERTIES
         TIMEOUT 60
         LABELS "headless"
     )
@@ -707,7 +734,7 @@ if(BUILD_TESTING)
         # Uygulamalarla aynı UTF-8 kod sayfası (Türkçe karakterli yollar) ve
         # hata anında pencere açmadan çıkış (tests/windows_test_init.cpp).
         foreach(_test IN ITEMS MyEngineCoreTests MyEngineExporterTests
-                MyEngineScriptBuilderTests MyEngineGameplayTests
+                MyEngineScriptBuilderTests MyEngineGameplayTests MyEngineBaselineTests
                 MyEngineSceneCorrectnessTests MyEngineRhiParity MyEngineDemoGameTests)
             target_sources(${_test} PRIVATE tests/windows_test_init.cpp
                                             "${CMAKE_SOURCE_DIR}/cmake/windows.manifest")

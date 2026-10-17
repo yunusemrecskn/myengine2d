@@ -1,0 +1,233 @@
+{
+ "entities": [
+  {
+   "Tag": {
+    "name": "Yalniz Ad"
+   },
+   "Transform": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   }
+  },
+  {
+   "Sprite": {
+    "color": [
+     1.0,
+     1.0,
+     1.0,
+     1.0
+    ],
+    "flipX": false,
+    "flipY": false,
+    "layer": 0,
+    "size": [
+     1.0,
+     1.0
+    ],
+    "texturePath": "",
+    "uvOffset": [
+     0.0,
+     0.0
+    ],
+    "uvSize": [
+     1.0,
+     1.0
+    ]
+   },
+   "Tag": {
+    "name": "Sprite"
+   },
+   "Transform": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   }
+  },
+  {
+   "BoxCollider": {
+    "category": 1,
+    "density": 1.0,
+    "friction": 0.5,
+    "isSensor": false,
+    "mask": 65535,
+    "offset": [
+     0.0,
+     0.0
+    ],
+    "restitution": 0.0,
+    "size": [
+     1.0,
+     1.0
+    ]
+   },
+   "RigidBody": {
+    "angularDamping": 0.10000000149011612,
+    "bullet": false,
+    "canSleep": true,
+    "fixedRotation": false,
+    "gravityScale": 1.0,
+    "linearDamping": 0.0,
+    "type": "Dynamic"
+   },
+   "Tag": {
+    "name": "Entity"
+   },
+   "Transform": {
+    "position": [
+     3.0,
+     4.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   }
+  },
+  {
+   "Tag": {
+    "name": "Metin"
+   },
+   "Text": {
+    "anchor": [
+     0.0,
+     1.0
+    ],
+    "centered": false,
+    "color": [
+     1.0,
+     1.0,
+     1.0,
+     1.0
+    ],
+    "fontPath": "",
+    "fontSize": 28.0,
+    "layer": 5,
+    "scale": 1.0,
+    "screenSpace": false,
+    "text": "Selam"
+   },
+   "Transform": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   }
+  },
+  {
+   "Light2D": {
+    "color": [
+     1.0,
+     1.0,
+     1.0
+    ],
+    "enabled": true,
+    "energy": 1.0,
+    "falloff": 1.0,
+    "height": 48.0,
+    "radius": 256.0,
+    "shadowSoftness": 2.0,
+    "shadows": false
+   },
+   "Tag": {
+    "name": "Isik"
+   },
+   "Transform": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   }
+  },
+  {
+   "AudioSource": {
+    "filePath": "",
+    "loop": false,
+    "playOnStart": false,
+    "volume": 1.0
+   },
+   "Tag": {
+    "name": "Ses"
+   },
+   "Transform": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   }
+  }
+ ],
+ "name": "Eksik",
+ "settings": {
+  "gravity": [
+   0.0,
+   -800.0
+  ],
+  "music": "",
+  "musicVolume": 0.5
+ }
+}

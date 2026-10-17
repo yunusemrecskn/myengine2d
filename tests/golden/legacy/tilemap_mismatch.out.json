@@ -1,0 +1,59 @@
+{
+ "entities": [
+  {
+   "Tag": {
+    "name": "Harita"
+   },
+   "Tilemap": {
+    "cellSize": 16.0,
+    "generateColliders": true,
+    "height": 2,
+    "layer": 0,
+    "tiles": [
+     1,
+     2,
+     3,
+     0,
+     0,
+     0
+    ],
+    "tilesetColumns": 4,
+    "tilesetPath": "",
+    "tilesetRows": 4,
+    "tint": [
+     1.0,
+     1.0,
+     1.0,
+     1.0
+    ],
+    "width": 3
+   },
+   "Transform": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   }
+  }
+ ],
+ "name": "Karo",
+ "settings": {
+  "gravity": [
+   0.0,
+   -800.0
+  ],
+  "music": "",
+  "musicVolume": 0.5
+ }
+}

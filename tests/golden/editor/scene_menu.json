@@ -1,0 +1,570 @@
+{
+ "entities": [
+  {
+   "Camera": {
+    "far": 1.0,
+    "followOffset": [
+     0.0,
+     0.0
+    ],
+    "followSmoothing": 0.15000000596046448,
+    "followTag": "",
+    "limits": [
+     -2000.0,
+     -2000.0,
+     2000.0,
+     2000.0
+    ],
+    "near": -1.0,
+    "primary": true,
+    "useLimits": false,
+    "zoom": 1.0
+   },
+   "Tag": {
+    "name": "Kamera"
+   },
+   "Transform": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   }
+  },
+  {
+   "Children": [
+    {
+     "Tag": {
+      "name": "Başlık"
+     },
+     "Transform": {
+      "position": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "rotation": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "scale": [
+       1.0,
+       1.0,
+       1.0
+      ]
+     },
+     "UILabel": {
+      "color": [
+       1.0,
+       1.0,
+       1.0,
+       1.0
+      ],
+      "fontPath": "fonts/Inter.ttf",
+      "fontSize": 44.0,
+      "hAlign": "center",
+      "text": "Oyunun Adı",
+      "vAlign": "center",
+      "wrap": false
+     },
+     "UIRect": {
+      "anchorMax": [
+       0.5,
+       0.5
+      ],
+      "anchorMin": [
+       0.5,
+       0.5
+      ],
+      "minSize": [
+       0.0,
+       64.0
+      ],
+      "mouseFilter": "ignore",
+      "offsetMax": [
+       0.0,
+       0.0
+      ],
+      "offsetMin": [
+       0.0,
+       0.0
+      ]
+     }
+    },
+    {
+     "Tag": {
+      "name": "Başla"
+     },
+     "Transform": {
+      "position": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "rotation": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "scale": [
+       1.0,
+       1.0,
+       1.0
+      ]
+     },
+     "UIButton": {
+      "disabled": false,
+      "disabledStyle": {
+       "borderColor": [
+        1.0,
+        1.0,
+        1.0,
+        0.10000000149011612
+       ],
+       "borderWidth": 0.0,
+       "color": [
+        0.17000000178813934,
+        0.18000000715255737,
+        0.20999999344348907,
+        0.75
+       ],
+       "cornerRadius": 10.0
+      },
+      "focusColor": [
+       0.4000000059604645,
+       0.800000011920929,
+       0.9800000190734863,
+       1.0
+      ],
+      "fontPath": "fonts/Inter.ttf",
+      "fontSize": 26.0,
+      "hover": {
+       "borderColor": [
+        1.0,
+        1.0,
+        1.0,
+        0.11999999731779099
+       ],
+       "borderWidth": 1.0,
+       "color": [
+        0.25999999046325684,
+        0.3199999928474426,
+        0.4399999976158142,
+        1.0
+       ],
+       "cornerRadius": 10.0
+      },
+      "normal": {
+       "borderColor": [
+        1.0,
+        1.0,
+        1.0,
+        0.11999999731779099
+       ],
+       "borderWidth": 1.0,
+       "color": [
+        0.20000000298023224,
+        0.25,
+        0.3400000035762787,
+        1.0
+       ],
+       "cornerRadius": 10.0
+      },
+      "pressed": {
+       "borderColor": [
+        1.0,
+        1.0,
+        1.0,
+        0.11999999731779099
+       ],
+       "borderWidth": 1.0,
+       "color": [
+        0.14000000059604645,
+        0.18000000715255737,
+        0.25,
+        1.0
+       ],
+       "cornerRadius": 10.0
+      },
+      "text": "Başla",
+      "textColor": [
+       1.0,
+       1.0,
+       1.0,
+       1.0
+      ],
+      "toggleMode": false,
+      "toggled": false
+     },
+     "UIRect": {
+      "anchorMax": [
+       0.5,
+       0.5
+      ],
+      "anchorMin": [
+       0.5,
+       0.5
+      ],
+      "autoFocus": true,
+      "minSize": [
+       0.0,
+       54.0
+      ],
+      "offsetMax": [
+       0.0,
+       0.0
+      ],
+      "offsetMin": [
+       0.0,
+       0.0
+      ]
+     }
+    },
+    {
+     "Tag": {
+      "name": "Ayarlar"
+     },
+     "Transform": {
+      "position": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "rotation": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "scale": [
+       1.0,
+       1.0,
+       1.0
+      ]
+     },
+     "UIButton": {
+      "disabled": false,
+      "disabledStyle": {
+       "borderColor": [
+        1.0,
+        1.0,
+        1.0,
+        0.10000000149011612
+       ],
+       "borderWidth": 0.0,
+       "color": [
+        0.17000000178813934,
+        0.18000000715255737,
+        0.20999999344348907,
+        0.75
+       ],
+       "cornerRadius": 10.0
+      },
+      "focusColor": [
+       0.4000000059604645,
+       0.800000011920929,
+       0.9800000190734863,
+       1.0
+      ],
+      "fontPath": "fonts/Inter.ttf",
+      "fontSize": 26.0,
+      "hover": {
+       "borderColor": [
+        1.0,
+        1.0,
+        1.0,
+        0.11999999731779099
+       ],
+       "borderWidth": 1.0,
+       "color": [
+        0.25999999046325684,
+        0.3199999928474426,
+        0.4399999976158142,
+        1.0
+       ],
+       "cornerRadius": 10.0
+      },
+      "normal": {
+       "borderColor": [
+        1.0,
+        1.0,
+        1.0,
+        0.11999999731779099
+       ],
+       "borderWidth": 1.0,
+       "color": [
+        0.20000000298023224,
+        0.25,
+        0.3400000035762787,
+        1.0
+       ],
+       "cornerRadius": 10.0
+      },
+      "pressed": {
+       "borderColor": [
+        1.0,
+        1.0,
+        1.0,
+        0.11999999731779099
+       ],
+       "borderWidth": 1.0,
+       "color": [
+        0.14000000059604645,
+        0.18000000715255737,
+        0.25,
+        1.0
+       ],
+       "cornerRadius": 10.0
+      },
+      "text": "Ayarlar",
+      "textColor": [
+       1.0,
+       1.0,
+       1.0,
+       1.0
+      ],
+      "toggleMode": false,
+      "toggled": false
+     },
+     "UIRect": {
+      "anchorMax": [
+       0.5,
+       0.5
+      ],
+      "anchorMin": [
+       0.5,
+       0.5
+      ],
+      "minSize": [
+       0.0,
+       54.0
+      ],
+      "offsetMax": [
+       0.0,
+       0.0
+      ],
+      "offsetMin": [
+       0.0,
+       0.0
+      ]
+     }
+    },
+    {
+     "Tag": {
+      "name": "Çıkış"
+     },
+     "Transform": {
+      "position": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "rotation": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "scale": [
+       1.0,
+       1.0,
+       1.0
+      ]
+     },
+     "UIButton": {
+      "disabled": false,
+      "disabledStyle": {
+       "borderColor": [
+        1.0,
+        1.0,
+        1.0,
+        0.10000000149011612
+       ],
+       "borderWidth": 0.0,
+       "color": [
+        0.17000000178813934,
+        0.18000000715255737,
+        0.20999999344348907,
+        0.75
+       ],
+       "cornerRadius": 10.0
+      },
+      "focusColor": [
+       0.4000000059604645,
+       0.800000011920929,
+       0.9800000190734863,
+       1.0
+      ],
+      "fontPath": "fonts/Inter.ttf",
+      "fontSize": 26.0,
+      "hover": {
+       "borderColor": [
+        1.0,
+        1.0,
+        1.0,
+        0.11999999731779099
+       ],
+       "borderWidth": 1.0,
+       "color": [
+        0.25999999046325684,
+        0.3199999928474426,
+        0.4399999976158142,
+        1.0
+       ],
+       "cornerRadius": 10.0
+      },
+      "normal": {
+       "borderColor": [
+        1.0,
+        1.0,
+        1.0,
+        0.11999999731779099
+       ],
+       "borderWidth": 1.0,
+       "color": [
+        0.20000000298023224,
+        0.25,
+        0.3400000035762787,
+        1.0
+       ],
+       "cornerRadius": 10.0
+      },
+      "pressed": {
+       "borderColor": [
+        1.0,
+        1.0,
+        1.0,
+        0.11999999731779099
+       ],
+       "borderWidth": 1.0,
+       "color": [
+        0.14000000059604645,
+        0.18000000715255737,
+        0.25,
+        1.0
+       ],
+       "cornerRadius": 10.0
+      },
+      "text": "Çıkış",
+      "textColor": [
+       1.0,
+       1.0,
+       1.0,
+       1.0
+      ],
+      "toggleMode": false,
+      "toggled": false
+     },
+     "UIRect": {
+      "anchorMax": [
+       0.5,
+       0.5
+      ],
+      "anchorMin": [
+       0.5,
+       0.5
+      ],
+      "minSize": [
+       0.0,
+       54.0
+      ],
+      "offsetMax": [
+       0.0,
+       0.0
+      ],
+      "offsetMin": [
+       0.0,
+       0.0
+      ]
+     }
+    }
+   ],
+   "Tag": {
+    "name": "Menü"
+   },
+   "Transform": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   },
+   "UIContainer": {
+    "align": "begin",
+    "columns": 2,
+    "padding": [
+     32.0,
+     28.0,
+     32.0,
+     32.0
+    ],
+    "spacing": 14.0,
+    "type": "vbox"
+   },
+   "UIPanel": {
+    "style": {
+     "borderColor": [
+      1.0,
+      1.0,
+      1.0,
+      0.10000000149011612
+     ],
+     "borderWidth": 1.0,
+     "color": [
+      0.10999999940395355,
+      0.12999999523162842,
+      0.18000000715255737,
+      0.9399999976158142
+     ],
+     "cornerRadius": 16.0
+    }
+   },
+   "UIRect": {
+    "anchorMax": [
+     0.5,
+     0.5
+    ],
+    "anchorMin": [
+     0.5,
+     0.5
+    ],
+    "offsetMax": [
+     190.0,
+     0.0
+    ],
+    "offsetMin": [
+     -190.0,
+     0.0
+    ]
+   }
+  }
+ ],
+ "name": "Sablon",
+ "settings": {
+  "gravity": [
+   0.0,
+   0.0
+  ],
+  "music": "",
+  "musicVolume": 0.5
+ }
+}
