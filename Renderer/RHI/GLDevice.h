@@ -70,11 +70,10 @@ public:
     void         destroyShader(ShaderHandle shader) override;
     void drawFullscreen(const FullscreenDesc& desc) override;
 
-    bool        imguiInit() override;
-    void        imguiShutdown() override;
-    void        imguiNewFrame() override;
-    void        imguiRenderDrawData(ImDrawData* drawData) override;
-    ImGuiTextureID imguiTextureID(TextureHandle texture) override;
+    NativeDeviceInfo nativeInfo() const override;
+    bool          beginNativePass(NativePass& out) override;
+    void          nativeStateChanged() override { invalidateStateCache(); }
+    bool          nativeTexture(TextureHandle texture, NativeTexture& out) const override;
 
 private:
     // Batch programları: instanced quad ve üçgen listesi (mesh) aynı fragment
@@ -127,7 +126,6 @@ private:
     SDL_Window*   m_window    = nullptr;
     SDL_GLContext m_glContext = nullptr;
     std::string   m_deviceName = "OpenGL";
-    bool          m_imguiReady = false;
 
     ProgramState m_quadProgram;
     ProgramState m_meshProgram;

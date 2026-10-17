@@ -3,9 +3,6 @@
 #include <GL/glew.h>
 #include <SDL2/SDL.h>
 #include <glm/gtc/type_ptr.hpp>
-#include <backends/imgui_impl_opengl3.h>
-#include <backends/imgui_impl_sdl2.h>
-#include <imgui.h>
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
@@ -634,7 +631,6 @@ void GLDevice::destroyBatchResources() {
 
 void GLDevice::shutdown() {
     if (m_glContext) {
-        imguiShutdown();
         for (RenderTarget& t : m_targets) {
             if (t.colorTex) glDeleteTextures(1, &t.colorTex);
             if (t.depthRbo) glDeleteRenderbuffers(1, &t.depthRbo);
@@ -805,6 +801,7 @@ void GLDevice::specifyTexture(unsigned int id, const TextureDesc& desc) {
 
 void GLDevice::destroyTexture(TextureHandle texture) {
     if (texture != kInvalidTexture && texture != m_fallbackTexture) {
+        notifyTextureReleased(texture);
         // Silinen doku bağlı olduğu unit'lerden düşer (0 olur) → önbellek bayat.
         glDeleteTextures(1, &texture);
         m_textureInfo.erase(texture);
@@ -1238,43 +1235,25 @@ unsigned int GLDevice::samplerFor(TextureHandle texture, SamplerCode code) {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-//  Dear ImGui
+//  Yerel erişim (editörün arayüz arka ucu)
 // ═══════════════════════════════════════════════════════════════════════════
-// imguiInit hem SDL2 platform arka ucunu hem GL renderer arka ucunu kurar;
-// çağıran yalnızca ImGui_ImplSDL2_NewFrame/ProcessEvent'i kendisi çağırır.
-bool GLDevice::imguiInit() {
-    if (!ImGui_ImplSDL2_InitForOpenGL(m_window, m_glContext)) return false;
-#if defined(__APPLE__)
-    const char* glsl = "#version 150";
-#else
-    const char* glsl = "#version 130";
-#endif
-    m_imguiReady = ImGui_ImplOpenGL3_Init(glsl);
-    if (!m_imguiReady) ImGui_ImplSDL2_Shutdown();
-    return m_imguiReady;
+NativeDeviceInfo GLDevice::nativeInfo() const {
+    NativeDeviceInfo info;
+    info.backend = RenderBackend::OpenGL;
+    info.window = m_window;
+    info.glContext = m_glContext;
+    return info;
 }
 
-void GLDevice::imguiShutdown() {
-    if (!m_imguiReady) return;
-    ImGui_ImplOpenGL3_Shutdown();
-    ImGui_ImplSDL2_Shutdown();
-    m_imguiReady = false;
+bool GLDevice::beginNativePass(NativePass&) {
+    // GL'de pass yok: pencere çerçeve tamponu bağlı olsun yeter.
+    if (m_currentTarget != kDefaultRenderTarget) bindRenderTarget(kDefaultRenderTarget);
+    return true;
 }
 
-void GLDevice::imguiNewFrame() {
-    if (!m_imguiReady) return;
-    ImGui_ImplOpenGL3_NewFrame();   // ilk karede cihaz nesnelerini kurar
-    invalidateStateCache();
-}
-
-void GLDevice::imguiRenderDrawData(ImDrawData* drawData) {
-    if (!m_imguiReady || !drawData) return;
-    // ImGui kendi program/VAO/dokularını bağlar (sonra geri yükler); yine de
-    // önbelleğe güvenmek yerine sonraki batch'te yeniden bağlarız.
-    ImGui_ImplOpenGL3_RenderDrawData(drawData);
-    invalidateStateCache();
-}
-
-ImGuiTextureID GLDevice::imguiTextureID(TextureHandle texture) {
-    return static_cast<ImGuiTextureID>(texture);
+bool GLDevice::nativeTexture(TextureHandle texture, NativeTexture& out) const {
+    if (texture == kInvalidTexture) return false;
+    out = NativeTexture{};
+    out.handle = texture;   // GL doku adı
+    return true;
 }

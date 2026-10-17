@@ -8,9 +8,6 @@
 
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_vulkan.h>
-#include <backends/imgui_impl_sdl2.h>
-#include <backends/imgui_impl_vulkan.h>
-#include <imgui.h>
 
 #include <algorithm>
 #include <chrono>
@@ -460,12 +457,7 @@ void VulkanDevice::destroySwapchain() {
 bool VulkanDevice::recreateSwapchain() {
     if (m_device) vkDeviceWaitIdle(m_device);
     destroySwapchain();
-    if (!createSwapchain(m_vsync)) return false;
-    // Görüntü sayısı değişebilir (vsync, sürücü): ImGui'nin kare kaynakları
-    // da ona göre kurulur.
-    if (m_imguiReady && !m_swapchainImages.empty())
-        ImGui_ImplVulkan_SetMinImageCount(static_cast<uint32_t>(m_swapchainImages.size()));
-    return true;
+    return createSwapchain(m_vsync);
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -1213,8 +1205,7 @@ void VulkanDevice::shutdown() {
     }
 
     vkDeviceWaitIdle(m_device);
-    collectRetiredTextures(/*all=*/true);   // ImGui set'leri de: ImGui kapanmadan önce
-    imguiShutdown();
+    collectRetiredTextures(/*all=*/true);
 
     for (Texture& t : m_textures) {
         if (t.sampler) vkDestroySampler(m_device, t.sampler, nullptr);
@@ -1898,6 +1889,7 @@ TextureHandle VulkanDevice::createTexture(const TextureDesc& desc) {
 void VulkanDevice::destroyTexture(TextureHandle texture) {
     Texture* tex = lookupTexture(texture);
     if (!tex) return;
+    notifyTextureReleased(texture);
     // Önbellekteki set'ler bu dokunun view'ına bakıyor olabilir; aynı tanıtıcı
     // yeni bir dokuya verilirse bayat set kullanılmasın.
     for (FrameResources& frame : m_frames) frame.setCache.clear();
@@ -1925,6 +1917,7 @@ bool VulkanDevice::replaceTexture(TextureHandle texture, const TextureDesc& desc
     *fresh = Texture{};                       // geçici yuva boşalır
     Texture* slot = lookupTexture(texture);   // createTexture vektörü büyütmüş olabilir
     if (!slot) { releaseTexture(moved); return false; }
+    notifyTextureReleased(texture);   // yerel nesne (image view) değişti
     for (FrameResources& frame : m_frames) frame.setCache.clear();
     m_boundSet = VK_NULL_HANDLE;
     RetiredTexture retired;
@@ -1936,10 +1929,6 @@ bool VulkanDevice::replaceTexture(TextureHandle texture, const TextureDesc& desc
 }
 
 void VulkanDevice::releaseTexture(Texture& tex) {
-    if (tex.imguiSet) {
-        ImGui_ImplVulkan_RemoveTexture(tex.imguiSet);
-        if (m_imguiSetCount > 0) --m_imguiSetCount;
-    }
     if (tex.sampler) vkDestroySampler(m_device, tex.sampler, nullptr);
     if (tex.view)    vkDestroyImageView(m_device, tex.view, nullptr);
     if (tex.image)   vkDestroyImage(m_device, tex.image, nullptr);
@@ -2648,102 +2637,47 @@ void VulkanDevice::convertReadback(const uint8_t* src, int w, int h, VkFormat fo
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-//  Dear ImGui
+//  Yerel erişim (editörün arayüz arka ucu)
 // ═══════════════════════════════════════════════════════════════════════════
-bool VulkanDevice::imguiInit() {
-    if (!ImGui_ImplSDL2_InitForVulkan(m_window)) return false;
-
-    ImGui_ImplVulkan_InitInfo info{};
-    info.ApiVersion = VK_API_VERSION_1_3;
-    info.Instance = m_instance;
-    info.PhysicalDevice = m_physicalDevice;
-    info.Device = m_device;
-    info.QueueFamily = m_queueFamily;
-    info.Queue = m_queue;
-    // ImGui 1.92 doku descriptor'lari icin SAMPLER + SAMPLED_IMAGE tiplerini
-    // ayri ayri kullanir. Havuzu kendimiz kurarsak tip listesini de birebir
-    // takip etmek gerekir; DescriptorPoolSize verip ic havuzunu kendisi
-    // olusturmasina izin vermek hem dogru hem de surum degisikliklerine dayanikli.
-    info.DescriptorPool = VK_NULL_HANDLE;
-    info.DescriptorPoolSize = static_cast<uint32_t>(kImGuiPoolSize);
-    info.CheckVkResultFn = [](VkResult result) {
-        if (result != VK_SUCCESS) LOG_ERROR("ImGui Vulkan: " << vkResultName(result));
-    };
-    info.MinImageCount = static_cast<uint32_t>(m_swapchainImages.size());
-    info.ImageCount = static_cast<uint32_t>(m_swapchainImages.size());
-    info.UseDynamicRendering = true;
-    info.PipelineInfoMain.MSAASamples = VK_SAMPLE_COUNT_1_BIT;
-    info.PipelineInfoMain.PipelineRenderingCreateInfo.sType =
-        VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO;
-    info.PipelineInfoMain.PipelineRenderingCreateInfo.colorAttachmentCount = 1;
-    info.PipelineInfoMain.PipelineRenderingCreateInfo.pColorAttachmentFormats =
-        &m_swapchainFormat;
-
-    m_imguiReady = ImGui_ImplVulkan_Init(&info);
-    if (!m_imguiReady) ImGui_ImplSDL2_Shutdown();
-    return m_imguiReady;
+NativeDeviceInfo VulkanDevice::nativeInfo() const {
+    NativeDeviceInfo info;
+    info.backend = RenderBackend::Vulkan;
+    info.window = m_window;
+    info.instance = m_instance;
+    info.physicalDevice = m_physicalDevice;
+    info.device = m_device;
+    info.queue = m_queue;
+    info.queueFamily = m_queueFamily;
+    info.backbufferFormat = static_cast<std::uint32_t>(m_swapchainFormat);
+    info.imageCount = static_cast<std::uint32_t>(m_swapchainImages.size());
+    return info;
 }
 
-void VulkanDevice::imguiShutdown() {
-    if (!m_imguiReady) return;
-    vkDeviceWaitIdle(m_device);
-    // ImGui'den alınan doku set'leri backend kapanmadan bırakılmalı.
-    auto removeSet = [](Texture& t) {
-        if (t.imguiSet) {
-            ImGui_ImplVulkan_RemoveTexture(t.imguiSet);
-            t.imguiSet = VK_NULL_HANDLE;
-        }
-    };
-    for (Texture& t : m_textures) removeSet(t);
-    for (RetiredTexture& r : m_retiredTextures) removeSet(r.texture);
-    m_imguiSetCount = 0;
-    ImGui_ImplVulkan_Shutdown();
-    ImGui_ImplSDL2_Shutdown();
-    m_imguiReady = false;
-}
-
-void VulkanDevice::imguiNewFrame() {
-    if (m_imguiReady) ImGui_ImplVulkan_NewFrame();
-}
-
-void VulkanDevice::imguiRenderDrawData(ImDrawData* drawData) {
-    if (!m_imguiReady || !drawData || !m_frameActive) return;
+bool VulkanDevice::beginNativePass(NativePass& out) {
+    if (!m_frameActive) return false;
     ensureRendering();
-    if (!m_renderingActive) return;
-    ImGui_ImplVulkan_RenderDrawData(drawData, m_cmd);
-    // ImGui aynı komut buffer'ına kendi pipeline'ını, set'lerini, buffer'larını
-    // ve viewport/scissor'ını yazdı: izi sıfırla, dinamik durumu geri yükle.
-    resetBindingState();
-    vkCmdSetViewport(m_cmd, 0, 1, &m_viewport);
-    vkCmdSetScissor(m_cmd, 0, 1, &m_scissor);
-}
-
-ImGuiTextureID VulkanDevice::imguiTextureID(TextureHandle texture) {
-    Texture* tex = lookupTexture(texture);
-    if (!tex || !m_imguiReady) return 0;
-    if (!tex->imguiSet) {
-        // Havuz dolduysa yer açılamazsa (hepsi bu karelerde kullanıldı)
-        // küçük resim bu kare çizilmez; havuz taşıp boş set dönmez.
-        if (m_imguiSetCount >= kMaxImGuiSets && !evictImGuiSet()) return 0;
-        tex->imguiSet = ImGui_ImplVulkan_AddTexture(
-            tex->sampler, tex->view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-        if (!tex->imguiSet) return 0;
-        ++m_imguiSetCount;
-    }
-    // Kare dışında kurulan arayüz bir sonraki karede çizilir.
-    tex->imguiLastUse = m_frameSerial + (m_frameActive ? 0 : 1);
-    return reinterpret_cast<ImGuiTextureID>(tex->imguiSet);
-}
-
-bool VulkanDevice::evictImGuiSet() {
-    Texture* oldest = nullptr;
-    for (Texture& t : m_textures)
-        if (t.inUse && t.imguiSet && t.imguiLastUse + kFramesInFlight <= m_frameSerial &&
-            (!oldest || t.imguiLastUse < oldest->imguiLastUse))
-            oldest = &t;
-    if (!oldest) return false;
-    ImGui_ImplVulkan_RemoveTexture(oldest->imguiSet);
-    oldest->imguiSet = VK_NULL_HANDLE;
-    --m_imguiSetCount;
+    if (!m_renderingActive) return false;
+    out.commandBuffer = m_cmd;
     return true;
 }
+
+void VulkanDevice::nativeStateChanged() {
+    // Dış kod aynı komut tamponuna kendi pipeline'ını, set'lerini, buffer'larını
+    // ve viewport/scissor'ını yazdı: izi sıfırla, dinamik durumu geri yükle.
+    resetBindingState();
+    if (m_frameActive && m_cmd) {
+        vkCmdSetViewport(m_cmd, 0, 1, &m_viewport);
+        vkCmdSetScissor(m_cmd, 0, 1, &m_scissor);
+    }
+}
+
+bool VulkanDevice::nativeTexture(TextureHandle texture, NativeTexture& out) const {
+    const Texture* tex = lookupTexture(texture);
+    if (!tex || !tex->view) return false;
+    out = NativeTexture{};
+    out.handle = reinterpret_cast<std::uint64_t>(tex->view);
+    out.sampler = tex->sampler;
+    out.layout = static_cast<std::uint32_t>(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    return true;
+}
+

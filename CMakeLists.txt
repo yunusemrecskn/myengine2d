@@ -243,7 +243,8 @@ if(APPLE)
     list(APPEND MYENGINE_BACKEND_SOURCES Editor/NativeFileDialogMac.mm)
 endif()
 if(MYENGINE_ENABLE_METAL)
-    list(APPEND MYENGINE_BACKEND_SOURCES Renderer/RHI/MetalDevice.mm)
+    list(APPEND MYENGINE_BACKEND_SOURCES Renderer/RHI/MetalDevice.mm
+                                         Editor/ImGuiBackend/ImGuiBackendMetal.mm)
 endif()
 
 # Script host: projelerin C++ script'leri ayrı bir modüle derlenip çalışırken
@@ -354,6 +355,7 @@ if(MYENGINE_ENABLE_METAL)
         -Wno-zero-length-array)
     set_source_files_properties(
         Renderer/RHI/MetalDevice.mm
+        Editor/ImGuiBackend/ImGuiBackendMetal.mm
         ThirdParty/imgui/backends/imgui_impl_metal.mm
         PROPERTIES COMPILE_OPTIONS
         "-fobjc-arc;${MYENGINE_OBJCXX_SYSTEM_WARNING_FLAGS}")

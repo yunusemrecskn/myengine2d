@@ -1,4 +1,5 @@
 #include "Editor/EditorApp.h"
+#include "Editor/ImGuiBackend/ImGuiBackend.h"
 #include "Editor/CodeCompletion.h"
 #include "Editor/AssetTypes.h"
 #include "Editor/ScriptTemplates.h"
@@ -489,7 +490,7 @@ void EditorApp::onInit() {
     // Platform + renderer arka uçlarını aktif backend'e göre kurar
     // (OpenGL / Metal / Vulkan).
     if (GraphicsDevice* dev = m_window.getDevice()) {
-        if (!dev->imguiInit())
+        if (!ImGuiBackend::init(*dev))
             LOG_ERROR("ImGui arka ucu başlatılamadı: "
                       << RHI::backendName(dev->backend()));
     }
@@ -964,7 +965,7 @@ void EditorApp::onShutdown() {
     // Oynarken kapanırsa: oyun sahneleri ve gizli oynatma klasörü de gider.
     if (m_playing) stopPlay();
     m_editScene.reset();
-    if (GraphicsDevice* dev = m_window.getDevice()) dev->imguiShutdown();
+    ImGuiBackend::shutdown();
     ImGui::DestroyContext();
 }
 
@@ -1444,14 +1445,14 @@ void EditorApp::onRender() {
             dev->setViewport(0, 0, m_window.getDrawableWidth(), m_window.getDrawableHeight());
         }
         applyPendingCodeFont();
-        if (dev) dev->imguiNewFrame();
+        ImGuiBackend::newFrame();
         ImGui_ImplSDL2_NewFrame();
         ImGui::NewFrame();
         EditorAnim::newFrame();
         m_projectManager.draw(m_hasProject);
         drawQuitConfirmPopup();
         ImGui::Render();
-        if (dev) dev->imguiRenderDrawData(ImGui::GetDrawData());
+        ImGuiBackend::render(ImGui::GetDrawData());
         return;
     }
 
@@ -1628,7 +1629,7 @@ void EditorApp::onRender() {
     // Font atlasına yeni bir font eklemek kare ORTASINDA yapılamaz; kullanıcının
     // font seçimi burada, kare açılmadan önce uygulanır.
     applyPendingCodeFont();
-    if (dev) dev->imguiNewFrame();
+    ImGuiBackend::newFrame();
     ImGui_ImplSDL2_NewFrame();
     ImGui::NewFrame();
     // Animasyon durumlarını ilerlet (yumuşak hover/seçim geçişleri).
@@ -1842,7 +1843,7 @@ void EditorApp::onRender() {
 
     ImGui::Render();
     if (GraphicsDevice* device = m_window.getDevice())
-        device->imguiRenderDrawData(ImGui::GetDrawData());
+        ImGuiBackend::render(ImGui::GetDrawData());
 }
 
 // ════════════════════════════════════════════════════════════════════════════
@@ -1876,7 +1877,7 @@ void EditorApp::drawViewport() {
         m_viewportSize = { avail.x, avail.y };
 
     // FBO dokusu (OpenGL: alt-sol köken → V'yi ters çevir)
-    ImGui::Image((ImTextureID)m_fbo.getImGuiTextureID(),
+    ImGui::Image((ImTextureID)ImGuiBackend::textureId(m_fbo.getColorTexture()),
                  ImVec2(m_viewportSize.x, m_viewportSize.y),
                  ImVec2(0, 1), ImVec2(1, 0));
 
@@ -4690,7 +4691,7 @@ void EditorApp::drawGameView() {
     avail.y = std::max(avail.y, 8.f);
     m_gameViewSize = { avail.x, avail.y };   // GL fazı gelecek frame bu boyuta çizer
 
-    ImGui::Image((ImTextureID)m_gameFbo.getImGuiTextureID(),
+    ImGui::Image((ImTextureID)ImGuiBackend::textureId(m_gameFbo.getColorTexture()),
                  avail, ImVec2(0, 1), ImVec2(1, 0));
 
     // köşe: çözünürlük etiketi

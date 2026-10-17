@@ -5,7 +5,6 @@
 #include <vector>
 
 struct SDL_Window;
-struct ImDrawData;
 
 // ══════════════════════════════════════════════════════════════════════════════
 //  GraphicsDevice — RHI (Render Hardware Interface)
@@ -135,16 +134,34 @@ public:
     // Değer birkaç kare geriden gelir (GPU işi CPU'dan sonra biter).
     virtual float lastGpuFrameMs() const { return -1.f; }
 
-    // ── Dear ImGui köprüsü ───────────────────────────────────────────────
-    // Backend'e uygun imgui_impl_* arka ucunu kurar/kapatır. SDL2 platform
-    // arka ucu çağıran tarafından yönetilir; burada yalnız renderer kısmı var.
-    virtual bool imguiInit() = 0;
-    virtual void imguiShutdown() = 0;
-    virtual void imguiNewFrame() = 0;
-    virtual void imguiRenderDrawData(ImDrawData* drawData) = 0;
-    // ImGui::Image() için doku kimliği. GL'de doku adı, Metal'de MTLTexture*,
-    // Vulkan'da VkDescriptorSet olur — çağıran bunu bilmek zorunda değildir.
-    virtual ImGuiTextureID imguiTextureID(TextureHandle texture) = 0;
+    // ── Yerel erişim (dış çizim kodu, ör. editörün arayüz kütüphanesi) ────
+    virtual NativeDeviceInfo nativeInfo() const = 0;
+    // Karenin pencere pass'ini (gerekirse) açar ve yerel komut nesnelerini
+    // verir; dış kod kendi çizimini kaydedip nativeStateChanged() çağırır.
+    // Kare dışında ya da pencere yüzeyi yoksa false.
+    virtual bool beginNativePass(NativePass& out) = 0;
+    // Dış kod grafik API durumunu değiştirdi (pipeline, set, viewport...):
+    // backend bağlama önbelleğini unutur, dinamik durumu geri yükler.
+    virtual void nativeStateChanged() = 0;
+    virtual bool nativeTexture(TextureHandle texture, NativeTexture& out) const = 0;
+    // Doku silinince ya da replaceTexture ile yerel nesnesi değişince çağrılır
+    // (tanıtıcının eski yerel karşılığını tutan dış kod onu bırakır).
+    using TextureReleasedFn = std::function<void(TextureHandle)>;
+    void setTextureReleasedCallback(TextureReleasedFn fn) { m_textureReleased = std::move(fn); }
+    // Kare sıra numaraları: dış kodun kendi GPU kaynaklarını kare ömrüne
+    // bağlaması için. recordingFrame: kaydedilen kare (kare dışındaysa
+    // sıradaki); completedFrame: bu ve önceki karelerin GPU işi kesin bitti.
+    // Kaynakları komut tamponunca tutulan backend'lerde (GL, Metal) ikisi eşittir.
+    virtual std::uint64_t recordingFrame() const { return 0; }
+    virtual std::uint64_t completedFrame() const { return recordingFrame(); }
+
+protected:
+    void notifyTextureReleased(TextureHandle texture) const {
+        if (m_textureReleased) m_textureReleased(texture);
+    }
+
+private:
+    TextureReleasedFn m_textureReleased;
 };
 
 namespace RHI {

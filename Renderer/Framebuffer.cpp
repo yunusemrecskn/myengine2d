@@ -47,9 +47,3 @@ TextureHandle Framebuffer::getColorTexture() const {
     GraphicsDevice* dev = RHI::device();
     return dev ? dev->renderTargetTexture(m_target) : kInvalidTexture;
 }
-
-unsigned long long Framebuffer::getImGuiTextureID() const {
-    GraphicsDevice* dev = RHI::device();
-    if (!dev) return 0;
-    return dev->imguiTextureID(dev->renderTargetTexture(m_target));
-}

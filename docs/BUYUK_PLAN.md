@@ -18,8 +18,9 @@
 | **Faz A tam kontrol** (2026-10-17) | ✅ ctest 6/6, rhi_parity 3×5, editör ekran görüntüleri (Metal/Vulkan), `--export templates/platformer` → oyun açıldı. Windows test işi push gerektirdiği için çalıştırılmadı. | — |
 | B0 Güvenlik ağı | ✅ Bitti (render ölçümü prize takılıyken alınacak) | 7b1d7f6 |
 | B1 ThirdParty + kök temizliği | ✅ Bitti | 3675ff5 |
+| B3 ImGui RHI'den çıkar (B2'den ÖNCE yapıldı: Windows'ta DLL+editörde iki ImGui kopyası olmasın) | ✅ Bitti | (bu commit) |
 | B2 Editör kütüphanesi ayrılır | ⏳ Sıradaki | — |
-| Faz B (B3–B11), Faz C | ⬜ | — |
+| Faz B (B4–B11), Faz C | ⬜ | — |
 
 **Test temposu (kullanıcı kararı, 2026-10-17):** adım içinde yalnız ana hatalar için az sayıda
 test yazılır ve yalnız ilgili test ikilisi derlenip çalıştırılır. TAM KONTROL her faz sonunda:
@@ -56,6 +57,19 @@ bütün ctest grupları (`ctest --test-dir build/mac-debug`, 6 grup), çizim de�
   `hasScene`; `ScriptRegistry::addModuleUnloadHook` (modül kodu kapanmadan önce çağrılır).
 - `Editor/PlaySession.{h,cpp}`: `EditorApp::m_playSession` Oynat'ta kurulur, Durdur'da
   sahnelerden SONRA yıkılır; duraklatma `m_playSession->setPaused(m_scenePaused)`.
+
+### B3'te yapılanlar (sıra değişti: B3, B2'den önce)
+- `GraphicsDevice`: imgui* sanal fonksiyonları kalktı. Yerine `nativeInfo()` (`NativeDeviceInfo`:
+  pencere, GL bağlamı, MTLDevice/VkDevice, instance, kuyruk, biçim, görüntü sayısı),
+  `beginNativePass(NativePass&)`, `nativeStateChanged()`, `nativeTexture(TextureHandle, NativeTexture&)`,
+  `setTextureReleasedCallback` (destroy ve replaceTexture'da `notifyTextureReleased`),
+  `recordingFrame()/completedFrame()` (Vulkan: kare serisi; GL/Metal: eşit).
+- `Editor/ImGuiBackend/{ImGuiBackend.h,.cpp, ImGuiBackendMetal.h,.mm}`: SDL2 + GL/Metal/Vulkan
+  imgui_impl kurulumu; Vulkan doku set'leri (LRU, havuz 1024, silinen dokunun set'i kareler
+  bitince), `SetMinImageCount` görüntü sayısı değişince. Metal biçim yoklama dokusu editörde.
+- `Framebuffer::getImGuiTextureID` kalktı → `ImGuiBackend::textureId(fbo.getColorTexture())`.
+- RHI'de ImGui include'u kalmadı (katman ihlali 32 → 23). Editör üç arka uçta ekran görüntüsüyle,
+  rhi_parity 3×5 ile doğrulandı.
 
 ### B1'de yapılanlar
 - `ThirdParty/`: entt, imgui, nlohmann (tek sürüm 3.12.0; atıl `vendor/nlohmann` 3.11.3 silindi),

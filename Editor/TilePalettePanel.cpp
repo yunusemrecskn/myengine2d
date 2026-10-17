@@ -1,3 +1,4 @@
+#include "Editor/ImGuiBackend/ImGuiBackend.h"
 #include "Editor/TilePalettePanel.h"
 #include "Editor/EditorWidgets.h"
 #include "Renderer/RHI/GraphicsDevice.h"
@@ -99,9 +100,7 @@ bool TilePalettePanel::draw(Scene* scene, entt::entity selected, bool* open) {
         ImGui::PushID(i);
         if (isSel)
             ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(88, 156, 255, 255));
-        const ImTextureID tilesetId =
-            RHI::device() ? RHI::device()->imguiTextureID(tm->tilesetTexture)
-                          : (ImTextureID)0;
+        const ImTextureID tilesetId = (ImTextureID)ImGuiBackend::textureId(tm->tilesetTexture);
         if (ImGui::ImageButton("##t", tilesetId,
                                ImVec2(btn, btn), uv0, uv1)) {
             gid = i + 1;

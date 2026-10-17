@@ -1,3 +1,4 @@
+#include "Editor/ImGuiBackend/ImGuiBackend.h"
 #include "Editor/EditorWidgets.h"
 #include "Editor/EditorAnim.h"
 #include "Editor/EditorTheme.h"
@@ -1520,8 +1521,7 @@ unsigned long long thumbnailFor(const std::string& path) {
     if (path.empty()) return 0;
     unsigned int tex = AssetManager::hasTexture(path) ? AssetManager::getTexture(path)
                                                       : AssetManager::loadTexture(path);
-    GraphicsDevice* dev = RHI::device();
-    return (tex && dev) ? dev->imguiTextureID(tex) : 0;
+    return tex ? ImGuiBackend::textureId(tex) : 0;
 }
 
 Icon kindIcon(AssetKind kind) {

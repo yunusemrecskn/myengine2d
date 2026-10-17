@@ -2,6 +2,7 @@
 #include <glm/glm.hpp>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -46,9 +47,35 @@ inline unsigned handleGeneration(TextureHandle handle) {
 }
 }  // namespace RHI
 
-// Dear ImGui'nin doku kimliği (ImTextureID = ImU64). RHI başlıklarının imgui.h
-// içermemesi için burada eşdeğer tipi kullanıyoruz.
-using ImGuiTextureID = unsigned long long;
+// ── Yerel erişim (dış çizim kodu: editörün ImGui arka ucu) ─────────────────
+// RHI üçüncü taraf bir arayüz kütüphanesini bilmez; dış kod backend'in yerel
+// nesnelerini bu yapılarla alır ve kendi çizimini karenin pencere pass'ine
+// kaydeder. Alanlar backend'e göre doldurulur, diğerleri boş kalır.
+struct NativeDeviceInfo {
+    RenderBackend backend = RenderBackend::OpenGL;
+    void*         window = nullptr;          // SDL_Window*
+    void*         glContext = nullptr;       // SDL_GLContext (OpenGL)
+    void*         device = nullptr;          // id<MTLDevice> (Metal) / VkDevice (Vulkan)
+    void*         instance = nullptr;        // VkInstance
+    void*         physicalDevice = nullptr;  // VkPhysicalDevice
+    void*         queue = nullptr;           // VkQueue
+    std::uint32_t queueFamily = 0;
+    std::uint32_t backbufferFormat = 0;      // VkFormat / MTLPixelFormat
+    std::uint32_t imageCount = 0;            // Vulkan swapchain görüntü sayısı
+};
+
+// Geçerli karenin pencere pass'i (beginNativePass).
+struct NativePass {
+    void* commandBuffer = nullptr;   // VkCommandBuffer / id<MTLCommandBuffer>
+    void* encoder = nullptr;         // id<MTLRenderCommandEncoder>
+};
+
+// Dokunun yerel karşılığı: GL doku adı / id<MTLTexture> / VkImageView (+ VkSampler).
+struct NativeTexture {
+    std::uint64_t handle = 0;
+    void*         sampler = nullptr;   // VkSampler (Vulkan)
+    std::uint32_t layout = 0;          // VkImageLayout (Vulkan; örneklenirkenki düzen)
+};
 
 // Kalıcı (retained) instance tamponu: içeriği GPU'da kalır, kareler arasında
 // yeniden yüklenmez (tilemap parçaları gibi seyrek değişen geometri). 0 = yok.

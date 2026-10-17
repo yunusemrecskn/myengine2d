@@ -6,9 +6,6 @@
 
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_metal.h>
-#include <backends/imgui_impl_metal.h>
-#include <backends/imgui_impl_sdl2.h>
-#include <imgui.h>
 
 #include <glm/glm.hpp>
 #include <algorithm>
@@ -458,11 +455,10 @@ public:
     double drawableWaitMs() const override { return m_drawableWaitMs; }
     float lastGpuFrameMs() const override { return m_gpuFrameMs.load(std::memory_order_relaxed); }
 
-    bool           imguiInit() override;
-    void           imguiShutdown() override;
-    void           imguiNewFrame() override;
-    void           imguiRenderDrawData(ImDrawData* drawData) override;
-    ImGuiTextureID imguiTextureID(TextureHandle texture) override;
+    NativeDeviceInfo nativeInfo() const override;
+    bool           beginNativePass(NativePass& out) override;
+    void           nativeStateChanged() override { resetBindingCache(); }
+    bool           nativeTexture(TextureHandle texture, NativeTexture& out) const override;
 
 private:
     struct TextureEntry {
@@ -554,7 +550,6 @@ private:
     bool  m_drawableTouched = false;   // bu kare backbuffer'a hiç yazıldı mı?
     bool  m_drawableFailed  = false;   // bu karede yüzey alınamadı (pencere gizli)
     bool  m_lastFrameNoDrawable = false;
-    id<MTLTexture> m_formatProbe = nil;   // ImGui'ye piksel formatını bildiren 1×1 doku
     bool  m_pendingClear    = false;
     MTLClearColor m_clearColor = MTLClearColorMake(0, 0, 0, 1);
 
@@ -628,7 +623,6 @@ private:
 
     int  m_drawableWidth  = 0;
     int  m_drawableHeight = 0;
-    bool m_imguiReady     = false;
 
     // Ekran görüntüsü. Sunulan drawable'ın dokusuna güçlü referans tutuyoruz:
     // endFrame'den sonra m_drawable bırakılır ama doku okunabilir kalmalıdır.
@@ -698,13 +692,6 @@ bool MetalDevice::init(SDL_Window* window, bool vsync) {
 
         m_frameSemaphore = dispatch_semaphore_create(kMaxFramesInFlight);
 
-        MTLTextureDescriptor* probe = [MTLTextureDescriptor
-            texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm width:1 height:1
-                                     mipmapped:NO];
-        probe.usage = MTLTextureUsageRenderTarget;
-        probe.storageMode = MTLStorageModePrivate;
-        m_formatProbe = [m_device newTextureWithDescriptor:probe];
-
         SDL_Metal_GetDrawableSize(window, &m_drawableWidth, &m_drawableHeight);
         m_layer.drawableSize = CGSizeMake(m_drawableWidth, m_drawableHeight);
 
@@ -716,7 +703,6 @@ bool MetalDevice::init(SDL_Window* window, bool vsync) {
 
 void MetalDevice::shutdown() {
     @autoreleasepool {
-        imguiShutdown();
         endEncoder();
         // Kare ortasında kapanış: beginFrame'in aldığı yuva hiç gönderilmeyen
         // komut tamponu yüzünden geri verilmezdi ve aşağıdaki bekleme kilitlenirdi.
@@ -751,7 +737,6 @@ void MetalDevice::shutdown() {
         m_commandBuffer = nil;
         m_drawable      = nil;
         m_lastPresented = nil;
-        m_formatProbe   = nil;
         m_indexBuffer   = nil;
         m_library       = nil;
         m_queue         = nil;
@@ -1132,6 +1117,7 @@ bool MetalDevice::replaceTexture(TextureHandle texture, const TextureDesc& desc)
     *fresh = TextureEntry{};
     TextureEntry* slot = findTexture(texture);
     if (!slot) return false;
+    notifyTextureReleased(texture);   // yerel nesne değişti (MTLTexture)
     *slot = moved;
     m_texturesBound = false;   // bağlı doku kümesi önbelleği eski nesneye bakıyor
     return true;
@@ -1141,6 +1127,7 @@ void MetalDevice::destroyTexture(TextureHandle texture) {
     // Komut tamponları kullandıkları dokuları tutar (retained references):
     // kaydı bırakmak GPU işini bozmaz.
     if (TextureEntry* entry = findTexture(texture)) {
+        notifyTextureReleased(texture);
         *entry = TextureEntry{};
         // Bağlı küme önbelleği nesne adresini karşılaştırır; aynı adreste
         // yeni bir doku açılırsa bağlama atlanmasın.
@@ -1844,46 +1831,34 @@ void MetalDevice::submitRetained(const RetainedDrawDesc& desc) {
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
-//  Dear ImGui
+//  Yerel erişim (editörün arayüz arka ucu)
 // ══════════════════════════════════════════════════════════════════════════════
-bool MetalDevice::imguiInit() {
-    if (!ImGui_ImplSDL2_InitForMetal(m_window)) return false;
-    m_imguiReady = ImGui_ImplMetal_Init(m_device);
-    if (!m_imguiReady) ImGui_ImplSDL2_Shutdown();
-    return m_imguiReady;
+NativeDeviceInfo MetalDevice::nativeInfo() const {
+    NativeDeviceInfo info;
+    info.backend = RenderBackend::Metal;
+    info.window = m_window;
+    info.device = (__bridge void*)m_device;
+    info.queue = (__bridge void*)m_queue;
+    info.backbufferFormat = static_cast<std::uint32_t>(m_layer ? m_layer.pixelFormat
+                                                               : MTLPixelFormatBGRA8Unorm);
+    return info;
 }
 
-void MetalDevice::imguiShutdown() {
-    if (!m_imguiReady) return;
-    ImGui_ImplMetal_Shutdown();
-    ImGui_ImplSDL2_Shutdown();
-    m_imguiReady = false;
-}
-
-void MetalDevice::imguiNewFrame() {
-    if (!m_imguiReady) return;
-    // ImGui_ImplMetal_NewFrame descriptor'dan yalnız piksel formatını okur;
-    // gerçek pass'i biz tembel açtığımız için eşdeğer bir tanım yeterlidir.
-    // Yüzey henüz alınmamış olabilir (geç alma); format aynı olan küçük bir
-    // doku yeterlidir.
-    MTLRenderPassDescriptor* desc = [MTLRenderPassDescriptor renderPassDescriptor];
-    desc.colorAttachments[0].texture = m_drawable ? m_drawable.texture : m_formatProbe;
-    ImGui_ImplMetal_NewFrame(desc);
-}
-
-void MetalDevice::imguiRenderDrawData(ImDrawData* drawData) {
-    if (!m_imguiReady || !drawData || !m_frameActive) return;
+bool MetalDevice::beginNativePass(NativePass& out) {
+    if (!m_frameActive) return false;
     ensureEncoder();
-    if (!m_encoder) return;
-    ImGui_ImplMetal_RenderDrawData(drawData, m_commandBuffer, m_encoder);
-    // ImGui aynı encoder'a kendi PSO/buffer/dokularını bağladı.
-    resetBindingCache();
+    if (!m_encoder) return false;
+    out.commandBuffer = (__bridge void*)m_commandBuffer;
+    out.encoder = (__bridge void*)m_encoder;
+    return true;
 }
 
-ImGuiTextureID MetalDevice::imguiTextureID(TextureHandle texture) {
+bool MetalDevice::nativeTexture(TextureHandle texture, NativeTexture& out) const {
     const TextureEntry* entry = findTexture(texture);
-    if (!entry) return 0;
-    return reinterpret_cast<ImGuiTextureID>((__bridge void*)entry->texture);
+    if (!entry || !entry->texture) return false;
+    out = NativeTexture{};
+    out.handle = reinterpret_cast<std::uint64_t>((__bridge void*)entry->texture);
+    return true;
 }
 
 std::unique_ptr<GraphicsDevice> createMetalDevice() {

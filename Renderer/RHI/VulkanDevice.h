@@ -72,11 +72,14 @@ public:
     void drawFullscreen(const FullscreenDesc& desc) override;
     double drawableWaitMs() const override { return m_drawableWaitMs; }
 
-    bool           imguiInit() override;
-    void           imguiShutdown() override;
-    void           imguiNewFrame() override;
-    void           imguiRenderDrawData(ImDrawData* drawData) override;
-    ImGuiTextureID imguiTextureID(TextureHandle texture) override;
+    NativeDeviceInfo nativeInfo() const override;
+    bool           beginNativePass(NativePass& out) override;
+    void           nativeStateChanged() override;
+    bool           nativeTexture(TextureHandle texture, NativeTexture& out) const override;
+    std::uint64_t  recordingFrame() const override { return m_frameSerial + (m_frameActive ? 0 : 1); }
+    std::uint64_t  completedFrame() const override {
+        return m_frameSerial > kFramesInFlight ? m_frameSerial - kFramesInFlight : 0;
+    }
 
 private:
     static constexpr uint32_t kFramesInFlight = 2;
@@ -93,8 +96,6 @@ private:
         int            width = 0, height = 0;
         bool           isRenderTarget = false;
         bool           inUse = false;
-        VkDescriptorSet imguiSet = VK_NULL_HANDLE;   // ImGui::Image için
-        std::uint64_t   imguiLastUse = 0;            // set'i kullanan son kare
     };
     // Silinen doku: onu kullanmış olabilecek son kare (lastFrame) GPU'da
     // bitene dek kaynakları yaşar (beginFrame toplar).
@@ -339,12 +340,7 @@ private:
     std::vector<RetiredTexture> m_retiredTextures;
     std::uint64_t             m_frameSerial = 0;   // başlatılan son karenin sıra numarası
     void releaseTexture(Texture& tex);
-    // ImGui'nin set havuzu sabit boyutludur: sınıra gelince en uzun süredir
-    // kullanılmayan (GPU'da işi bitmiş) dokunun set'i bırakılır.
-    static constexpr std::size_t kImGuiPoolSize = 1024;
-    static constexpr std::size_t kMaxImGuiSets = kImGuiPoolSize - 16;
-    std::size_t m_imguiSetCount = 0;
-    bool evictImGuiSet();
+
     static void convertReadback(const uint8_t* src, int w, int h, VkFormat format,
                                 bool flipRows, std::vector<unsigned char>& out);
     // all=false: GPU'da işi kesin biten karelerin dokuları; all=true: hepsi
@@ -357,9 +353,6 @@ private:
         size_t count = 0;
     };
     std::vector<RetainedBuffer> m_retained;
-
-    // ImGui — descriptor havuzunu imgui_impl_vulkan kendi yonetir.
-    bool m_imguiReady = false;
 
     // Ekran görüntüsü
     bool m_captureRequested = false;
