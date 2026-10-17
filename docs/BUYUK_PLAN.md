@@ -12,9 +12,9 @@
 | A3 Oynat oturumu yalıtımı | ✅ Bitti, 14 test | 6c3c744 |
 | A4 Yol bulma | ✅ Bitti, 8 test | 2e8ac68 |
 | A5 Serializer / prefab / hiyerarşi | ✅ Bitti, 6 test | 8abb9e3 |
-| A6 Çizim / RHI | ✅ Bitti (rhi_parity 3×5 + doku yaşam döngüsü denetimi) | (bu commit) |
-| A7 Editör (14 hata) | ⏳ Sıradaki (A7'deki "Durdur hemen kapatır" A2'de yapıldı) | — |
-| A8 Kod tamamlama bağlantısı, v4.1 belgeleri/sürümü | ⬜ | — |
+| A6 Çizim / RHI | ✅ Bitti (rhi_parity 3×5 + doku yaşam döngüsü denetimi) | 70c4a23 |
+| A7 Editör (14 hata) | ✅ Bitti, 6 test + ekran görüntüsü | (bu commit) |
+| A8 Kod tamamlama bağlantısı, v4.1 belgeleri/sürümü | ⏳ Sıradaki | — |
 | Faz B (B0–B11), Faz C | ⬜ | — |
 
 **Test temposu (kullanıcı kararı, 2026-10-17):** adım içinde yalnız ana hatalar için az sayıda
@@ -52,6 +52,20 @@ bütün ctest grupları (`ctest --test-dir build/mac-debug`, 6 grup), çizim de�
   `hasScene`; `ScriptRegistry::addModuleUnloadHook` (modül kodu kapanmadan önce çağrılır).
 - `Editor/PlaySession.{h,cpp}`: `EditorApp::m_playSession` Oynat'ta kurulur, Durdur'da
   sahnelerden SONRA yıkılır; duraklatma `m_playSession->setPaused(m_scenePaused)`.
+
+### A7'de yapılanlar (EditorApp.cpp)
+1. Tek tuş kısayolları (Q/W/E/R/F/Delete) yalnız ⌘/Ctrl/Alt basılı değilken; 12. macOS'ta
+   Backspace siler. 2. Komut paleti: Esc + başlıkta kapatma. 3. `checkProjectRoot` kirli sahneyi
+   reddetmez (soru akışı çalışır; kod sekmeleri hâlâ kaydedilmeli). 4. >5000 nesnede
+   `markDirty(true)`. 5. Açık sahnenin JSON'u kod editöründe kaydedilince: kirliyse
+   `drawSceneChangedPopup` sorar, değilse `reloadSceneFromDisk` (geçmiş/önizleme sıfırlanır).
+6. Kurtarma ve proje sahnesi yüklemede `m_animation.reset()`. 7. Hiç kaydedilmemiş sahnenin
+   otomatik kaydı silinmez. 8. Farklı Kaydet eski adın otomatik kaydını siler. 9. Bırakılan
+   .json yalnız `AssetPanel::isSceneFile` ise açılır. 10. Serbest taşıma mutlak konumla ve
+   kenetlemeyle (`m_dragGrab`); ızgara kenetleme adımında. 11. Sahnede başlayan sürükleme
+   görüntü dışında sürer (`dragFromView`). 13. `EditorHistory::markSaved/atSaved` (+`reset(s, saved)`).
+14. Geçmiş itme yalnız sahneyi değiştirebilen panellerde (`m_uiTouchesScene`; Kod Editörü,
+   Konsol, Proje, Profiler, Oyun hariç).
 
 ### A6'da yapılanlar
 - Vulkan: `destroyTexture` kaynakları `m_retiredTextures`'a koyar (`lastFrame` = kare serisi,

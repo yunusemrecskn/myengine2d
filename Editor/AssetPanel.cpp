@@ -133,6 +133,8 @@ bool validFolderName(const std::string& name) {
 
 } // namespace
 
+bool AssetPanel::isSceneFile(const std::string& path) { return isSceneJson(fs::u8path(path)); }
+
 void AssetPanel::setStatus(std::string message, bool error) {
     m_status = std::move(message);
     m_statusError = error;

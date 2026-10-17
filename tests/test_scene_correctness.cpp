@@ -8,6 +8,7 @@
 #include "Editor/AssetPanel.h"
 #include "Editor/AssetTypes.h"
 #include "Editor/CodeCompletion.h"
+#include "Editor/EditorHistory.h"
 #include "Editor/PlaySession.h"
 #include "Editor/EntityTemplates.h"
 #include "Editor/ProjectManager.h"
@@ -1556,6 +1557,38 @@ int main() {
             CHECK(t.position.x == 10.f && t.position.y == 5.f,
                   "world moves under a zero-scale parent keep the local position");
         }
+        fs::remove_all(dir);
+    }
+
+    std::printf("\n[A7] Editor\n");
+    {
+        // Geri al/yinele kaydedilmiş hale dönünce sahne kirli sayılmaz.
+        auto scene = std::make_shared<Scene>("Gecmis");
+        Entity box = scene->createEntity("Kutu");
+        EditorHistory history;
+        history.reset(*scene);
+        CHECK(history.atSaved(), "a freshly loaded scene is at its saved state");
+        box.getComponent<TransformComponent>().position.x = 50.f;
+        history.push(*scene);
+        CHECK(!history.atSaved(), "an edit leaves the saved state");
+        history.undo(scene);
+        CHECK(history.atSaved(), "undoing back to the saved state is clean again");
+        history.redo(scene);
+        history.markSaved(*scene);
+        history.undo(scene);
+        CHECK(!history.atSaved(), "after saving, undo moves away from the saved state");
+        history.reset(*scene, /*saved=*/false);
+        CHECK(!history.atSaved(), "a recovered (unsaved) scene is not at a saved state");
+
+        // Görüntüye bırakılan .json: yalnız sahne dosyası sahne olarak açılır.
+        namespace fs = std::filesystem;
+        const fs::path dir = fs::temp_directory_path() / "myengine_a7";
+        fs::create_directories(dir);
+        std::ofstream(dir / "veri.json") << R"({"skor": 3})";
+        std::ofstream(dir / "bolum.json") << R"({"entities": []})";
+        CHECK(!AssetPanel::isSceneFile((dir / "veri.json").string()) &&
+              AssetPanel::isSceneFile((dir / "bolum.json").string()),
+              "only JSON with an entities array counts as a scene");
         fs::remove_all(dir);
     }
 

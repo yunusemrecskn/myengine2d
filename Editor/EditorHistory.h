@@ -23,12 +23,23 @@ class EditorHistory {
 public:
     static constexpr size_t MAX_STEPS = 64;
 
-    // Yüklenen/yeni sahneyi taban al; yığınları temizle.
-    void reset(Scene& s) {
+    // Yüklenen/yeni sahneyi taban al; yığınları temizle. saved: taban diskteki
+    // haliyle aynı mı (kurtarma kopyası değildir).
+    void reset(Scene& s, bool saved = true) {
         m_undo.clear();
         m_redo.clear();
         m_hasBase = SceneSerializer::serializeToString(s, m_current);
+        m_hasSaved = saved && m_hasBase;
+        if (m_hasSaved) m_saved = m_current; else m_saved.clear();
     }
+
+    // Sahne diske yazıldı: geri al/yinele bu hale dönünce sahne kirli sayılmaz.
+    void markSaved(Scene& s) {
+        m_hasSaved = SceneSerializer::serializeToString(s, m_saved);
+        if (!m_hasSaved) m_saved.clear();
+    }
+    // Geçmişin güncel adımı kaydedilmiş halle aynı mı?
+    bool atSaved() const { return m_hasSaved && m_hasBase && m_current == m_saved; }
 
     // Sahne mevcut kayıttan FARKLIYSA yeni adım ekler. true = değişiklik vardı.
     bool push(Scene& s) {
@@ -85,5 +96,7 @@ private:
 
     std::vector<std::string> m_undo, m_redo;
     std::string m_current;
+    std::string m_saved;            // son kaydın anlık görüntüsü
     bool m_hasBase = false;
+    bool m_hasSaved = false;
 };

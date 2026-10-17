@@ -11,6 +11,9 @@
 // işlemleri doğrudan panelden yapılır.
 class AssetPanel {
 public:
+    // JSON dosyası bir sahne mi ("entities" dizisi olan nesne)? project.json,
+    // input.json ve oyunun veri dosyaları değildir. Değişiklik zamanıyla önbellekli.
+    static bool isSceneFile(const std::string& path);
     struct Entry {
         std::filesystem::path path;
         std::string name;

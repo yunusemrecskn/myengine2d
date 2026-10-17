@@ -113,6 +113,9 @@ private:
     void drawCommandPalette();
     void requestQuit();
     void drawQuitConfirmPopup();
+    // Açık sahnenin JSON'u başka yerde (kod editörü) kaydedilince.
+    void reloadSceneFromDisk();
+    void drawSceneChangedPopup();
 
     // ── Projeler ─────────────────────────────────────────────────────────
     // Projeyi açar: denetler (kaydedilmemiş değişiklik, salt okunur şablon,
@@ -298,6 +301,9 @@ private:
     // v3: düzenleme/oturum durumu
     bool  m_dirty            = false;   // kaydedilmemiş sahne değişikliği
     bool  m_wasUsingUI       = false;   // ImGui etkileşimi bitti → history push
+    bool  m_uiTouchesScene   = true;    // etkin öğe sahneyi değiştirebilen bir panelde
+    bool  m_openSceneChangedPopup = false;
+    glm::vec2 m_dragGrab{ 0.f, 0.f };   // serbest taşıma: nesne − imleç (dünya)
     bool  m_dragMoved        = false;   // serbest sürükleme oldu → bırakınca push
     bool  m_paintedThisDrag  = false;   // tile boyandı → bırakınca push
     bool  m_snap             = false;   // ızgaraya yapış (Ctrl geçici tersler)

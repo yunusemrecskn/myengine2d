@@ -605,6 +605,7 @@ void EditorApp::onInit() {
         const std::filesystem::path p(scene);
         m_scenePath = (p.is_absolute() ? p : std::filesystem::path(m_projectRoot) / p).string();
     }
+    m_animation.reset();   // önceki sahnenin (projenin) önizlemesi kalmasın
     m_editScene = std::make_shared<Scene>("Editor");
     if (!m_hasProject) {
         m_status = "Bir proje aç ya da yeni proje oluştur";
@@ -806,11 +807,10 @@ void EditorApp::onInit() {
         std::error_code ec;
         bool sameAsScene = fs::equivalent(p, m_scenePath, ec);
         if (sameAsScene && !m_playing) {
-            auto sc = std::make_shared<Scene>("Editor");
-            if (SceneSerializer::deserialize(*sc, m_scenePath)) {
-                m_editScene = sc; m_selected = entt::null;
-                m_status = "Sahne JSON'dan tazelendi: " + m_scenePath;
-            }
+            // Açık sahnenin dosyası metin olarak kaydedildi. Görsel editörde
+            // kaydedilmemiş değişiklik varsa sessizce atılmaz: sorulur.
+            if (m_dirty) m_openSceneChangedPopup = true;
+            else reloadSceneFromDisk();
         } else if (fs::path(p).extension() == ".shader") {
             // Kayıt anında derle: sahne beklemeden yeni shader'la çizilir.
             ShaderLibrary::pollChanges();
@@ -1128,14 +1128,24 @@ void EditorApp::handleEditorShortcuts() {
         if (primary && ImGui::IsKeyPressed(ImGuiKey_N, false)) requestNewScene();
         if (primary && ImGui::IsKeyPressed(ImGuiKey_O, false)) m_openSceneList = true;
         if (primary && ImGui::IsKeyPressed(ImGuiKey_R, false)) m_hotReload.requestBuild();
-        if (ImGui::IsKeyPressed(ImGuiKey_Delete, false)) deleteSelected();
-        if (ImGui::IsKeyPressed(ImGuiKey_F, false)) focusSelected();
 
-        // Gizmo modu (Unity dizilimi)
-        if (ImGui::IsKeyPressed(ImGuiKey_Q, false)) m_gizmo.mode = Gizmo::Mode::None;
-        if (ImGui::IsKeyPressed(ImGuiKey_W, false)) m_gizmo.mode = Gizmo::Mode::Move;
-        if (ImGui::IsKeyPressed(ImGuiKey_E, false)) m_gizmo.mode = Gizmo::Mode::Rotate;
-        if (ImGui::IsKeyPressed(ImGuiKey_R, false)) m_gizmo.mode = Gizmo::Mode::Scale;
+        // Tek tuş kısayolları yalnız değiştirici tuşsuzken: ⌘/Ctrl+R kodu
+        // derlerken gizmo'yu da Ölçek'e almasın.
+        if (!primary && !io.KeyAlt) {
+            bool erase = ImGui::IsKeyPressed(ImGuiKey_Delete, false);
+#if defined(__APPLE__)
+            // Mac klavyelerindeki "delete" tuşu Backspace'tir (ileri silme yok).
+            erase = erase || ImGui::IsKeyPressed(ImGuiKey_Backspace, false);
+#endif
+            if (erase) deleteSelected();
+            if (ImGui::IsKeyPressed(ImGuiKey_F, false)) focusSelected();
+
+            // Gizmo modu (Unity dizilimi)
+            if (ImGui::IsKeyPressed(ImGuiKey_Q, false)) m_gizmo.mode = Gizmo::Mode::None;
+            if (ImGui::IsKeyPressed(ImGuiKey_W, false)) m_gizmo.mode = Gizmo::Mode::Move;
+            if (ImGui::IsKeyPressed(ImGuiKey_E, false)) m_gizmo.mode = Gizmo::Mode::Rotate;
+            if (ImGui::IsKeyPressed(ImGuiKey_R, false)) m_gizmo.mode = Gizmo::Mode::Scale;
+        }
     }
 }
 
@@ -1436,7 +1446,10 @@ void EditorApp::onRender() {
         // Overlay: grid + seçim çerçevesi (aynı VP ile)
         Renderer2D::beginScene(vp);
         if (m_showGrid) {
-            const float G = 64.f;
+            // Izgara kenetleme adımını gösterir (çizgiler nesnelerin oturduğu
+            // yerlerdir); uzaklaşınca çizgiler sıklaşmasın diye adım katlanır.
+            float G = (m_snap && m_snapMove > 0.f) ? m_snapMove : 64.f;
+            while (G * m_zoom < 12.f) G *= 2.f;
             float left = m_camPos.x - (vw * 0.5f) / m_zoom;
             float right = m_camPos.x + (vw * 0.5f) / m_zoom;
             float bot = m_camPos.y - (vh * 0.5f) / m_zoom;
@@ -1703,6 +1716,7 @@ void EditorApp::onRender() {
     drawExportPopup();
     m_settings.draw();
     drawCommandPalette();
+    drawSceneChangedPopup();
     drawAboutPopup();
     drawQuitConfirmPopup();
     drawRecoverPopup();
@@ -1717,9 +1731,19 @@ void EditorApp::onRender() {
 
     // v3: Inspector/menü etkileşimi BİTTİĞİNDE sahneyi geçmişe kaydet.
     // (push, içerik aynıysa kayıt atmaz — boşa tıklamalar geçmişi kirletmez.)
+    // Sahneyi değiştiremeyen panellerdeki etkileşim (kod editöründe yazmak,
+    // konsol, proje paneli, profiler) bütün sahneyi yeniden serileştirmez.
     if (!m_playing) {
-        bool uiActive = ImGui::IsAnyItemActive();
-        if (m_wasUsingUI && !uiActive) pushHistory();
+        const bool uiActive = ImGui::IsAnyItemActive();
+        if (uiActive && !m_wasUsingUI) {
+            const ImGuiWindow* w = ImGui::GetCurrentContext()->ActiveIdWindow;
+            const char* root = (w && w->RootWindow) ? w->RootWindow->Name : "";
+            static const char* const kNonScene[] = { "Kod Editörü", "Konsol", "Proje",
+                                                     "Profiler", kGameViewWindow };
+            m_uiTouchesScene = std::none_of(std::begin(kNonScene), std::end(kNonScene),
+                [root](const char* name) { return std::strcmp(root, name) == 0; });
+        }
+        if (m_wasUsingUI && !uiActive && m_uiTouchesScene) pushHistory();
         m_wasUsingUI = uiActive;
     }
 
@@ -1793,9 +1817,14 @@ void EditorApp::drawViewport() {
     entt::entity hovered = entt::null;
 
     // ── Etkileşim yalnız edit modunda ───────────────────────────────────
-    if (!m_playing && m_viewportHovered) {
+    // Sahnede başlayan sürükleme (taşıma, gizmo, boyama, kaydırma) imleç
+    // görüntünün dışına çıksa da sürer; tuş bırakılınca biter.
+    const bool dragFromView = (ImGui::IsMouseDown(ImGuiMouseButton_Left) &&
+                               (m_leftPressInView || m_gizmo.isDragging() || m_paintedThisDrag)) ||
+                              (ImGui::IsMouseDown(ImGuiMouseButton_Middle) && m_midPressInView);
+    if (!m_playing && (m_viewportHovered || dragFromView)) {
         // Tekerlek zoom (imleç altındaki nokta sabit kalacak şekilde)
-        if (io.MouseWheel != 0.f) {
+        if (io.MouseWheel != 0.f && m_viewportHovered) {
             glm::vec2 before = screenToWorld(mouseLocal);
             m_zoom *= (io.MouseWheel > 0.f) ? 1.1f : (1.f / 1.1f);
             m_zoom = std::clamp(m_zoom, 0.1f, 8.f);
@@ -1863,10 +1892,14 @@ void EditorApp::drawViewport() {
             const entt::entity under = pickEntityAt(mouseWorld);
             if (!ImGui::IsMouseDown(ImGuiMouseButton_Left) && !m_gizmo.isDragging())
                 hovered = under;
-            if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+            if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && m_viewportHovered) {
                 m_selected = under;
                 m_dragMoved = false;
                 m_leftPressInView = true;
+                // Tutulan nokta: nesne imlecin altında aynı yerde kalır (mutlak
+                // konum; kenetleme adımlara yuvarlayabilsin diye kayma toplanmaz).
+                if (under != entt::null && reg.all_of<TransformComponent>(under))
+                    m_dragGrab = Hierarchy::world(reg, under).position - mouseWorld;
             }
 
             // Seçili nesneyi sol-sürükle ile taşı (gizmo'suz hızlı yol).
@@ -1888,9 +1921,11 @@ void EditorApp::drawViewport() {
                         t->position.x += io.MouseDelta.x;
                         t->position.y -= io.MouseDelta.y;
                     } else {   // dünya uzayında taşı (çocukta yerele çevrilir)
-                        const glm::vec2 wp = Hierarchy::world(reg, m_selected).position;
-                        Hierarchy::setWorldPosition(reg, m_selected,
-                            wp + glm::vec2(io.MouseDelta.x, -io.MouseDelta.y) / m_zoom);
+                        glm::vec2 target = mouseWorld + m_dragGrab;
+                        // Gizmo gibi: kenetleme açıksa adıma yuvarlanır (Ctrl geçici tersler).
+                        if ((m_snap != io.KeyCtrl) && m_snapMove > 0.f)
+                            target = glm::round(target / m_snapMove) * m_snapMove;
+                        Hierarchy::setWorldPosition(reg, m_selected, target);
                     }
                     m_dragMoved = true;
                 }
@@ -2905,6 +2940,42 @@ void EditorApp::requestQuit() {
     else quit();
 }
 
+void EditorApp::reloadSceneFromDisk() {
+    auto sc = std::make_shared<Scene>("Editor");
+    if (!SceneSerializer::deserialize(*sc, m_scenePath)) {
+        m_status = "Sahne dosyası okunamadı (Konsol'a bakın): " + m_scenePath;
+        return;
+    }
+    m_animation.reset();   // eski sahnenin önizlemesi sahneyle birlikte gider
+    m_editScene = sc;
+    m_selected = entt::null;
+    m_history.reset(*m_editScene);   // diskteki hal = kaydedilmiş hal
+    clearAutosave();
+    markDirty(false);
+    m_status = "Sahne JSON'dan tazelendi: " + m_scenePath;
+}
+
+void EditorApp::drawSceneChangedPopup() {
+    const char* title = "Sahne dosyası değişti";
+    if (m_openSceneChangedPopup) { ImGui::OpenPopup(title); m_openSceneChangedPopup = false; }
+    ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    if (!ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
+    ImGui::TextUnformatted("Açık sahnenin dosyası kod editöründe kaydedildi, ama sahnede");
+    ImGui::TextUnformatted("kaydedilmemiş değişiklikler var.");
+    ImGui::Separator();
+    if (ImGui::Button("Dosyadaki hali yükle", ImVec2(170, 0))) {
+        reloadSceneFromDisk();
+        ImGui::CloseCurrentPopup();
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Sahnedeki değişiklikleri koru", ImVec2(210, 0))) {
+        // Sahne kirli kalır; kaydedilince dosyadaki metin değişikliklerinin üstüne yazar.
+        m_status = "Sahnedeki değişiklikler korundu; kaydedince dosyanın üstüne yazılır.";
+        ImGui::CloseCurrentPopup();
+    }
+    ImGui::EndPopup();
+}
+
 void EditorApp::drawQuitConfirmPopup() {
     if (m_openQuitPopup) { ImGui::OpenPopup("Kaydedilmemiş Değişiklikler"); m_openQuitPopup = false; }
 
@@ -2988,12 +3059,15 @@ bool EditorApp::pushHistory(bool force) {
         int ents = (int)m_editScene->getRegistry().view<TagComponent>().size();
         if (ents > 5000) {
             m_status = "Geçmiş askıda (>5000 entity — stres modu)";
+            // Değişiklik karşılaştırılamaz ama kaybolmamalı: kapanışta soru
+            // çıksın ve otomatik kayıt çalışsın.
+            markDirty(true);
             return false;
         }
     }
     // Önizlemenin geçici değerleri geçmişe girmesin.
     AnimationPanel::Suspend noPreview(m_animation, m_editScene.get());
-    if (m_history.push(*m_editScene)) { markDirty(true); return true; }
+    if (m_history.push(*m_editScene)) { markDirty(!m_history.atSaved()); return true; }
     return false;
 }
 
@@ -3003,7 +3077,7 @@ void EditorApp::doUndo() {
     if (m_history.undo(m_editScene)) {
         m_animation.reset();
         m_selected = entt::null;      // handle'lar yeniden kuruldu
-        markDirty(true);
+        markDirty(!m_history.atSaved());   // kaydedilmiş hale dönüldüyse temiz
         m_status = "Geri alındı";
     }
 }
@@ -3014,7 +3088,7 @@ void EditorApp::doRedo() {
     if (m_history.redo(m_editScene)) {
         m_animation.reset();
         m_selected = entt::null;
-        markDirty(true);
+        markDirty(!m_history.atSaved());
         m_status = "Yinelendi";
     }
 }
@@ -3054,6 +3128,7 @@ void EditorApp::saveScene() {
     AnimationPanel::Suspend noPreview(m_animation, m_editScene.get());   // önizlemesiz kaydet
     if (SceneSerializer::serialize(*m_editScene, m_scenePath)) {
         clearAutosave();
+        m_history.markSaved(*m_editScene);
         markDirty(false);
         m_status = "Kaydedildi: " + m_scenePath;
         persistEditorPreferences();
@@ -3385,8 +3460,15 @@ void EditorApp::drawSaveAsPopup() {
 
     if (!validName) ImGui::BeginDisabled();
     if (ImGui::Button("Kaydet", ImVec2(110, 0)) || (enter && validName)) {
+        // Eski adın kurtarma kopyası kalmasın: o sahne açılınca bu oturumun
+        // değişikliklerini "kurtarma" diye önerirdi.
+        const std::string previous = m_scenePath;
         m_scenePath = target.string();
         saveScene();
+        if (!m_dirty && previous != m_scenePath) {
+            std::error_code rm;
+            if (const auto old = autosavePath(previous); !old.empty()) std::filesystem::remove(old, rm);
+        }
         m_sceneListDirty = true;
         ImGui::CloseCurrentPopup();
     }
@@ -3446,8 +3528,11 @@ bool EditorApp::checkProjectRoot(const std::string& root, std::string& error,
         error = "Oynarken proje değiştirilemez; önce oyunu durdurun.";
         return false;
     }
-    if (m_dirty || m_code.anyDirty()) {
-        error = "Önce sahne ve kod değişikliklerini kaydedin.";
+    // Kaydedilmemiş SAHNE burada reddedilmez: geçiş isteği onu "Kaydet /
+    // Kaydetme / Vazgeç" sorusuyla ele alır (eskiden bu satır soruyu hiç
+    // göstermeden reddediyordu). Kod editörünün sekmeleri ayrıca kaydedilmeli.
+    if (m_code.anyDirty()) {
+        error = "Önce kod editöründeki değişiklikleri kaydedin.";
         return false;
     }
     std::error_code ec;
@@ -3570,8 +3655,14 @@ void EditorApp::checkAutosave() {
     std::error_code ec;
     if (path.empty() || !fs::is_regular_file(path, ec)) return;
     const auto saved = fs::last_write_time(path, ec);
-    const auto scene = fs::last_write_time(m_scenePath, ec);
-    if (!ec && saved > scene) {
+    if (ec) return;
+    // Hiç kaydedilmemiş sahnenin dosyası yoktur: kopya her zaman daha yenidir
+    // (eskiden zaman okunamayınca kopya siliniyordu).
+    std::error_code sceneEc;
+    const bool sceneExists = fs::is_regular_file(m_scenePath, sceneEc);
+    const auto scene = sceneExists ? fs::last_write_time(m_scenePath, sceneEc)
+                                   : fs::file_time_type::min();
+    if (!sceneExists || (!sceneEc && saved > scene)) {
         m_recoverPath = path.string();
         m_openRecoverPopup = true;
     } else {
@@ -3617,9 +3708,10 @@ void EditorApp::drawRecoverPopup() {
         auto scene = std::make_shared<Scene>("Editor");
         if (FileUtil::readFile(m_recoverPath, text) &&
             SceneSerializer::deserializeFromString(*scene, text)) {
+            m_animation.reset();   // eski sahnenin önizlemesi sahneyle birlikte gider
             m_editScene = scene;
             m_selected = entt::null;
-            m_history.reset(*m_editScene);
+            m_history.reset(*m_editScene, /*saved=*/false);
             markDirty(true);   // diske yazılmadı: kullanıcı kaydedince kalıcı olur
             m_status = "Kurtarma kopyası geri yüklendi — kaydetmeyi unutmayın";
         } else {
@@ -3921,7 +4013,13 @@ void EditorApp::handleViewportDrop(const std::string& path, const glm::vec2& wor
     }
 
     // ── Sahne dosyası → aç ──────────────────────────────────────────────
-    if (ext == ".json") { requestOpenScene(path); return; }
+    // Her .json sahne değildir (project.json, oyun verisi): içeriğe bakılır.
+    if (ext == ".json") {
+        if (AssetPanel::isSceneFile(path)) requestOpenScene(path);
+        else m_status = "Sahne dosyası değil: " + std::filesystem::path(path).filename().u8string() +
+                        " (kod editöründe açmak için Proje panelinde çift tıklayın)";
+        return;
+    }
 
     // ── Ses → AudioSource'lu entity ─────────────────────────────────────
     if (AssetTypes::isAudio(ext)) {
@@ -4913,7 +5011,9 @@ void EditorApp::drawCommandPalette() {
                             ImVec2(0.5f, 0.38f));
     ImGui::SetNextWindowSize(ImVec2(popupWidth, popupHeight),
                              ImGuiCond_Appearing);
-    if (!ImGui::BeginPopupModal("Hızlı Komut", nullptr,
+    // Başlıktaki kapatma düğmesi (open=false olunca ImGui pencereyi kapatır).
+    bool open = true;
+    if (!ImGui::BeginPopupModal("Hızlı Komut", &open,
             ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings))
         return;
 
@@ -4978,7 +5078,9 @@ void EditorApp::drawCommandPalette() {
     }
     ImGui::TextDisabled("↑↓ seç  •  Enter çalıştır  •  Esc kapat");
 
-    if (execute >= 0) ImGui::CloseCurrentPopup();
+    // Esc paleti kapatır (altta yazdığı gibi); arama kutusu Esc'yi yutsa da
+    // tuşun bu karedeki basılışı okunur.
+    if (execute >= 0 || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) ImGui::CloseCurrentPopup();
     ImGui::EndPopup();
 
     if (execute < 0) return;
