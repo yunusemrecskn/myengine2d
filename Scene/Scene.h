@@ -146,6 +146,13 @@ public:
     void startPendingScripts();
     void startScripts(const std::vector<entt::entity>& entities);
 
+    // ── Yığında örtülme ────────────────────────────────────────────────
+    // SceneManager üstüne sahne itilince true, üstteki kalkınca false verir.
+    // Örtülen sahne güncellenmez; o an çalan AudioSource'ları da bekler ve
+    // sahne yeniden açılınca kaldıkları yerden sürer. Müzik globaldir, değişmez.
+    void setCovered(bool covered);
+    bool isCovered() const { return m_covered; }
+
     // Erişim
     entt::registry& getRegistry() { return m_registry; }
     const std::string& getName() const { return m_name; }
@@ -269,6 +276,8 @@ protected:
     std::vector<entt::entity> m_destroyQueue;   // queueDestroy: kare sonunda (sırayla)
     std::unordered_set<entt::entity> m_destroySet;   // isQueuedForDestroy: O(1)
     std::vector<entt::entity> m_scriptOrder;    // updateScripts'in kare listesi
+    bool m_covered = false;
+    std::vector<entt::entity> m_coverPaused;    // setCovered(true)'nun beklettiği sesler
 
     // Nesne başına çarpışma dinleyicileri (listenCollisions).
     struct CollisionListener {

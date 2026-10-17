@@ -28,6 +28,7 @@
 #include <mutex>
 #include <thread>
 #include "Editor/GameExporter.h"
+#include "Editor/PlaySession.h"
 
 class Scene;
 
@@ -251,6 +252,9 @@ private:
     bool  m_playing    = false;
     bool  m_paused     = false;   // v3.5: PLAY duraklatıldı (çizim sürer)
     bool  m_stepOnce   = false;   // v3.5: duraklatılmışken 1 kare ilerle
+    // Oynat sürerken var; Durdur'da yıkılır ve oyunun değiştirdiği global
+    // durumu (ses, girdi eylemleri, fare, tohum) geri alır.
+    std::unique_ptr<PlaySession> m_playSession;
     bool  m_firstFrame = true;
     bool  m_resetLayout = false;
     bool  m_focusProjectPanel = false;

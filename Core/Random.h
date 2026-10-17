@@ -19,15 +19,18 @@
 namespace Random {
 
 namespace detail {
-inline std::mt19937& engine() {
-    // Varsayılan olarak rastgele tohumlanır; Random::seed(n) ile sabitlenebilir.
-    static std::mt19937 gen{std::random_device{}()};
-    return gen;
-}
+// Tek üreteç motorun içinde (Core/Random.cpp) tanımlıdır. Satır içi bir
+// fonksiyonun yerel statiği olsaydı Windows'ta her DLL (script modülü dahil)
+// kendi kopyasını alırdı: script'in Random::seed'i motoru etkilemezdi.
+std::mt19937& engine();
 }  // namespace detail
 
 // Aynı tohum → aynı sayı dizisi. Tekrarlanabilir testler için.
 inline void seed(std::uint32_t value) { detail::engine().seed(value); }
+
+// Yeniden rastgele tohumlar (editör her Oynat'ta ve Durdur'da çağırır:
+// oyunun koyduğu sabit tohum sonraki Oynat'a taşınmaz).
+void reseed();
 
 // [min, max] aralığında tamsayı (her iki uç dahil).
 inline int range(int min, int max) {

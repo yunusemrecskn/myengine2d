@@ -129,6 +129,18 @@ void eraseAction(const std::string& action) {
 
 void clearAll() { g_actions.clear(); g_order.clear(); }
 
+Snapshot snapshot() {
+    Snapshot snap;
+    snap.actions.reserve(g_order.size());
+    for (const std::string& name : g_order) snap.actions.emplace_back(name, g_actions[name]);
+    return snap;
+}
+
+void restore(const Snapshot& snap) {
+    clearAll();
+    for (const auto& [name, bindings] : snap.actions) ensure(name) = bindings;
+}
+
 bool hasAction(const std::string& action) { return g_actions.count(action) != 0; }
 
 std::vector<std::string> actionNames() { return g_order; }

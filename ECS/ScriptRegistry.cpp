@@ -247,6 +247,18 @@ void ScriptRegistry::beginModule(int moduleId) { moduleSlot() = moduleId; }
 void ScriptRegistry::endModule() { moduleSlot() = 0; }
 int  ScriptRegistry::currentModule() { return moduleSlot(); }
 
+namespace {
+std::vector<ScriptRegistry::ModuleUnloadHook>& unloadHooks() {
+    static std::vector<ScriptRegistry::ModuleUnloadHook> hooks;
+    return hooks;
+}
+} // namespace
+
+void ScriptRegistry::addModuleUnloadHook(ModuleUnloadHook hook) {
+    auto& hooks = unloadHooks();
+    if (hook && std::find(hooks.begin(), hooks.end(), hook) == hooks.end()) hooks.push_back(hook);
+}
+
 void ScriptRegistry::unregisterModule(int moduleId) {
     flushDeferred();
     describeCache().clear();   // ayar listeleri modülün koduyla okundu
@@ -255,6 +267,7 @@ void ScriptRegistry::unregisterModule(int moduleId) {
         if (it->second.module == moduleId) it = map.erase(it);
         else ++it;
     }
+    for (ModuleUnloadHook hook : unloadHooks()) hook(moduleId);
 }
 
 int ScriptRegistry::releaseBindings(entt::registry& reg) {

@@ -1,9 +1,10 @@
 #include "Scene/SceneManager.h"
 #include "Scene/RuntimeScene.h"
+#include "ECS/ScriptRegistry.h"
 #include "Core/Types.h"
 #include <algorithm>
 
-std::unordered_map<std::string, SceneFactory> SceneManager::s_factories;
+std::unordered_map<std::string, SceneManager::FactoryEntry> SceneManager::s_factories;
 std::stack<std::shared_ptr<Scene>>            SceneManager::s_stack;
 std::vector<SceneManager::PendingAction>      SceneManager::s_pending;
 SceneManager::Transition                      SceneManager::s_transition;
@@ -23,14 +24,24 @@ bool SceneManager::rejectDuringTeardown(const char* what) {
     return true;
 }
 
-void SceneManager::popAndDestroy() {
+void SceneManager::popAndDestroy(bool reveal) {
     if (s_stack.empty()) return;
     // Sahneyi yığından alıp koruma altında bırakıyoruz: yıkıcısı (script
     // onDestroy'ları) burada, istekler reddedilirken çalışır.
     std::shared_ptr<Scene> leaving = std::move(s_stack.top());
     s_stack.pop();
-    TeardownScope guard;
-    leaving.reset();
+    {
+        TeardownScope guard;
+        leaving.reset();
+    }
+    // Ortaya çıkan sahnenin bekleyen sesleri sürer. Bütün yığın kapanırken
+    // (reveal=false) sürdürülmez: hemen ardından o sahne de kapanacak.
+    if (reveal && !s_stack.empty()) s_stack.top()->setCovered(false);
+}
+
+void SceneManager::pushOnTop(std::shared_ptr<Scene> scene) {
+    if (!s_stack.empty()) s_stack.top()->setCovered(true);
+    s_stack.push(std::move(scene));
 }
 
 void SceneManager::activateTop() {
@@ -39,9 +50,22 @@ void SceneManager::activateTop() {
 }
 
 void SceneManager::registerScene(const std::string& name, SceneFactory factory) {
-    s_factories[name] = std::move(factory);
+    FactoryEntry entry;
+    entry.factory = std::move(factory);
+    entry.module = ScriptRegistry::currentModule();
+    if (entry.module != 0) ScriptRegistry::addModuleUnloadHook(&SceneManager::unregisterModule);
+    s_factories[name] = std::move(entry);
     LOG_INFO("Scene registered: " << name);
 }
+
+void SceneManager::unregisterModule(int moduleId) {
+    for (auto it = s_factories.begin(); it != s_factories.end();) {
+        if (it->second.module == moduleId) it = s_factories.erase(it);
+        else ++it;
+    }
+}
+
+bool SceneManager::hasScene(const std::string& name) { return s_factories.count(name) != 0; }
 
 // NOT: Push/pop/replace anında uygulanmaz; frame sonunda processPending()
 // tarafından uygulanır. Böylece sahne kendi onUpdate'inden "replace" çağırsa bile
@@ -169,7 +193,7 @@ void SceneManager::processPending() {
                 LOG_ERROR("Scene not registered: " << action.sceneName);
                 break;
             }
-            s_stack.push(it->second());
+            pushOnTop(it->second.factory());
             LOG_INFO("Scene pushed: " << action.sceneName
                      << " (stack size: " << s_stack.size() << ")");
             break;
@@ -177,7 +201,7 @@ void SceneManager::processPending() {
 
         case ActionType::PushExisting: {
             if (action.scenePtr) {
-                s_stack.push(action.scenePtr);
+                pushOnTop(action.scenePtr);
                 activateTop();
                 LOG_INFO("Scene pushed (existing) (stack size: " << s_stack.size() << ")");
             }
@@ -200,14 +224,14 @@ void SceneManager::processPending() {
                 LOG_ERROR("Scene not registered: " << action.sceneName);
                 break;
             }
-            popAndDestroy();
-            s_stack.push(it->second());
+            popAndDestroy(/*reveal=*/false);   // alttaki örtülü kalır
+            pushOnTop(it->second.factory());
             LOG_INFO("Scene replaced with: " << action.sceneName);
             break;
         }
 
         case ActionType::Clear: {
-            while (!s_stack.empty()) popAndDestroy();
+            while (!s_stack.empty()) popAndDestroy(/*reveal=*/false);
             LOG_INFO("Scene stack cleared");
             break;
         }
@@ -217,7 +241,7 @@ void SceneManager::processPending() {
             // Yan etkileri (müzik) eski sahneler kapandıktan sonra başlar.
             auto scene = std::make_shared<RuntimeScene>(action.sceneName);
             if (!scene->isLoaded()) break;
-            while (!s_stack.empty()) popAndDestroy();
+            while (!s_stack.empty()) popAndDestroy(/*reveal=*/false);
             s_stack.push(std::move(scene));
             activateTop();
             LOG_INFO("Sahne açıldı: " << action.sceneName);
@@ -228,7 +252,7 @@ void SceneManager::processPending() {
             auto scene = std::make_shared<RuntimeScene>(action.sceneName,
                                                         /*applyMusic=*/false);
             if (!scene->isLoaded()) break;
-            s_stack.push(std::move(scene));
+            pushOnTop(std::move(scene));
             activateTop();
             LOG_INFO("Sahne üstüne açıldı: " << action.sceneName
                      << " (stack size: " << s_stack.size() << ")");

@@ -1081,6 +1081,7 @@ void EditorApp::onUpdate(float) {
     // Kare-kare: duraklatılmışken Step, sahneyi SABİT 1/60 sn ilerletir
     // (deterministik hata ayıklama — "şu çarpışma tam hangi karede oluyor?").
     m_scenePaused = m_playing && m_paused;
+    if (m_playSession) m_playSession->setPaused(m_scenePaused);   // ses de donar
     if (m_playing && m_paused && m_stepOnce) {
         if (auto* cur = SceneManager::getCurrent())
             cur->onUpdate(1.f / 60.f);
@@ -2667,8 +2668,10 @@ void EditorApp::startPlay() {
     // Oyun kayıtları (GameData::save) editörde projenin içinde kalır.
     GameData::setSaveDirectory(std::filesystem::path(m_projectRoot) / ".myengine" / "saves");
     RuntimeScene::setMusicEnabled(m_playMusic);
+    m_playSession = std::make_unique<PlaySession>();   // sahne kurulmadan önce: tohum, girdi
     auto scene = std::make_shared<RuntimeScene>(playFile.string());
     if (!scene->isLoaded()) {
+        m_playSession.reset();
         fs::remove_all(playDir, ec);
         m_status = "Oynatılamadı: sahne kurulamadı (Konsol'a bakın)";
         return;
@@ -2686,7 +2689,7 @@ void EditorApp::stopPlay() {
     if (!m_playing) return;
     SceneManager::clear();         // oyun sahnelerini (ve süren geçişi) at
     SceneManager::processPending();   // hemen: oyun bir kare daha güncellenmesin
-    AudioEngine::stopMusic();
+    m_playSession.reset();         // sesler susar; girdi, fare, ses düzeyi, tohum geri gelir
     std::error_code ec;
     std::filesystem::remove_all(std::filesystem::path(m_projectRoot) / kPlayTempDir, ec);
     m_playing = false;

@@ -1,7 +1,7 @@
 # MyEngine 2D — Büyük Plan
 
 > Bu belge onaylanan planın TAMAMI + ilerleme durumu + sıradaki işin ayrıntılı
-> tasarım notlarıdır. Yeni bir oturum buradan devam eder. (Son güncelleme: 2026-10-16)
+> tasarım notlarıdır. Yeni bir oturum buradan devam eder. (Son güncelleme: 2026-10-17)
 
 ## İLERLEME DURUMU
 
@@ -9,8 +9,8 @@
 |---|---|---|
 | A1 Fizik ↔ Transform eşitlemesi (A1.1–A1.10) | ✅ Bitti, 19 test | 4643e1d |
 | A2 Script yaşam döngüsü ve olaylar (A2.1–A2.8) | ✅ Bitti, 15 test | 7e09e4b |
-| A3 Oynat oturumu yalıtımı | ⏳ Sıradaki (tasarım aşağıda, kod yazılmadı) | — |
-| A4 Yol bulma | ⬜ | — |
+| A3 Oynat oturumu yalıtımı | ✅ Bitti, 14 test | (bu commit) |
+| A4 Yol bulma | ⏳ Sıradaki | — |
 | A5 Serializer / prefab / hiyerarşi | ⬜ (A5.3 kısmen: yetim çocuk yerinde kalıyor, A2'de yapıldı) | — |
 | A6 Çizim / RHI | ⬜ (+ A3'ten taşınan: değişen PNG'nin yeniden yüklenmesi, aşağıda) | — |
 | A7 Editör (14 hata) | ⬜ (A7'deki "Durdur hemen kapatır" A2'de yapıldı) | — |
@@ -38,7 +38,20 @@ Her adımdan sonra: `cmake --build build/mac-debug && ctest --test-dir build/mac
   `RuntimeScene::activate()` (müzik); `Script::spawn` script'i hemen başlatır;
   `Hierarchy::onRelationshipDestroyed` çocuğu yerinde bırakır; parçacık `hasEmitted`.
 
-### A3 — AYRINTILI TASARIM (sıradaki iş; henüz kod yok)
+### A3'te yapılanlar (kodda nerede)
+- `Core/InputMap`: `Snapshot`, `snapshot()`, `restore()`.
+- `Core/Random.cpp`: üreteç satır dışı (`detail::engine()`), `Random::reseed()`.
+- `Audio/AudioEngine`: bütün tek seferlik sesler `s_oneShots`'ta (`OneShot::pausedBySystem`);
+  `stopAllSounds()`, `setPaused()/isPaused()` (yalnız çalanları dondurur);
+  `AudioSource::pause/resume/isPaused`; donmuş kaynak `isPlaying` için çalıyor sayılır.
+- `Scene::setCovered/isCovered` (`m_coverPaused`); `SceneManager::pushOnTop`,
+  `popAndDestroy(reveal)` (Clear/LoadFile/Replace örtüyü kaldırmaz).
+- `SceneManager` fabrikaları modül kimliğiyle (`FactoryEntry`), `unregisterModule`,
+  `hasScene`; `ScriptRegistry::addModuleUnloadHook` (modül kodu kapanmadan önce çağrılır).
+- `Editor/PlaySession.{h,cpp}`: `EditorApp::m_playSession` Oynat'ta kurulur, Durdur'da
+  sahnelerden SONRA yıkılır; duraklatma `m_playSession->setPaused(m_scenePaused)`.
+
+### A3 — İLK TASARIM (uygulandı; kayıt için)
 1. **`Core/InputMap`**: `struct Snapshot { vector<pair<string, vector<Binding>>> actions; };`
    `Snapshot snapshot(); void restore(const Snapshot&);` (g_actions + g_order kopyası).
 2. **`Core/Random`**: `detail::engine()` satır içi yerel statik → yeni `Core/Random.cpp`'de

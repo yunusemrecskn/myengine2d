@@ -86,6 +86,11 @@ public:
     // Modülün kayıtlarını siler. Önce releaseBindings ile bütün sahnelerdeki
     // örnekler ve fabrika kopyaları bırakılmış olmalıdır (kodları modüldedir).
     static void unregisterModule(int moduleId);
+    // unregisterModule'un, modülün kodu kapanmadan ÖNCE haber verdiği
+    // dinleyiciler: modülden gelen başka kayıtlar (SceneManager'ın sahne
+    // fabrikaları) da bırakılır. Aynı fonksiyon iki kez eklenmez.
+    using ModuleUnloadHook = void (*)(int moduleId);
+    static void addModuleUnloadHook(ModuleUnloadHook hook);
     // Registry'deki script örneklerini yok eder ve bileşenlerdeki fabrika
     // kopyalarını bırakır; script ADI korunur. Modül yeniden yüklenince
     // Scene::onUpdate script'i adıyla kendiliğinden yeniden bağlar.

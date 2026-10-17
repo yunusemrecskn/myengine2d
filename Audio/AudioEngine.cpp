@@ -135,16 +135,24 @@ static ma_engine s_engine;
 static bool      s_initialized = false;
 static ma_sound  s_music;
 static bool      s_musicLoaded = false;
+static bool      s_musicPausedBySystem = false;
+static bool      s_paused = false;           // AudioEngine::setPaused
 
-// Ses düzeyi verilen tek seferlik sesler (miniaudio'nun kendi tek seferlik
-// yolu düzey almaz). Biten sesler sonraki çağrılarda toplanır.
-static std::vector<std::unique_ptr<ma_sound>> s_oneShots;
+// Tek seferlik sesler. Hepsi burada izlenir (miniaudio'nun kendi izlenmeyen
+// tek seferlik yolu kullanılmaz): editör Durdur'da susturabilsin, duraklatma
+// donurabilsin. Biten sesler sonraki çağrılarda toplanır.
+struct OneShot {
+    ma_sound sound{};
+    bool     pausedBySystem = false;          // setPaused(true) durdurdu
+};
+static std::vector<std::unique_ptr<OneShot>> s_oneShots;
 constexpr std::size_t kMaxOneShots = 64;
 
 static void reapOneShots() {
     for (auto it = s_oneShots.begin(); it != s_oneShots.end();) {
-        if (!ma_sound_is_playing(it->get())) {
-            ma_sound_uninit(it->get());
+        OneShot& shot = **it;
+        if (!shot.pausedBySystem && !ma_sound_is_playing(&shot.sound)) {
+            ma_sound_uninit(&shot.sound);
             it = s_oneShots.erase(it);
         } else {
             ++it;
@@ -158,6 +166,8 @@ struct AudioSourceRuntime {
     ma_sound    sound{};
     bool        initialized = false;
     std::string path;
+    bool        pausedBySystem = false;   // setPaused(true) durdurdu, sürdürülecek
+    bool        paused = false;           // AudioSource::pause durdurdu
     ~AudioSourceRuntime();
 };
 static std::unordered_set<AudioSourceRuntime*> s_sources;
@@ -186,7 +196,7 @@ bool AudioEngine::init() {
 
 void AudioEngine::shutdown() {
     if (!s_initialized) return;
-    for (auto& sound : s_oneShots) ma_sound_uninit(sound.get());
+    for (auto& shot : s_oneShots) ma_sound_uninit(&shot->sound);
     s_oneShots.clear();
     for (AudioSourceRuntime* source : s_sources) {   // sahnesi henüz silinmemiş kaynaklar
         ma_sound_uninit(&source->sound);
@@ -197,6 +207,8 @@ void AudioEngine::shutdown() {
         ma_sound_uninit(&s_music);
         s_musicLoaded = false;
     }
+    s_musicPausedBySystem = false;
+    s_paused = false;
     ma_engine_uninit(&s_engine);
     s_initialized = false;
     LOG_INFO("AudioEngine shut down.");
@@ -208,32 +220,75 @@ void AudioEngine::playSound(const std::string& path, float volume) {
     volume = std::max(0.f, volume);
     if (volume <= 0.f) return;
 
-    // Tam düzeyde: miniaudio'nun kendi tek seferlik havuzu (bitince temizler).
-    if (std::abs(volume - 1.f) < 1e-3f) {
-        const ma_result r = ma_engine_play_sound(&s_engine, path.c_str(), nullptr);
-        if (r != MA_SUCCESS) LOG_WARN("playSound failed: " << path << " (error " << r << ")");
-        return;
-    }
-
-    // Düzeyli ses: kendi sesimiz; arka planda yüklenir, bitince toplanır.
+    // Arka planda yüklenir (çözülmüş veri yol başına önbelleklenir), bitince toplanır.
     reapOneShots();
     if (s_oneShots.size() >= kMaxOneShots) {   // en eskisi susar
-        ma_sound_uninit(s_oneShots.front().get());
+        ma_sound_uninit(&s_oneShots.front()->sound);
         s_oneShots.erase(s_oneShots.begin());
     }
-    auto sound = std::make_unique<ma_sound>();
+    auto shot = std::make_unique<OneShot>();
     const ma_uint32 flags = MA_SOUND_FLAG_DECODE | MA_SOUND_FLAG_ASYNC |
                             MA_SOUND_FLAG_NO_PITCH | MA_SOUND_FLAG_NO_SPATIALIZATION;
     const ma_result r = ma_sound_init_from_file(&s_engine, path.c_str(), flags, nullptr, nullptr,
-                                                sound.get());
+                                                &shot->sound);
     if (r != MA_SUCCESS) {
         LOG_WARN("playSound failed: " << path << " (error " << r << ")");
         return;
     }
-    ma_sound_set_volume(sound.get(), volume);
-    ma_sound_start(sound.get());
-    s_oneShots.push_back(std::move(sound));
+    ma_sound_set_volume(&shot->sound, volume);
+    ma_sound_start(&shot->sound);
+    s_oneShots.push_back(std::move(shot));
 }
+
+void AudioEngine::stopAllSounds() {
+    if (!s_initialized) return;
+    for (auto& shot : s_oneShots) ma_sound_uninit(&shot->sound);
+    s_oneShots.clear();
+    stopMusic();
+    for (AudioSourceRuntime* source : s_sources) {
+        ma_sound_stop(&source->sound);
+        source->pausedBySystem = false;
+        source->paused = false;
+    }
+}
+
+void AudioEngine::setPaused(bool paused) {
+    if (!s_initialized || paused == s_paused) return;
+    s_paused = paused;
+    // Yalnız o an ÇALANLAR durdurulur ve işaretlenir; sürdürmede yalnız
+    // onlar kaldıkları yerden devam eder (zaten susmuş olan başlamaz).
+    if (paused) {
+        if (s_musicLoaded && ma_sound_is_playing(&s_music)) {
+            ma_sound_stop(&s_music);
+            s_musicPausedBySystem = true;
+        }
+        for (auto& shot : s_oneShots)
+            if (ma_sound_is_playing(&shot->sound)) {
+                ma_sound_stop(&shot->sound);
+                shot->pausedBySystem = true;
+            }
+        for (AudioSourceRuntime* source : s_sources)
+            if (ma_sound_is_playing(&source->sound)) {
+                ma_sound_stop(&source->sound);
+                source->pausedBySystem = true;
+            }
+        return;
+    }
+    if (s_musicPausedBySystem && s_musicLoaded) ma_sound_start(&s_music);
+    s_musicPausedBySystem = false;
+    for (auto& shot : s_oneShots)
+        if (shot->pausedBySystem) {
+            shot->pausedBySystem = false;
+            ma_sound_start(&shot->sound);
+        }
+    for (AudioSourceRuntime* source : s_sources)
+        if (source->pausedBySystem) {
+            source->pausedBySystem = false;
+            ma_sound_start(&source->sound);
+        }
+}
+
+bool AudioEngine::isPaused() { return s_paused; }
 
 float AudioEngine::duration(const std::string& path) {
     std::string bytes;
@@ -278,17 +333,45 @@ bool play(AudioSourceComponent& a) {
     ma_sound_set_looping(&rt->sound, a.loop ? MA_TRUE : MA_FALSE);
     ma_sound_set_volume(&rt->sound, std::max(0.f, a.volume));
     ma_sound_seek_to_pcm_frame(&rt->sound, 0);
+    rt->paused = false;
+    rt->pausedBySystem = false;
     ma_sound_start(&rt->sound);
     return true;
 }
 
 void stop(AudioSourceComponent& a) {
-    if (a.runtime.ptr && a.runtime.ptr->initialized) ma_sound_stop(&a.runtime.ptr->sound);
+    if (!a.runtime.ptr || !a.runtime.ptr->initialized) return;
+    ma_sound_stop(&a.runtime.ptr->sound);
+    a.runtime.ptr->paused = false;
+    a.runtime.ptr->pausedBySystem = false;
 }
 
+void pause(AudioSourceComponent& a) {
+    AudioSourceRuntime* rt = a.runtime.ptr.get();
+    if (!rt || !rt->initialized || rt->paused) return;
+    if (!rt->pausedBySystem && !ma_sound_is_playing(&rt->sound)) return;   // çalmıyor
+    ma_sound_stop(&rt->sound);
+    rt->pausedBySystem = false;
+    rt->paused = true;
+}
+
+void resume(AudioSourceComponent& a) {
+    AudioSourceRuntime* rt = a.runtime.ptr.get();
+    if (!rt || !rt->initialized || !rt->paused) return;
+    rt->paused = false;
+    ma_sound_start(&rt->sound);
+}
+
+bool isPaused(const AudioSourceComponent& a) {
+    return a.runtime.ptr && a.runtime.ptr->initialized && a.runtime.ptr->paused;
+}
+
+// Motorun duraklatması mantıksal olarak çalmayı sürdürür: duraklatılmış
+// oyunda tek kare ilerletilince "çalmıyorsa başlat" diyen script sesi baştan
+// başlatmasın.
 bool isPlaying(const AudioSourceComponent& a) {
-    return a.runtime.ptr && a.runtime.ptr->initialized &&
-           ma_sound_is_playing(&a.runtime.ptr->sound);
+    const AudioSourceRuntime* rt = a.runtime.ptr.get();
+    return rt && rt->initialized && (rt->pausedBySystem || ma_sound_is_playing(&rt->sound));
 }
 
 void update(AudioSourceComponent& a) {
@@ -313,6 +396,7 @@ void AudioEngine::playMusic(const std::string& path, bool loop, float volume) {
         ma_sound_uninit(&s_music);
         s_musicLoaded = false;
     }
+    s_musicPausedBySystem = false;
 
     ma_result r = ma_sound_init_from_file(
         &s_engine, path.c_str(),
@@ -333,6 +417,7 @@ void AudioEngine::playMusic(const std::string& path, bool loop, float volume) {
 }
 
 void AudioEngine::stopMusic() {
+    s_musicPausedBySystem = false;
     if (!s_musicLoaded) return;
     ma_sound_stop(&s_music);
     ma_sound_uninit(&s_music);
@@ -345,7 +430,7 @@ void AudioEngine::setMusicVolume(float v) {
 
 bool AudioEngine::isMusicPlaying() {
     if (!s_musicLoaded) return false;
-    return ma_sound_is_playing(&s_music);
+    return s_musicPausedBySystem || ma_sound_is_playing(&s_music);
 }
 
 // ──────────────────────────────────────────────────────────────────────────────

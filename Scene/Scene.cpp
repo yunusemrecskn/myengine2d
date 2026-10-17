@@ -243,6 +243,26 @@ bool Scene::isQueuedForDestroy(entt::entity e) const {
     return m_destroySet.count(e) != 0;
 }
 
+void Scene::setCovered(bool covered) {
+    if (covered == m_covered) return;
+    m_covered = covered;
+    if (covered) {
+        // Yalnız o an çalanlar bekletilir: zaten susmuş ya da script'in kendi
+        // duraklattığı ses, sahne açılınca kendiliğinden başlamaz.
+        m_coverPaused.clear();
+        m_registry.view<AudioSourceComponent>().each([&](entt::entity e, AudioSourceComponent& a) {
+            if (!AudioSource::isPlaying(a)) return;
+            AudioSource::pause(a);
+            if (AudioSource::isPaused(a)) m_coverPaused.push_back(e);
+        });
+        return;
+    }
+    for (entt::entity e : m_coverPaused)
+        if (auto* a = m_registry.valid(e) ? m_registry.try_get<AudioSourceComponent>(e) : nullptr)
+            AudioSource::resume(*a);
+    m_coverPaused.clear();
+}
+
 void Scene::flushDestroyQueue() {
     // Silinen nesnenin onDestroy'u yeni silme isteyebilir: kuyruk boşalana dek.
     for (int guard = 0; guard < 8 && !m_destroyQueue.empty(); ++guard) {

@@ -2,6 +2,7 @@
 #include <SDL2/SDL.h>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 // ══════════════════════════════════════════════════════════════════════════════
@@ -56,6 +57,16 @@ const std::vector<Binding>* bindingsOf(const std::string& action);
 // Bağlamanın insan-okur adı ("Space", "Sol Ok", "Pad A") — tuş ayarı ekranı için.
 std::string describe(const Binding& binding);
 std::string describeAction(const std::string& action);   // virgülle ayrılmış
+
+// ── Anlık görüntü ────────────────────────────────────────────────────────
+// Bütün eylemler ve bağlamaları, sırasıyla. Editör Oynat'ta alır, Durdur'da
+// geri koyar: oyunun çalışırken yaptığı InputMap::bind… değişiklikleri
+// editöre ve sonraki Oynat'a taşınmaz.
+struct Snapshot {
+    std::vector<std::pair<std::string, std::vector<Binding>>> actions;
+};
+Snapshot snapshot();
+void restore(const Snapshot& snapshot);
 
 // ── Varsayılanlar ────────────────────────────────────────────────────────
 // ui_left/right/up/down, ui_accept, ui_cancel, move_left/right/up/down,

@@ -8,6 +8,7 @@
 #include "Editor/AssetPanel.h"
 #include "Editor/AssetTypes.h"
 #include "Editor/CodeCompletion.h"
+#include "Editor/PlaySession.h"
 #include "Editor/EntityTemplates.h"
 #include "Editor/ProjectManager.h"
 #include "Editor/UpdateChecker.h"
@@ -15,6 +16,7 @@
 #include "Core/FileUtil.h"
 #include "Core/InputMap.h"
 #include "Core/PlatformPaths.h"
+#include "Core/Random.h"
 #include "Core/VirtualFS.h"
 #include "Physics/PhysicsQuery.h"
 #include "Physics/PhysicsWorld.h"
@@ -1366,6 +1368,126 @@ int main() {
             CHECK(std::abs(t.position.x - 100.f) < 0.01f && std::abs(t.position.y - 10.f) < 0.01f &&
                   std::abs(t.rotation.z - 90.f) < 0.01f,
                   "an orphaned child keeps its world pose");
+        }
+    }
+
+    std::printf("\n[A3] Oynat oturumu yalitimi\n");
+    {
+        {   // InputMap anlık görüntüsü eylemleri, sırasını ve bağlamaları geri koyar.
+            InputMap::clearAll();
+            InputMap::bindKey("zipla", SDLK_SPACE);
+            InputMap::bindKey("ates", SDLK_f);
+            const InputMap::Snapshot snap = InputMap::snapshot();
+            InputMap::clearAction("zipla");
+            InputMap::bindKey("zipla", SDLK_w);
+            InputMap::eraseAction("ates");
+            InputMap::bindKey("yeni", SDLK_n);
+            InputMap::restore(snap);
+            const auto* jump = InputMap::bindingsOf("zipla");
+            CHECK(InputMap::actionNames() == std::vector<std::string>({ "zipla", "ates" }) &&
+                  jump && jump->size() == 1 && (*jump)[0].code == SDLK_SPACE &&
+                  !InputMap::hasAction("yeni"),
+                  "InputMap snapshot restores actions, order and bindings");
+        }
+        {   // Oyunun Oynat'ta yaptığı bağlama değişikliği Durdur'da geri alınır.
+            InputMap::clearAll();
+            InputMap::bindKey("zipla", SDLK_SPACE);
+            {
+                PlaySession session;
+                InputMap::clearAll();
+                InputMap::bindKey("zipla", SDLK_x);
+            }
+            const auto* jump = InputMap::bindingsOf("zipla");
+            CHECK(jump && jump->size() == 1 && (*jump)[0].code == SDLK_SPACE,
+                  "input bindings changed during Play are restored on Stop");
+            InputMap::clearAll();
+            InputMap::setupDefaults();
+        }
+        {   // Oyunun koyduğu sabit tohum Durdur'dan sonra editöre ve sonraki Oynat'a taşınmaz.
+            auto draw = [] {
+                std::vector<int> values;
+                for (int i = 0; i < 8; ++i) values.push_back(Random::range(0, 1 << 30));
+                return values;
+            };
+            Random::seed(1234);
+            const std::vector<int> seeded = draw();
+            { PlaySession session; Random::seed(1234); }
+            CHECK(draw() != seeded, "a fixed seed set during Play does not leak past Stop");
+            Random::seed(1234);
+            { PlaySession session; CHECK(draw() != seeded, "every Play starts with a fresh seed"); }
+        }
+        {   // Hot reload modülünün sahne fabrikaları modül kapanırken silinir.
+            ScriptRegistry::beginModule(777);
+            SceneManager::registerScene("A3ModulSahnesi", [] { return std::make_shared<Scene>("M"); });
+            ScriptRegistry::endModule();
+            SceneManager::registerScene("A3StatikSahne", [] { return std::make_shared<Scene>("S"); });
+            CHECK(SceneManager::hasScene("A3ModulSahnesi") && SceneManager::hasScene("A3StatikSahne"),
+                  "scene factories register");
+            ScriptRegistry::unregisterModule(777);
+            CHECK(!SceneManager::hasScene("A3ModulSahnesi") && SceneManager::hasScene("A3StatikSahne"),
+                  "unloading a module drops only its scene factories");
+        }
+        {   // Üstüne sahne itilen sahne örtülür, üstteki kalkınca açılır.
+            auto below = std::make_shared<Scene>("Alt");
+            SceneManager::pushScene(below);
+            SceneManager::processPending();
+            SceneManager::pushScene(std::make_shared<Scene>("Ust"));
+            SceneManager::processPending();
+            CHECK(below->isCovered(), "a scene under a pushed scene is covered");
+            SceneManager::pop();
+            SceneManager::processPending();
+            CHECK(!below->isCovered(), "popping the top scene uncovers the one below");
+            SceneManager::clear();
+            SceneManager::processPending();
+        }
+        const std::string ogg = std::string(MYENGINE_TEST_SOURCE_DIR) + "/tests/data/tone.ogg";
+        if (AudioEngine::init()) {
+            Scene scene("Ses");
+            Entity e = scene.createEntity("Hoparlor");
+            auto& src = e.addComponent<AudioSourceComponent>();
+            src.filePath = ogg;
+            src.loop = true;
+            Entity quiet = scene.createEntity("Sessiz");
+            auto& silent = quiet.addComponent<AudioSourceComponent>();
+            silent.filePath = ogg;
+            AudioSource::play(src);
+            AudioSource::play(silent);
+            AudioSource::stop(silent);
+
+            AudioEngine::playSound(ogg);
+            CHECK(AudioEngine::activeOneShots() == 1, "a full-volume one-shot is tracked too");
+
+            scene.setCovered(true);
+            CHECK(AudioSource::isPaused(src) && !AudioSource::isPlaying(src),
+                  "covering a scene pauses its playing sources");
+            scene.setCovered(false);
+            CHECK(AudioSource::isPlaying(src) && !AudioSource::isPaused(src) &&
+                  !AudioSource::isPlaying(silent),
+                  "uncovering resumes only the sources it paused");
+
+            AudioEngine::setPaused(true);
+            CHECK(AudioEngine::isPaused() && AudioEngine::activeOneShots() == 1 &&
+                  AudioSource::isPlaying(src),
+                  "pausing freezes sounds without dropping them");
+            AudioEngine::setPaused(false);
+            CHECK(!AudioEngine::isPaused() && AudioSource::isPlaying(src), "resuming continues sounds");
+
+            AudioEngine::setMasterVolume(0.8f);
+            {
+                PlaySession session;
+                AudioEngine::setMasterVolume(0.1f);
+                AudioEngine::playSound(ogg, 0.5f);
+                session.setPaused(true);
+            }
+            CHECK(AudioEngine::activeOneShots() == 0 && !AudioSource::isPlaying(src) &&
+                  !AudioEngine::isPaused() && std::abs(AudioEngine::getMasterVolume() - 0.8f) < 1e-3f,
+                  "Stop silences every sound, unpauses and restores the master volume");
+            AudioEngine::setMasterVolume(1.f);
+            scene.destroyEntity(e);
+            scene.destroyEntity(quiet);
+            AudioEngine::shutdown();
+        } else {
+            std::puts("  [SKIP] no audio device: A3 audio checks skipped");
         }
     }
 

@@ -32,8 +32,13 @@ using SceneFactory = std::function<std::shared_ptr<Scene>()>;
 
 class MYENGINE_API SceneManager {
 public:
-    // Sahne türü kaydı — ismi ve nasıl oluşturulacağı
+    // Sahne türü kaydı — ismi ve nasıl oluşturulacağı. Hot reload modülünden
+    // yapılan kayıtlar modül kapanırken kendiliğinden silinir (fabrikanın
+    // kodu modüldedir); modül yeniden yüklenince yeniden kaydolur.
     static void registerScene(const std::string& name, SceneFactory factory);
+    // Modülün kaydettiği sahne fabrikalarını siler (ScriptRegistry çağırır).
+    static void unregisterModule(int moduleId);
+    static bool hasScene(const std::string& name);
 
     // ── Sahne stack operasyonları ────────────────────────────────────────
     static void push(const std::string& name);     // Üste yeni sahne ekle
@@ -107,11 +112,18 @@ private:
     struct TeardownScope;
     static int s_teardownDepth;
     static bool rejectDuringTeardown(const char* what);
-    // Yığından çıkan sahneyi koruma altında kapatır.
-    static void popAndDestroy();
+    // Yığından çıkan sahneyi koruma altında kapatır; reveal ise ortaya çıkan
+    // sahnenin örtüsünü kaldırır.
+    static void popAndDestroy(bool reveal = true);
+    // Alttaki sahneyi örter (Scene::setCovered) ve yenisini üste koyar.
+    static void pushOnTop(std::shared_ptr<Scene> scene);
     static void activateTop();
 
-    static std::unordered_map<std::string, SceneFactory> s_factories;
+    struct FactoryEntry {
+        SceneFactory factory;
+        int          module = 0;   // kaydı yapan script modülü (0 = statik)
+    };
+    static std::unordered_map<std::string, FactoryEntry> s_factories;
     static std::stack<std::shared_ptr<Scene>>            s_stack;
     static std::vector<PendingAction>                    s_pending;
 };
