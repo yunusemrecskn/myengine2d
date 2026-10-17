@@ -1,0 +1,110 @@
+# Son Fener — örnek oyun tasarımı
+
+> Eski platform örneğinin yerine geçecek, motorun bütün özelliklerini
+> oynanışa hizmet edecek biçimde kullanan örnek oyun. Kullanıcı isteği:
+> 2026-10-18 ("motorun tüm özelliklerini mükemmel kullanan kaliteli bir oyun,
+> oynanış deneyimi açısından"; "eski platform oyununu silersin").
+> Bu belge tasarım + ilerleme durumudur; yeni oturum buradan devam eder.
+
+## Fikir
+
+Yeraltındaki eski bir krallıkta karanlık yükseliyor. Küçük fener bekçisi
+**Fener**, köyün üstündeki üç büyük işaret ateşini (Işık Taşı) yeniden
+yakmak için derinlere iner. Elindeki fener hem yolunu aydınlatır hem de
+canıdır: hasar aldıkça söner, karanlık yaratıklar ışıktan kaçar.
+
+Tür: atmosferik aksiyon-platform. Hedef his: sıkı kontroller (Celeste
+çizgisi), karanlıkta ışığın verdiği güven, her bölümün sonunda büyük bir
+"ışık yandı" anı.
+
+## Oynanış
+
+| Öğe | Davranış | Motor özelliği |
+|---|---|---|
+| Koşu / zıplama | ivmeli koşu, değişken zıplama, coyote 0,1 sn, zıplama tamponu 0,12 sn, düşerken ağır yerçekimi | CharacterBody, moveAndSlide |
+| Duvar | duvarda kayma, duvardan zıplama | isOnWall |
+| Atılma (dash) | 8 yön, havada 1 hak (yere/duvara değince dolar), kısa donma + sarsıntı + iz | tween, ParticleEmitter, shakeCamera |
+| Fener = can | 3 alev; hasar alınca fener ışığı küçülür ve titrer; Kor alevi geri verir | Light2D (çocuk nesne), HUD |
+| Atılma saldırısı | atılırken fener parlar, değdiği Gölge'yi dağıtır | Light2D enerjisi, cozulme.shader |
+| Kıvılcım | toplanan ışık parçası (skor), bölüm sonu istatistiği | prefab, GPU parçacık, tween |
+| Meşale | dokununca yanar: kontrol noktası + kayıt; Gölgeler ışığından kaçar | Light2D gölgeli, GameData kayıt |
+| Gölge (düşman) | uçan karanlık; oyuncuyu engellerin etrafından kovalar, ışıktan kaçar | NavigationAgent (yerçekimsiz karakter) |
+| Taş böcek (düşman) | devriye; kenarda/duvarda döner; üstüne zıplanınca ezilir | raycast, CharacterBody |
+| Sandık + basınç plakası + kapı | sandık itilir, plakaya konunca kapı açılır | dinamik gövde, tetik, AnimationPlayer |
+| Hareketli platform | anahtar kareli rota; üstündekini taşır | AnimationPlayer + kinematik gövde |
+| İp köprü / sarkaç | eklemli fizik | Joint (pin/rope), Line2D |
+| Yay mantarı | zıplatır | tween (ezilme) |
+| Düşen platform | basınca titrer, düşer, sonra geri gelir | kinematik → dinamik, zamanlayıcı |
+| Diken / kara su / lav | hasar + son güvenli yere dönüş | tetik, su.shader, isi_titremesi.shader |
+| Işık Taşı | bölüm sonu: ışık patlaması, parlama, kamera yakınlaşması, sonuç ekranı | AnimationPlayer, GPU parçacık, glow |
+
+## Bölümler
+
+1. **Fısıldayan Mağara** — öğretici: koşu, zıplama, duvar, atılma; ilk meşale, ilk böcekler, Gölgelerle tanışma. Yosunlu taş.
+2. **Batık Mabet** — sandık/plaka/kapı bulmacası, kara su üstünde hareketli platformlar, ip köprü, sarkaç, labirent koridorlarda Gölgeler. Tuğla ve su.
+3. **Kor Derinlikleri** — lav ışığı, ısı titremesi, yaylar, düşen platformlar, finalde yükselen lavdan kaçış. Bazalt ve kor.
+
+Akış: `Menu` → `Level1` → `Level2` → `Level3` → `Ending`; `Pause` üstte açılır,
+bölüm sonucu bölümün içinde (arayüz paneli). Devam et: son bölüm + son meşale.
+
+## Ekranlar
+
+- **Menü:** parallax mağara, salınan fener ışığı, Yeni oyun / Devam et / Ayarlar / Çıkış.
+- **Ayarlar:** ana ses, müzik, ekran sarsıntısı (aç/kapa), dil (TR/EN). GameData'da saklanır.
+- **HUD:** 3 alev simgesi, kıvılcım sayacı, bölüm adı (açılışta belirip kaybolur).
+- **Duraklatma:** Devam / Bölümü baştan başlat / Ana menü.
+- **Bölüm sonu:** süre, kıvılcım, ölüm sayısı; Devam.
+
+## Teknik
+
+- Proje: `templates/sonfener/` (şablon). Script'ler `Scripts/`, prefab'lar `prefabs/`,
+  görseller `art/`, sesler `sfx/`, müzik `music/`, shader'lar `shaders/`.
+- Üretim araçları (yalnız geliştirme): `tools/sonfener/` — `gen_art.py` (numpy ile
+  piksel sanatı, tileset + normal map), `gen_audio.py` (sentez, müzik MP3 için ffmpeg),
+  `gen_levels.py` (ASCII bölüm haritası → sahne JSON). Çıktılar depoya girer.
+- Birim: karo 32 px, oyuncu ~1,5 karo. Yerçekimi -1800 px/sn², zıplama 700 px/sn
+  (~136 px ≈ 4 karo), koşu 270 px/sn. Bölüm tasarımı: en çok 3 karo yükselti ve 5 karo boşluk
+  temel zıplamayla; daha fazlası duvar/atılma ister.
+- Test: `tests/test_sonfener.cpp` (demo_game'in yerini alır) — menü → bölüm akışı,
+  oyuncu fiziği (zıplama yüksekliği/menzil), meşale kaydı, ölüm/dönüş, sonuç ekranı.
+
+## Kullanıcı gözüyle sürtünme günlüğü
+
+Kullanıcı isteği (2026-10-18): "bu oyunu bir kullanıcı geliştirse nerelerde sorun
+yaşardı, bu özellikleri senin yaptığın şekilde kolayca yapabilir miydi?" Oyun
+yazılırken karşılaşılan her engel buraya yazılır: ✔ doğrulandı, ? doğrulanacak.
+Sonra öncelik sırasına konup motora (Faz C) iş olarak aktarılır.
+
+| # | Engel | Kullanıcıya etkisi | Ben nasıl aştım | Önerilen çözüm |
+|---|---|---|---|---|
+| 1 ✔ | **Çok satırlı sprite sayfası ters**: `SpriteAnimation` (ve AnimationPlayer'ın `sprite.frame` izi) satırı görselin ALTINDAN sayıyor (dokular dikey çevrilerek yükleniyor, `Scene.cpp` uv hesabı çevirmiyor; tilemap çeviriyor) | Çok satırlı karakter sayfası karışık oynar, nedeni anlaşılmaz | Bütün sayfalar tek satır | Hata düzeltmesi: `(rows-1-row)/rows` + test |
+| 2 ✔ | **Adlı animasyon yok**: `SpriteAnimation` tek klip (0'dan frameCount'a). Bekleme/koşu/zıplama için ya her kare ayrı anahtarlı AnimationPlayer klipleri ya da kodda uv hesabı | Karakter animasyonu en sık iş; bugün zahmetli | Kodda `setFrame()` | Godot SpriteFrames gibi adlı kare aralıkları (`playFrames("kos")`) |
+| 3 ✔ | **Başka nesnenin script'ine erişim yok** (`getScript<T>(entity)` yok) | Düşman oyuncuya "hasar al" diyemez; yeni başlayan takılır | Olay kanalı + ortak durum yapısı (`sf::player()`) | `Entity::script<T>()` / `Script::scriptOf<T>(e)` |
+| 4 ✔ | **Tween yalnız dönüşüm ve sprite rengi**: arayüz saydamlığı/konumu, ışık enerjisi/yarıçapı, kamera yakınlığı tween'lenemez | Menü geçişi, ışık yanması gibi her efekt elle kare kare kod | Kodda üstel yumuşatma (`sf::damp`) | Tween hedefleri: UI rengi/konumu, ışık, kamera, ses düzeyi |
+| 5 ✔ | **Güvenli "oyundan çık" yok**: `Application::get()->quit()` editörde oynarken editörü kapatır | Menüde Çıkış düğmesi yapan kullanıcı editörünü kapatır | Çıkış düğmesi yalnız dışa aktarılan oyunda | `Game::quit()`: editörde oynatmayı durdurur |
+| 6 ✔ | **`overlaps()` kapsülü bilmiyor**: kutu çarpıştırıcı yoksa sprite boyutuna düşüyor | Kapsüllü karakterde temas kutusu sprite kadar büyük, haksız hasar | Elle oyuncu vuruş kutusu (`sf::playerBox`) | Çarpıştırıcı şekline göre örtüşme (`touching(other)`) |
+| 7 ✔ | **Varsayılan girdi çakışması**: `jump` W'ye de bağlı, `move_up` da W | Yukarı atılma/tırmanma yapan oyunda W hem zıplar hem nişan alır | Projeye `input.json` | Varsayılanda W'yi zıplamadan çıkar ya da editörde girdi haritası düzenleyicisi |
+| 8 ✔ | **Ayarlar ve kayıt aynı depoda**: `GameData::load` bütün depoyu değiştirir | Ayar menüsündeki ses düzeyi kayıt yüklenince kaybolur | Ayarlar da kayıt yuvasında | Ayrı kalıcı ayar deposu (`Settings::set/get`, otomatik kayıt) |
+| 9 ✔ | **`spawnBurst` görünüm parametresi almıyor** (karışım, ışıktan etkilenmeme, yerçekimi, katman) | Kıvılcım patlaması karanlıkta görünmez | Dönen yayıcının bileşenini sonradan değiştirme | `spawnBurst(..., BurstStyle)` ya da prefab'lı patlama |
+| 10 ✔ | **Prefab örneğinde script ayarı değiştirilemez** | Her plakanın bağlı olduğu kapı farklı → plaka prefab olamaz | Plaka/kapı satır içi nesne | Plan C1.5 (örnek geçersiz kılma) |
+| 11 ✔ | **Otomatik karo (autotile) yok**: kenar karoları elle seçilir | Büyük bölüm boyamak çok uzun sürer | Bölümler ASCII'den betikle üretildi | Plan C3.1 (terrain) |
+| 12 ✔ | **Kamera öne bakma / ölü bölge yok**: yalnız sabit `followOffset` | Hızlı platform oyununda kamera geç kalır | Kamera script'i ofseti kaydırır | Kamera: lookahead + dikey ölü bölge seçenekleri |
+| 14 ✔ | **Harici IDE desteği yok**: ScriptBuilder proje için `compile_commands.json` / `.clangd` üretmiyor | VS Code/CLion'da her satırda sahte hata, tamamlama yok (editörün kendi kod editörü dışında) | — (gerçek derleme `--build-scripts`) | Derlerken `.myengine/compile_commands.json` yaz, kökte `.clangd` öner |
+| 15 ✔ | **Üste açılan sahnenin altı çizilmez**: `pushScene` yalnız en üstteki sahneyi çizer (`Application::renderScene` → `getCurrent`) | Yarı saydam duraklatma menüsü yapılamaz; oyun arkada görünmez | Duraklatma sahnesine kendi koyu zemini | Sahne ayarında "üst katman" (altındaki sahneler de çizilir) ya da Godot gibi işleme modu (C1.1) |
+| 16 ✔ | **Parallax kayması dünya kökenine göre** (`Renderer/Parallax.cpp`: `kamera × (1 − oran)`); düzenleme görünümünde parallax uygulanmaz | Editörde kameranın başladığı yere konan arka plan oyunda yarım ekran kayar (1280×720'de 360 px); kullanıcı nedenini göremez | Arka planı (0,0)'a koydum | Kaymayı katmanın kendi konumuna göre hesapla (`(kamera − konum) × (1 − oran)`) ya da editörde oyun görünümüyle aynı önizleme |
+| 17 ✔ | **Animasyon geçiş eğrisi adları büyük/küçük harf duyarlı** (`"in"` geçerli, `"In"` sahneyi açılmaz yapar: "unknown ease") | Elle düzenlenen ya da araçla üretilen sahne tek harf yüzünden hiç açılmaz | Küçük harf | Okurken büyük/küçük harf duyarsız karşılaştır; bilinmeyen eğride uyarı verip doğrusal kullan (sahneyi düşürme) |
+| 18 ✔ **HATA, düzeltildi** | **Tilemap 2D ışıktan etkilenmiyordu** (harita (0,0)'da değilse): parçalar yerel uzayda saklanıp model matrisiyle çiziliyordu, batch shader'ı ışığı ve `WORLD_POSITION`'ı instance konumundan hesaplıyor → ışık harita konumu kadar kaymış yerde | Işıklı her oyunda zemin feneri görmüyor; "ışık çalışmıyor" sanılır. Kullanıcı aşamaz | `TilemapRenderer`: parçalar dünya uzayında üretilir, harita taşınınca yeniden kurulur | rhi_parity'ye (0,0) dışında tilemap + ışık sahnesi eklenmeli |
+| 19 ✔ | **Yazı tipi seçeneği yok**: motor ve şablonlar yalnız Inter ile geliyor; oyuna uygun yazı tipi bulmak kullanıcıya kalıyor | Piksel sanatlı oyunda modern arayüz yazısı "alakasız" duruyor (kullanıcı geri bildirimi) | OFL lisanslı piksel yazı tipi projeye eklendi | Şablonlarla birkaç OFL yazı tipi (piksel, serif, el yazısı) + editörde yazı tipi önizlemesi |
+| 13 ? | Kinematik karakter ↔ kinematik düşman temasında `onCollision` gelmeyebilir (Box2D kinematik-kinematik temas üretmez) | "Düşman bana değince" kodu sessizce çalışmaz | Kutu örtüşmesi | Doğrula; gerekirse Area (tetik bölgesi) API'si |
+
+## İlerleme
+
+| Adım | Durum |
+|---|---|
+| G0 Tasarım belgesi | ✅ |
+| G1 Görsel üretimi (karakter, düşmanlar, tileset + normal map, arka planlar, arayüz) | ⬜ |
+| G2 Script'ler + prefab'lar + deneme bölümü (his ayarı, ekran görüntüsü) | ⬜ |
+| G3 Bölümler (ASCII → sahne), menü/ayarlar/HUD/duraklatma/sonuç/son | ⬜ |
+| G4 Ses ve müzik | ⬜ |
+| G5 Uçtan uca test, ekran görüntüleri, ayar | ⬜ |
+| G6 Eski platform örneğinin kaldırılması (şablon, testler, altın dosyalar, paketleme, README) | ⬜ |

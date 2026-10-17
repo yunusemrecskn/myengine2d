@@ -1,0 +1,402 @@
+{
+ "name": "player",
+ "prefab": true,
+ "entities": [
+  {
+   "Tag": {
+    "name": "Player"
+   },
+   "Transform": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   },
+   "RigidBody": {
+    "type": "Kinematic",
+    "fixedRotation": true,
+    "gravityScale": 1.0,
+    "linearDamping": 0.0,
+    "angularDamping": 0.05,
+    "bullet": false,
+    "canSleep": true
+   },
+   "CapsuleCollider": {
+    "radius": 9.0,
+    "height": 40.0,
+    "horizontal": false,
+    "offset": [
+     0.0,
+     0.0
+    ],
+    "category": 2,
+    "mask": 17,
+    "friction": 0.0,
+    "density": 1.0,
+    "isSensor": false,
+    "restitution": 0.0
+   },
+   "CharacterBody": {
+    "gravityScale": 1.0,
+    "floorSnap": 6.0,
+    "pushForce": 0.6,
+    "floorMaxAngle": 46.0,
+    "stopOnSlope": true
+   },
+   "Script": {
+    "name": "Player"
+   },
+   "Groups": [
+    "player"
+   ],
+   "Children": [
+    {
+     "Tag": {
+      "name": "Gorsel"
+     },
+     "Transform": {
+      "position": [
+       0.0,
+       4.0,
+       0.0
+      ],
+      "rotation": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "scale": [
+       1.0,
+       1.0,
+       1.0
+      ]
+     },
+     "Sprite": {
+      "texturePath": "art/player.png",
+      "size": [
+       48.0,
+       48.0
+      ],
+      "color": [
+       1.0,
+       1.0,
+       1.0,
+       1.0
+      ],
+      "layer": 10,
+      "uvOffset": [
+       0.0,
+       0.0
+      ],
+      "uvSize": [
+       0.06666666666666667,
+       1.0
+      ],
+      "filter": "nearest"
+     },
+     "ShaderMaterial": {
+      "shader": "shaders/vurus_parlamasi.shader",
+      "params": {
+       "miktar": 0.0
+      }
+     }
+    },
+    {
+     "Tag": {
+      "name": "Fener"
+     },
+     "Transform": {
+      "position": [
+       15.0,
+       -1.0,
+       0.0
+      ],
+      "rotation": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "scale": [
+       1.0,
+       1.0,
+       1.0
+      ]
+     },
+     "Sprite": {
+      "texturePath": "art/lantern.png",
+      "size": [
+       16.0,
+       22.0
+      ],
+      "color": [
+       1.0,
+       1.0,
+       1.0,
+       1.0
+      ],
+      "layer": 11,
+      "unshaded": true,
+      "filter": "nearest"
+     },
+     "Light2D": {
+      "color": [
+       1.0,
+       0.78,
+       0.48
+      ],
+      "energy": 1.5,
+      "radius": 330.0,
+      "falloff": 1.0,
+      "height": 40.0,
+      "shadows": true,
+      "shadowSoftness": 2.5,
+      "enabled": true
+     },
+     "Children": [
+      {
+       "Tag": {
+        "name": "Hale"
+       },
+       "Transform": {
+        "position": [
+         0.0,
+         0.0,
+         0.0
+        ],
+        "rotation": [
+         0.0,
+         0.0,
+         0.0
+        ],
+        "scale": [
+         1.0,
+         1.0,
+         1.0
+        ]
+       },
+       "Sprite": {
+        "texturePath": "art/glow.png",
+        "size": [
+         150.0,
+         150.0
+        ],
+        "color": [
+         1.0,
+         0.72,
+         0.38,
+         0.22
+        ],
+        "layer": 9,
+        "blend": "add",
+        "unshaded": true
+       }
+      }
+     ]
+    },
+    {
+     "Tag": {
+      "name": "Atki"
+     },
+     "Transform": {
+      "position": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "rotation": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "scale": [
+       1.0,
+       1.0,
+       1.0
+      ]
+     },
+     "Line2D": {
+      "points": [
+       [
+        0.0,
+        9.0
+       ],
+       [
+        -4.0,
+        9.0
+       ],
+       [
+        -8.0,
+        9.0
+       ],
+       [
+        -12.0,
+        9.0
+       ],
+       [
+        -16.0,
+        9.0
+       ],
+       [
+        -20.0,
+        9.0
+       ]
+      ],
+      "width": 3.5,
+      "color": [
+       1.0,
+       0.62,
+       0.22,
+       1.0
+      ],
+      "layer": 9,
+      "joint": "round",
+      "beginCap": "round",
+      "endCap": "round",
+      "closed": false,
+      "blend": "mix",
+      "unshaded": false,
+      "texturePath": "",
+      "textureMode": "stretch",
+      "sharpLimit": 2.0,
+      "gradient": true,
+      "endColor": [
+       0.7,
+       0.43,
+       0.15,
+       0.9
+      ]
+     }
+    },
+    {
+     "Tag": {
+      "name": "Iz"
+     },
+     "Transform": {
+      "position": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "rotation": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "scale": [
+       1.0,
+       1.0,
+       1.0
+      ]
+     },
+     "ParticleEmitter": {
+      "emitting": false,
+      "emissionRate": 110.0,
+      "maxParticles": 160,
+      "spawnRadius": 7.0,
+      "lifeMin": 0.18,
+      "lifeMax": 0.32,
+      "velMin": [
+       -20.0,
+       -20.0
+      ],
+      "velMax": [
+       20.0,
+       20.0
+      ],
+      "gravity": 0.0,
+      "sizeStart": 7.0,
+      "sizeEnd": 0.0,
+      "colorStart": [
+       1.0,
+       0.72,
+       0.32,
+       0.85
+      ],
+      "colorEnd": [
+       0.55,
+       0.3,
+       0.95,
+       0.0
+      ],
+      "texturePath": "",
+      "layer": 9,
+      "blend": "add",
+      "unshaded": true,
+      "preview": false,
+      "autoDestroy": false
+     }
+    },
+    {
+     "Tag": {
+      "name": "Toz"
+     },
+     "Transform": {
+      "position": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "rotation": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "scale": [
+       1.0,
+       1.0,
+       1.0
+      ]
+     },
+     "ParticleEmitter": {
+      "emitting": false,
+      "emissionRate": 0.0,
+      "maxParticles": 96,
+      "spawnRadius": 6.0,
+      "lifeMin": 0.25,
+      "lifeMax": 0.5,
+      "velMin": [
+       -70.0,
+       10.0
+      ],
+      "velMax": [
+       70.0,
+       70.0
+      ],
+      "gravity": -160.0,
+      "sizeStart": 5.0,
+      "sizeEnd": 0.0,
+      "colorStart": [
+       0.72,
+       0.7,
+       0.78,
+       0.7
+      ],
+      "colorEnd": [
+       0.5,
+       0.5,
+       0.6,
+       0.0
+      ],
+      "texturePath": "",
+      "layer": 11,
+      "blend": "mix",
+      "unshaded": false,
+      "preview": false,
+      "autoDestroy": false
+     }
+    }
+   ]
+  }
+ ]
+}

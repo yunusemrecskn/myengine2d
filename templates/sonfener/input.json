@@ -1,0 +1,276 @@
+{
+  "version": 1,
+  "actions": {
+    "move_left": [
+      {
+        "type": "key",
+        "code": 97,
+        "name": "A"
+      },
+      {
+        "type": "key",
+        "code": 1073741904,
+        "name": "Left"
+      },
+      {
+        "type": "pad",
+        "code": 13
+      },
+      {
+        "type": "axis",
+        "code": 0,
+        "direction": -1.0,
+        "deadZone": 0.35
+      }
+    ],
+    "move_right": [
+      {
+        "type": "key",
+        "code": 100,
+        "name": "D"
+      },
+      {
+        "type": "key",
+        "code": 1073741903,
+        "name": "Right"
+      },
+      {
+        "type": "pad",
+        "code": 14
+      },
+      {
+        "type": "axis",
+        "code": 0,
+        "direction": 1.0,
+        "deadZone": 0.35
+      }
+    ],
+    "move_up": [
+      {
+        "type": "key",
+        "code": 119,
+        "name": "W"
+      },
+      {
+        "type": "key",
+        "code": 1073741906,
+        "name": "Up"
+      },
+      {
+        "type": "pad",
+        "code": 11
+      },
+      {
+        "type": "axis",
+        "code": 1,
+        "direction": -1.0,
+        "deadZone": 0.35
+      }
+    ],
+    "move_down": [
+      {
+        "type": "key",
+        "code": 115,
+        "name": "S"
+      },
+      {
+        "type": "key",
+        "code": 1073741905,
+        "name": "Down"
+      },
+      {
+        "type": "pad",
+        "code": 12
+      },
+      {
+        "type": "axis",
+        "code": 1,
+        "direction": 1.0,
+        "deadZone": 0.35
+      }
+    ],
+    "jump": [
+      {
+        "type": "key",
+        "code": 32,
+        "name": "Space"
+      },
+      {
+        "type": "key",
+        "code": 122,
+        "name": "Z"
+      },
+      {
+        "type": "key",
+        "code": 99,
+        "name": "C"
+      },
+      {
+        "type": "pad",
+        "code": 0
+      }
+    ],
+    "dash": [
+      {
+        "type": "key",
+        "code": 1073742049,
+        "name": "Left Shift"
+      },
+      {
+        "type": "key",
+        "code": 120,
+        "name": "X"
+      },
+      {
+        "type": "key",
+        "code": 107,
+        "name": "K"
+      },
+      {
+        "type": "pad",
+        "code": 2
+      },
+      {
+        "type": "pad",
+        "code": 10
+      },
+      {
+        "type": "axis",
+        "code": 5,
+        "direction": 1.0,
+        "deadZone": 0.5
+      }
+    ],
+    "pause": [
+      {
+        "type": "key",
+        "code": 27,
+        "name": "Escape"
+      },
+      {
+        "type": "key",
+        "code": 112,
+        "name": "P"
+      },
+      {
+        "type": "pad",
+        "code": 6
+      }
+    ],
+    "ui_left": [
+      {
+        "type": "key",
+        "code": 1073741904,
+        "name": "Left"
+      },
+      {
+        "type": "key",
+        "code": 97,
+        "name": "A"
+      },
+      {
+        "type": "pad",
+        "code": 13
+      },
+      {
+        "type": "axis",
+        "code": 0,
+        "direction": -1.0,
+        "deadZone": 0.35
+      }
+    ],
+    "ui_right": [
+      {
+        "type": "key",
+        "code": 1073741903,
+        "name": "Right"
+      },
+      {
+        "type": "key",
+        "code": 100,
+        "name": "D"
+      },
+      {
+        "type": "pad",
+        "code": 14
+      },
+      {
+        "type": "axis",
+        "code": 0,
+        "direction": 1.0,
+        "deadZone": 0.35
+      }
+    ],
+    "ui_up": [
+      {
+        "type": "key",
+        "code": 1073741906,
+        "name": "Up"
+      },
+      {
+        "type": "key",
+        "code": 119,
+        "name": "W"
+      },
+      {
+        "type": "pad",
+        "code": 11
+      },
+      {
+        "type": "axis",
+        "code": 1,
+        "direction": -1.0,
+        "deadZone": 0.35
+      }
+    ],
+    "ui_down": [
+      {
+        "type": "key",
+        "code": 1073741905,
+        "name": "Down"
+      },
+      {
+        "type": "key",
+        "code": 115,
+        "name": "S"
+      },
+      {
+        "type": "pad",
+        "code": 12
+      },
+      {
+        "type": "axis",
+        "code": 1,
+        "direction": 1.0,
+        "deadZone": 0.35
+      }
+    ],
+    "ui_accept": [
+      {
+        "type": "key",
+        "code": 13,
+        "name": "Return"
+      },
+      {
+        "type": "key",
+        "code": 32,
+        "name": "Space"
+      },
+      {
+        "type": "pad",
+        "code": 0
+      }
+    ],
+    "ui_cancel": [
+      {
+        "type": "key",
+        "code": 27,
+        "name": "Escape"
+      },
+      {
+        "type": "pad",
+        "code": 1
+      }
+    ]
+  }
+}

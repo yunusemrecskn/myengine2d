@@ -1,0 +1,177 @@
+{
+ "name": "torch",
+ "prefab": true,
+ "entities": [
+  {
+   "Tag": {
+    "name": "Mesale"
+   },
+   "Transform": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   },
+   "Light2D": {
+    "color": [
+     1.0,
+     0.62,
+     0.32
+    ],
+    "energy": 1.4,
+    "radius": 300.0,
+    "falloff": 1.0,
+    "height": 48.0,
+    "shadows": true,
+    "shadowSoftness": 2.0,
+    "enabled": false
+   },
+   "Script": {
+    "name": "Torch"
+   },
+   "Children": [
+    {
+     "Tag": {
+      "name": "Kaide"
+     },
+     "Transform": {
+      "position": [
+       0.0,
+       -22.0,
+       0.0
+      ],
+      "rotation": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "scale": [
+       1.0,
+       1.0,
+       1.0
+      ]
+     },
+     "Sprite": {
+      "texturePath": "art/torch.png",
+      "size": [
+       16.0,
+       32.0
+      ],
+      "color": [
+       1.0,
+       1.0,
+       1.0,
+       1.0
+      ],
+      "layer": 6,
+      "filter": "nearest"
+     }
+    },
+    {
+     "Tag": {
+      "name": "Alev"
+     },
+     "Transform": {
+      "position": [
+       0.0,
+       2.0,
+       0.0
+      ],
+      "rotation": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "scale": [
+       1.0,
+       1.0,
+       1.0
+      ]
+     },
+     "Sprite": {
+      "texturePath": "art/flame.png",
+      "size": [
+       16.0,
+       24.0
+      ],
+      "color": [
+       1.0,
+       1.0,
+       1.0,
+       0.0
+      ],
+      "layer": 7,
+      "uvOffset": [
+       0.0,
+       0.0
+      ],
+      "uvSize": [
+       0.25,
+       1.0
+      ],
+      "unshaded": true,
+      "filter": "nearest"
+     },
+     "SpriteAnimation": {
+      "frameCount": 4,
+      "columns": 4,
+      "rows": 1,
+      "fps": 10.0,
+      "loop": true,
+      "playing": true,
+      "currentFrame": 0
+     }
+    },
+    {
+     "Tag": {
+      "name": "Hale"
+     },
+     "Transform": {
+      "position": [
+       0.0,
+       2.0,
+       0.0
+      ],
+      "rotation": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "scale": [
+       1.0,
+       1.0,
+       1.0
+      ]
+     },
+     "Sprite": {
+      "texturePath": "art/glow.png",
+      "size": [
+       110.0,
+       110.0
+      ],
+      "color": [
+       1.0,
+       0.6,
+       0.28,
+       0.0
+      ],
+      "layer": 6,
+      "blend": "add",
+      "unshaded": true
+     }
+    }
+   ]
+  }
+ ]
+}

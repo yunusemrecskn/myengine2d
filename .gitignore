@@ -12,6 +12,8 @@ export/
 
 # ── Editör ve çalışma zamanı artıkları ─────────────────────────────────────
 .editor_play/
+# Projelerin önbelleği: derlenen script modülü, editörde oynarken kayıtlar
+.myengine/
 imgui.ini
 *.log
 /game_boot.json

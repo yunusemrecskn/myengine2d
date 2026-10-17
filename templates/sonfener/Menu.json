@@ -1,0 +1,2842 @@
+{
+ "name": "Menu",
+ "entities": [
+  {
+   "Tag": {
+    "name": "Kamera"
+   },
+   "Transform": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   },
+   "Camera": {
+    "zoom": 1.0,
+    "near": -1.0,
+    "far": 1.0,
+    "primary": true,
+    "followTag": "",
+    "followOffset": [
+     0.0,
+     0.0
+    ],
+    "followSmoothing": 0.0,
+    "useLimits": false,
+    "limits": [
+     -2000.0,
+     -2000.0,
+     2000.0,
+     2000.0
+    ]
+   }
+  },
+  {
+   "Tag": {
+    "name": "ArkaPlanUzak"
+   },
+   "Transform": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   },
+   "Sprite": {
+    "texturePath": "art/bg_cave_far.png",
+    "size": [
+     1280.0,
+     760.0
+    ],
+    "color": [
+     1.0,
+     1.0,
+     1.0,
+     1.0
+    ],
+    "layer": -30,
+    "unshaded": true
+   },
+   "Parallax": {
+    "scrollScale": [
+     0.0,
+     0.0
+    ],
+    "repeatSize": [
+     1280.0,
+     0.0
+    ],
+    "autoScroll": [
+     -5.0,
+     0.0
+    ]
+   }
+  },
+  {
+   "Tag": {
+    "name": "ArkaPlanYakin"
+   },
+   "Transform": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   },
+   "Sprite": {
+    "texturePath": "art/bg_cave_near.png",
+    "size": [
+     1280.0,
+     760.0
+    ],
+    "color": [
+     1.0,
+     1.0,
+     1.0,
+     1.0
+    ],
+    "layer": -20,
+    "unshaded": true
+   },
+   "Parallax": {
+    "scrollScale": [
+     0.0,
+     0.0
+    ],
+    "repeatSize": [
+     1280.0,
+     0.0
+    ],
+    "autoScroll": [
+     -14.0,
+     0.0
+    ]
+   }
+  },
+  {
+   "Tag": {
+    "name": "Zemin"
+   },
+   "Transform": {
+    "position": [
+     -672.0,
+     -232.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   },
+   "Tilemap": {
+    "tilesetPath": "art/tiles_cave.png",
+    "tilesetColumns": 8,
+    "tilesetRows": 4,
+    "width": 42,
+    "height": 5,
+    "cellSize": 32.0,
+    "tiles": [
+     15,
+     15,
+     15,
+     15,
+     15,
+     15,
+     15,
+     15,
+     15,
+     15,
+     15,
+     15,
+     15,
+     15,
+     15,
+     15,
+     15,
+     15,
+     15,
+     15,
+     15,
+     15,
+     15,
+     15,
+     15,
+     15,
+     15,
+     15,
+     15,
+     15,
+     15,
+     15,
+     15,
+     15,
+     15,
+     15,
+     15,
+     15,
+     15,
+     15,
+     15,
+     15,
+     21,
+     22,
+     17,
+     24,
+     20,
+     17,
+     19,
+     18,
+     22,
+     24,
+     20,
+     23,
+     18,
+     20,
+     17,
+     20,
+     23,
+     21,
+     19,
+     23,
+     19,
+     18,
+     19,
+     24,
+     19,
+     19,
+     17,
+     17,
+     20,
+     20,
+     19,
+     19,
+     21,
+     22,
+     20,
+     20,
+     19,
+     20,
+     23,
+     21,
+     17,
+     22,
+     23,
+     19,
+     19,
+     21,
+     18,
+     22,
+     21,
+     17,
+     22,
+     18,
+     21,
+     22,
+     21,
+     24,
+     22,
+     19,
+     24,
+     24,
+     19,
+     17,
+     21,
+     17,
+     22,
+     23,
+     17,
+     23,
+     22,
+     23,
+     17,
+     24,
+     17,
+     19,
+     20,
+     18,
+     20,
+     24,
+     22,
+     22,
+     21,
+     24,
+     18,
+     22,
+     21,
+     17,
+     23,
+     18,
+     20,
+     22,
+     22,
+     19,
+     22,
+     21,
+     18,
+     21,
+     22,
+     21,
+     19,
+     18,
+     19,
+     21,
+     24,
+     19,
+     17,
+     18,
+     23,
+     17,
+     20,
+     22,
+     21,
+     24,
+     23,
+     19,
+     17,
+     17,
+     24,
+     22,
+     20,
+     19,
+     19,
+     23,
+     18,
+     19,
+     23,
+     22,
+     19,
+     17,
+     23,
+     21,
+     19,
+     24,
+     19,
+     24,
+     24,
+     22,
+     24,
+     21,
+     21,
+     24,
+     23,
+     19,
+     18,
+     23,
+     19,
+     24,
+     22,
+     19,
+     18,
+     24,
+     21,
+     22,
+     18,
+     22,
+     17,
+     21,
+     22,
+     21,
+     24,
+     21,
+     21,
+     22,
+     19,
+     17,
+     24,
+     21,
+     22,
+     21
+    ],
+    "layer": 5,
+    "tint": [
+     1.0,
+     1.0,
+     1.0,
+     1.0
+    ],
+    "generateColliders": false,
+    "filter": "nearest",
+    "castShadows": true
+   }
+  },
+  {
+   "Tag": {
+    "name": "Mesale"
+   },
+   "Transform": {
+    "position": [
+     -330.0,
+     -192.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   },
+   "Light2D": {
+    "color": [
+     1.0,
+     0.62,
+     0.32
+    ],
+    "energy": 1.2,
+    "radius": 340.0,
+    "falloff": 1.2,
+    "height": 48.0,
+    "shadows": true,
+    "shadowSoftness": 2.0,
+    "enabled": true
+   },
+   "Children": [
+    {
+     "Tag": {
+      "name": "Kaide"
+     },
+     "Transform": {
+      "position": [
+       0.0,
+       -22.0,
+       0.0
+      ],
+      "rotation": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "scale": [
+       1.0,
+       1.0,
+       1.0
+      ]
+     },
+     "Sprite": {
+      "texturePath": "art/torch.png",
+      "size": [
+       16.0,
+       32.0
+      ],
+      "color": [
+       1.0,
+       1.0,
+       1.0,
+       1.0
+      ],
+      "layer": 6,
+      "filter": "nearest"
+     }
+    },
+    {
+     "Tag": {
+      "name": "Alev"
+     },
+     "Transform": {
+      "position": [
+       0.0,
+       2.0,
+       0.0
+      ],
+      "rotation": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "scale": [
+       1.0,
+       1.0,
+       1.0
+      ]
+     },
+     "Sprite": {
+      "texturePath": "art/flame.png",
+      "size": [
+       16.0,
+       24.0
+      ],
+      "color": [
+       1.0,
+       1.0,
+       1.0,
+       1.0
+      ],
+      "layer": 7,
+      "uvOffset": [
+       0.0,
+       0.0
+      ],
+      "uvSize": [
+       0.25,
+       1.0
+      ],
+      "unshaded": true,
+      "filter": "nearest"
+     },
+     "SpriteAnimation": {
+      "frameCount": 4,
+      "columns": 4,
+      "rows": 1,
+      "fps": 10.0,
+      "loop": true,
+      "playing": true,
+      "currentFrame": 0
+     }
+    },
+    {
+     "Tag": {
+      "name": "Hale"
+     },
+     "Transform": {
+      "position": [
+       0.0,
+       2.0,
+       0.0
+      ],
+      "rotation": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "scale": [
+       1.0,
+       1.0,
+       1.0
+      ]
+     },
+     "Sprite": {
+      "texturePath": "art/glow.png",
+      "size": [
+       120.0,
+       120.0
+      ],
+      "color": [
+       1.0,
+       0.6,
+       0.28,
+       0.35
+      ],
+      "layer": 6,
+      "blend": "add",
+      "unshaded": true
+     }
+    }
+   ]
+  },
+  {
+   "Tag": {
+    "name": "Bekci"
+   },
+   "Transform": {
+    "position": [
+     -262.0,
+     -212.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   },
+   "Children": [
+    {
+     "Tag": {
+      "name": "Gorsel"
+     },
+     "Transform": {
+      "position": [
+       0.0,
+       4.0,
+       0.0
+      ],
+      "rotation": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "scale": [
+       1.0,
+       1.0,
+       1.0
+      ]
+     },
+     "Sprite": {
+      "texturePath": "art/player.png",
+      "size": [
+       48.0,
+       48.0
+      ],
+      "color": [
+       1.0,
+       1.0,
+       1.0,
+       1.0
+      ],
+      "layer": 10,
+      "uvOffset": [
+       0.0,
+       0.0
+      ],
+      "uvSize": [
+       0.06666666666666667,
+       1.0
+      ],
+      "filter": "nearest"
+     },
+     "SpriteAnimation": {
+      "frameCount": 2,
+      "columns": 15,
+      "rows": 1,
+      "fps": 1.4,
+      "loop": true,
+      "playing": true,
+      "currentFrame": 0
+     }
+    },
+    {
+     "Tag": {
+      "name": "Fener"
+     },
+     "Transform": {
+      "position": [
+       15.0,
+       -1.0,
+       0.0
+      ],
+      "rotation": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "scale": [
+       1.0,
+       1.0,
+       1.0
+      ]
+     },
+     "Sprite": {
+      "texturePath": "art/lantern.png",
+      "size": [
+       16.0,
+       22.0
+      ],
+      "color": [
+       1.0,
+       1.0,
+       1.0,
+       1.0
+      ],
+      "layer": 11,
+      "unshaded": true,
+      "filter": "nearest"
+     },
+     "Light2D": {
+      "color": [
+       1.0,
+       0.78,
+       0.48
+      ],
+      "energy": 1.0,
+      "radius": 260.0,
+      "falloff": 1.3,
+      "height": 48.0,
+      "shadows": true,
+      "shadowSoftness": 2.0,
+      "enabled": true
+     },
+     "Children": [
+      {
+       "Tag": {
+        "name": "Hale"
+       },
+       "Transform": {
+        "position": [
+         0.0,
+         0.0,
+         0.0
+        ],
+        "rotation": [
+         0.0,
+         0.0,
+         0.0
+        ],
+        "scale": [
+         1.0,
+         1.0,
+         1.0
+        ]
+       },
+       "Sprite": {
+        "texturePath": "art/glow.png",
+        "size": [
+         150.0,
+         150.0
+        ],
+        "color": [
+         1.0,
+         0.72,
+         0.38,
+         0.22
+        ],
+        "layer": 9,
+        "blend": "add",
+        "unshaded": true
+       }
+      }
+     ]
+    },
+    {
+     "Tag": {
+      "name": "Atki"
+     },
+     "Transform": {
+      "position": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "rotation": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "scale": [
+       1.0,
+       1.0,
+       1.0
+      ]
+     },
+     "Line2D": {
+      "points": [
+       [
+        -3.0,
+        9.0
+       ],
+       [
+        -9.0,
+        6.0
+       ],
+       [
+        -14.0,
+        7.0
+       ],
+       [
+        -19.0,
+        4.0
+       ]
+      ],
+      "width": 3.5,
+      "color": [
+       1.0,
+       0.62,
+       0.22,
+       1.0
+      ],
+      "layer": 9,
+      "joint": "round",
+      "beginCap": "round",
+      "endCap": "round",
+      "closed": false,
+      "blend": "mix",
+      "unshaded": false,
+      "texturePath": "",
+      "textureMode": "stretch",
+      "sharpLimit": 2.0,
+      "gradient": true,
+      "endColor": [
+       0.7,
+       0.43,
+       0.15,
+       0.9
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "Tag": {
+    "name": "Gozler1"
+   },
+   "Transform": {
+    "position": [
+     420.0,
+     -150.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   },
+   "Sprite": {
+    "texturePath": "art/shade_eyes.png",
+    "size": [
+     48.0,
+     48.0
+    ],
+    "color": [
+     1.0,
+     1.0,
+     1.0,
+     0.0
+    ],
+    "layer": 8,
+    "blend": "add",
+    "unshaded": true,
+    "filter": "nearest"
+   },
+   "AnimationPlayer": {
+    "autoplay": "goz",
+    "speed": 1.0,
+    "animations": [
+     {
+      "name": "goz",
+      "length": 6.2,
+      "loop": "loop",
+      "tracks": [
+       {
+        "target": "",
+        "property": "sprite.color",
+        "keys": [
+         {
+          "t": 0.0,
+          "v": [
+           1.0,
+           1.0,
+           1.0,
+           0.0
+          ]
+         },
+         {
+          "t": 0.8,
+          "v": [
+           1.0,
+           1.0,
+           1.0,
+           0.0
+          ],
+          "ease": "out"
+         },
+         {
+          "t": 1.2000000000000002,
+          "v": [
+           1.0,
+           1.0,
+           1.0,
+           1.0
+          ]
+         },
+         {
+          "t": 3.2,
+          "v": [
+           1.0,
+           1.0,
+           1.0,
+           1.0
+          ],
+          "ease": "in"
+         },
+         {
+          "t": 3.35,
+          "v": [
+           1.0,
+           1.0,
+           1.0,
+           0.0
+          ]
+         },
+         {
+          "t": 3.5,
+          "v": [
+           1.0,
+           1.0,
+           1.0,
+           1.0
+          ],
+          "ease": "in"
+         },
+         {
+          "t": 4.4,
+          "v": [
+           1.0,
+           1.0,
+           1.0,
+           1.0
+          ],
+          "ease": "in"
+         },
+         {
+          "t": 4.800000000000001,
+          "v": [
+           1.0,
+           1.0,
+           1.0,
+           0.0
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "Tag": {
+    "name": "Gozler2"
+   },
+   "Transform": {
+    "position": [
+     540.0,
+     30.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   },
+   "Sprite": {
+    "texturePath": "art/shade_eyes.png",
+    "size": [
+     48.0,
+     48.0
+    ],
+    "color": [
+     1.0,
+     1.0,
+     1.0,
+     0.0
+    ],
+    "layer": 8,
+    "blend": "add",
+    "unshaded": true,
+    "filter": "nearest"
+   },
+   "AnimationPlayer": {
+    "autoplay": "goz",
+    "speed": 1.0,
+    "animations": [
+     {
+      "name": "goz",
+      "length": 8.3,
+      "loop": "loop",
+      "tracks": [
+       {
+        "target": "",
+        "property": "sprite.color",
+        "keys": [
+         {
+          "t": 0.0,
+          "v": [
+           1.0,
+           1.0,
+           1.0,
+           0.0
+          ]
+         },
+         {
+          "t": 2.2,
+          "v": [
+           1.0,
+           1.0,
+           1.0,
+           0.0
+          ],
+          "ease": "out"
+         },
+         {
+          "t": 2.6,
+          "v": [
+           1.0,
+           1.0,
+           1.0,
+           1.0
+          ]
+         },
+         {
+          "t": 5.300000000000001,
+          "v": [
+           1.0,
+           1.0,
+           1.0,
+           1.0
+          ],
+          "ease": "in"
+         },
+         {
+          "t": 5.450000000000001,
+          "v": [
+           1.0,
+           1.0,
+           1.0,
+           0.0
+          ]
+         },
+         {
+          "t": 5.6000000000000005,
+          "v": [
+           1.0,
+           1.0,
+           1.0,
+           1.0
+          ],
+          "ease": "in"
+         },
+         {
+          "t": 6.500000000000001,
+          "v": [
+           1.0,
+           1.0,
+           1.0,
+           1.0
+          ],
+          "ease": "in"
+         },
+         {
+          "t": 6.9,
+          "v": [
+           1.0,
+           1.0,
+           1.0,
+           0.0
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "Tag": {
+    "name": "Gozler3"
+   },
+   "Transform": {
+    "position": [
+     300.0,
+     120.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   },
+   "Sprite": {
+    "texturePath": "art/shade_eyes.png",
+    "size": [
+     48.0,
+     48.0
+    ],
+    "color": [
+     1.0,
+     1.0,
+     1.0,
+     0.0
+    ],
+    "layer": 8,
+    "blend": "add",
+    "unshaded": true,
+    "filter": "nearest"
+   },
+   "AnimationPlayer": {
+    "autoplay": "goz",
+    "speed": 1.0,
+    "animations": [
+     {
+      "name": "goz",
+      "length": 9.0,
+      "loop": "loop",
+      "tracks": [
+       {
+        "target": "",
+        "property": "sprite.color",
+        "keys": [
+         {
+          "t": 0.0,
+          "v": [
+           1.0,
+           1.0,
+           1.0,
+           0.0
+          ]
+         },
+         {
+          "t": 4.0,
+          "v": [
+           1.0,
+           1.0,
+           1.0,
+           0.0
+          ],
+          "ease": "out"
+         },
+         {
+          "t": 4.4,
+          "v": [
+           1.0,
+           1.0,
+           1.0,
+           1.0
+          ]
+         },
+         {
+          "t": 6.0,
+          "v": [
+           1.0,
+           1.0,
+           1.0,
+           1.0
+          ],
+          "ease": "in"
+         },
+         {
+          "t": 6.15,
+          "v": [
+           1.0,
+           1.0,
+           1.0,
+           0.0
+          ]
+         },
+         {
+          "t": 6.3,
+          "v": [
+           1.0,
+           1.0,
+           1.0,
+           1.0
+          ],
+          "ease": "in"
+         },
+         {
+          "t": 7.2,
+          "v": [
+           1.0,
+           1.0,
+           1.0,
+           1.0
+          ],
+          "ease": "in"
+         },
+         {
+          "t": 7.6,
+          "v": [
+           1.0,
+           1.0,
+           1.0,
+           0.0
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "Tag": {
+    "name": "Huzme"
+   },
+   "Transform": {
+    "position": [
+     -40.0,
+     160.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   },
+   "Sprite": {
+    "texturePath": "art/shaft.png",
+    "size": [
+     260.0,
+     700.0
+    ],
+    "color": [
+     0.85,
+     0.9,
+     1.0,
+     0.22
+    ],
+    "layer": 3,
+    "blend": "add",
+    "unshaded": true
+   }
+  },
+  {
+   "Tag": {
+    "name": "Toz"
+   },
+   "Transform": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   },
+   "GPUParticles": {
+    "emitting": true,
+    "amount": 90,
+    "lifetime": 8.0,
+    "explosiveness": 0.0,
+    "oneShot": false,
+    "preprocess": 8.0,
+    "speedScale": 1.0,
+    "seed": 1,
+    "shape": "box",
+    "extents": [
+     680.0,
+     380.0
+    ],
+    "direction": 90.0,
+    "spread": 180.0,
+    "speedMin": 4.0,
+    "speedMax": 12.0,
+    "gravity": [
+     0.0,
+     4.0
+    ],
+    "damping": 0.0,
+    "spinMin": 0.0,
+    "spinMax": 0.0,
+    "alignToVelocity": false,
+    "sizeStart": 3.0,
+    "sizeEnd": 1.5,
+    "sizeRandom": 0.6,
+    "aspect": 1.0,
+    "colorStart": [
+     1.0,
+     0.9,
+     0.7,
+     0.55
+    ],
+    "colorEnd": [
+     0.7,
+     0.8,
+     1.0,
+     0.0
+    ],
+    "texturePath": "",
+    "layer": 12,
+    "blend": "add",
+    "unshaded": false,
+    "preview": false
+   }
+  },
+  {
+   "Tag": {
+    "name": "Baslik"
+   },
+   "Transform": {
+    "position": [
+     0.0,
+     236.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   },
+   "Text": {
+    "text": "SON FENER",
+    "fontPath": "fonts/PixelifySans.ttf",
+    "fontSize": 104.0,
+    "color": [
+     1.45,
+     1.05,
+     0.55,
+     1.0
+    ],
+    "layer": 13,
+    "scale": 1.0,
+    "centered": true,
+    "screenSpace": false,
+    "anchor": [
+     0.0,
+     1.0
+    ]
+   }
+  },
+  {
+   "Tag": {
+    "name": "AltBaslik"
+   },
+   "Transform": {
+    "position": [
+     0.0,
+     168.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   },
+   "Text": {
+    "text": "MENU_ALT",
+    "fontPath": "fonts/PixelifySans.ttf",
+    "fontSize": 24.0,
+    "color": [
+     0.78,
+     0.82,
+     0.98,
+     0.95
+    ],
+    "layer": 13,
+    "scale": 1.0,
+    "centered": true,
+    "screenSpace": false,
+    "anchor": [
+     0.0,
+     1.0
+    ]
+   }
+  },
+  {
+   "Tag": {
+    "name": "MenuPanel"
+   },
+   "Transform": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   },
+   "UIRect": {
+    "anchorMin": [
+     0.5,
+     0.5
+    ],
+    "anchorMax": [
+     0.5,
+     0.5
+    ],
+    "offsetMin": [
+     -170.0,
+     -225.0
+    ],
+    "offsetMax": [
+     170.0,
+     65.0
+    ]
+   },
+   "UIContainer": {
+    "type": "vbox",
+    "spacing": 14.0,
+    "padding": [
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    "align": "center",
+    "columns": 2
+   },
+   "Children": [
+    {
+     "Tag": {
+      "name": "BtnYeni"
+     },
+     "Transform": {
+      "position": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "rotation": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "scale": [
+       1.0,
+       1.0,
+       1.0
+      ]
+     },
+     "UIRect": {
+      "anchorMin": [
+       0.5,
+       0.5
+      ],
+      "anchorMax": [
+       0.5,
+       0.5
+      ],
+      "offsetMin": [
+       -100.0,
+       -25.0
+      ],
+      "offsetMax": [
+       100.0,
+       25.0
+      ],
+      "minSize": [
+       320.0,
+       56.0
+      ],
+      "autoFocus": true
+     },
+     "UIButton": {
+      "text": "MENU_YENI",
+      "fontPath": "fonts/PixelifySans.ttf",
+      "fontSize": 26.0,
+      "textColor": [
+       1.0,
+       0.93,
+       0.8,
+       1.0
+      ],
+      "normal": {
+       "color": [
+        0.11,
+        0.12,
+        0.18,
+        0.95
+       ],
+       "borderColor": [
+        1.0,
+        0.75,
+        0.4,
+        0.22
+       ],
+       "borderWidth": 2.0,
+       "cornerRadius": 12.0
+      },
+      "hover": {
+       "color": [
+        0.19,
+        0.17,
+        0.22,
+        0.98
+       ],
+       "borderColor": [
+        1.0,
+        0.78,
+        0.42,
+        0.6
+       ],
+       "borderWidth": 2.0,
+       "cornerRadius": 12.0
+      },
+      "pressed": {
+       "color": [
+        0.3,
+        0.21,
+        0.13,
+        1.0
+       ],
+       "borderColor": [
+        1.0,
+        0.8,
+        0.45,
+        0.9
+       ],
+       "borderWidth": 2.0,
+       "cornerRadius": 12.0
+      },
+      "disabledStyle": {
+       "color": [
+        0.08,
+        0.08,
+        0.11,
+        0.7
+       ],
+       "borderColor": [
+        1.0,
+        1.0,
+        1.0,
+        0.06
+       ],
+       "borderWidth": 2.0,
+       "cornerRadius": 12.0
+      },
+      "focusColor": [
+       1.0,
+       0.72,
+       0.32,
+       1.0
+      ],
+      "disabled": false,
+      "toggleMode": false,
+      "toggled": false
+     }
+    },
+    {
+     "Tag": {
+      "name": "BtnDevam"
+     },
+     "Transform": {
+      "position": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "rotation": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "scale": [
+       1.0,
+       1.0,
+       1.0
+      ]
+     },
+     "UIRect": {
+      "anchorMin": [
+       0.5,
+       0.5
+      ],
+      "anchorMax": [
+       0.5,
+       0.5
+      ],
+      "offsetMin": [
+       -100.0,
+       -25.0
+      ],
+      "offsetMax": [
+       100.0,
+       25.0
+      ],
+      "minSize": [
+       320.0,
+       56.0
+      ]
+     },
+     "UIButton": {
+      "text": "MENU_DEVAM",
+      "fontPath": "fonts/PixelifySans.ttf",
+      "fontSize": 26.0,
+      "textColor": [
+       1.0,
+       0.93,
+       0.8,
+       1.0
+      ],
+      "normal": {
+       "color": [
+        0.11,
+        0.12,
+        0.18,
+        0.95
+       ],
+       "borderColor": [
+        1.0,
+        0.75,
+        0.4,
+        0.22
+       ],
+       "borderWidth": 2.0,
+       "cornerRadius": 12.0
+      },
+      "hover": {
+       "color": [
+        0.19,
+        0.17,
+        0.22,
+        0.98
+       ],
+       "borderColor": [
+        1.0,
+        0.78,
+        0.42,
+        0.6
+       ],
+       "borderWidth": 2.0,
+       "cornerRadius": 12.0
+      },
+      "pressed": {
+       "color": [
+        0.3,
+        0.21,
+        0.13,
+        1.0
+       ],
+       "borderColor": [
+        1.0,
+        0.8,
+        0.45,
+        0.9
+       ],
+       "borderWidth": 2.0,
+       "cornerRadius": 12.0
+      },
+      "disabledStyle": {
+       "color": [
+        0.08,
+        0.08,
+        0.11,
+        0.7
+       ],
+       "borderColor": [
+        1.0,
+        1.0,
+        1.0,
+        0.06
+       ],
+       "borderWidth": 2.0,
+       "cornerRadius": 12.0
+      },
+      "focusColor": [
+       1.0,
+       0.72,
+       0.32,
+       1.0
+      ],
+      "disabled": false,
+      "toggleMode": false,
+      "toggled": false
+     }
+    },
+    {
+     "Tag": {
+      "name": "BtnAyarlar"
+     },
+     "Transform": {
+      "position": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "rotation": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "scale": [
+       1.0,
+       1.0,
+       1.0
+      ]
+     },
+     "UIRect": {
+      "anchorMin": [
+       0.5,
+       0.5
+      ],
+      "anchorMax": [
+       0.5,
+       0.5
+      ],
+      "offsetMin": [
+       -100.0,
+       -25.0
+      ],
+      "offsetMax": [
+       100.0,
+       25.0
+      ],
+      "minSize": [
+       320.0,
+       56.0
+      ]
+     },
+     "UIButton": {
+      "text": "MENU_AYARLAR",
+      "fontPath": "fonts/PixelifySans.ttf",
+      "fontSize": 26.0,
+      "textColor": [
+       1.0,
+       0.93,
+       0.8,
+       1.0
+      ],
+      "normal": {
+       "color": [
+        0.11,
+        0.12,
+        0.18,
+        0.95
+       ],
+       "borderColor": [
+        1.0,
+        0.75,
+        0.4,
+        0.22
+       ],
+       "borderWidth": 2.0,
+       "cornerRadius": 12.0
+      },
+      "hover": {
+       "color": [
+        0.19,
+        0.17,
+        0.22,
+        0.98
+       ],
+       "borderColor": [
+        1.0,
+        0.78,
+        0.42,
+        0.6
+       ],
+       "borderWidth": 2.0,
+       "cornerRadius": 12.0
+      },
+      "pressed": {
+       "color": [
+        0.3,
+        0.21,
+        0.13,
+        1.0
+       ],
+       "borderColor": [
+        1.0,
+        0.8,
+        0.45,
+        0.9
+       ],
+       "borderWidth": 2.0,
+       "cornerRadius": 12.0
+      },
+      "disabledStyle": {
+       "color": [
+        0.08,
+        0.08,
+        0.11,
+        0.7
+       ],
+       "borderColor": [
+        1.0,
+        1.0,
+        1.0,
+        0.06
+       ],
+       "borderWidth": 2.0,
+       "cornerRadius": 12.0
+      },
+      "focusColor": [
+       1.0,
+       0.72,
+       0.32,
+       1.0
+      ],
+      "disabled": false,
+      "toggleMode": false,
+      "toggled": false
+     }
+    },
+    {
+     "Tag": {
+      "name": "BtnCikis"
+     },
+     "Transform": {
+      "position": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "rotation": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "scale": [
+       1.0,
+       1.0,
+       1.0
+      ]
+     },
+     "UIRect": {
+      "anchorMin": [
+       0.5,
+       0.5
+      ],
+      "anchorMax": [
+       0.5,
+       0.5
+      ],
+      "offsetMin": [
+       -100.0,
+       -25.0
+      ],
+      "offsetMax": [
+       100.0,
+       25.0
+      ],
+      "minSize": [
+       320.0,
+       56.0
+      ]
+     },
+     "UIButton": {
+      "text": "MENU_CIKIS",
+      "fontPath": "fonts/PixelifySans.ttf",
+      "fontSize": 26.0,
+      "textColor": [
+       1.0,
+       0.93,
+       0.8,
+       1.0
+      ],
+      "normal": {
+       "color": [
+        0.11,
+        0.12,
+        0.18,
+        0.95
+       ],
+       "borderColor": [
+        1.0,
+        0.75,
+        0.4,
+        0.22
+       ],
+       "borderWidth": 2.0,
+       "cornerRadius": 12.0
+      },
+      "hover": {
+       "color": [
+        0.19,
+        0.17,
+        0.22,
+        0.98
+       ],
+       "borderColor": [
+        1.0,
+        0.78,
+        0.42,
+        0.6
+       ],
+       "borderWidth": 2.0,
+       "cornerRadius": 12.0
+      },
+      "pressed": {
+       "color": [
+        0.3,
+        0.21,
+        0.13,
+        1.0
+       ],
+       "borderColor": [
+        1.0,
+        0.8,
+        0.45,
+        0.9
+       ],
+       "borderWidth": 2.0,
+       "cornerRadius": 12.0
+      },
+      "disabledStyle": {
+       "color": [
+        0.08,
+        0.08,
+        0.11,
+        0.7
+       ],
+       "borderColor": [
+        1.0,
+        1.0,
+        1.0,
+        0.06
+       ],
+       "borderWidth": 2.0,
+       "cornerRadius": 12.0
+      },
+      "focusColor": [
+       1.0,
+       0.72,
+       0.32,
+       1.0
+      ],
+      "disabled": false,
+      "toggleMode": false,
+      "toggled": false
+     }
+    }
+   ]
+  },
+  {
+   "Tag": {
+    "name": "AyarPanel"
+   },
+   "Transform": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   },
+   "UIRect": {
+    "anchorMin": [
+     0.5,
+     0.5
+    ],
+    "anchorMax": [
+     0.5,
+     0.5
+    ],
+    "offsetMin": [
+     -260.0,
+     -280.0
+    ],
+    "offsetMax": [
+     260.0,
+     200.0
+    ]
+   },
+   "UIPanel": {
+    "style": {
+     "color": [
+      0.06,
+      0.07,
+      0.11,
+      0.92
+     ],
+     "borderColor": [
+      1.0,
+      0.75,
+      0.4,
+      0.35
+     ],
+     "borderWidth": 2.0,
+     "cornerRadius": 14.0
+    }
+   },
+   "Children": [
+    {
+     "Tag": {
+      "name": "AyarKutu"
+     },
+     "Transform": {
+      "position": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "rotation": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "scale": [
+       1.0,
+       1.0,
+       1.0
+      ]
+     },
+     "UIRect": {
+      "anchorMin": [
+       0.0,
+       0.0
+      ],
+      "anchorMax": [
+       1.0,
+       1.0
+      ],
+      "offsetMin": [
+       28.0,
+       28.0
+      ],
+      "offsetMax": [
+       -28.0,
+       -28.0
+      ]
+     },
+     "UIContainer": {
+      "type": "vbox",
+      "spacing": 10.0,
+      "padding": [
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ],
+      "align": "center",
+      "columns": 2
+     },
+     "Children": [
+      {
+       "Tag": {
+        "name": "AyarBaslik"
+       },
+       "Transform": {
+        "position": [
+         0.0,
+         0.0,
+         0.0
+        ],
+        "rotation": [
+         0.0,
+         0.0,
+         0.0
+        ],
+        "scale": [
+         1.0,
+         1.0,
+         1.0
+        ]
+       },
+       "UIRect": {
+        "anchorMin": [
+         0.5,
+         0.5
+        ],
+        "anchorMax": [
+         0.5,
+         0.5
+        ],
+        "offsetMin": [
+         -100.0,
+         -25.0
+        ],
+        "offsetMax": [
+         100.0,
+         25.0
+        ],
+        "minSize": [
+         440.0,
+         50.0
+        ]
+       },
+       "UILabel": {
+        "text": "AYARLAR",
+        "fontPath": "fonts/PixelifySans.ttf",
+        "fontSize": 34.0,
+        "color": [
+         1.0,
+         0.85,
+         0.5,
+         1.0
+        ],
+        "hAlign": "center",
+        "vAlign": "center",
+        "wrap": false
+       }
+      },
+      {
+       "Tag": {
+        "name": "AyarSesYazi"
+       },
+       "Transform": {
+        "position": [
+         0.0,
+         0.0,
+         0.0
+        ],
+        "rotation": [
+         0.0,
+         0.0,
+         0.0
+        ],
+        "scale": [
+         1.0,
+         1.0,
+         1.0
+        ]
+       },
+       "UIRect": {
+        "anchorMin": [
+         0.5,
+         0.5
+        ],
+        "anchorMax": [
+         0.5,
+         0.5
+        ],
+        "offsetMin": [
+         -100.0,
+         -25.0
+        ],
+        "offsetMax": [
+         100.0,
+         25.0
+        ],
+        "minSize": [
+         440.0,
+         28.0
+        ]
+       },
+       "UILabel": {
+        "text": "AYAR_SES",
+        "fontPath": "fonts/PixelifySans.ttf",
+        "fontSize": 22.0,
+        "color": [
+         1.0,
+         0.93,
+         0.8,
+         1.0
+        ],
+        "hAlign": "begin",
+        "vAlign": "center",
+        "wrap": false
+       }
+      },
+      {
+       "Tag": {
+        "name": "SliderSes"
+       },
+       "Transform": {
+        "position": [
+         0.0,
+         0.0,
+         0.0
+        ],
+        "rotation": [
+         0.0,
+         0.0,
+         0.0
+        ],
+        "scale": [
+         1.0,
+         1.0,
+         1.0
+        ]
+       },
+       "UIRect": {
+        "anchorMin": [
+         0.5,
+         0.5
+        ],
+        "anchorMax": [
+         0.5,
+         0.5
+        ],
+        "offsetMin": [
+         -100.0,
+         -25.0
+        ],
+        "offsetMax": [
+         100.0,
+         25.0
+        ],
+        "minSize": [
+         440.0,
+         26.0
+        ]
+       },
+       "UISlider": {
+        "value": 80.0,
+        "min": 0.0,
+        "max": 100.0,
+        "step": 5.0,
+        "trackColor": [
+         0.2,
+         0.2,
+         0.28,
+         1.0
+        ],
+        "fillColor": [
+         1.0,
+         0.68,
+         0.3,
+         1.0
+        ],
+        "knobColor": [
+         1.0,
+         0.92,
+         0.78,
+         1.0
+        ],
+        "disabled": false
+       }
+      },
+      {
+       "Tag": {
+        "name": "AyarMuzikYazi"
+       },
+       "Transform": {
+        "position": [
+         0.0,
+         0.0,
+         0.0
+        ],
+        "rotation": [
+         0.0,
+         0.0,
+         0.0
+        ],
+        "scale": [
+         1.0,
+         1.0,
+         1.0
+        ]
+       },
+       "UIRect": {
+        "anchorMin": [
+         0.5,
+         0.5
+        ],
+        "anchorMax": [
+         0.5,
+         0.5
+        ],
+        "offsetMin": [
+         -100.0,
+         -25.0
+        ],
+        "offsetMax": [
+         100.0,
+         25.0
+        ],
+        "minSize": [
+         440.0,
+         28.0
+        ]
+       },
+       "UILabel": {
+        "text": "AYAR_MUZIK",
+        "fontPath": "fonts/PixelifySans.ttf",
+        "fontSize": 22.0,
+        "color": [
+         1.0,
+         0.93,
+         0.8,
+         1.0
+        ],
+        "hAlign": "begin",
+        "vAlign": "center",
+        "wrap": false
+       }
+      },
+      {
+       "Tag": {
+        "name": "SliderMuzik"
+       },
+       "Transform": {
+        "position": [
+         0.0,
+         0.0,
+         0.0
+        ],
+        "rotation": [
+         0.0,
+         0.0,
+         0.0
+        ],
+        "scale": [
+         1.0,
+         1.0,
+         1.0
+        ]
+       },
+       "UIRect": {
+        "anchorMin": [
+         0.5,
+         0.5
+        ],
+        "anchorMax": [
+         0.5,
+         0.5
+        ],
+        "offsetMin": [
+         -100.0,
+         -25.0
+        ],
+        "offsetMax": [
+         100.0,
+         25.0
+        ],
+        "minSize": [
+         440.0,
+         26.0
+        ]
+       },
+       "UISlider": {
+        "value": 70.0,
+        "min": 0.0,
+        "max": 100.0,
+        "step": 5.0,
+        "trackColor": [
+         0.2,
+         0.2,
+         0.28,
+         1.0
+        ],
+        "fillColor": [
+         1.0,
+         0.68,
+         0.3,
+         1.0
+        ],
+        "knobColor": [
+         1.0,
+         0.92,
+         0.78,
+         1.0
+        ],
+        "disabled": false
+       }
+      },
+      {
+       "Tag": {
+        "name": "CheckSarsinti"
+       },
+       "Transform": {
+        "position": [
+         0.0,
+         0.0,
+         0.0
+        ],
+        "rotation": [
+         0.0,
+         0.0,
+         0.0
+        ],
+        "scale": [
+         1.0,
+         1.0,
+         1.0
+        ]
+       },
+       "UIRect": {
+        "anchorMin": [
+         0.5,
+         0.5
+        ],
+        "anchorMax": [
+         0.5,
+         0.5
+        ],
+        "offsetMin": [
+         -100.0,
+         -25.0
+        ],
+        "offsetMax": [
+         100.0,
+         25.0
+        ],
+        "minSize": [
+         440.0,
+         36.0
+        ]
+       },
+       "UICheckBox": {
+        "text": "AYAR_SARSINTI",
+        "fontPath": "fonts/PixelifySans.ttf",
+        "fontSize": 24.0,
+        "checked": true,
+        "textColor": [
+         1.0,
+         0.93,
+         0.8,
+         1.0
+        ],
+        "boxColor": [
+         0.16,
+         0.16,
+         0.22,
+         1.0
+        ],
+        "checkColor": [
+         1.0,
+         0.72,
+         0.32,
+         1.0
+        ],
+        "disabled": false
+       }
+      },
+      {
+       "Tag": {
+        "name": "BtnDil"
+       },
+       "Transform": {
+        "position": [
+         0.0,
+         0.0,
+         0.0
+        ],
+        "rotation": [
+         0.0,
+         0.0,
+         0.0
+        ],
+        "scale": [
+         1.0,
+         1.0,
+         1.0
+        ]
+       },
+       "UIRect": {
+        "anchorMin": [
+         0.5,
+         0.5
+        ],
+        "anchorMax": [
+         0.5,
+         0.5
+        ],
+        "offsetMin": [
+         -100.0,
+         -25.0
+        ],
+        "offsetMax": [
+         100.0,
+         25.0
+        ],
+        "minSize": [
+         440.0,
+         50.0
+        ]
+       },
+       "UIButton": {
+        "text": "AYAR_DIL",
+        "fontPath": "fonts/PixelifySans.ttf",
+        "fontSize": 24.0,
+        "textColor": [
+         1.0,
+         0.93,
+         0.8,
+         1.0
+        ],
+        "normal": {
+         "color": [
+          0.11,
+          0.12,
+          0.18,
+          0.95
+         ],
+         "borderColor": [
+          1.0,
+          0.75,
+          0.4,
+          0.22
+         ],
+         "borderWidth": 2.0,
+         "cornerRadius": 12.0
+        },
+        "hover": {
+         "color": [
+          0.19,
+          0.17,
+          0.22,
+          0.98
+         ],
+         "borderColor": [
+          1.0,
+          0.78,
+          0.42,
+          0.6
+         ],
+         "borderWidth": 2.0,
+         "cornerRadius": 12.0
+        },
+        "pressed": {
+         "color": [
+          0.3,
+          0.21,
+          0.13,
+          1.0
+         ],
+         "borderColor": [
+          1.0,
+          0.8,
+          0.45,
+          0.9
+         ],
+         "borderWidth": 2.0,
+         "cornerRadius": 12.0
+        },
+        "disabledStyle": {
+         "color": [
+          0.08,
+          0.08,
+          0.11,
+          0.7
+         ],
+         "borderColor": [
+          1.0,
+          1.0,
+          1.0,
+          0.06
+         ],
+         "borderWidth": 2.0,
+         "cornerRadius": 12.0
+        },
+        "focusColor": [
+         1.0,
+         0.72,
+         0.32,
+         1.0
+        ],
+        "disabled": false,
+        "toggleMode": false,
+        "toggled": false
+       }
+      },
+      {
+       "Tag": {
+        "name": "BtnGeri"
+       },
+       "Transform": {
+        "position": [
+         0.0,
+         0.0,
+         0.0
+        ],
+        "rotation": [
+         0.0,
+         0.0,
+         0.0
+        ],
+        "scale": [
+         1.0,
+         1.0,
+         1.0
+        ]
+       },
+       "UIRect": {
+        "anchorMin": [
+         0.5,
+         0.5
+        ],
+        "anchorMax": [
+         0.5,
+         0.5
+        ],
+        "offsetMin": [
+         -100.0,
+         -25.0
+        ],
+        "offsetMax": [
+         100.0,
+         25.0
+        ],
+        "minSize": [
+         440.0,
+         50.0
+        ]
+       },
+       "UIButton": {
+        "text": "AYAR_GERI",
+        "fontPath": "fonts/PixelifySans.ttf",
+        "fontSize": 24.0,
+        "textColor": [
+         1.0,
+         0.93,
+         0.8,
+         1.0
+        ],
+        "normal": {
+         "color": [
+          0.11,
+          0.12,
+          0.18,
+          0.95
+         ],
+         "borderColor": [
+          1.0,
+          0.75,
+          0.4,
+          0.22
+         ],
+         "borderWidth": 2.0,
+         "cornerRadius": 12.0
+        },
+        "hover": {
+         "color": [
+          0.19,
+          0.17,
+          0.22,
+          0.98
+         ],
+         "borderColor": [
+          1.0,
+          0.78,
+          0.42,
+          0.6
+         ],
+         "borderWidth": 2.0,
+         "cornerRadius": 12.0
+        },
+        "pressed": {
+         "color": [
+          0.3,
+          0.21,
+          0.13,
+          1.0
+         ],
+         "borderColor": [
+          1.0,
+          0.8,
+          0.45,
+          0.9
+         ],
+         "borderWidth": 2.0,
+         "cornerRadius": 12.0
+        },
+        "disabledStyle": {
+         "color": [
+          0.08,
+          0.08,
+          0.11,
+          0.7
+         ],
+         "borderColor": [
+          1.0,
+          1.0,
+          1.0,
+          0.06
+         ],
+         "borderWidth": 2.0,
+         "cornerRadius": 12.0
+        },
+        "focusColor": [
+         1.0,
+         0.72,
+         0.32,
+         1.0
+        ],
+        "disabled": false,
+        "toggleMode": false,
+        "toggled": false
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "Tag": {
+    "name": "Kontroller"
+   },
+   "Transform": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   },
+   "UIRect": {
+    "anchorMin": [
+     0.5,
+     0.0
+    ],
+    "anchorMax": [
+     0.5,
+     0.0
+    ],
+    "offsetMin": [
+     -600.0,
+     16.0
+    ],
+    "offsetMax": [
+     600.0,
+     52.0
+    ],
+    "mouseFilter": "ignore"
+   },
+   "UILabel": {
+    "text": "MENU_KONTROL",
+    "fontPath": "fonts/PixelifySans.ttf",
+    "fontSize": 20.0,
+    "color": [
+     0.7,
+     0.74,
+     0.9,
+     0.85
+    ],
+    "hAlign": "center",
+    "vAlign": "center",
+    "wrap": false
+   }
+  },
+  {
+   "Tag": {
+    "name": "MenuYonetici"
+   },
+   "Transform": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   },
+   "Script": {
+    "name": "Menu"
+   }
+  }
+ ],
+ "settings": {
+  "gravity": [
+   0.0,
+   -1800.0
+  ],
+  "music": "music/menu.mp3",
+  "musicVolume": 0.55,
+  "environment": {
+   "background": [
+    0.015,
+    0.02,
+    0.04,
+    1.0
+   ],
+   "ambientLight": [
+    0.12,
+    0.13,
+    0.2
+   ],
+   "glow": {
+    "enabled": true,
+    "intensity": 0.85,
+    "threshold": 0.75,
+    "spread": 1.2
+   },
+   "adjust": {
+    "enabled": true,
+    "brightness": 1.0,
+    "contrast": 1.06,
+    "saturation": 1.08,
+    "tint": [
+     1.0,
+     0.98,
+     1.03
+    ]
+   },
+   "vignette": {
+    "enabled": true,
+    "intensity": 0.45,
+    "smoothness": 0.55,
+    "color": [
+     0.0,
+     0.0,
+     0.02
+    ]
+   }
+  }
+ }
+}

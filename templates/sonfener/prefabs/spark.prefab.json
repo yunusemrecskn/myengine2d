@@ -1,0 +1,105 @@
+{
+ "name": "spark",
+ "prefab": true,
+ "entities": [
+  {
+   "Tag": {
+    "name": "Kivilcim"
+   },
+   "Transform": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   },
+   "Sprite": {
+    "texturePath": "art/spark.png",
+    "size": [
+     16.0,
+     16.0
+    ],
+    "color": [
+     1.0,
+     0.96,
+     0.75,
+     1.0
+    ],
+    "layer": 8,
+    "uvOffset": [
+     0.0,
+     0.0
+    ],
+    "uvSize": [
+     0.25,
+     1.0
+    ],
+    "blend": "add",
+    "unshaded": true,
+    "filter": "nearest"
+   },
+   "SpriteAnimation": {
+    "frameCount": 4,
+    "columns": 4,
+    "rows": 1,
+    "fps": 7.0,
+    "loop": true,
+    "playing": true,
+    "currentFrame": 0
+   },
+   "Script": {
+    "name": "Spark"
+   },
+   "Children": [
+    {
+     "Tag": {
+      "name": "Hale"
+     },
+     "Transform": {
+      "position": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "rotation": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "scale": [
+       1.0,
+       1.0,
+       1.0
+      ]
+     },
+     "Sprite": {
+      "texturePath": "art/glow.png",
+      "size": [
+       44.0,
+       44.0
+      ],
+      "color": [
+       1.0,
+       0.8,
+       0.35,
+       0.35
+      ],
+      "layer": 7,
+      "blend": "add",
+      "unshaded": true
+     }
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,95 @@
+{
+ "name": "falling",
+ "prefab": true,
+ "entities": [
+  {
+   "Tag": {
+    "name": "DusenPlatform"
+   },
+   "Transform": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   },
+   "RigidBody": {
+    "type": "Kinematic",
+    "fixedRotation": true,
+    "gravityScale": 1.0,
+    "linearDamping": 0.0,
+    "angularDamping": 0.05,
+    "bullet": false,
+    "canSleep": true
+   },
+   "BoxCollider": {
+    "size": [
+     62.0,
+     14.0
+    ],
+    "offset": [
+     0.0,
+     0.0
+    ],
+    "category": 1,
+    "mask": 65535,
+    "friction": 0.8,
+    "density": 1.0,
+    "isSensor": false,
+    "restitution": 0.0
+   },
+   "Script": {
+    "name": "FallingPlatform"
+   },
+   "Children": [
+    {
+     "Tag": {
+      "name": "Gorsel"
+     },
+     "Transform": {
+      "position": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "rotation": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "scale": [
+       1.0,
+       1.0,
+       1.0
+      ]
+     },
+     "Sprite": {
+      "texturePath": "art/falling.png",
+      "size": [
+       64.0,
+       16.0
+      ],
+      "color": [
+       1.0,
+       1.0,
+       1.0,
+       1.0
+      ],
+      "layer": 6,
+      "filter": "nearest"
+     }
+    }
+   ]
+  }
+ ]
+}

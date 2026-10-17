@@ -1,0 +1,54 @@
+{
+ "name": "spring",
+ "prefab": true,
+ "entities": [
+  {
+   "Tag": {
+    "name": "Yay"
+   },
+   "Transform": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   },
+   "Sprite": {
+    "texturePath": "art/spring.png",
+    "size": [
+     32.0,
+     24.0
+    ],
+    "color": [
+     1.0,
+     1.0,
+     1.0,
+     1.0
+    ],
+    "layer": 6,
+    "uvOffset": [
+     0.0,
+     0.0
+    ],
+    "uvSize": [
+     0.5,
+     1.0
+    ],
+    "filter": "nearest"
+   },
+   "Script": {
+    "name": "Spring"
+   }
+  }
+ ]
+}

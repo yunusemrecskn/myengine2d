@@ -1,0 +1,49 @@
+anahtar,tr,en
+MENU_ALT,Karanlık derinlerde son bir ışık,One last light in the deep dark
+MENU_YENI,Yeni oyun,New game
+MENU_DEVAM,Devam et,Continue
+MENU_AYARLAR,Ayarlar,Settings
+MENU_CIKIS,Çıkış,Quit
+MENU_KONTROL,Oklar / A D yürü  •  Boşluk zıpla  •  Shift / X atıl  •  Esc duraklat,Arrows / A D move  •  Space jump  •  Shift / X dash  •  Esc pause
+AYARLAR,Ayarlar,Settings
+AYAR_SES,Ana ses,Master volume
+AYAR_MUZIK,Müzik,Music
+AYAR_SARSINTI,Ekran sarsıntısı,Screen shake
+AYAR_DIL,Dil: Türkçe,Language: English
+AYAR_GERI,Geri,Back
+DURAKLATILDI,Duraklatıldı,Paused
+DURAK_DEVAM,Devam,Resume
+DURAK_BASTAN,Son meşaleden başla,Restart from last torch
+DURAK_MENU,Ana menü,Main menu
+BOLUM1_AD,Fısıldayan Mağara,The Whispering Cave
+BOLUM1_ALT,Birinci ışık taşı,The first beacon
+BOLUM2_AD,Batık Mabet,The Sunken Temple
+BOLUM2_ALT,İkinci ışık taşı,The second beacon
+BOLUM3_AD,Kor Derinlikleri,The Ember Depths
+BOLUM3_ALT,Son ışık taşı,The last beacon
+HINT_YURU,Ok tuşları ya da A D: yürü,Arrow keys or A D: move
+HINT_ZIPLA,Boşluk: zıpla,Space: jump
+HINT_MESALE,Meşaleye dokun: kontrol noktası,Touch a torch: checkpoint
+HINT_YUKSEK,Basılı tut: daha yükseğe zıpla,Hold to jump higher
+HINT_BOCEK,Böceklerin üstüne zıpla,Jump on the beetles
+HINT_DUVAR,"Duvara doğru bas, sonra zıpla: duvardan sek","Hold toward a wall, then jump"
+HINT_ATIL,Shift / X: atıl — yön tuşlarıyla 8 yöne,Shift / X: dash — 8 directions
+HINT_GOLGE,Gölgeler ışıktan kaçar. Atılırken çarp: dağılırlar,Shades flee from light. Dash into them to scatter them
+HINT_YUKARI,Yukarı + atıl,Up + dash
+HINT_SANDIK,Sandığı plakaya it: kapı açılır,Push the crate onto the plate
+HINT_ASANSOR,Taş platformlar seni taşır,Stone platforms will carry you
+HINT_KOPRU,Köprü sallanır — dikkat,The bridge sways — careful
+HINT_SARKAC,Zamanlamanı bekle,Wait for your moment
+HINT_YAY,Mantarlar seni fırlatır,Mushrooms launch you
+HINT_DUSEN,Çatlak taşlar çöker,Cracked stones crumble
+BILDIRIM_MESALE,Meşale yandı — ilerleme kaydedildi,Torch lit — progress saved
+BILDIRIM_KOR,Kor: bir alev geri geldi,Ember: a flame restored
+BILDIRIM_KAC,Lav yükseliyor — tırman!,The lava is rising — climb!
+SONUC_BASLIK,Işık Taşı yandı!,The beacon is lit!
+SONUC_SURE,Süre: {0},Time: {0}
+SONUC_KIVILCIM,Kıvılcım: {0} / {1},Sparks: {0} / {1}
+SONUC_OLUM,Sönme: {0},Deaths: {0}
+DEVAM,Devam,Continue
+SON_BASLIK,Üç ışık yeniden yandı,The three lights burn again
+SON_ALT,"Köyün üstündeki karanlık dağılıyor. Teşekkürler, Fener.","The darkness over the village fades. Thank you, Fener."
+SON_MENU,Ana menü,Main menu

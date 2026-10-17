@@ -1,0 +1,71 @@
+{
+ "name": "crate",
+ "prefab": true,
+ "entities": [
+  {
+   "Tag": {
+    "name": "Sandik"
+   },
+   "Transform": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   },
+   "RigidBody": {
+    "type": "Dynamic",
+    "fixedRotation": false,
+    "gravityScale": 1.0,
+    "linearDamping": 0.3,
+    "angularDamping": 0.5,
+    "bullet": false,
+    "canSleep": true
+   },
+   "BoxCollider": {
+    "size": [
+     30.0,
+     30.0
+    ],
+    "offset": [
+     0.0,
+     0.0
+    ],
+    "category": 1,
+    "mask": 65535,
+    "friction": 0.7,
+    "density": 2.0,
+    "isSensor": false,
+    "restitution": 0.0
+   },
+   "Sprite": {
+    "texturePath": "art/crate.png",
+    "size": [
+     32.0,
+     32.0
+    ],
+    "color": [
+     1.0,
+     1.0,
+     1.0,
+     1.0
+    ],
+    "layer": 6,
+    "filter": "nearest"
+   },
+   "Groups": [
+    "sandik"
+   ]
+  }
+ ]
+}

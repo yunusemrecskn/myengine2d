@@ -1,0 +1,118 @@
+{
+ "name": "ember",
+ "prefab": true,
+ "entities": [
+  {
+   "Tag": {
+    "name": "Kor"
+   },
+   "Transform": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   },
+   "Sprite": {
+    "texturePath": "art/ember.png",
+    "size": [
+     20.0,
+     24.0
+    ],
+    "color": [
+     1.0,
+     1.0,
+     1.0,
+     1.0
+    ],
+    "layer": 8,
+    "uvOffset": [
+     0.0,
+     0.0
+    ],
+    "uvSize": [
+     0.25,
+     1.0
+    ],
+    "unshaded": true,
+    "filter": "nearest"
+   },
+   "SpriteAnimation": {
+    "frameCount": 4,
+    "columns": 4,
+    "rows": 1,
+    "fps": 9.0,
+    "loop": true,
+    "playing": true,
+    "currentFrame": 0
+   },
+   "Light2D": {
+    "color": [
+     1.0,
+     0.5,
+     0.2
+    ],
+    "energy": 0.9,
+    "radius": 110.0,
+    "falloff": 1.4,
+    "height": 48.0,
+    "shadows": false,
+    "shadowSoftness": 2.0,
+    "enabled": true
+   },
+   "Script": {
+    "name": "Ember"
+   },
+   "Children": [
+    {
+     "Tag": {
+      "name": "Hale"
+     },
+     "Transform": {
+      "position": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "rotation": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "scale": [
+       1.0,
+       1.0,
+       1.0
+      ]
+     },
+     "Sprite": {
+      "texturePath": "art/glow.png",
+      "size": [
+       80.0,
+       80.0
+      ],
+      "color": [
+       1.0,
+       0.45,
+       0.15,
+       0.4
+      ],
+      "layer": 7,
+      "blend": "add",
+      "unshaded": true
+     }
+    }
+   ]
+  }
+ ]
+}

@@ -752,6 +752,17 @@ if(BUILD_TESTING)
     add_test(NAME demo_game COMMAND MyEngineDemoGameTests)
     set_tests_properties(demo_game PROPERTIES WORKING_DIRECTORY "${MYENGINE_DEMO_PROJECT_DIR}")
 
+    # Son Fener örnek oyunu uçtan uca: script'leri teste derlenir, oyun klavye
+    # olaylarıyla oynanır (hareket hissi, kontrol noktası, düşman, bölüm sonu).
+    set(MYENGINE_SONFENER_DIR "${CMAKE_SOURCE_DIR}/templates/sonfener")
+    file(GLOB MYENGINE_SONFENER_SCRIPTS CONFIGURE_DEPENDS "${MYENGINE_SONFENER_DIR}/Scripts/*.cpp")
+    add_executable(MyEngineSonFenerTests tests/test_sonfener.cpp ${MYENGINE_SONFENER_SCRIPTS})
+    target_include_directories(MyEngineSonFenerTests PRIVATE "${MYENGINE_SONFENER_DIR}/Scripts")
+    target_link_libraries(MyEngineSonFenerTests PRIVATE MyEngineRuntime)
+    add_test(NAME sonfener COMMAND MyEngineSonFenerTests)
+    set_tests_properties(sonfener PROPERTIES WORKING_DIRECTORY "${MYENGINE_SONFENER_DIR}"
+                         TIMEOUT 120 LABELS "headless")
+
     # Katman kuralı (tools/check_layers.py): taban çizgisine YENİ ihlal eklenemez.
     find_package(Python3 COMPONENTS Interpreter)
     if(Python3_Interpreter_FOUND)
@@ -781,7 +792,8 @@ if(BUILD_TESTING)
         # hata anında pencere açmadan çıkış (tests/windows_test_init.cpp).
         foreach(_test IN ITEMS MyEngineCoreTests MyEngineExporterTests
                 MyEngineScriptBuilderTests MyEngineGameplayTests MyEngineBaselineTests
-                MyEngineSceneCorrectnessTests MyEngineRhiParity MyEngineDemoGameTests)
+                MyEngineSceneCorrectnessTests MyEngineRhiParity MyEngineDemoGameTests
+                MyEngineSonFenerTests)
             target_sources(${_test} PRIVATE tests/windows_test_init.cpp
                                             "${CMAKE_SOURCE_DIR}/cmake/windows.manifest")
         endforeach()
