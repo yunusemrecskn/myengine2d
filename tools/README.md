@@ -18,10 +18,10 @@ gerekir. Bu araç ImGui bağlamını ekransız kurar, her ikonu 5× büyütülm�
 görüntüsü izni gerekmeden) ikon geometrisi kontrol edilebilir.
 
 ```bash
-clang++ -std=c++17 -O1 -w -I. -Ivendor/imgui \
+clang++ -std=c++17 -O1 -w -I. -IThirdParty -IThirdParty/imgui \
     tools/icons_preview.cpp Editor/EditorWidgets.cpp Editor/EditorAnim.cpp \
-    vendor/imgui/imgui.cpp vendor/imgui/imgui_draw.cpp \
-    vendor/imgui/imgui_tables.cpp vendor/imgui/imgui_widgets.cpp \
+    ThirdParty/imgui/imgui.cpp ThirdParty/imgui/imgui_draw.cpp \
+    ThirdParty/imgui/imgui_tables.cpp ThirdParty/imgui/imgui_widgets.cpp \
     -o /tmp/icons_preview && (cd /tmp && ./icons_preview)
 ```
 

@@ -672,19 +672,16 @@ void EditorApp::onInit() {
         "Core", "Renderer", "Editor", "ECS", "Physics", "Systems",
         "Audio", "Assets", "Scene",
         // Derleme / araç / üçüncü parti
-        "cmake", "tests", "docs", "nlohmann", "export", "tools",
-        "2D Game Engine",
+        "cmake", "tests", "docs", "ThirdParty", "export", "tools",
         // Motor giriş noktası ve tek başlıklı kütüphaneler
         "main.cpp", "Application.cpp", "Application.h", "Engine.h",
-        "stb_image.h", "stb_image_write.h", "stb_truetype.h", "miniaudio.h",
         // Derleme sistemi dosyaları
         "CMakeLists.txt", "CMakePresets.json", "compile_commands.json",
-        "2D Game Engine.vcxproj", "2D Game Engine.vcxproj.filters",
-        "2D Game Engine.vcxproj.user", "imgui.ini", "MyEngine.command",
+        "MyEngine.command",
         // Windows başlatıcı/paketleyici ve bağımlılık listesi
         "MyEngine.bat", "Paketle-Windows.bat", "vcpkg.json", "dist",
         // Motor dokümanları
-        "README.md", "README_v2.md", "CHANGELOG_v2.md", "CHANGELOG_v3.md",
+        "README.md", "CHANGELOG_v3.md",
         "VISUAL_STUDIO_KURULUM.md",
     });
 #ifdef MYENGINE_SOURCE_DIR

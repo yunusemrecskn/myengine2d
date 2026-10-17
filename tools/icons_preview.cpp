@@ -9,7 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #define STB_IMAGE_WRITE_IMPLEMENTATION
-#include "stb_image_write.h"
+#include "stb/stb_image_write.h"
 
 static int W = 0, H = 0;
 static std::vector<unsigned char> g_px;   // RGBA

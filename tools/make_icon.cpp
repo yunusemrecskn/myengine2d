@@ -2,10 +2,10 @@
 // hali — turkuaz yuvarlak kare, koyu elmas, sağ üstte sarı nokta. macOS Big Sur
 // ikon ızgarasına göre gövde 824 px, altta yumuşak gölge.
 //
-//   clang++ -std=c++17 -O2 -I. tools/make_icon.cpp -o /tmp/make_icon
+//   clang++ -std=c++17 -O2 -I. -IThirdParty tools/make_icon.cpp -o /tmp/make_icon
 //   /tmp/make_icon cmake/AppIcon.png
 #define STB_IMAGE_WRITE_IMPLEMENTATION
-#include "stb_image_write.h"
+#include "stb/stb_image_write.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>

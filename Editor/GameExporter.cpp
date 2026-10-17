@@ -9,8 +9,8 @@
 #include "Editor/ScriptBuilder.h"
 #include "Scene/ProjectSettings.h"
 #include "nlohmann/json.hpp"
-#include "stb_image.h"
-#include "stb_image_write.h"
+#include "stb/stb_image.h"
+#include "stb/stb_image_write.h"
 #include <algorithm>
 #include <cctype>
 #include <cstdio>

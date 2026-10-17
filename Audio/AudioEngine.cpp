@@ -1,8 +1,7 @@
 #include "Audio/AudioEngine.h"
 
 // miniaudio tek header — STB gibi bir TU'da implementation tanımlanır.
-// NOT: miniaudio.h dosyasını stb_image.h'nin yanına koy (include path'te).
-// OGG Vorbis çözücüsü stb_vorbis'tir (vendor/stb, kamu malı): miniaudio
+// OGG Vorbis çözücüsü stb_vorbis'tir (ThirdParty/stb, kamu malı): miniaudio
 // belgelediği sırayla önce başlığı, sonra gövdesi eklenir.
 #if defined(_MSC_VER)
 #pragma warning(push)
@@ -11,7 +10,7 @@
 #define STB_VORBIS_HEADER_ONLY
 #include "stb/stb_vorbis.c"
 #define MINIAUDIO_IMPLEMENTATION
-#include "miniaudio.h"
+#include "miniaudio/miniaudio.h"
 #undef STB_VORBIS_HEADER_ONLY
 #include "stb/stb_vorbis.c"
 // stb_vorbis'in tek harfli kanal makroları geri alınır (glm şablonlarıyla çakışır).

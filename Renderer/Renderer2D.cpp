@@ -10,7 +10,7 @@
 #include "Core/Types.h"
 #include <glm/gtc/matrix_transform.hpp>
 #define STB_IMAGE_IMPLEMENTATION
-#include "stb_image.h"
+#include "stb/stb_image.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>

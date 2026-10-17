@@ -12,7 +12,7 @@
 #include "Renderer/RHI/RHITypes.h"   // BlendMode, SamplerFilter, TextureWrap
 
 // ─── EnTT kütüphanesi (header-only) ───────────────────────────────────────
-// vendor/entt/include/entt/entt.hpp dosyasının mevcut olduğunu varsayar
+// ThirdParty/entt/entt.hpp dosyasının mevcut olduğunu varsayar
 #include <entt/entt.hpp>
 
 // ═══════════════════════════════════════════════════════════════════════════

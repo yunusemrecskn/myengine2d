@@ -6,14 +6,14 @@
 // Renk orta tonludur: Finder simge etiketlerini açık görünümde siyah, koyu
 // görünümde beyaz yazar; ikisi de bu zeminde okunur.
 //
-//   clang++ -std=c++17 -O2 -I. tools/make_dmg_background.cpp -o /tmp/make_dmg_bg
+//   clang++ -std=c++17 -O2 -I. -IThirdParty tools/make_dmg_background.cpp -o /tmp/make_dmg_bg
 //   /tmp/make_dmg_bg Assets/fonts/Inter.ttf arka.png 2 4.0.0 [--gatekeeper]
 //     (ölçek 1 = 640×420, 2 = Retina 1280×840; --gatekeeper: imzasız sürümde
 //      ilk açılış yönergesi)
 #define STB_IMAGE_WRITE_IMPLEMENTATION
-#include "stb_image_write.h"
+#include "stb/stb_image_write.h"
 #define STB_TRUETYPE_IMPLEMENTATION
-#include "stb_truetype.h"
+#include "stb/stb_truetype.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>

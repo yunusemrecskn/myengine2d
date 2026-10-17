@@ -16,9 +16,10 @@
 | A7 Editör (14 hata) | ✅ Bitti, 6 test + ekran görüntüsü | 3611fb1 |
 | A8 Kod tamamlama bağlantısı, v4.1 belgeleri/sürümü | ✅ Bitti (ekran görüntüsüyle doğrulandı), sürüm 4.1.0 | 2515309 |
 | **Faz A tam kontrol** (2026-10-17) | ✅ ctest 6/6, rhi_parity 3×5, editör ekran görüntüleri (Metal/Vulkan), `--export templates/platformer` → oyun açıldı. Windows test işi push gerektirdiği için çalıştırılmadı. | — |
-| B0 Güvenlik ağı | ✅ Bitti (render ölçümü prize takılıyken alınacak) | (bu commit) |
-| B1 ThirdParty + kök temizliği | ⏳ Sıradaki | — |
-| Faz B (B2–B11), Faz C | ⬜ | — |
+| B0 Güvenlik ağı | ✅ Bitti (render ölçümü prize takılıyken alınacak) | 7b1d7f6 |
+| B1 ThirdParty + kök temizliği | ✅ Bitti | (bu commit) |
+| B2 Editör kütüphanesi ayrılır | ⏳ Sıradaki | — |
+| Faz B (B3–B11), Faz C | ⬜ | — |
 
 **Test temposu (kullanıcı kararı, 2026-10-17):** adım içinde yalnız ana hatalar için az sayıda
 test yazılır ve yalnız ilgili test ikilisi derlenip çalıştırılır. TAM KONTROL her faz sonunda:
@@ -55,6 +56,14 @@ bütün ctest grupları (`ctest --test-dir build/mac-debug`, 6 grup), çizim de�
   `hasScene`; `ScriptRegistry::addModuleUnloadHook` (modül kodu kapanmadan önce çağrılır).
 - `Editor/PlaySession.{h,cpp}`: `EditorApp::m_playSession` Oynat'ta kurulur, Durdur'da
   sahnelerden SONRA yıkılır; duraklatma `m_playSession->setPaused(m_scenePaused)`.
+
+### B1'de yapılanlar
+- `ThirdParty/`: entt, imgui, nlohmann (tek sürüm 3.12.0; atıl `vendor/nlohmann` 3.11.3 silindi),
+  stb (image, image_write, truetype, vorbis), miniaudio. Include'lar `"stb/stb_image.h"`,
+  `"miniaudio/miniaudio.h"`; CMake SYSTEM include kökü `ThirdParty`.
+- Silindi: `2D Game Engine.vcxproj(.filters)` (git), izlenmeyen `x64/` (eski VS çıktısı),
+  `imgui.ini`, `.vcxproj.user`, boş `2D Game Engine/`. `README_v2.md`, `CHANGELOG_v2.md` → `docs/gecmis/`.
+- Editörün gizli kök listesi, tools/README, package_mac.sh, araç derleme yorumları güncellendi.
 
 ### B0'da yapılanlar
 - `tests/test_baseline.cpp` (ctest `baseline`): `tests/golden/` altın dosyaları — şablon sahneleri,

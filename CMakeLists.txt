@@ -182,29 +182,29 @@ endif()
 
 # ---- Vendored Dear ImGui ----------------------------------------------------
 add_library(myengine_imgui STATIC
-    vendor/imgui/imgui.cpp
-    vendor/imgui/imgui_draw.cpp
-    vendor/imgui/imgui_tables.cpp
-    vendor/imgui/imgui_widgets.cpp
-    vendor/imgui/imgui_demo.cpp
-    vendor/imgui/backends/imgui_impl_sdl2.cpp
+    ThirdParty/imgui/imgui.cpp
+    ThirdParty/imgui/imgui_draw.cpp
+    ThirdParty/imgui/imgui_tables.cpp
+    ThirdParty/imgui/imgui_widgets.cpp
+    ThirdParty/imgui/imgui_demo.cpp
+    ThirdParty/imgui/backends/imgui_impl_sdl2.cpp
 )
 if(MYENGINE_ENABLE_OPENGL)
     target_sources(myengine_imgui PRIVATE
-        vendor/imgui/backends/imgui_impl_opengl3.cpp)
+        ThirdParty/imgui/backends/imgui_impl_opengl3.cpp)
 endif()
 if(MYENGINE_ENABLE_METAL)
     target_sources(myengine_imgui PRIVATE
-        vendor/imgui/backends/imgui_impl_metal.mm)
+        ThirdParty/imgui/backends/imgui_impl_metal.mm)
 endif()
 if(MYENGINE_ENABLE_VULKAN)
     target_sources(myengine_imgui PRIVATE
-        vendor/imgui/backends/imgui_impl_vulkan.cpp)
+        ThirdParty/imgui/backends/imgui_impl_vulkan.cpp)
 endif()
 target_include_directories(myengine_imgui
     PUBLIC
-        vendor/imgui
-        vendor/imgui/backends
+        ThirdParty/imgui
+        ThirdParty/imgui/backends
         ${SDL2_INCLUDE_DIRS}
 )
 target_link_libraries(myengine_imgui PUBLIC ${MYENGINE_SDL_LIBS})
@@ -217,7 +217,7 @@ endif()
 
 # ---- Engine library ---------------------------------------------------------
 file(GLOB_RECURSE MYENGINE_ALL_CPP CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/*.cpp")
-list(FILTER MYENGINE_ALL_CPP EXCLUDE REGEX "/vendor/")
+list(FILTER MYENGINE_ALL_CPP EXCLUDE REGEX "/ThirdParty/")
 list(FILTER MYENGINE_ALL_CPP EXCLUDE REGEX "/Scripts/")
 # templates/: proje şablonları (örnek oyunun script'leri dahil) motora girmez.
 list(FILTER MYENGINE_ALL_CPP EXCLUDE REGEX "/templates/")
@@ -225,7 +225,6 @@ list(FILTER MYENGINE_ALL_CPP EXCLUDE REGEX "/templates/")
 # motor kütüphanesine girerlerse bağlayıcı çakışır.
 list(FILTER MYENGINE_ALL_CPP EXCLUDE REGEX "/tools/")
 list(FILTER MYENGINE_ALL_CPP EXCLUDE REGEX "/tests/")
-list(FILTER MYENGINE_ALL_CPP EXCLUDE REGEX "/x64/")
 list(FILTER MYENGINE_ALL_CPP EXCLUDE REGEX "/export/")
 list(FILTER MYENGINE_ALL_CPP EXCLUDE REGEX "/build[^/]*/")
 list(FILTER MYENGINE_ALL_CPP EXCLUDE REGEX "/CMakeFiles/")
@@ -303,7 +302,7 @@ target_include_directories(MyEngineRuntime
 )
 target_include_directories(MyEngineRuntime SYSTEM
     PUBLIC
-        ${CMAKE_SOURCE_DIR}/vendor
+        ${CMAKE_SOURCE_DIR}/ThirdParty
         ${SDL2_INCLUDE_DIRS}
 )
 target_link_libraries(MyEngineRuntime
@@ -355,7 +354,7 @@ if(MYENGINE_ENABLE_METAL)
         -Wno-zero-length-array)
     set_source_files_properties(
         Renderer/RHI/MetalDevice.mm
-        vendor/imgui/backends/imgui_impl_metal.mm
+        ThirdParty/imgui/backends/imgui_impl_metal.mm
         PROPERTIES COMPILE_OPTIONS
         "-fobjc-arc;${MYENGINE_OBJCXX_SYSTEM_WARNING_FLAGS}")
     target_link_libraries(MyEngineRuntime PUBLIC

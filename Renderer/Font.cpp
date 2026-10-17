@@ -10,7 +10,7 @@
 
 // stb_truetype — tek header, tek TU'da STB_TRUETYPE_IMPLEMENTATION tanımla
 #define STB_TRUETYPE_IMPLEMENTATION
-#include "stb_truetype.h"
+#include "stb/stb_truetype.h"
 
 struct Font::StbFont {
     std::vector<unsigned char> data;   // stbtt_fontinfo bu belleğe işaret eder

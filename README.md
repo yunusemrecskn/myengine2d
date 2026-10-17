@@ -576,7 +576,7 @@ Bir adım başarısız olursa pencere hatayı gösterir ve Enter'a basılmasın�
 
 **Mac'ten Windows paketi:** Depo GitHub'a gönderildiğinde `.github/workflows/windows.yml` Windows'ta derler, testleri çalıştırır ve paketi üretir. Paket, çalıştırmanın **Artifacts** bölümünden indirilir. Elle başlatmak için **Actions > Windows paketi > Run workflow**.
 
-**Visual Studio ile geliştirme:** MyEngine.bat bir kez çalıştıktan sonra `build\windows\MyEngine2D.sln` çözümünü açın; F5 editörü proje kökünde başlatır. Kökteki `2D Game Engine.vcxproj` eski, elle yönetilen projedir; güncel derleme sistemi CMake'tir.
+**Visual Studio ile geliştirme:** MyEngine.bat bir kez çalıştıktan sonra `build\windows\MyEngine2D.sln` çözümünü açın; F5 editörü proje kökünde başlatır. Derleme sistemi CMake'tir.
 
 Komut isteminden:
 
@@ -844,8 +844,8 @@ MyEngine --build-scripts "<proje klasörü>" [--release]
 ├── tools/            Paketleme (package_mac.sh, build_deps_mac.sh, make_script_sdk.py, make_icon.cpp),
 │                     ölçüm araçları; tools/windows/ Windows başlatıcı ve paketleyici
 ├── cmake/            Info.plist, uygulama ikonu, Windows manifesti, üçüncü taraf lisansları
-├── docs/             Mimari belgeleri
-├── vendor/           Dear ImGui, EnTT, nlohmann/json
+├── docs/             Mimari belgeleri, büyük plan (BUYUK_PLAN.md), eski sürüm belgeleri (gecmis/)
+├── ThirdParty/       Dear ImGui, EnTT, nlohmann/json, stb (image, image_write, truetype, vorbis), miniaudio
 ├── CMakeLists.txt, CMakePresets.json, vcpkg.json
 ├── MyEngine.command  macOS başlatıcısı (Finder'dan çift tıklama)
 ├── MyEngine.bat      Windows başlatıcısı (Explorer'dan çift tıklama)

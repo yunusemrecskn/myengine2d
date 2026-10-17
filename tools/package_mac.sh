@@ -152,7 +152,7 @@ hdiutil_quiet() { "$@" 2> >(grep -v "is deprecated" >&2); }
 DMG_WORK=$(mktemp -d)
 GATEKEEPER_HINT="--gatekeeper"
 [[ -n "${MYENGINE_NOTARY_PROFILE:-}" ]] && GATEKEEPER_HINT=""
-clang++ -std=c++17 -O2 -I"$ROOT" tools/make_dmg_background.cpp -o "$DMG_WORK/make_bg" 2> /dev/null
+clang++ -std=c++17 -O2 -I"$ROOT" -I"$ROOT/ThirdParty" tools/make_dmg_background.cpp -o "$DMG_WORK/make_bg" 2> /dev/null
 "$DMG_WORK/make_bg" Assets/fonts/Inter.ttf "$DMG_WORK/bg.png" 1 "$VERSION" $GATEKEEPER_HINT
 "$DMG_WORK/make_bg" Assets/fonts/Inter.ttf "$DMG_WORK/bg@2x.png" 2 "$VERSION" $GATEKEEPER_HINT
 tiffutil -cathidpicheck "$DMG_WORK/bg.png" "$DMG_WORK/bg@2x.png" -out "$DMG_WORK/bg.tiff" > /dev/null 2>&1

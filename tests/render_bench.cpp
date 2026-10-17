@@ -40,7 +40,7 @@
 #include "Renderer/ScreenCapture.h"
 #include "Scene/Scene.h"
 #include "Physics/PhysicsWorld.h"
-#include "stb_image.h"
+#include "stb/stb_image.h"
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <algorithm>
