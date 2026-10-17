@@ -295,6 +295,9 @@ struct TextComponent {
     // konumu o noktadan PİKSEL cinsinden kaymadır (y yukarı).
     bool         screenSpace = false;
     glm::vec2    anchor = { 0.f, 1.f };
+    // Dünya metni ışıktan ve ortam ışığından etkilenmez (karanlık sahnedeki
+    // başlık, tabela, ipucu). Ekrana sabit metin zaten etkilenmez.
+    bool         unshaded = false;
 
     // Çalışma zamanı: font hangi yol/puntoyla yüklendi. Çizici, script fontu
     // ya da puntoyu değiştirince (ya da bileşen koddan eklenince) yeniden yükler.

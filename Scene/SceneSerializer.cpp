@@ -628,6 +628,7 @@ static json entityToJson(entt::registry& reg, entt::entity e) {
             {"screenSpace", t.screenSpace},
             {"anchor",   {t.anchor.x, t.anchor.y}},
         };
+        if (t.unshaded) ej["Text"]["unshaded"] = true;
     }
 
     // Arayüz (UI)
@@ -1211,6 +1212,7 @@ static Entity entityFromJson(Scene& scene, const json& ej) {
         t.centered = readBool(*jt, "centered", t.centered, "entity.Text");
         t.screenSpace = readBool(*jt, "screenSpace", t.screenSpace, "entity.Text");
         t.anchor = readOptionalVector<2>(*jt, "anchor", t.anchor, "entity.Text");
+        t.unshaded = readBool(*jt, "unshaded", t.unshaded, "entity.Text");
         if (!t.fontPath.empty())
             t.font = AssetManager::loadFont(t.fontPath, t.fontSize);
     }

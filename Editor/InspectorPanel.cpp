@@ -681,6 +681,9 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
                                    "altında çizilir (0-15).");
                 tx.layer = std::clamp(tx.layer, 0, 15);
                 EditorUI::SliderInt("##tlayer", &tx.layer, 0, 15);
+                Property("Işıktan etkilenmez", "Karanlık sahnede de kendi renginde görünür\n"
+                                               "(başlık, tabela, ipucu).");
+                ImGui::Checkbox("##tunshaded", &tx.unshaded);
             }
             Property("Ekrana sabit", "Kamera hareket etse de ekranda aynı yerde durur\n"
                                      "(skor, can, süre). Konum, seçilen köşeden piksel kaymadır.");

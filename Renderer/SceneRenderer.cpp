@@ -518,7 +518,9 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
             pos.x -= txt.font->measureWidth(shown) * scale * 0.5f;
             pos.y += txt.font->getAscent() * scale * 0.5f;
         }
+        Renderer2D::setUnshaded(txt.unshaded);
         Renderer2D::drawText(*txt.font, shown, pos, txt.color, scale);
+        Renderer2D::setUnshaded(false);
     };
 
     // Dünya metinleri katmanlarına göre: kendi katmanındaki sprite ve
