@@ -2,6 +2,25 @@
 
 ---
 
+# v5.0 — KATMANLI MİMARİ (Faz B, geliştiriliyor)
+
+Motorun iç yapısı katmanlara ayrılıyor; script API'si (`<Engine.h>`) aynı kalır.
+Plan ve ilerleme: `docs/BUYUK_PLAN.md`.
+
+## Oyun ve editör ayrıldı
+- Dışa aktarılan oyun artık editörü ve Dear ImGui'yi taşımıyor: çalıştırıcı
+  8,6 MB'tan 6,3 MB'a indi, örnek oyunun zip'i 6,1 MB'tan 5,4 MB'a.
+- ImGui çizim arka uçları (OpenGL, Metal, Vulkan) RHI'den editöre taşındı.
+- **Uyumluluk notu:** `<imgui.h>` include eden bir script artık derlenmez.
+  Bu tür script'ler önceden editörde çalışıyordu ama arayüzü oyunda
+  bulunmayan bir kütüphaneye dayanıyordu; oyun içi arayüz için UI
+  bileşenleri (`UIButtonComponent`, `UILabelComponent`…) kullanılır.
+
+## Düzeltmeler
+- macOS: uygulama her açılışta "pencereleri yeniden aç" diye sormaz.
+
+---
+
 # v4.1 — HATA DÜZELTMELERİ (Faz A), KOD TAMAMLAMA
 
 Bu sürüm yeni mimariye (v5.0) geçmeden önce motorun mevcut yapısındaki

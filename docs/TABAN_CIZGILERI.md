@@ -18,10 +18,20 @@ yavaşlatmamalı. Karşılaştırma için bugünkü (v4.1.0, commit B0) değerle
 Player ile editörün neredeyse aynı boyutta olması, oyunun editörü ve ImGui'yi
 taşıdığını gösterir (B2–B4 bunu ayırır).
 
+### B4 sonrası (2026-10-18, aynı koşullar)
+
+| Dosya | B0 | B4 |
+|---|---|---|
+| `MyEngine` (editör) | 8 579 064 B | 8 582 904 B |
+| `MyEnginePlayer` | 8 557 792 B | **6 309 728 B** (−%26) |
+| Player'daki ImGui sembolü | 1311 | **0** (ctest `game_purity` denetler) |
+| Dışa aktarılan platformer: `.app` / `-macOS.zip` | 12 MB / 6,1 MB | 10 MB / 5,4 MB |
+
 ## Testler
 
 - ctest: 8 grup (engine_core, game_exporter, script_builder, gameplay_layer,
   scene_correctness, demo_game, **baseline**, **architecture_layers**).
+  B4'ten sonra 9: **game_purity** (player'da editör/ImGui yok, SDK'da başlıkları yok).
 - `tools/check_layers.py`: 32 ihlal (taban çizgisi `tools/layers_baseline.txt`).
 - Altın dosyalar: `tests/golden/` (19 dosya); güncelleme `MYENGINE_UPDATE_GOLDEN=1`.
 

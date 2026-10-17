@@ -801,6 +801,7 @@ Grafik arka uç karşılaştırması başlıksız CTest grubunun parçası deği
 | macOS | `Oyun.app` (tek dosya gibi taşınır; Apple Silicon ve Intel) | `Oyun-macOS.zip` |
 | Windows | `Oyun\Oyun.exe` (yanında motorun DLL'leri) | `Oyun-Windows.zip` |
 
+- Oyun, editörü ve arayüz kütüphanesini (Dear ImGui) taşımayan ayrı bir çalıştırıcıyla gelir. Örnek platform oyunu macOS'ta 10 MB (zip 5,4 MB) tutar; bunun 6 MB'ı çalıştırıcı, 3,8 MB'ı oyunun varlıklarıdır.
 - Bütün varlıklar (sahneler, görseller, sesler, fontlar, shader'lar) tek bir pakettedir: macOS'ta uygulamanın içinde `game.pak`, Windows'ta `.exe`'nin sonunda. Klasör yapısı paketin içinde korunur. Derleme klasörleri, `.myengine/` ve kaynak kod pakete girmez.
 - Script'ler Release olarak derlenip oyuna eklenir (macOS'ta evrensel: arm64 + x86_64). Derleyici yoksa şablonla gelen hazır modül kullanılır.
 - İş arka planda yapılır ve ilerleme gösterilir; bitince **Klasörde göster** ve **Oyunu aç** düğmeleri çıkar.

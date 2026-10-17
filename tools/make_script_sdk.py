@@ -18,6 +18,8 @@ import tempfile
 
 ENGINE_DIRS = ["Core", "ECS", "Renderer", "Scene", "Systems", "Physics", "Audio", "Assets"]
 ENGINE_TOP = ["Engine.h", "Application.h"]
+# Script'ler editörü ve ImGui'yi görmez (oyun çalıştırıcısında yoklar).
+FORBIDDEN_DIRS = {"Editor", "imgui"}
 
 
 def parse_sdk(path):
@@ -114,7 +116,8 @@ def main():
         # köklerindeki bütün başlıklar.
         deps = [os.path.join(src_root, h) for h in headers]
         for r in sdk["system"]:
-            for base, _, files in os.walk(r):
+            for base, dirs, files in os.walk(r):
+                dirs[:] = [d for d in dirs if d not in FORBIDDEN_DIRS]
                 for name in files:
                     if name.endswith((".h", ".hpp", ".hxx", ".inl", ".ipp")):
                         deps.append(os.path.join(base, name))
@@ -162,6 +165,9 @@ def main():
             dst = os.path.join(out_inc, "engine", os.path.relpath(real, engine))
         else:
             continue   # Xcode / CommandLineTools sistem başlıkları kopyalanmaz
+        parts = set(os.path.relpath(dst, out_inc).split(os.sep)[1:])
+        if parts & FORBIDDEN_DIRS:
+            sys.exit(f"hata: script SDK'sına editör/ImGui başlığı giriyor: {real}")
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         shutil.copy2(real, dst)
         copied += 1

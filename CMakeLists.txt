@@ -758,6 +758,16 @@ if(BUILD_TESTING)
         add_test(NAME architecture_layers
                  COMMAND ${Python3_EXECUTABLE} "${CMAKE_SOURCE_DIR}/tools/check_layers.py")
         set_tests_properties(architecture_layers PROPERTIES TIMEOUT 60 LABELS "headless")
+        # Oyun çalıştırıcısında editör/ImGui sembolü, script SDK'sında başlığı yok
+        # (tools/check_player.py). Windows'ta nm olmadığından yalnız macOS/Linux.
+        if(MYENGINE_SCRIPT_HOST AND NOT WIN32)
+            add_test(NAME game_purity
+                     COMMAND ${Python3_EXECUTABLE} "${CMAKE_SOURCE_DIR}/tools/check_player.py"
+                             --player "$<TARGET_FILE:MyEnginePlayer>"
+                             --sdk "${MYENGINE_SCRIPT_SDK_FILE}"
+                             --out "${CMAKE_BINARY_DIR}/sdk_check")
+            set_tests_properties(game_purity PROPERTIES TIMEOUT 120 LABELS "headless")
+        endif()
     endif()
 
     set_tests_properties(engine_core game_exporter gameplay_layer scene_correctness demo_game

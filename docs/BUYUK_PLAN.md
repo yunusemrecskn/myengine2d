@@ -19,9 +19,10 @@
 | B0 Güvenlik ağı | ✅ Bitti (render ölçümü prize takılıyken alınacak) | 7b1d7f6 |
 | B1 ThirdParty + kök temizliği | ✅ Bitti | 3675ff5 |
 | B3 ImGui RHI'den çıkar (B2'den ÖNCE yapıldı: Windows'ta DLL+editörde iki ImGui kopyası olmasın) | ✅ Bitti | bdaaac6 |
-| B2 Editör kütüphanesi ayrılır | ✅ Bitti (player'da 0 ImGui sembolü; Windows test işi push bekliyor) | (bu commit) |
-| B4 ImGui'siz oyun (denetimler + boyut ölçümü + belgeler) | ⏳ Sıradaki | — |
-| Faz B (B5–B11), Faz C | ⬜ | — |
+| B2 Editör kütüphanesi ayrılır | ✅ Bitti (player'da 0 ImGui sembolü; Windows test işi push bekliyor) | 3994b78 |
+| B4 ImGui'siz oyun (denetimler + boyut ölçümü + belgeler) | ✅ Bitti (ctest `game_purity`) | (bu commit) |
+| B5 Tek taşıma commit'i | ⏳ Sıradaki | — |
+| Faz B (B6–B11), Faz C | ⬜ | — |
 
 **Test temposu (kullanıcı kararı, 2026-10-17):** adım içinde yalnız ana hatalar için az sayıda
 test yazılır ve yalnız ilgili test ikilisi derlenip çalıştırılır. TAM KONTROL her faz sonunda:
@@ -77,11 +78,22 @@ bütün ctest grupları (`ctest --test-dir build/mac-debug`, 6 grup), çizim de�
 - Windows: editör artık MyEngineCore.dll'i dışarıdan kullanır; statik verili sınıflar MYENGINE_API'li,
   başlıklarda dışa açık global yok (denetlendi). Doğrulama Windows test işinde (push gerektirir).
 
-### B4 — SIRADAKİ İŞİN NOTLARI
-- Player zaten ImGui'siz (B2). Kalan: `nm` denetimini bir test/betik olarak ekle (player'da imgui
-  sembolü yok), `tools/make_script_sdk.py` çıktısında `Editor/` ya da imgui başlığı olmadığını
-  denetle, Release'te dışa aktarılan oyunun boyutunu ölç (taban: player 8,557,792 B; B2 sonrası çalıştırıcı 6,309,728 B) ve README'ye
-  yaz, CHANGELOG notu (`<imgui.h>` include eden script artık derlenmez).
+### B4'te yapılanlar
+- `tools/check_player.py` → ctest `game_purity` (macOS/Linux script host): player'da `nm` ile
+  imgui/EditorApp/InspectorPanel/ScriptBuilder/GameExporter sembolü yok; `make_script_sdk.py`
+  geliştirme SDK'sını `build/<ağaç>/sdk_check`'e paketler ve Editor/ ya da imgui klasörü olmamalı.
+- `tools/make_script_sdk.py`: Windows yedek yolunda (clang yok) `ThirdParty/imgui` artık kopyalanmıyor;
+  editör/ImGui başlığı kopyalanacak olursa betik hata verir.
+- Ölçüm (`docs/TABAN_CIZGILERI.md`, mac-release): player 6,309,728 B, dışa aktarılan platformer
+  10 MB / zip 5,4 MB (B0: 12 MB / 6,1 MB). README "Oyunu dışa aktarma" ve CHANGELOG v5.0 notu.
+- Proje klasörü temizliği (kullanıcı isteği): eski ASan ağaçları, build/tmp, B2 sonrası bayat editör
+  nesneleri ve .DS_Store silindi (3,2 GB → 1,6 GB).
+
+### B5 — SIRADAKİ İŞ
+- Plan metnindeki B5 maddesi (aşağıda "Faz B" bölümünde). Yalnız `git mv` + betikle include düzeltme,
+  mantık değişmez; tek commit + `.git-blame-ignore-revs`. Dikkat: `Editor/CodeCompletion.cpp`'deki sabit
+  başlık yolları, `make_script_sdk.py` ENGINE_DIRS, `check_layers.py` tablosu, CMake glob/özel kaynak yolları
+  (`set_property(SOURCE ...)`, Metal .mm yolları), golden testlerin yolları, README "Depo yapısı".
 
 ### B3'te yapılanlar (sıra değişti: B3, B2'den önce)
 - `GraphicsDevice`: imgui* sanal fonksiyonları kalktı. Yerine `nativeInfo()` (`NativeDeviceInfo`:
