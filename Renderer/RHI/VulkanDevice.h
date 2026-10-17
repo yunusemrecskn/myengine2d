@@ -35,6 +35,7 @@ public:
     void setViewport(int x, int y, int width, int height) override;
 
     TextureHandle createTexture(const TextureDesc& desc) override;
+    bool          replaceTexture(TextureHandle texture, const TextureDesc& desc) override;
     void          destroyTexture(TextureHandle texture) override;
     void          updateTexture(TextureHandle texture, const void* rgbaPixels) override;
     bool          getTextureSize(TextureHandle texture, int& w, int& h) const override;
@@ -93,6 +94,13 @@ private:
         bool           isRenderTarget = false;
         bool           inUse = false;
         VkDescriptorSet imguiSet = VK_NULL_HANDLE;   // ImGui::Image için
+        std::uint64_t   imguiLastUse = 0;            // set'i kullanan son kare
+    };
+    // Silinen doku: onu kullanmış olabilecek son kare (lastFrame) GPU'da
+    // bitene dek kaynakları yaşar (beginFrame toplar).
+    struct RetiredTexture {
+        std::uint64_t lastFrame = 0;
+        Texture       texture;
     };
     struct RenderTarget {
         TextureHandle color = kInvalidTexture;
@@ -327,6 +335,21 @@ private:
     float           m_lastFlipY = 0.f;
 
     std::vector<Texture>      m_textures;
+    std::vector<std::uint16_t> m_textureGen;   // yuva nesli (RHI::packHandle)
+    std::vector<RetiredTexture> m_retiredTextures;
+    std::uint64_t             m_frameSerial = 0;   // başlatılan son karenin sıra numarası
+    void releaseTexture(Texture& tex);
+    // ImGui'nin set havuzu sabit boyutludur: sınıra gelince en uzun süredir
+    // kullanılmayan (GPU'da işi bitmiş) dokunun set'i bırakılır.
+    static constexpr std::size_t kImGuiPoolSize = 1024;
+    static constexpr std::size_t kMaxImGuiSets = kImGuiPoolSize - 16;
+    std::size_t m_imguiSetCount = 0;
+    bool evictImGuiSet();
+    static void convertReadback(const uint8_t* src, int w, int h, VkFormat format,
+                                bool flipRows, std::vector<unsigned char>& out);
+    // all=false: GPU'da işi kesin biten karelerin dokuları; all=true: hepsi
+    // (cihaz boştayken, kapanışta).
+    void collectRetiredTextures(bool all);
     std::vector<RenderTarget> m_targets;
     // Kalıcı instance tamponları: handle = index + 1; buffer boşsa yuva boş.
     struct RetainedBuffer {

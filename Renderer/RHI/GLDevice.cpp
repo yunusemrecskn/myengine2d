@@ -725,21 +725,32 @@ void GLDevice::setViewport(int x, int y, int width, int height) {
 // ═══════════════════════════════════════════════════════════════════════════
 TextureHandle GLDevice::createTexture(const TextureDesc& desc) {
     if (desc.width <= 0 || desc.height <= 0) return kInvalidTexture;
+    if (desc.channels < 1 || desc.channels > 4) {
+        LOG_ERROR("Desteklenmeyen kanal sayısı: " << desc.channels);
+        return kInvalidTexture;
+    }
+    unsigned int id = 0;
+    glGenTextures(1, &id);
+    if (id == 0) return kInvalidTexture;
+    specifyTexture(id, desc);
+    return id;
+}
 
-    GLenum fmt = 0;
+bool GLDevice::replaceTexture(TextureHandle texture, const TextureDesc& desc) {
+    if (desc.width <= 0 || desc.height <= 0 || desc.channels < 1 || desc.channels > 4) return false;
+    if (texture == kInvalidTexture || !m_textureInfo.count(texture)) return false;
+    specifyTexture(texture, desc);   // aynı GL adı, yeni boyut ve içerik
+    return true;
+}
+
+void GLDevice::specifyTexture(unsigned int id, const TextureDesc& desc) {
+    GLenum fmt = GL_RGBA;
     switch (desc.channels) {
     case 1: fmt = GL_RED;  break;
     case 2: fmt = GL_RG;   break;
     case 3: fmt = GL_RGB;  break;
-    case 4: fmt = GL_RGBA; break;
-    default:
-        LOG_ERROR("Desteklenmeyen kanal sayısı: " << desc.channels);
-        return kInvalidTexture;
+    default: fmt = GL_RGBA; break;
     }
-
-    unsigned int id = 0;
-    glGenTextures(1, &id);
-    if (id == 0) return kInvalidTexture;
 
     GLint prevTexture = 0, prevAlignment = 4;
     glGetIntegerv(GL_TEXTURE_BINDING_2D, &prevTexture);
@@ -790,7 +801,6 @@ TextureHandle GLDevice::createTexture(const TextureDesc& desc) {
     glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(prevTexture));
     invalidateStateCache();
     m_textureInfo[id] = { desc.filter, wantMips };
-    return id;
 }
 
 void GLDevice::destroyTexture(TextureHandle texture) {

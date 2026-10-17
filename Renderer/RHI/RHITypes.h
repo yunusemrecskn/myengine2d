@@ -26,6 +26,26 @@ enum class RenderBackend {
 using TextureHandle = unsigned int;
 inline constexpr TextureHandle kInvalidTexture = 0;
 
+// Metal/Vulkan tablo tanıtıcısı: alt 20 bit = yuva + 1, üst 12 bit = yuvanın
+// nesli. Silinen dokunun yuvası yeni dokuya verilince nesil artar; elde
+// kalmış bayat tanıtıcı geçersiz sayılır, başka bir resmi çizmez.
+namespace RHI {
+inline constexpr unsigned kHandleIndexBits = 20;
+inline constexpr TextureHandle kHandleIndexMask = (1u << kHandleIndexBits) - 1u;
+inline constexpr unsigned kHandleGenerationMask = 0xFFFu;
+inline TextureHandle packHandle(std::size_t index, unsigned generation) {
+    return ((generation & kHandleGenerationMask) << kHandleIndexBits) |
+           static_cast<TextureHandle>(index + 1);
+}
+// kInvalidTexture için de çağrılabilir: SIZE_MAX döner (hiçbir yuva).
+inline std::size_t handleIndex(TextureHandle handle) {
+    return static_cast<std::size_t>(handle & kHandleIndexMask) - 1;
+}
+inline unsigned handleGeneration(TextureHandle handle) {
+    return (handle >> kHandleIndexBits) & kHandleGenerationMask;
+}
+}  // namespace RHI
+
 // Dear ImGui'nin doku kimliği (ImTextureID = ImU64). RHI başlıklarının imgui.h
 // içermemesi için burada eşdeğer tipi kullanıyoruz.
 using ImGuiTextureID = unsigned long long;

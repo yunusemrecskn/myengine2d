@@ -11,9 +11,9 @@
 | A2 Script yaşam döngüsü ve olaylar (A2.1–A2.8) | ✅ Bitti, 15 test | 7e09e4b |
 | A3 Oynat oturumu yalıtımı | ✅ Bitti, 14 test | 6c3c744 |
 | A4 Yol bulma | ✅ Bitti, 8 test | 2e8ac68 |
-| A5 Serializer / prefab / hiyerarşi | ✅ Bitti, 6 test | (bu commit) |
-| A6 Çizim / RHI | ⏳ Sıradaki (+ A3'ten taşınan: değişen PNG'nin yeniden yüklenmesi, aşağıda) | — |
-| A7 Editör (14 hata) | ⬜ (A7'deki "Durdur hemen kapatır" A2'de yapıldı) | — |
+| A5 Serializer / prefab / hiyerarşi | ✅ Bitti, 6 test | 8abb9e3 |
+| A6 Çizim / RHI | ✅ Bitti (rhi_parity 3×5 + doku yaşam döngüsü denetimi) | (bu commit) |
+| A7 Editör (14 hata) | ⏳ Sıradaki (A7'deki "Durdur hemen kapatır" A2'de yapıldı) | — |
 | A8 Kod tamamlama bağlantısı, v4.1 belgeleri/sürümü | ⬜ | — |
 | Faz B (B0–B11), Faz C | ⬜ | — |
 
@@ -52,6 +52,24 @@ bütün ctest grupları (`ctest --test-dir build/mac-debug`, 6 grup), çizim de�
   `hasScene`; `ScriptRegistry::addModuleUnloadHook` (modül kodu kapanmadan önce çağrılır).
 - `Editor/PlaySession.{h,cpp}`: `EditorApp::m_playSession` Oynat'ta kurulur, Durdur'da
   sahnelerden SONRA yıkılır; duraklatma `m_playSession->setPaused(m_scenePaused)`.
+
+### A6'da yapılanlar
+- Vulkan: `destroyTexture` kaynakları `m_retiredTextures`'a koyar (`lastFrame` = kare serisi,
+  kare dışındaysa +1); `beginFrame` fence sonrası `collectRetiredTextures`. `replaceTexture`
+  (tanıtıcı aynı). Ekran görüntüsü present'ten ÖNCE komut tamponunda kopyalanır
+  (`convertReadback`). ImGui havuzu 1024 + LRU (`evictImGuiSet`, `imguiLastUse`),
+  `CheckVkResultFn`; swapchain yenilenince `ImGui_ImplVulkan_SetMinImageCount`.
+- Metal/Vulkan tanıtıcıları nesilli (`RHI::packHandle/handleIndex/handleGeneration`,
+  `m_textureGen`); Metal `findTexture`; Metal kare ortasında kapanış kilidi giderildi.
+- GL `specifyTexture` + `replaceTexture`. `GraphicsDevice::replaceTexture` (saf sanal).
+- `Renderer2D::destroyTexture` dokuyu kullanan batch'i önce çizer; `reloadTexture`;
+  65536'dan büyük mesh bir kez uyarır. `AssetManager::reloadChanged()` (mtime; Oynat'ta ve
+  editör odağı geri gelince).
+- PostProcess en çok 4 zincir (LRU). Editör görüntü alanları drawable ölçeğinde (Retina).
+- Tilemap katmanı sıkıştırılır; `SDL_WINDOWEVENT_DISPLAY_CHANGED` boyutu tazeler.
+- ShaderMaterial önbelleği params/textures içerik özetine de bakar.
+- `tests/rhi_parity.cpp` `lifetimeChecks` (ısınma karesinde).
+- Not: GL tanıtıcıları sürücünün adları olduğu için nesil denetimi yalnız Metal/Vulkan'da.
 
 ### A5'te yapılanlar
 - `SceneSerializer.cpp`: `prefabSource(source, checkStamp)` (ayrıştırılmış prefab önbelleği),

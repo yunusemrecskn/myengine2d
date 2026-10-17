@@ -14,6 +14,11 @@ constexpr int kMaxLevels = 6;
 // Bu kadar begin çağrısı boyunca kullanılmayan boyutun hedefleri bırakılır
 // (pencere/panel yeniden boyutlandı).
 constexpr std::uint64_t kEvictAfterUses = 240;
+// Aynı anda tutulan zincir sınırı (her biri çıkış boyutunda HDR hedefler).
+// Canlı boyutlandırmada her kare yeni boyut gelir: sınır aşılınca en uzun
+// süredir kullanılmayan atılır, bellek birikmez. Editörde aynı karede birkaç
+// görüntü alanı (sahne, oyun) kendi zincirini kullanır; hepsi sığar.
+constexpr std::size_t kMaxChains = 4;
 
 struct Chain {
     int width = 0, height = 0;
@@ -42,9 +47,18 @@ Chain* acquireChain(int width, int height) {
     }
     g_chains.erase(std::remove_if(g_chains.begin(), g_chains.end(),
                                   [](const std::unique_ptr<Chain>& c) {
-                                      return c->lastUse + kEvictAfterUses < g_uses;
+                                      return c->lastUse + kEvictAfterUses < g_uses &&
+                                             c.get() != g_active;
                                   }),
                    g_chains.end());
+    while (g_chains.size() >= kMaxChains) {
+        auto oldest = g_chains.end();
+        for (auto it = g_chains.begin(); it != g_chains.end(); ++it)
+            if (it->get() != g_active && (oldest == g_chains.end() || (*it)->lastUse < (*oldest)->lastUse))
+                oldest = it;
+        if (oldest == g_chains.end()) break;
+        g_chains.erase(oldest);
+    }
 
     auto chain = std::make_unique<Chain>();
     chain->width = width;

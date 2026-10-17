@@ -398,7 +398,16 @@ void Renderer2D::drawMesh(const MeshVertex* vertices, size_t vertexCount,
                           const std::uint32_t* indices, size_t indexCount,
                           unsigned int textureID) {
     if (!vertices || !indices || vertexCount == 0 || indexCount < 3) return;
-    if (vertexCount > RHI::kMaxMeshVertices || indexCount > RHI::kMaxMeshIndices) return;
+    if (vertexCount > RHI::kMaxMeshVertices || indexCount > RHI::kMaxMeshIndices) {
+        // Sessizce kaybolan çizim yerine bir kez uyarı (aynı mesh her kare gelir).
+        static bool warned = false;
+        if (!warned) {
+            warned = true;
+            LOG_WARN("Mesh çizilmedi: " << vertexCount << " köşe / " << indexCount
+                     << " indeks (sınır " << RHI::kMaxMeshVertices << " köşe). Çokgeni bölün.");
+        }
+        return;
+    }
     if (!s_meshBatch) {
         if (s_quadCount > 0) flushBatch();   // bekleyen quad'lar önce
         s_meshBatch = true;
@@ -624,38 +633,33 @@ void Renderer2D::drawTextScreen(const Font& font, const std::string& text,
 // ═══════════════════════════════════════════════════════════════════════════
 //  TEXTURE LOADING
 // ═══════════════════════════════════════════════════════════════════════════
-unsigned int Renderer2D::loadTexture(const std::string& path) {
-    GraphicsDevice* dev = RHI::device();
-    if (!dev) {
-        LOG_ERROR("Doku yüklenemedi (cihaz yok): " << path);
-        return kInvalidTexture;
-    }
-
-    int w = 0, h = 0, ch = 0;
+namespace {
+// Dosyayı (paketten ya da diskten) çözer; satırlar GL düzeninde (alt satır
+// önce). Başarısızsa nullptr ve günlüğe neden yazılır; stbi_image_free ile bırakılır.
+unsigned char* decodeImage(const std::string& path, int& w, int& h, int& ch) {
     stbi_set_flip_vertically_on_load(true);
-    // Dışa aktarılan oyunda doku paketten (game.pak), aksi halde diskten.
     std::string bytes;
-    unsigned char* data = nullptr;
     if (!VirtualFS::readFile(path, bytes)) {
         LOG_ERROR("Texture load failed: " << path << " (can't fopen)");
-        return kInvalidTexture;
+        return nullptr;
     }
-    data = stbi_load_from_memory(reinterpret_cast<const stbi_uc*>(bytes.data()),
-                                 static_cast<int>(bytes.size()), &w, &h, &ch, 0);
+    unsigned char* data = stbi_load_from_memory(reinterpret_cast<const stbi_uc*>(bytes.data()),
+                                                static_cast<int>(bytes.size()), &w, &h, &ch, 0);
     if (!data) {
         const char* reason = stbi_failure_reason();
         LOG_ERROR("Texture load failed: " << path
                   << (reason ? std::string(" (") + reason + ")" : std::string{}));
-        // 0 açık bir başarısızlık değeridir. Ortak white texture'ı döndürmek,
-        // AssetManager'ın onu bu dosyanın sahibi sanıp silmesine yol açıyordu.
-        return kInvalidTexture;
+        return nullptr;
     }
     if (ch < 1 || ch > 4) {
         LOG_ERROR("Texture has unsupported channel count " << ch << ": " << path);
         stbi_image_free(data);
-        return kInvalidTexture;
+        return nullptr;
     }
+    return data;
+}
 
+TextureDesc fileTextureDesc(const unsigned char* data, int w, int h, int ch, const std::string& path) {
     TextureDesc desc;
     desc.pixels    = data;
     desc.width     = w;
@@ -664,8 +668,24 @@ unsigned int Renderer2D::loadTexture(const std::string& path) {
     desc.filter    = TextureFilter::LinearMipmap;
     desc.generateMipmaps = true;
     desc.debugName = path;
+    return desc;
+}
+} // namespace
 
-    const TextureHandle id = dev->createTexture(desc);
+unsigned int Renderer2D::loadTexture(const std::string& path) {
+    GraphicsDevice* dev = RHI::device();
+    if (!dev) {
+        LOG_ERROR("Doku yüklenemedi (cihaz yok): " << path);
+        return kInvalidTexture;
+    }
+    int w = 0, h = 0, ch = 0;
+    // Dışa aktarılan oyunda doku paketten (game.pak), aksi halde diskten.
+    unsigned char* data = decodeImage(path, w, h, ch);
+    // 0 açık bir başarısızlık değeridir. Ortak white texture'ı döndürmek,
+    // AssetManager'ın onu bu dosyanın sahibi sanıp silmesine yol açıyordu.
+    if (!data) return kInvalidTexture;
+
+    const TextureHandle id = dev->createTexture(fileTextureDesc(data, w, h, ch, path));
     stbi_image_free(data);
 
     if (id == kInvalidTexture) {
@@ -674,6 +694,21 @@ unsigned int Renderer2D::loadTexture(const std::string& path) {
     }
     LOG_INFO("Texture loaded: " << path << " (" << w << "x" << h << ")");
     return id;
+}
+
+bool Renderer2D::reloadTexture(unsigned int textureID, const std::string& path) {
+    GraphicsDevice* dev = RHI::device();
+    if (!dev || textureID == kInvalidTexture || textureID == s_whiteTexture) return false;
+    int w = 0, h = 0, ch = 0;
+    unsigned char* data = decodeImage(path, w, h, ch);
+    if (!data) return false;   // bozuk dosya: eski resim kalır
+    // Bekleyen batch eski içerikle çizilsin (GL'de içerik hemen değişir).
+    for (size_t i = 1; i < s_textureSlotCount; ++i)
+        if (s_textureSlots[i] == textureID) { flushBatch(); break; }
+    const bool ok = dev->replaceTexture(textureID, fileTextureDesc(data, w, h, ch, path));
+    stbi_image_free(data);
+    if (ok) LOG_INFO("Texture reloaded: " << path << " (" << w << "x" << h << ")");
+    return ok;
 }
 
 unsigned int Renderer2D::createTexture(const void* pixels, int width, int height,
@@ -692,6 +727,10 @@ unsigned int Renderer2D::createTexture(const void* pixels, int width, int height
 
 void Renderer2D::destroyTexture(unsigned int textureID) {
     if (textureID == kInvalidTexture || textureID == s_whiteTexture) return;
+    // Dokuyu kullanan, henüz çizilmemiş batch önce çizilir: yoksa silinen
+    // (GL'de hemen yeniden verilebilen) ada bakan bir yuva kalırdı.
+    for (size_t i = 1; i < s_textureSlotCount; ++i)
+        if (s_textureSlots[i] == textureID) { flushBatch(); break; }
     if (GraphicsDevice* dev = RHI::device()) dev->destroyTexture(textureID);
 }
 

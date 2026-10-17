@@ -136,8 +136,8 @@ struct SpriteComponent {
 //  Sprite, Polygon2D, Line2D ve Tilemap'in fragment aşamasını kullanıcı
 //  shader'ıyla (.shader, Renderer/ShaderCompiler.h) değiştirir. params yalnız
 //  shader'daki varsayılandan farklı verilen değerleri tutar (float: x, vec2:
-//  xy, ... int/bool: x). Değerleri setParam/setTexture ile değiştirin:
-//  revision artar ve çizim önbelleği yeniden kurulur.
+//  xy, ... int/bool: x). Değerler setParam/setTexture ile değiştirilir;
+//  alanlara doğrudan yazmak da çalışır (çizim önbelleği içeriği karşılaştırır).
 struct ShaderMaterialRuntime;   // Renderer/ShaderLibrary.cpp
 // Çalışma zamanı önbelleği: serileştirilmez, kopyalanmaz (TilemapCacheSlot gibi).
 struct ShaderMaterialSlot {

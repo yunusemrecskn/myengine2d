@@ -580,6 +580,48 @@ void drawShaders() {
 
 }  // namespace
 
+// Doku yaşam döngüsü (ısınma karesinde, ölçülen görüntüyü etkilemez):
+//  • aynı karede çizilip silinen doku ve render hedefi kaydedilen kareyi
+//    bozmaz (Vulkan eskiden kaynakları kare kaydedilirken siliyordu);
+//  • silinen dokunun yuvası yeni dokuya verilince eski tanıtıcı geçersizdir
+//    (Metal/Vulkan; GL adları sürücünündür);
+//  • replaceTexture tanıtıcıyı koruyup boyutu değiştirir.
+bool lifetimeChecks(GraphicsDevice& dev, RenderBackend backend) {
+    const glm::mat4 vp = glm::ortho(0.f, static_cast<float>(kSize),
+                                    0.f, static_cast<float>(kHeight), -1.f, 1.f);
+    const std::uint32_t red = 0xFF0000FFu;
+    const TextureHandle a = Renderer2D::createTexture(reinterpret_cast<const unsigned char*>(&red),
+                                                      1, 1, 4, TextureFilter::Nearest);
+    RenderTargetHandle rt = dev.createRenderTarget(16, 16);
+    Renderer2D::beginScene(vp);
+    Renderer2D::drawSpriteFast({ 10.f, 10.f, 0.f }, { 8.f, 8.f }, a);
+    Renderer2D::drawSpriteFast({ 20.f, 10.f, 0.f }, { 8.f, 8.f }, dev.renderTargetTexture(rt));
+    Renderer2D::destroyTexture(a);     // bekleyen batch önce çizilir
+    Renderer2D::endScene();
+    dev.destroyRenderTarget(rt);
+    const TextureHandle b = Renderer2D::createTexture(reinterpret_cast<const unsigned char*>(&red),
+                                                      1, 1, 4, TextureFilter::Nearest);
+    int w = 0, h = 0;
+    bool ok = true;
+    if (backend != RenderBackend::OpenGL && (b == a || dev.getTextureSize(a, w, h))) {
+        std::fprintf(stderr, "Bayat doku tanitici gecerli kaldi (%u -> %u)\n", a, b);
+        ok = false;
+    }
+    std::vector<std::uint32_t> big(4 * 3, 0xFF00FF00u);
+    TextureDesc desc;
+    desc.pixels = big.data();
+    desc.width = 4;
+    desc.height = 3;
+    desc.channels = 4;
+    desc.filter = TextureFilter::Nearest;
+    if (!dev.replaceTexture(b, desc) || !dev.getTextureSize(b, w, h) || w != 4 || h != 3) {
+        std::fprintf(stderr, "replaceTexture tanitici korumadi ya da boyut yanlis\n");
+        ok = false;
+    }
+    Renderer2D::destroyTexture(b);
+    return ok;
+}
+
 int main(int argc, char** argv) {
     const std::string backendName = argc > 1 ? argv[1] : "opengl";
     const std::string outPath     = argc > 2 ? argv[2] : "rhi_parity.png";
@@ -623,6 +665,7 @@ int main(int argc, char** argv) {
     for (int frame = 0; frame < 2; ++frame) {
         if (!window.beginFrame()) continue;
         fbo.bind();
+        if (frame == 0 && !lifetimeChecks(*window.getDevice(), backend)) return 10;
         Renderer2D::clear(0.12f, 0.13f, 0.18f, 1.f);
         if (postMode) {
             EnvironmentSettings env;

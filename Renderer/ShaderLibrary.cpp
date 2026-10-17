@@ -18,6 +18,7 @@ struct ShaderMaterialRuntime {
     const ShaderLibrary::Shader* shader = nullptr;
     std::uint64_t                version  = ~0ull;     // paketlendiği shader sürümü
     std::uint64_t                revision = ~0ull;     // paketlendiği bileşen revizyonu
+    std::uint64_t                content  = 0;         // paketlendiği params/textures özeti
     std::uint64_t                generation = 0;       // kütüphane kapanınca işaretçi geçersiz
     ShaderLibrary::Resolved      resolved;
 };
@@ -176,6 +177,29 @@ void ShaderLibrary::registerSource(const std::string& path, const std::string& s
         LOG_ERROR("Shader derlenemedi: " << path << "\n" << it->second->shader.error);
 }
 
+namespace {
+// params/textures içerik özeti (FNV-1a): script alanlara setParam yerine
+// doğrudan yazsa da (m.params["x"] = ...) önbellek bayat kalmaz.
+std::uint64_t materialContentKey(const ShaderMaterialComponent& m) {
+    std::uint64_t h = 1469598103934665603ull;
+    auto bytes = [&h](const void* p, std::size_t n) {
+        const auto* b = static_cast<const unsigned char*>(p);
+        for (std::size_t i = 0; i < n; ++i) { h ^= b[i]; h *= 1099511628211ull; }
+    };
+    for (const auto& [name, value] : m.params) {
+        bytes(name.data(), name.size());
+        bytes(&value, sizeof value);
+    }
+    h ^= 0xFFu; h *= 1099511628211ull;   // params ile textures ayrılsın
+    for (const auto& [name, path] : m.textures) {
+        bytes(name.data(), name.size());
+        bytes(path.data(), path.size());
+        h ^= 0u; h *= 1099511628211ull;
+    }
+    return h;
+}
+} // namespace
+
 const ShaderLibrary::Resolved* ShaderLibrary::resolve(const ShaderMaterialComponent& m) {
     if (m.shaderPath.empty()) return nullptr;
     if (!m.runtime.ptr) m.runtime.ptr = std::make_shared<ShaderMaterialRuntime>();
@@ -188,10 +212,12 @@ const ShaderLibrary::Resolved* ShaderLibrary::resolve(const ShaderMaterialCompon
     }
     const Shader* shader = rt.shader;
     if (!shader || !shader->compiled || shader->handle == kDefaultShader) return nullptr;
-    if (rt.version != shader->version || rt.revision != m.revision) {
+    const std::uint64_t content = materialContentKey(m);
+    if (rt.version != shader->version || rt.revision != m.revision || rt.content != content) {
         pack(m, *shader, rt.resolved);
         rt.version = shader->version;
         rt.revision = m.revision;
+        rt.content = content;
     }
     return &rt.resolved;
 }

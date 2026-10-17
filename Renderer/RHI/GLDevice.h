@@ -39,6 +39,8 @@ public:
     void setViewport(int x, int y, int width, int height) override;
 
     TextureHandle createTexture(const TextureDesc& desc) override;
+
+    bool          replaceTexture(TextureHandle texture, const TextureDesc& desc) override;
     void          destroyTexture(TextureHandle texture) override;
     void          updateTexture(TextureHandle texture, const void* rgbaPixels) override;
     bool          getTextureSize(TextureHandle texture, int& w, int& h) const override;
@@ -170,6 +172,8 @@ private:
         bool          mips   = false;
     };
     std::unordered_map<unsigned int, TextureInfo> m_textureInfo;
+    // GL adına boyut, içerik, filtre ve mipmap'i (yeniden) yazar.
+    void specifyTexture(unsigned int id, const TextureDesc& desc);
     // Sampler nesneleri: (filtre 3 × kenar 3 × mipmap 2); 0 = henüz yok.
     static constexpr size_t kSamplerSlots = 18;
     unsigned int m_samplers[kSamplerSlots] = {};

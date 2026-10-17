@@ -410,6 +410,7 @@ public:
     void setViewport(int x, int y, int width, int height) override;
 
     TextureHandle createTexture(const TextureDesc& desc) override;
+    bool          replaceTexture(TextureHandle texture, const TextureDesc& desc) override;
     void          destroyTexture(TextureHandle texture) override;
     void          updateTexture(TextureHandle texture, const void* rgbaPixels) override;
     bool          getTextureSize(TextureHandle texture, int& w, int& h) const override;
@@ -530,6 +531,10 @@ private:
                                              NSUInteger& outOffset);
     TextureHandle             storeTexture(id<MTLTexture> tex, id<MTLSamplerState> smp,
                                            TextureFilter filter, bool mips);
+    // Geçerli tanıtıcının kaydı; yok ya da bayatsa (yuvası başka dokuya
+    // verilmiş) nullptr.
+    TextureEntry*             findTexture(TextureHandle handle);
+    const TextureEntry*       findTexture(TextureHandle handle) const;
 
     SDL_Window*            m_window     = nullptr;
     SDL_MetalView          m_view       = nullptr;
@@ -582,6 +587,7 @@ private:
     __unsafe_unretained id<MTLSamplerState> m_boundSamplers[RHI::kMaxBatchTextures] = {};
 
     std::vector<TextureEntry> m_textures;
+    std::vector<std::uint16_t> m_textureGen;   // yuva nesli (RHI::packHandle)
     std::vector<TargetEntry>  m_targets;
     // Kalıcı instance tamponları: handle = index + 1; nil = boş yuva. Güncelleme
     // yeni MTLBuffer ayırır — eskisini uçuştaki komut buffer'ları tutar (ARC).
@@ -712,6 +718,14 @@ void MetalDevice::shutdown() {
     @autoreleasepool {
         imguiShutdown();
         endEncoder();
+        // Kare ortasında kapanış: beginFrame'in aldığı yuva hiç gönderilmeyen
+        // komut tamponu yüzünden geri verilmezdi ve aşağıdaki bekleme kilitlenirdi.
+        if (m_frameActive) {
+            m_commandBuffer = nil;
+            m_drawable = nil;
+            m_frameActive = false;
+            if (m_frameSemaphore) dispatch_semaphore_signal(m_frameSemaphore);
+        }
 
         // Uçuştaki kareler bitmeden kaynakları bırakma.
         if (m_frameSemaphore) {
@@ -723,6 +737,7 @@ void MetalDevice::shutdown() {
         }
 
         m_textures.clear();
+        m_textureGen.clear();
         m_targets.clear();
         m_retained.clear();
         m_pipelines.clear();
@@ -945,11 +960,26 @@ TextureHandle MetalDevice::storeTexture(id<MTLTexture> tex, id<MTLSamplerState> 
     for (size_t i = 0; i < m_textures.size(); ++i) {
         if (!m_textures[i].inUse) {
             m_textures[i] = entry;
-            return static_cast<TextureHandle>(i + 1);
+            m_textureGen[i] = (m_textureGen[i] + 1) & RHI::kHandleGenerationMask;
+            return RHI::packHandle(i, m_textureGen[i]);
         }
     }
+    if (m_textures.size() >= RHI::kHandleIndexMask) return kInvalidTexture;
     m_textures.push_back(entry);
-    return static_cast<TextureHandle>(m_textures.size());
+    m_textureGen.push_back(0);
+    return RHI::packHandle(m_textures.size() - 1, 0);
+}
+
+MetalDevice::TextureEntry* MetalDevice::findTexture(TextureHandle handle) {
+    const size_t index = RHI::handleIndex(handle);
+    if (index >= m_textures.size() || !m_textures[index].inUse ||
+        m_textureGen[index] != RHI::handleGeneration(handle))
+        return nullptr;
+    return &m_textures[index];
+}
+
+const MetalDevice::TextureEntry* MetalDevice::findTexture(TextureHandle handle) const {
+    return const_cast<MetalDevice*>(this)->findTexture(handle);
 }
 
 TextureHandle MetalDevice::createTexture(const TextureDesc& desc) {
@@ -1052,11 +1082,10 @@ TextureHandle MetalDevice::createTexture(const TextureDesc& desc) {
 // önceki çizimlerden sonra, sonrakilerden önce uygulanır. Açık render pass
 // kapatılır; sonraki çizim pass'i tembelce LOAD ile yeniden açar.
 void MetalDevice::updateTexture(TextureHandle texture, const void* rgbaPixels) {
-    if (texture == kInvalidTexture || !rgbaPixels) return;
-    const size_t index = texture - 1;
-    if (index >= m_textures.size() || !m_textures[index].inUse) return;
+    const TextureEntry* entry = findTexture(texture);
+    if (!entry || !rgbaPixels) return;
     @autoreleasepool {
-        id<MTLTexture> tex = m_textures[index].texture;
+        id<MTLTexture> tex = entry->texture;
         const NSUInteger w = tex.width, h = tex.height;
         const NSUInteger bytesPerRow = w * 4;
         const size_t bytes = static_cast<size_t>(bytesPerRow * h);
@@ -1092,18 +1121,37 @@ void MetalDevice::updateTexture(TextureHandle texture, const void* rgbaPixels) {
     }
 }
 
+bool MetalDevice::replaceTexture(TextureHandle texture, const TextureDesc& desc) {
+    if (!findTexture(texture)) return false;
+    // Geçici yuvada kurulur, eski yuvaya taşınır: tanıtıcı aynı kalır. Eski
+    // MTLTexture'ı uçuştaki komut tamponları kendileri tutar.
+    const TextureHandle temp = createTexture(desc);
+    TextureEntry* fresh = findTexture(temp);
+    if (!fresh) return false;
+    TextureEntry moved = *fresh;
+    *fresh = TextureEntry{};
+    TextureEntry* slot = findTexture(texture);
+    if (!slot) return false;
+    *slot = moved;
+    m_texturesBound = false;   // bağlı doku kümesi önbelleği eski nesneye bakıyor
+    return true;
+}
+
 void MetalDevice::destroyTexture(TextureHandle texture) {
-    if (texture == kInvalidTexture) return;
-    const size_t index = texture - 1;
-    if (index >= m_textures.size()) return;
-    m_textures[index] = TextureEntry{};
+    // Komut tamponları kullandıkları dokuları tutar (retained references):
+    // kaydı bırakmak GPU işini bozmaz.
+    if (TextureEntry* entry = findTexture(texture)) {
+        *entry = TextureEntry{};
+        // Bağlı küme önbelleği nesne adresini karşılaştırır; aynı adreste
+        // yeni bir doku açılırsa bağlama atlanmasın.
+        m_texturesBound = false;
+    }
 }
 
 bool MetalDevice::getTextureSize(TextureHandle texture, int& w, int& h) const {
-    if (texture == kInvalidTexture) return false;
-    const size_t index = texture - 1;
-    if (index >= m_textures.size() || !m_textures[index].inUse) return false;
-    id<MTLTexture> tex = m_textures[index].texture;
+    const TextureEntry* entry = findTexture(texture);
+    if (!entry) return false;
+    id<MTLTexture> tex = entry->texture;
     if (!tex) return false;
     w = static_cast<int>(tex.width);
     h = static_cast<int>(tex.height);
@@ -1115,11 +1163,8 @@ id<MTLTexture> MetalDevice::targetTexture(RenderTargetHandle target) const {
         return m_drawable ? m_drawable.texture : m_lastPresented;
     const size_t index = target - 1;
     if (index >= m_targets.size() || !m_targets[index].inUse) return nil;
-    const TextureHandle color = m_targets[index].color;
-    if (color == kInvalidTexture) return nil;
-    const size_t texIndex = color - 1;
-    if (texIndex >= m_textures.size()) return nil;
-    return m_textures[texIndex].texture;
+    const TextureEntry* entry = findTexture(m_targets[index].color);
+    return entry ? entry->texture : nil;
 }
 
 MTLPixelFormat MetalDevice::targetPixelFormat(RenderTargetHandle target) const {
@@ -1506,11 +1551,10 @@ void MetalDevice::bindDrawState(id<MTLRenderPipelineState> pso, id<MTLBuffer> ve
     // ile doldurulur; shader statik olarak 16 slot'un tamamını görebilir.
     __unsafe_unretained id<MTLTexture>      fallbackTex = nil;
     __unsafe_unretained id<MTLSamplerState> fallbackSmp = nil;
-    if (textureCount > 0 && textureHandles[0] != kInvalidTexture) {
-        const size_t i0 = textureHandles[0] - 1;
-        if (i0 < m_textures.size() && m_textures[i0].inUse) {
-            fallbackTex = m_textures[i0].texture;
-            fallbackSmp = m_textures[i0].sampler;
+    if (textureCount > 0) {
+        if (const TextureEntry* first = findTexture(textureHandles[0])) {
+            fallbackTex = first->texture;
+            fallbackSmp = first->sampler;
         }
     }
 
@@ -1519,13 +1563,11 @@ void MetalDevice::bindDrawState(id<MTLRenderPipelineState> pso, id<MTLBuffer> ve
     for (size_t i = 0; i < RHI::kMaxBatchTextures; ++i) {
         textures[i] = fallbackTex;
         samplers[i] = fallbackSmp;
-        if (i < textureCount && textureHandles[i] != kInvalidTexture) {
-            const size_t index = textureHandles[i] - 1;
-            if (index < m_textures.size() && m_textures[index].inUse) {
-                const TextureEntry& entry = m_textures[index];
+        if (i < textureCount) {
+            if (const TextureEntry* entry = findTexture(textureHandles[i])) {
                 const SamplerCode code = samplerCodes ? samplerCodes[i] : 0;
-                textures[i] = entry.texture;
-                samplers[i] = code ? samplerFor(entry, code) : entry.sampler;
+                textures[i] = entry->texture;
+                samplers[i] = code ? samplerFor(*entry, code) : entry->sampler;
             }
         }
     }
@@ -1736,10 +1778,9 @@ void MetalDevice::drawFullscreen(const FullscreenDesc& desc) {
     [m_encoder setFragmentBytes:&uniforms length:sizeof(uniforms) atIndex:0];
     for (NSUInteger i = 0; i < 2; ++i) {
         TextureHandle handle = desc.textures[i] ? desc.textures[i] : desc.textures[0];
-        const size_t index = handle ? handle - 1 : m_textures.size();
-        if (index < m_textures.size() && m_textures[index].inUse) {
-            [m_encoder setFragmentTexture:m_textures[index].texture atIndex:i];
-            [m_encoder setFragmentSamplerState:m_textures[index].sampler atIndex:i];
+        if (const TextureEntry* entry = findTexture(handle)) {
+            [m_encoder setFragmentTexture:entry->texture atIndex:i];
+            [m_encoder setFragmentSamplerState:entry->sampler atIndex:i];
         }
     }
     [m_encoder drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
@@ -1840,11 +1881,9 @@ void MetalDevice::imguiRenderDrawData(ImDrawData* drawData) {
 }
 
 ImGuiTextureID MetalDevice::imguiTextureID(TextureHandle texture) {
-    if (texture == kInvalidTexture) return 0;
-    const size_t index = texture - 1;
-    if (index >= m_textures.size() || !m_textures[index].inUse) return 0;
-    return reinterpret_cast<ImGuiTextureID>(
-        (__bridge void*)m_textures[index].texture);
+    const TextureEntry* entry = findTexture(texture);
+    if (!entry) return 0;
+    return reinterpret_cast<ImGuiTextureID>((__bridge void*)entry->texture);
 }
 
 std::unique_ptr<GraphicsDevice> createMetalDevice() {

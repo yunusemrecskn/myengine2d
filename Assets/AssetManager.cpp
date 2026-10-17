@@ -2,10 +2,23 @@
 #include "Renderer/Renderer2D.h"
 #include "Renderer/Font.h"
 #include "Renderer/RHI/GraphicsDevice.h"
+#include "Core/VirtualFS.h"
+#include <filesystem>
 #include <algorithm>
 #include <chrono>
 
 std::unordered_map<std::string, unsigned int>         AssetManager::s_textures;
+std::unordered_map<std::string, long long>            AssetManager::s_textureStamps;
+
+namespace {
+// Dosyanın değişiklik zamanı (okunamazsa 0). Paketteki dosyalar değişmez.
+long long fileStamp(const std::string& path) {
+    if (VirtualFS::mounted()) return 0;
+    std::error_code ec;
+    const auto t = std::filesystem::last_write_time(std::filesystem::u8path(path), ec);
+    return ec ? 0 : static_cast<long long>(t.time_since_epoch().count());
+}
+} // namespace
 std::unordered_map<std::string, std::unique_ptr<Font>> AssetManager::s_fonts;
 
 void AssetManager::init() {
@@ -22,6 +35,7 @@ void AssetManager::shutdown() {
             Renderer2D::destroyTexture(id);
     }
     s_textures.clear();
+    s_textureStamps.clear();
     s_fonts.clear();    // unique_ptr otomatik temizler
     LOG_INFO("AssetManager shut down.");
 }
@@ -33,9 +47,24 @@ unsigned int AssetManager::loadTexture(const std::string& path) {
     unsigned int id = Renderer2D::loadTexture(path);
     // Başarısız yüklemeyi cache'leme: dosya daha sonra oluşturulur/değiştirilirse
     // yeniden denenebilsin ve cache hiçbir renderer-owned fallback'e sahip olmasın.
-    if (id != 0 && id != Renderer2D::getWhiteTextureID())
+    if (id != 0 && id != Renderer2D::getWhiteTextureID()) {
         s_textures[path] = id;
+        s_textureStamps[path] = fileStamp(path);
+    }
     return id;
+}
+
+int AssetManager::reloadChanged() {
+    if (VirtualFS::mounted()) return 0;
+    int reloaded = 0;
+    for (const auto& [path, id] : s_textures) {
+        const long long stamp = fileStamp(path);
+        long long& known = s_textureStamps[path];
+        if (stamp == 0 || stamp == known) continue;
+        known = stamp;   // bozuk dosya her çağrıda yeniden denenmesin
+        if (Renderer2D::reloadTexture(id, path)) ++reloaded;
+    }
+    return reloaded;
 }
 
 unsigned int AssetManager::getTexture(const std::string& path) {
@@ -58,6 +87,7 @@ void AssetManager::unloadTexture(const std::string& path) {
         if (it->second != 0 && it->second != Renderer2D::getWhiteTextureID())
             Renderer2D::destroyTexture(it->second);
         s_textures.erase(it);
+        s_textureStamps.erase(path);
     }
 }
 

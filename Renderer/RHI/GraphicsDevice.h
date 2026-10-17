@@ -67,6 +67,10 @@ public:
     virtual void          updateTexture(TextureHandle texture, const void* rgbaPixels) = 0;
     virtual bool          getTextureSize(TextureHandle texture,
                                          int& width, int& height) const = 0;
+    // Dokuyu yeni içerikle (boyutu, kanal sayısı farklı olabilir) baştan
+    // kurar; TANITICI AYNI KALIR, onu tutan bileşenler yeni resmi çizer
+    // (değişen dosyanın yeniden yüklenmesi). Kare içinde çağrılabilir.
+    virtual bool          replaceTexture(TextureHandle texture, const TextureDesc& desc) = 0;
 
     // ── Offscreen render hedefi (editör viewport'u, post-processing) ─────
     virtual RenderTargetHandle createRenderTarget(int width, int height,

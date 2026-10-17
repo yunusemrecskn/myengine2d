@@ -926,6 +926,11 @@ bool EditorApp::onEvent(const SDL_Event& e) {
     ImGui_ImplSDL2_ProcessEvent(&e);
     ImGuiIO& io = ImGui::GetIO();
 
+    // Editöre dönülünce (resim başka programda düzenlendi) değişen dokular
+    // sahnede hemen güncellenir. Oynarken Oynat'ın kendisi yeniler.
+    if (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_FOCUS_GAINED && !m_playing)
+        AssetManager::reloadChanged();
+
     // Pencere kapatma (X / Alt+F4): kaydedilmemiş değişiklik varsa önce onay sor.
     bool isQuit = (e.type == SDL_QUIT) ||
         (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_CLOSE);
@@ -1367,10 +1372,19 @@ void EditorApp::onRender() {
         ParticleSystem::update(*m_editScene, getDeltaTime(), /*onlyPreview=*/true);
 
     // ── 1) Aktif sahneyi framebuffer'a çiz ──────────────────────────────
+    // vw/vh mantıksal (ImGui) boyuttur ve kamera/izdüşüm onunla kurulur;
+    // hedef doku ise ekranın piksel yoğunluğunda (Retina'da 2×) açılır:
+    // görüntü alanı yarım çözünürlükte bulanık çizilmez.
     int vw = std::max(1, (int)m_viewportSize.x);
     int vh = std::max(1, (int)m_viewportSize.y);
+    const float pixelScale = m_window.getWidth() > 0
+        ? std::clamp(static_cast<float>(m_window.getDrawableWidth()) / m_window.getWidth(), 1.f, 4.f)
+        : 1.f;
+    auto pixels = [pixelScale](int logical) {
+        return std::max(1, static_cast<int>(std::lround(logical * pixelScale)));
+    };
     if (m_viewportVisible) {
-    m_fbo.resize(vw, vh);
+    m_fbo.resize(pixels(vw), pixels(vh));
 
     m_fbo.bind();
     // Oynarken oyunun gerçek arka planı; düzenlerken editörün zemini.
@@ -1501,7 +1515,7 @@ void EditorApp::onRender() {
         m_editScene->getPrimaryCamera() != entt::null) {
         int gw = std::max(8, (int)m_gameViewSize.x);
         int gh = std::max(8, (int)m_gameViewSize.y);
-        m_gameFbo.resize(gw, gh);
+        m_gameFbo.resize(pixels(gw), pixels(gh));
         m_gameFbo.bind();
         const glm::vec4 bg = m_editScene->settings().environment.background;
         Renderer2D::clear(bg.r, bg.g, bg.b, bg.a);
@@ -2664,6 +2678,9 @@ void EditorApp::startPlay() {
         return;
     }
 
+    // Dışarıda (çizim programında) değişen resimler oyunda güncel görünsün.
+    if (const int changed = AssetManager::reloadChanged())
+        LOG_INFO("Değişen " << changed << " doku yeniden yüklendi.");
     GameData::clear();                         // her Oynat taze bir oyundur
     // Oyun kayıtları (GameData::save) editörde projenin içinde kalır.
     GameData::setSaveDirectory(std::filesystem::path(m_projectRoot) / ".myengine" / "saves");

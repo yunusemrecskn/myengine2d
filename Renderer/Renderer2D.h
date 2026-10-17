@@ -168,6 +168,9 @@ public:
 
     // ── Texture yükleme ─────────────────────────────────────────────────
     static unsigned int loadTexture(const std::string& path);
+    // Dosyayı yeniden okuyup aynı tanıtıcının içeriğini değiştirir (boyutu
+    // farklı olabilir). Okunamazsa eski resim kalır ve false döner.
+    static bool reloadTexture(unsigned int textureID, const std::string& path);
 
     // Ham piksel verisinden doku oluşturur (Font atlası, prosedürel dokular).
     static unsigned int createTexture(const void* pixels, int width, int height,

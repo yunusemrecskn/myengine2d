@@ -191,7 +191,10 @@ void Application::processEvents() {
             if (e.window.event == SDL_WINDOWEVENT_RESIZED ||
                 e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED ||
                 e.window.event == SDL_WINDOWEVENT_MAXIMIZED ||
-                e.window.event == SDL_WINDOWEVENT_RESTORED) {
+                e.window.event == SDL_WINDOWEVENT_RESTORED ||
+                // Pencere başka yoğunlukta bir ekrana geçti (Retina ↔ normal):
+                // mantıksal boyut aynı kalsa da piksel boyutu değişir.
+                e.window.event == SDL_WINDOWEVENT_DISPLAY_CHANGED) {
                 // refreshSize drawable boyutu tazeler ve cihaza onResize
                 // bildirir (swapchain/viewport güncellemesi orada yapılır).
                 m_window.refreshSize();

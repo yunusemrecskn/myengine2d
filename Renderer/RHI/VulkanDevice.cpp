@@ -460,7 +460,12 @@ void VulkanDevice::destroySwapchain() {
 bool VulkanDevice::recreateSwapchain() {
     if (m_device) vkDeviceWaitIdle(m_device);
     destroySwapchain();
-    return createSwapchain(m_vsync);
+    if (!createSwapchain(m_vsync)) return false;
+    // Görüntü sayısı değişebilir (vsync, sürücü): ImGui'nin kare kaynakları
+    // da ona göre kurulur.
+    if (m_imguiReady && !m_swapchainImages.empty())
+        ImGui_ImplVulkan_SetMinImageCount(static_cast<uint32_t>(m_swapchainImages.size()));
+    return true;
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -1208,6 +1213,7 @@ void VulkanDevice::shutdown() {
     }
 
     vkDeviceWaitIdle(m_device);
+    collectRetiredTextures(/*all=*/true);   // ImGui set'leri de: ImGui kapanmadan önce
     imguiShutdown();
 
     for (Texture& t : m_textures) {
@@ -1217,6 +1223,7 @@ void VulkanDevice::shutdown() {
         if (t.memory)  vkFreeMemory(m_device, t.memory, nullptr);
     }
     m_textures.clear();
+    m_textureGen.clear();
     m_targets.clear();
 
     for (FrameResources& frame : m_frames) {
@@ -1330,6 +1337,8 @@ bool VulkanDevice::beginFrame() {
     // Fence'i ancak kareyi gerçekten göndereceğimizden emin olunca sıfırla;
     // erken sıfırlamak, atlanan bir karede kilitlenmeye yol açar.
     vkResetFences(m_device, 1, &m_inFlight[m_frame]);
+    ++m_frameSerial;
+    collectRetiredTextures(/*all=*/false);
 
     // Bu karenin GPU işi bitti (fence) → havuzlar, set önbelleği ve instance
     // arenası güvenle baştan kullanılabilir.
@@ -1384,10 +1393,34 @@ void VulkanDevice::endFrame() {
         endRendering();
     }
 
-    if (m_imageAcquired)
-        transitionImage(m_cmd, m_swapchainImages[m_imageIndex],
-                        VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-                        VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+    // Ekran görüntüsü sunumdan ÖNCE kopyalanır: sunulan görüntü sunum
+    // motorunundur, içeriği artık garanti değildir.
+    Buffer capture{};
+    const bool capturing = m_captureRequested && m_imageAcquired;
+    const uint32_t cw = m_swapchainExtent.width, ch = m_swapchainExtent.height;
+    if (capturing &&
+        !createBuffer(static_cast<VkDeviceSize>(cw) * ch * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                      VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                      capture))
+        capture = Buffer{};
+    if (m_imageAcquired) {
+        VkImage image = m_swapchainImages[m_imageIndex];
+        if (capture.buffer) {
+            transitionImage(m_cmd, image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                            VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+            VkBufferImageCopy copy{};
+            copy.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+            copy.imageSubresource.layerCount = 1;
+            copy.imageExtent = { cw, ch, 1 };
+            vkCmdCopyImageToBuffer(m_cmd, image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                                   capture.buffer, 1, &copy);
+            transitionImage(m_cmd, image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                            VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+        } else {
+            transitionImage(m_cmd, image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                            VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+        }
+    }
     vkEndCommandBuffer(m_cmd);
 
     // Görüntü alınamadıysa (pencere gizli) iş yine gönderilir — offscreen
@@ -1420,13 +1453,18 @@ void VulkanDevice::endFrame() {
     }
     m_lastFrameNoImage = !m_imageAcquired;
 
-    // Yakalama sunumdan sonra yapılır: readRenderTarget zaten kuyruğun
-    // boşalmasını bekler ve görüntü PRESENT_SRC düzenindedir.
-    if (m_captureRequested && m_imageAcquired) {
+    if (capturing) {
         m_captureRequested = false;
-        if (!readRenderTarget(kDefaultRenderTarget, m_captureData,
-                              m_captureWidth, m_captureHeight))
-            m_captureData.clear();
+        m_captureData.clear();
+        if (capture.buffer) {
+            vkWaitForFences(m_device, 1, &m_inFlight[m_frame], VK_TRUE, UINT64_MAX);
+            convertReadback(static_cast<const uint8_t*>(capture.mapped), static_cast<int>(cw),
+                            static_cast<int>(ch), m_swapchainFormat, /*flipRows=*/true,
+                            m_captureData);
+            m_captureWidth = static_cast<int>(cw);
+            m_captureHeight = static_cast<int>(ch);
+            destroyBuffer(capture);
+        }
     }
 
     m_frame = (m_frame + 1) % kFramesInFlight;
@@ -1617,9 +1655,10 @@ void VulkanDevice::setViewport(int x, int y, int width, int height) {
 //  Doku
 // ═══════════════════════════════════════════════════════════════════════════
 VulkanDevice::Texture* VulkanDevice::lookupTexture(TextureHandle handle) {
-    if (handle == kInvalidTexture) return nullptr;
-    const size_t index = handle - 1;
-    if (index >= m_textures.size() || !m_textures[index].inUse) return nullptr;
+    const size_t index = RHI::handleIndex(handle);
+    if (index >= m_textures.size() || !m_textures[index].inUse ||
+        m_textureGen[index] != RHI::handleGeneration(handle))
+        return nullptr;   // yok ya da bayat (yuvası başka dokuya verilmiş)
     return &m_textures[index];
 }
 
@@ -1631,11 +1670,14 @@ TextureHandle VulkanDevice::storeTexture(const Texture& tex) {
     for (size_t i = 0; i < m_textures.size(); ++i) {
         if (!m_textures[i].inUse) {
             m_textures[i] = tex;
-            return static_cast<TextureHandle>(i + 1);
+            m_textureGen[i] = (m_textureGen[i] + 1) & RHI::kHandleGenerationMask;
+            return RHI::packHandle(i, m_textureGen[i]);
         }
     }
+    if (m_textures.size() >= RHI::kHandleIndexMask) return kInvalidTexture;
     m_textures.push_back(tex);
-    return static_cast<TextureHandle>(m_textures.size());
+    m_textureGen.push_back(0);
+    return RHI::packHandle(m_textures.size() - 1, 0);
 }
 
 TextureHandle VulkanDevice::createTexture(const TextureDesc& desc) {
@@ -1856,18 +1898,65 @@ TextureHandle VulkanDevice::createTexture(const TextureDesc& desc) {
 void VulkanDevice::destroyTexture(TextureHandle texture) {
     Texture* tex = lookupTexture(texture);
     if (!tex) return;
-    // Kaynak hâlâ uçuştaki bir karede kullanılıyor olabilir.
-    vkDeviceWaitIdle(m_device);
     // Önbellekteki set'ler bu dokunun view'ına bakıyor olabilir; aynı tanıtıcı
     // yeni bir dokuya verilirse bayat set kullanılmasın.
     for (FrameResources& frame : m_frames) frame.setCache.clear();
     m_boundSet = VK_NULL_HANDLE;
-    if (tex->imguiSet) ImGui_ImplVulkan_RemoveTexture(tex->imguiSet);
-    if (tex->sampler) vkDestroySampler(m_device, tex->sampler, nullptr);
-    if (tex->view)    vkDestroyImageView(m_device, tex->view, nullptr);
-    if (tex->image)   vkDestroyImage(m_device, tex->image, nullptr);
-    if (tex->memory)  vkFreeMemory(m_device, tex->memory, nullptr);
+    // Kaynaklar hemen silinmez: kaydedilmekte olan kare (ya da kare dışında
+    // kurulan arayüz çizimi, ImGui::Image ile bir sonraki kare) ve uçuştaki
+    // kareler onu kullanıyor olabilir. vkDeviceWaitIdle yalnız GÖNDERİLMİŞ
+    // işi bekler; kaydedilen komut tamponunu korumaz.
+    RetiredTexture retired;
+    retired.lastFrame = m_frameSerial + (m_frameActive ? 0 : 1);
+    retired.texture = *tex;
+    m_retiredTextures.push_back(retired);
     *tex = Texture{};
+}
+
+bool VulkanDevice::replaceTexture(TextureHandle texture, const TextureDesc& desc) {
+    if (!lookupTexture(texture)) return false;
+    // Yeni doku geçici bir yuvada kurulur, sonra eski yuvaya taşınır: tanıtıcı
+    // (ve nesli) aynı kalır. Eski kaynaklar destroyTexture'daki gibi, onları
+    // kullanmış olabilecek kareler bitince silinir.
+    const TextureHandle temp = createTexture(desc);
+    Texture* fresh = lookupTexture(temp);
+    if (!fresh) return false;
+    Texture moved = *fresh;
+    *fresh = Texture{};                       // geçici yuva boşalır
+    Texture* slot = lookupTexture(texture);   // createTexture vektörü büyütmüş olabilir
+    if (!slot) { releaseTexture(moved); return false; }
+    for (FrameResources& frame : m_frames) frame.setCache.clear();
+    m_boundSet = VK_NULL_HANDLE;
+    RetiredTexture retired;
+    retired.lastFrame = m_frameSerial + (m_frameActive ? 0 : 1);
+    retired.texture = *slot;
+    m_retiredTextures.push_back(retired);
+    *slot = moved;
+    return true;
+}
+
+void VulkanDevice::releaseTexture(Texture& tex) {
+    if (tex.imguiSet) {
+        ImGui_ImplVulkan_RemoveTexture(tex.imguiSet);
+        if (m_imguiSetCount > 0) --m_imguiSetCount;
+    }
+    if (tex.sampler) vkDestroySampler(m_device, tex.sampler, nullptr);
+    if (tex.view)    vkDestroyImageView(m_device, tex.view, nullptr);
+    if (tex.image)   vkDestroyImage(m_device, tex.image, nullptr);
+    if (tex.memory)  vkFreeMemory(m_device, tex.memory, nullptr);
+    tex = Texture{};
+}
+
+void VulkanDevice::collectRetiredTextures(bool all) {
+    // beginFrame'de bu yuvanın fence'i beklendi: (seri - kFramesInFlight) ve
+    // öncesindeki bütün kareler bitti (fence önceki gönderimleri de kapsar).
+    auto done = [&](const RetiredTexture& r) {
+        return all || r.lastFrame + kFramesInFlight <= m_frameSerial;
+    };
+    for (RetiredTexture& r : m_retiredTextures)
+        if (done(r)) releaseTexture(r.texture);
+    m_retiredTextures.erase(std::remove_if(m_retiredTextures.begin(), m_retiredTextures.end(), done),
+                            m_retiredTextures.end());
 }
 
 bool VulkanDevice::getTextureSize(TextureHandle texture, int& w, int& h) const {
@@ -2523,21 +2612,28 @@ bool VulkanDevice::readRenderTarget(RenderTargetHandle target,
     transitionImage(cmd, image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, current);
     endOneShot(cmd);
 
-    outRGBA.resize(static_cast<size_t>(w) * h * 4);
-    const uint8_t* src = static_cast<const uint8_t*>(staging.mapped);
-    const size_t rowBytes = static_cast<size_t>(w) * 4;
+    // Swapchain'de shader Y'yi çevirir; satır 0 üsttür → ters kopyala.
+    convertReadback(static_cast<const uint8_t*>(staging.mapped), w, h, format,
+                    /*flipRows=*/target == kDefaultRenderTarget, outRGBA);
+    destroyBuffer(staging);
+    outWidth = w;
+    outHeight = h;
+    return true;
+}
 
-    // RHI sözleşmesi: satır 0 = ALT satır (GL düzeni).
-    //  • Offscreen hedefte Y çevrilmediği için NDC +1 alt satırlara düşer →
-    //    satır düzeni zaten GL ile aynıdır → düz kopya.
-    //  • Swapchain'de shader Y'yi çevirir; satır 0 üsttür → ters kopyala.
-    const bool needsRowFlip = (target == kDefaultRenderTarget);
+// RHI sözleşmesi: satır 0 = ALT satır (GL düzeni). Offscreen hedefte Y
+// çevrilmediği için satır düzeni zaten GL ile aynıdır (düz kopya); swapchain
+// görüntüsünde flipRows. BGRA biçimde kırmızı/mavi yer değiştirir.
+void VulkanDevice::convertReadback(const uint8_t* src, int w, int h, VkFormat format,
+                                   bool flipRows, std::vector<unsigned char>& out) {
+    out.resize(static_cast<size_t>(w) * h * 4);
+    const size_t rowBytes = static_cast<size_t>(w) * 4;
     const bool swapRB = (format == VK_FORMAT_B8G8R8A8_UNORM ||
                          format == VK_FORMAT_B8G8R8A8_SRGB);
     for (int y = 0; y < h; ++y) {
-        const int srcRow = needsRowFlip ? (h - 1 - y) : y;
+        const int srcRow = flipRows ? (h - 1 - y) : y;
         const uint8_t* s = src + static_cast<size_t>(srcRow) * rowBytes;
-        uint8_t* d = outRGBA.data() + static_cast<size_t>(y) * rowBytes;
+        uint8_t* d = out.data() + static_cast<size_t>(y) * rowBytes;
         if (!swapRB) {
             std::memcpy(d, s, rowBytes);
         } else {
@@ -2549,11 +2645,6 @@ bool VulkanDevice::readRenderTarget(RenderTargetHandle target,
             }
         }
     }
-
-    destroyBuffer(staging);
-    outWidth = w;
-    outHeight = h;
-    return true;
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -2574,7 +2665,10 @@ bool VulkanDevice::imguiInit() {
     // takip etmek gerekir; DescriptorPoolSize verip ic havuzunu kendisi
     // olusturmasina izin vermek hem dogru hem de surum degisikliklerine dayanikli.
     info.DescriptorPool = VK_NULL_HANDLE;
-    info.DescriptorPoolSize = 128;
+    info.DescriptorPoolSize = static_cast<uint32_t>(kImGuiPoolSize);
+    info.CheckVkResultFn = [](VkResult result) {
+        if (result != VK_SUCCESS) LOG_ERROR("ImGui Vulkan: " << vkResultName(result));
+    };
     info.MinImageCount = static_cast<uint32_t>(m_swapchainImages.size());
     info.ImageCount = static_cast<uint32_t>(m_swapchainImages.size());
     info.UseDynamicRendering = true;
@@ -2594,12 +2688,15 @@ void VulkanDevice::imguiShutdown() {
     if (!m_imguiReady) return;
     vkDeviceWaitIdle(m_device);
     // ImGui'den alınan doku set'leri backend kapanmadan bırakılmalı.
-    for (Texture& t : m_textures) {
+    auto removeSet = [](Texture& t) {
         if (t.imguiSet) {
             ImGui_ImplVulkan_RemoveTexture(t.imguiSet);
             t.imguiSet = VK_NULL_HANDLE;
         }
-    }
+    };
+    for (Texture& t : m_textures) removeSet(t);
+    for (RetiredTexture& r : m_retiredTextures) removeSet(r.texture);
+    m_imguiSetCount = 0;
     ImGui_ImplVulkan_Shutdown();
     ImGui_ImplSDL2_Shutdown();
     m_imguiReady = false;
@@ -2625,8 +2722,28 @@ ImGuiTextureID VulkanDevice::imguiTextureID(TextureHandle texture) {
     Texture* tex = lookupTexture(texture);
     if (!tex || !m_imguiReady) return 0;
     if (!tex->imguiSet) {
+        // Havuz dolduysa yer açılamazsa (hepsi bu karelerde kullanıldı)
+        // küçük resim bu kare çizilmez; havuz taşıp boş set dönmez.
+        if (m_imguiSetCount >= kMaxImGuiSets && !evictImGuiSet()) return 0;
         tex->imguiSet = ImGui_ImplVulkan_AddTexture(
             tex->sampler, tex->view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        if (!tex->imguiSet) return 0;
+        ++m_imguiSetCount;
     }
+    // Kare dışında kurulan arayüz bir sonraki karede çizilir.
+    tex->imguiLastUse = m_frameSerial + (m_frameActive ? 0 : 1);
     return reinterpret_cast<ImGuiTextureID>(tex->imguiSet);
+}
+
+bool VulkanDevice::evictImGuiSet() {
+    Texture* oldest = nullptr;
+    for (Texture& t : m_textures)
+        if (t.inUse && t.imguiSet && t.imguiLastUse + kFramesInFlight <= m_frameSerial &&
+            (!oldest || t.imguiLastUse < oldest->imguiLastUse))
+            oldest = &t;
+    if (!oldest) return false;
+    ImGui_ImplVulkan_RemoveTexture(oldest->imguiSet);
+    oldest->imguiSet = VK_NULL_HANDLE;
+    --m_imguiSetCount;
+    return true;
 }

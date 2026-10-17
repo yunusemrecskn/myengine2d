@@ -486,8 +486,9 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
     for (const PlacedMap& pm : s_placedMaps) {
         const TransformComponent* placed =
             pm.world >= 0 ? &s_worldTilemaps[static_cast<std::size_t>(pm.world)] : pm.t;
-        if (pm.tm->layer >= 0 && pm.tm->layer < MAX_LAYERS)
-            tilemapBuckets[pm.tm->layer].push_back({ placed, pm.tm, pm.material });
+        // Aralık dışı katman sprite'lardaki gibi sıkıştırılır (eskiden hiç çizilmezdi).
+        const int layer = std::clamp(pm.tm->layer, 0, MAX_LAYERS - 1);
+        tilemapBuckets[layer].push_back({ placed, pm.tm, pm.material });
     }
 
     // Materyal: kullanıcı shader'ı ve (render_mode verdiyse) karışım modu.
