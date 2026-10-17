@@ -1,7 +1,7 @@
 # MyEngine 2D — Büyük Plan
 
 > Bu belge onaylanan planın TAMAMI + ilerleme durumu + sıradaki işin ayrıntılı
-> tasarım notlarıdır. Yeni bir oturum buradan devam eder. (Son güncelleme: 2026-10-17)
+> tasarım notlarıdır. Yeni bir oturum buradan devam eder. (Son güncelleme: 2026-10-18)
 
 ## İLERLEME DURUMU
 
@@ -19,8 +19,9 @@
 | B0 Güvenlik ağı | ✅ Bitti (render ölçümü prize takılıyken alınacak) | 7b1d7f6 |
 | B1 ThirdParty + kök temizliği | ✅ Bitti | 3675ff5 |
 | B3 ImGui RHI'den çıkar (B2'den ÖNCE yapıldı: Windows'ta DLL+editörde iki ImGui kopyası olmasın) | ✅ Bitti | bdaaac6 |
-| B2 Editör kütüphanesi ayrılır | ⏳ Sıradaki — kod yazılmadı, notlar aşağıda | — |
-| Faz B (B4–B11), Faz C | ⬜ | — |
+| B2 Editör kütüphanesi ayrılır | ✅ Bitti (player'da 0 ImGui sembolü; Windows test işi push bekliyor) | (bu commit) |
+| B4 ImGui'siz oyun (denetimler + boyut ölçümü + belgeler) | ⏳ Sıradaki | — |
+| Faz B (B5–B11), Faz C | ⬜ | — |
 
 **Test temposu (kullanıcı kararı, 2026-10-17):** adım içinde yalnız ana hatalar için az sayıda
 test yazılır ve yalnız ilgili test ikilisi derlenip çalıştırılır. TAM KONTROL her faz sonunda:
@@ -58,28 +59,29 @@ bütün ctest grupları (`ctest --test-dir build/mac-debug`, 6 grup), çizim de�
 - `Editor/PlaySession.{h,cpp}`: `EditorApp::m_playSession` Oynat'ta kurulur, Durdur'da
   sahnelerden SONRA yıkılır; duraklatma `m_playSession->setPaused(m_scenePaused)`.
 
-### B2 — SIRADAKİ İŞİN NOTLARI (2026-10-17, kod yazılmadı)
-- CMake: `MYENGINE_ALL_CPP`'den `/Editor/` çıkar → `myengine_editor` STATIC (Editor/**/*.cpp +
-  Apple'da `Editor/NativeFileDialogMac.mm`, Metal'de `Editor/ImGuiBackend/ImGuiBackendMetal.mm`;
-  ikisi şimdi `MYENGINE_BACKEND_SOURCES`'ta, oradan çıkar). `myengine_imgui` yalnız editöre bağlanır
-  (runtime'ın PUBLIC bağı kalkar; motor kodunda imgui include'u yok, denetlendi).
-- macOS'ta çalıştırıcılar runtime'ı `$<LINK_LIBRARY:WHOLE_ARCHIVE,MyEngineRuntime>` ile bağlar;
-  editör runtime'ı düz bağlarsa CMake aynı kütüphaneyi iki biçimde bağlamayı reddeder → editör
-  `$<COMPILE_ONLY:MyEngineRuntime>` (CMake ≥3.27; yerel 4.4) ile kullanım gereksinimlerini alsın,
-  son hedefler runtime'ı kendi biçimiyle bağlasın.
-- Editör runtime'dan şunları devralıyordu, kendine eklenmeli: `MYENGINE_VERSION` (PRIVATE tanım),
-  uyarı bayrakları (`MYENGINE_ENABLE_WARNINGS`), Release IPO. `set_property(SOURCE Editor/...)`
-  tanımları (UpdateChecker, GameExporter MYENGINE_DEV_PLAYER, ScriptBuilder MYENGINE_DEV_SCRIPT_SDK)
-  aynı CMakeLists'te kaldığı için çalışır. `MYENGINE_SOURCE_DIR` editörde hiç tanımlı değildi
-  (EditorApp.cpp:688 dalı ölü) — davranış aynı kalsın.
-- main.cpp editör include'ları zaten `#if EDITOR_BUILD` içinde; MyEngine editörü, MyEnginePlayer
-  yalnız runtime'ı bağlar.
-- Testler Editor başlıkları kullanıyor (scene_correctness, baseline, exporter, script_builder,
-  muhtemelen engine_core): hepsi `myengine_editor` + runtime bağlansın; script_builder macOS'ta
-  WHOLE_ARCHIVE kalmalı.
-- Windows: statik verili 6 sınıf (Input, SceneManager, Renderer2D, PhysicsWorld, Application,
-  AssetManager) MYENGINE_API'li — denetlendi. Windows test işi push gerektirir (kullanıcıya sor).
-- Sonra: B4 (player ImGui'siz; taban çizgisi player'da 1311 ImGui sembolü), B5 tek git mv commit'i…
+### B2'de yapılanlar
+- CMake: `Editor/**/*.cpp` (+ Apple'da `NativeFileDialogMac.mm`, Metal'de `ImGuiBackendMetal.mm`)
+  → `myengine_editor` STATIC. `MyEngineRuntime` artık `myengine_imgui`'ye bağlı değil.
+- macOS script host'ta editör runtime'ı `$<COMPILE_ONLY:MyEngineRuntime>` ile alır (son hedefler
+  runtime'ı WHOLE_ARCHIVE bağlar; CMake aynı kütüphanenin iki biçimde bağlanmasını reddeder).
+  Bu yüzden macOS script host koşulu CMake ≥3.27 oldu. Diğer platformlarda düz PUBLIC bağ.
+- Editör kendi `MYENGINE_VERSION`, uyarı bayrakları ve Release IPO'sunu alır.
+- `MyEngine` (MYENGINE_BUILD_EDITOR açıksa) ve Editor başlığı kullanan testler (engine_core,
+  game_exporter, script_builder, baseline, scene_correctness) `myengine_editor`'a bağlanır.
+- Sonuç (Debug): player'da 0 ImGui sembolü (önce 1311), 0 editör sembolü; script SDK'sının
+  `system` yollarında artık imgui yok. Dışa aktarılan oyun açılıp 11 script'i yükledi.
+  Release: player 8,557,792 → 6,309,728 B (−%26), editör 8,582,904 B (1303 ImGui sembolü).
+- Ek düzeltme: macOS "Yeniden Aç / Yeniden Açma" sorusu (kullanıcı bildirdi). AppKit'in pencere
+  geri yüklemesi `Core/Window.cpp`'de SDL_Init'ten önce `ApplePersistenceIgnoreState` ile kapatılır
+  (SDL aynı ayarı ancak açılıştan sonra kaydediyordu).
+- Windows: editör artık MyEngineCore.dll'i dışarıdan kullanır; statik verili sınıflar MYENGINE_API'li,
+  başlıklarda dışa açık global yok (denetlendi). Doğrulama Windows test işinde (push gerektirir).
+
+### B4 — SIRADAKİ İŞİN NOTLARI
+- Player zaten ImGui'siz (B2). Kalan: `nm` denetimini bir test/betik olarak ekle (player'da imgui
+  sembolü yok), `tools/make_script_sdk.py` çıktısında `Editor/` ya da imgui başlığı olmadığını
+  denetle, Release'te dışa aktarılan oyunun boyutunu ölç (taban: player 8,557,792 B; B2 sonrası çalıştırıcı 6,309,728 B) ve README'ye
+  yaz, CHANGELOG notu (`<imgui.h>` include eden script artık derlenmez).
 
 ### B3'te yapılanlar (sıra değişti: B3, B2'den önce)
 - `GraphicsDevice`: imgui* sanal fonksiyonları kalktı. Yerine `nativeInfo()` (`NativeDeviceInfo`:

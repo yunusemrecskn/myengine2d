@@ -228,6 +228,9 @@ list(FILTER MYENGINE_ALL_CPP EXCLUDE REGEX "/tests/")
 list(FILTER MYENGINE_ALL_CPP EXCLUDE REGEX "/export/")
 list(FILTER MYENGINE_ALL_CPP EXCLUDE REGEX "/build[^/]*/")
 list(FILTER MYENGINE_ALL_CPP EXCLUDE REGEX "/CMakeFiles/")
+# Editör ayrı bir kütüphanedir (myengine_editor); oyuna girmez.
+file(GLOB_RECURSE MYENGINE_EDITOR_CPP CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/Editor/*.cpp")
+list(REMOVE_ITEM MYENGINE_ALL_CPP ${MYENGINE_EDITOR_CPP})
 list(REMOVE_ITEM MYENGINE_ALL_CPP "${CMAKE_SOURCE_DIR}/main.cpp")
 if(NOT MYENGINE_ENABLE_OPENGL)
     list(REMOVE_ITEM MYENGINE_ALL_CPP
@@ -239,12 +242,8 @@ if(NOT MYENGINE_ENABLE_VULKAN)
 endif()
 
 set(MYENGINE_BACKEND_SOURCES)
-if(APPLE)
-    list(APPEND MYENGINE_BACKEND_SOURCES Editor/NativeFileDialogMac.mm)
-endif()
 if(MYENGINE_ENABLE_METAL)
-    list(APPEND MYENGINE_BACKEND_SOURCES Renderer/RHI/MetalDevice.mm
-                                         Editor/ImGuiBackend/ImGuiBackendMetal.mm)
+    list(APPEND MYENGINE_BACKEND_SOURCES Renderer/RHI/MetalDevice.mm)
 endif()
 
 # Script host: projelerin C++ script'leri ayrı bir modüle derlenip çalışırken
@@ -255,7 +254,8 @@ endif()
 # Diğer platformlarda örnek oyunun script'leri uygulamaya gömülür.
 set(MYENGINE_SCRIPT_HOST OFF)
 set(MYENGINE_CORE_SHARED OFF)
-if(APPLE AND CMAKE_VERSION VERSION_GREATER_EQUAL 3.24)
+# macOS: 3.24 WHOLE_ARCHIVE bağlama, 3.27 editörün $<COMPILE_ONLY:...> bağı için.
+if(APPLE AND CMAKE_VERSION VERSION_GREATER_EQUAL 3.27)
     set(MYENGINE_SCRIPT_HOST ON)
 elseif(WIN32 AND MSVC)
     set(MYENGINE_SCRIPT_HOST ON)
@@ -308,7 +308,6 @@ target_include_directories(MyEngineRuntime SYSTEM
 )
 target_link_libraries(MyEngineRuntime
     PUBLIC
-        myengine_imgui
         ${MYENGINE_SDL_LIBS}
         box2d::box2d
 )
@@ -415,6 +414,38 @@ check_ipo_supported(RESULT MYENGINE_IPO_SUPPORTED OUTPUT MYENGINE_IPO_ERROR)
 # ("unrecognized file format"). Editör ve oyun çalıştırıcısı IPO ile derlenir.
 if(MYENGINE_IPO_SUPPORTED AND NOT MYENGINE_CORE_SHARED)
     set_property(TARGET MyEngineRuntime PROPERTY INTERPROCEDURAL_OPTIMIZATION_RELEASE TRUE)
+endif()
+
+# ---- Editör kütüphanesi -----------------------------------------------------
+# ImGui editörü, arayüz arka uçları, script derleyici ve dışa aktarıcı. Yalnız
+# editöre ve testlere bağlanır; oyun çalıştırıcısı (MyEnginePlayer) ImGui'siz
+# kalır. Windows'ta motoru MyEngineCore.dll'den kullanır.
+add_library(myengine_editor STATIC ${MYENGINE_EDITOR_CPP})
+if(APPLE)
+    target_sources(myengine_editor PRIVATE Editor/NativeFileDialogMac.mm)
+endif()
+if(MYENGINE_ENABLE_METAL)
+    target_sources(myengine_editor PRIVATE Editor/ImGuiBackend/ImGuiBackendMetal.mm)
+endif()
+target_link_libraries(myengine_editor PUBLIC myengine_imgui)
+if(APPLE AND MYENGINE_SCRIPT_HOST)
+    # Çalıştırıcılar runtime'ı WHOLE_ARCHIVE ile bağlar ve CMake aynı
+    # kütüphanenin bir de düz bağlanmasını reddeder: editör yalnız kullanım
+    # gereksinimlerini alır, runtime'ı her son hedef kendi biçimiyle bağlar.
+    target_link_libraries(myengine_editor PUBLIC "$<COMPILE_ONLY:MyEngineRuntime>")
+else()
+    target_link_libraries(myengine_editor PUBLIC MyEngineRuntime)
+endif()
+target_compile_definitions(myengine_editor PRIVATE MYENGINE_VERSION="${PROJECT_VERSION}")
+if(MYENGINE_ENABLE_WARNINGS)
+    if(MSVC)
+        target_compile_options(myengine_editor PRIVATE /W4 /permissive-)
+    else()
+        target_compile_options(myengine_editor PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+endif()
+if(MYENGINE_IPO_SUPPORTED)
+    set_property(TARGET myengine_editor PROPERTY INTERPROCEDURAL_OPTIMIZATION_RELEASE TRUE)
 endif()
 
 # ---- Editor / runtime executable -------------------------------------------
@@ -544,6 +575,9 @@ else()
     add_executable(MyEngine main.cpp ${MYENGINE_GAME_SCRIPTS})
     target_link_libraries(MyEngine PRIVATE MyEngineRuntime)
 endif()
+if(MYENGINE_BUILD_EDITOR)
+    target_link_libraries(MyEngine PRIVATE myengine_editor)
+endif()
 target_compile_definitions(MyEngine PRIVATE
     EDITOR_BUILD=$<IF:$<BOOL:${MYENGINE_BUILD_EDITOR}>,1,0>
     MYENGINE_SOURCE_DIR="${CMAKE_SOURCE_DIR}"
@@ -663,16 +697,17 @@ endif()
 # ---- Headless regression tests ---------------------------------------------
 if(BUILD_TESTING)
     add_executable(MyEngineCoreTests tests/test_v3.cpp)
-    target_link_libraries(MyEngineCoreTests PRIVATE MyEngineRuntime)
+    target_link_libraries(MyEngineCoreTests PRIVATE myengine_editor MyEngineRuntime)
     target_compile_definitions(MyEngineCoreTests PRIVATE
         MYENGINE_TEST_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
     add_test(NAME engine_core COMMAND MyEngineCoreTests)
 
     add_executable(MyEngineExporterTests tests/test_exporter.cpp)
-    target_link_libraries(MyEngineExporterTests PRIVATE MyEngineRuntime)
+    target_link_libraries(MyEngineExporterTests PRIVATE myengine_editor MyEngineRuntime)
     add_test(NAME game_exporter COMMAND MyEngineExporterTests)
 
     add_executable(MyEngineScriptBuilderTests tests/test_scripts.cpp)
+    target_link_libraries(MyEngineScriptBuilderTests PRIVATE myengine_editor)
     target_compile_definitions(MyEngineScriptBuilderTests PRIVATE
         MYENGINE_TEST_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
     if(APPLE)
@@ -694,13 +729,13 @@ if(BUILD_TESTING)
 
     # Mimari geçişin güvenlik ağı: serileştirici altın dosyaları + sistem sırası.
     add_executable(MyEngineBaselineTests tests/test_baseline.cpp)
-    target_link_libraries(MyEngineBaselineTests PRIVATE MyEngineRuntime)
+    target_link_libraries(MyEngineBaselineTests PRIVATE myengine_editor MyEngineRuntime)
     target_compile_definitions(MyEngineBaselineTests PRIVATE
         MYENGINE_TEST_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
     add_test(NAME baseline COMMAND MyEngineBaselineTests)
 
     add_executable(MyEngineSceneCorrectnessTests tests/test_scene_correctness.cpp)
-    target_link_libraries(MyEngineSceneCorrectnessTests PRIVATE MyEngineRuntime)
+    target_link_libraries(MyEngineSceneCorrectnessTests PRIVATE myengine_editor MyEngineRuntime)
     target_compile_definitions(MyEngineSceneCorrectnessTests PRIVATE
         MYENGINE_TEST_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
     add_test(NAME scene_correctness COMMAND MyEngineSceneCorrectnessTests)

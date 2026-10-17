@@ -1842,7 +1842,7 @@ void EditorApp::onRender() {
     }
 
     ImGui::Render();
-    if (GraphicsDevice* device = m_window.getDevice())
+    if (m_window.getDevice())
         ImGuiBackend::render(ImGui::GetDrawData());
 }
 
