@@ -17,7 +17,7 @@
 | A8 Kod tamamlama bağlantısı, v4.1 belgeleri/sürümü | ✅ Bitti (ekran görüntüsüyle doğrulandı), sürüm 4.1.0 | 2515309 |
 | **Faz A tam kontrol** (2026-10-17) | ✅ ctest 6/6, rhi_parity 3×5, editör ekran görüntüleri (Metal/Vulkan), `--export templates/platformer` → oyun açıldı. Windows test işi push gerektirdiği için çalıştırılmadı. | — |
 | B0 Güvenlik ağı | ✅ Bitti (render ölçümü prize takılıyken alınacak) | 7b1d7f6 |
-| B1 ThirdParty + kök temizliği | ✅ Bitti | (bu commit) |
+| B1 ThirdParty + kök temizliği | ✅ Bitti | 3675ff5 |
 | B2 Editör kütüphanesi ayrılır | ⏳ Sıradaki | — |
 | Faz B (B3–B11), Faz C | ⬜ | — |
 
