@@ -4,8 +4,27 @@
 #include <SDL2/SDL_metal.h>
 #include <SDL2/SDL_vulkan.h>
 #include <cstdlib>
+#if defined(__APPLE__)
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wnullability-extension"
+#include <CoreFoundation/CFNumber.h>
+#include <CoreFoundation/CFPreferences.h>
+#pragma clang diagnostic pop
+#endif
 
 namespace {
+
+#if defined(__APPLE__)
+// macOS pencere geri yüklemesi kapatılır. AppKit açılışta önceki oturumun
+// pencerelerini geri yüklemeye çalışır ve uygulama bir kez "beklenmedik
+// şekilde kapandı" sayılınca her açılışta "Yeniden Aç / Yeniden Açma" diye
+// sorar. SDL aynı ayarı ancak açılış bittikten sonra kaydediyor; karar
+// NSApp'in açılışında verildiği için ayar SDL_Init'ten ÖNCE yazılır.
+void disableWindowRestoration() {
+    CFPreferencesSetAppValue(CFSTR("ApplePersistenceIgnoreState"), kCFBooleanTrue,
+                             kCFPreferencesCurrentApplication);
+}
+#endif
 
 // Ortam değişkeni / komut satırı ile backend zorlama:
 //     MYENGINE_RHI=vulkan ./MyEngine
@@ -46,6 +65,9 @@ bool Window::init(const std::string& title, int width, int height, bool vsync,
     m_width  = width;
     m_height = height;
 
+#if defined(__APPLE__)
+    disableWindowRestoration();
+#endif
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMECONTROLLER) != 0) {
         LOG_ERROR("SDL_Init başarısız: " << SDL_GetError());
         return false;
