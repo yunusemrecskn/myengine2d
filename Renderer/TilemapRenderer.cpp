@@ -51,6 +51,9 @@ struct TilemapRenderCache {
     float cell = 0.f;
     glm::vec4 tint{ 0.f };
     int   chunksX = 0, chunksY = 0;
+    // Parçaların üretildiği harita konumu: karolar dünya uzayında saklanır
+    // (batch shader ışığı ve WORLD_POSITION'ı instance konumundan hesaplar).
+    glm::vec3 origin{ 0.f };
     std::vector<Chunk> chunks;
 
     ~TilemapRenderCache() { release(); }
@@ -100,8 +103,10 @@ std::uint64_t hashChunk(const TilemapComponent& tm, int c0, int r0, int c1, int 
     return h;
 }
 
-// Parçanın quad'larını haritanın yerel uzayında üretir (sol-üst köşe = 0,0;
-// satırlar aşağı doğru).
+// Parçanın quad'larını DÜNYA uzayında üretir (harita sol-üst köşesi =
+// cache.origin; satırlar aşağı doğru). Yerel uzayda üretip model matrisiyle
+// çizmek ışığı yanlış yerde hesaplatırdı: batch shader'ı aydınlatma ve
+// kullanıcı shader'larının WORLD_POSITION'ı için instance konumunu kullanır.
 void buildChunk(const TilemapComponent& tm, const TilemapRenderCache& cache,
                 int c0, int r0, int c1, int r1, std::vector<QuadInstance>& out) {
     out.clear();
@@ -120,7 +125,8 @@ void buildChunk(const TilemapComponent& tm, const TilemapRenderCache& cache,
             // (0 = tileset'in en üstü) v ∈ [(rows-1-r)/rows, (rows-r)/rows].
             const int visRow = idx / cols;
             QuadInstance q;
-            q.center   = { (c + 0.5f) * cell, -(r + 0.5f) * cell, 0.f };
+            q.center   = { cache.origin.x + (c + 0.5f) * cell,
+                           cache.origin.y - (r + 0.5f) * cell, cache.origin.z };
             q.texIndex = 0.f;
             q.axes     = { cell, 0.f, 0.f, cell };
             q.uvRect   = { (idx % cols) * uvCell.x, (rows - 1 - visRow) * uvCell.y,
@@ -183,13 +189,17 @@ void TilemapRenderer::renderMap(const TransformComponent& t, const TilemapCompon
     if (!slot) slot = std::make_shared<TilemapRenderCache>();
     TilemapRenderCache& cache = *slot;
     if (!cache.matches(tm, cell)) cache.reset(tm, cell);
+    const glm::vec3 worldOrigin{ origin.x, origin.y, t.position.z };
+    if (cache.origin != worldOrigin) {   // harita taşındı: parçalar yeniden kurulur
+        cache.origin = worldOrigin;
+        for (TilemapRenderCache::Chunk& c : cache.chunks) c.built = false;
+    }
 
     constexpr int K = TilemapRenderCache::kChunk;
     const int cx0 = c0 / K, cx1 = c1 / K, cy0 = r0 / K, cy1 = r1 / K;
     const unsigned int tex = tm.tilesetTexture ? tm.tilesetTexture
                                                : Renderer2D::getWhiteTextureID();
-    const glm::mat4 model = glm::translate(glm::mat4(1.f),
-                                           { origin.x, origin.y, t.position.z });
+    const glm::mat4 model(1.f);   // karolar zaten dünya uzayında
     static std::vector<QuadInstance> scratch;
     size_t drawnCells = 0;
     for (int cy = cy0; cy <= cy1; ++cy) {
