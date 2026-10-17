@@ -910,7 +910,17 @@ void PhysicsWorld::syncBodiesBeforeStep(int steps) {
         }
         if (!pose.finite()) { warnNaN(); continue; }
 
-        if (kinematicDriven) {
+        // Kinematik gövdenin adım başına bu kadardan uzağa taşınması sürüş
+        // değil ışınlamadır (platformu yerine sıfırlamak, yeniden doğurmak):
+        // sürülseydi Box2D'nin hız sınırına takılır, kalan yol kaybolurdu.
+        constexpr float kTeleportMetersPerStep = 4.f;   // 128 px
+        const float travel = b2Distance(current, target);
+        if (kinematicDriven && travel > kTeleportMetersPerStep * static_cast<float>(std::max(1, steps))) {
+            b2Body_SetTransform(body, target, b2MakeRot(targetAngle));
+            b2Body_SetLinearVelocity(body, { 0.f, 0.f });
+            b2Body_SetAngularVelocity(body, 0.f);
+            rb.drivenByTransform = false;
+        } else if (kinematicDriven) {
             // Adım yoksa sürüş bir sonraki adımlı kareye kalır (eşitlenmiş
             // sayılmaz).
             if (steps <= 0) continue;
