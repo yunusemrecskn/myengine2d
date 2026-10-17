@@ -213,8 +213,10 @@ public:
     void enablePhysics(const glm::vec2& gravity = { 0.f, -600.f });
     PhysicsWorld* getPhysicsWorld() { return m_physicsWorld.get(); }
 
-    // Yol bulma ızgarası: ilk istekte sahnenin engellerinden kurulur. Engeller
-    // değişince (kapı açıldı, duvar yıkıldı) invalidateNavigation() çağrılır.
+    // Yol bulma ızgarası: ilk istekte sahnenin engellerinden kurulur. Statik
+    // fizik engelleri değişince (kapı silindi, duvar taşındı) kendiliğinden
+    // yenilenir; fiziksiz sahnede tilemap hücreleri değişince ya da hemen
+    // yenilensin istenince invalidateNavigation() çağrılır.
     const Navigation::Grid& navigation();
     void invalidateNavigation() { m_navigationDirty = true; }
     // Kurulmuş ve güncel ızgara (F1 görünümü için; kurmaz). Yoksa nullptr.
@@ -263,6 +265,8 @@ protected:
     std::unique_ptr<PhysicsWorld> m_physicsWorld;
     std::unique_ptr<Navigation::Grid> m_navigation;
     bool m_navigationDirty = true;
+    std::uint64_t m_navigationVersion = 0;   // kurulduğu andaki statik geometri sürümü
+    float m_navigationAge = 0.f;             // son kurulumdan beri geçen sahne süresi
 
     TimerManager m_timers;
     TweenManager m_tweens;

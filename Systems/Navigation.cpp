@@ -368,6 +368,13 @@ Grid buildGrid(Scene& scene, const NavigationSettings& settings) {
         const glm::vec2 p = Hierarchy::world(reg, e).position;
         bounds.add(p, p);
     }
+    // Kamera sınırları seviyenin kendisidir: kurulum anında orada nesne
+    // olmasa da sonradan gidilecek yerler ızgaraya girer.
+    for (auto [e, cam] : reg.view<CameraComponent>().each())
+        if (cam.useLimits) bounds.add({ cam.limits.x, cam.limits.y }, { cam.limits.z, cam.limits.w });
+    // Ajanların gittiği yerler (boş alandaki bir nokta da olabilir).
+    for (auto [e, agent] : reg.view<NavigationAgentComponent>().each())
+        if (agent.active) bounds.add(agent.target, agent.target);
     if (!bounds.any) return {};
 
     const glm::vec2 margin(cell * 4.f + radius);
@@ -426,6 +433,14 @@ Grid buildGrid(Scene& scene, const NavigationSettings& settings) {
 // ════════════════════════════════════════════════════════════════════════════
 //  Yol Bulma Ajanları
 // ════════════════════════════════════════════════════════════════════════════
+namespace {
+bool fallsUnderGravity(Scene& scene, const RigidBodyComponent& rb) {
+    const PhysicsWorld* pw = scene.getPhysicsWorld();
+    if (!pw || rb.gravityScale == 0.f) return false;
+    return std::abs(b2World_GetGravity(pw->getWorldId()).y) > 1e-4f;
+}
+} // namespace
+
 void updateAgents(Scene& scene, float dt) {
     auto& reg = scene.getRegistry();
     auto view = reg.view<NavigationAgentComponent>();
@@ -456,6 +471,13 @@ void updateAgents(Scene& scene, float dt) {
         }
         if (!agent.active) continue;
         if (agent.pathDirty) {
+            // Hedef ızgaranın dışındaysa ızgara onu da kapsayacak biçimde
+            // yeniden kurulur (en büyük boyuta varmadıysa); yoksa yol
+            // ızgaranın kenarında biterdi.
+            const Grid& current = scene.navigation();
+            if (!current.inside(current.cellAt(agent.target)) &&
+                current.width() < kMaxCells && current.height() < kMaxCells)
+                scene.invalidateNavigation();
             agent.path = scene.navigation().findPath(pos, agent.target);
             agent.index = agent.path.size() > 1 ? 1 : 0;
             agent.pathDirty = false;
@@ -477,12 +499,21 @@ void updateAgents(Scene& scene, float dt) {
         const float remaining = glm::distance(pos, next);
         const bool last = agent.index + 1 >= agent.path.size();
         auto* cb = reg.try_get<CharacterBodyComponent>(e);
+        auto* rb = cb ? nullptr : reg.try_get<RigidBodyComponent>(e);
+        if (rb && (rb->type != RigidBodyComponent::BodyType::Dynamic || !Physics::isValid(*rb))) rb = nullptr;
+        // Yerçekimi altındaki dinamik gövde (platform oyunu): ajan yalnız yatay
+        // hızı yazar, düşüşü ve zıplamayı fizik yönetir.
+        const bool rbFalls = rb && fallsUnderGravity(scene, *rb);
         if (last && remaining <= agent.arriveDistance) {
             agent.finished = true;
             agent.active = !agent.followTarget.empty();   // takipte beklemeye devam
             if (agent.autoMove && cb) {
                 cb->velocity = cb->gravityScale != 0.f ? glm::vec2{ 0.f, cb->velocity.y } : glm::vec2{ 0.f };
                 Physics::moveAndSlide(scene, e, dt);
+            } else if (agent.autoMove && rb) {
+                // Varınca durur: yoksa gövde son hızıyla hedefi geçip kayardı.
+                const glm::vec2 v = Physics::getLinearVelocity(*rb);
+                Physics::setLinearVelocity(*rb, rbFalls ? glm::vec2{ 0.f, v.y } : glm::vec2{ 0.f });
             }
             continue;
         }
@@ -493,10 +524,10 @@ void updateAgents(Scene& scene, float dt) {
             if (cb->gravityScale != 0.f) cb->velocity.x = dir.x * agent.speed;
             else cb->velocity = dir * agent.speed;
             Physics::moveAndSlide(scene, e, dt);
-        } else if (auto* rb = reg.try_get<RigidBodyComponent>(e);
-                   rb && rb->type == RigidBodyComponent::BodyType::Dynamic && Physics::isValid(*rb)) {
+        } else if (rb) {
             // Ajanın hızı px/sn; Box2D metre/sn ister.
-            Physics::setLinearVelocity(*rb, dir * (agent.speed / PhysicsWorld::PIXELS_PER_METER));
+            const glm::vec2 v = dir * (agent.speed / PhysicsWorld::PIXELS_PER_METER);
+            Physics::setLinearVelocity(*rb, rbFalls ? glm::vec2{ v.x, Physics::getLinearVelocity(*rb).y } : v);
         } else {
             Hierarchy::setWorldPosition(reg, e, pos + dir * std::min(agent.speed * dt, remaining));
         }

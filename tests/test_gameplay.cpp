@@ -1731,6 +1731,99 @@ int main() {
         }
     }
 
+    printf("\n[A4] Yol bulma\n");
+    {
+        auto pos2 = [](Entity e) {
+            const auto& p = e.getComponent<TransformComponent>().position;
+            return glm::vec2(p.x, p.y);
+        };
+        {   // Dinamik gövdeli ajan varınca durur, hedefi geçip kaymaz.
+            Scene scene("Varis");
+            scene.enablePhysics({ 0.f, 0.f });
+            Entity a = scene.createEntity("Ajan");
+            a.addComponent<RigidBodyComponent>().type = RigidBodyComponent::BodyType::Dynamic;
+            a.addComponent<CircleColliderComponent>().radius = 6.f;
+            auto& agent = a.addComponent<NavigationAgentComponent>();
+            agent.speed = 200.f;
+            agent.navigateTo({ 100.f, 0.f });
+            advance(scene, 1.f / 60.f, 90);
+            const glm::vec2 arrived = pos2(a);
+            advance(scene, 1.f / 60.f, 60);
+            CHECK(agent.finished && glm::distance(arrived, { 100.f, 0.f }) < 8.f &&
+                  glm::distance(pos2(a), arrived) < 1.f,
+                  "dinamik govdeli ajan varinca durur");
+
+            // Izgaranın dışındaki hedef: ızgara genişler, ajan oraya varır.
+            agent.navigateTo({ 600.f, 0.f });
+            advance(scene, 1.f / 60.f, 240);
+            CHECK(agent.finished && glm::distance(pos2(a), { 600.f, 0.f }) < 8.f,
+                  "izgaranin disindaki hedefe gidilir (izgara genisler)");
+        }
+        {   // Yerçekimi altındaki dinamik ajan yalnız yatay hızı yazar: düşer.
+            Scene scene("PlatformAjan");
+            scene.enablePhysics({ 0.f, -800.f });
+            Entity ground = scene.createEntity("Zemin");
+            ground.getComponent<TransformComponent>().position = { 100.f, -20.f, 0.f };
+            ground.addComponent<RigidBodyComponent>().type = RigidBodyComponent::BodyType::Static;
+            ground.addComponent<BoxColliderComponent>().size = { 600.f, 20.f };
+            Entity a = scene.createEntity("Ajan");
+            a.getComponent<TransformComponent>().position = { 0.f, 120.f, 0.f };
+            auto& arb = a.addComponent<RigidBodyComponent>();
+            arb.type = RigidBodyComponent::BodyType::Dynamic;
+            arb.fixedRotation = true;
+            a.addComponent<CircleColliderComponent>().radius = 8.f;
+            auto& agent = a.addComponent<NavigationAgentComponent>();
+            agent.speed = 100.f;
+            agent.navigateTo({ 200.f, 120.f });
+            advance(scene, 1.f / 60.f, 60);
+            CHECK(pos2(a).y < 40.f && pos2(a).x > 30.f,
+                  "yercekimli dinamik ajan dikey hizi fizige birakir (duser, yurur)");
+        }
+        {   // İlk karede (fizik adımından önce) istenen ızgara statik engelleri görür.
+            Scene scene("IlkKare");
+            Entity wall = scene.createEntity("Duvar");
+            wall.addComponent<RigidBodyComponent>().type = RigidBodyComponent::BodyType::Static;
+            wall.addComponent<BoxColliderComponent>().size = { 40.f, 200.f };
+            Entity far = scene.createEntity("Uzak");
+            far.getComponent<TransformComponent>().position = { 200.f, 0.f, 0.f };
+            scene.enablePhysics({ 0.f, 0.f });
+            const Navigation::Grid& nav = scene.navigation();
+            CHECK(!nav.walkable(nav.cellAt({ 0.f, 0.f })), "ilk karede kurulan izgara duvari gorur");
+
+            // Duvar silinince ızgara kendiliğinden yenilenir.
+            wall.removeComponent<BoxColliderComponent>();
+            advance(scene, 1.f / 60.f, 20);
+            const Navigation::Grid& open = scene.navigation();
+            CHECK(open.walkable(open.cellAt({ 0.f, 0.f })), "statik engel silinince izgara yenilenir");
+
+            // Oyun sırasında eklenen statik engel de ızgaraya girer.
+            Entity rock = scene.createEntity("Kaya");
+            rock.getComponent<TransformComponent>().position = { 100.f, 0.f, 0.f };
+            rock.addComponent<RigidBodyComponent>().type = RigidBodyComponent::BodyType::Static;
+            rock.addComponent<BoxColliderComponent>().size = { 40.f, 40.f };
+            advance(scene, 1.f / 60.f, 20);
+            const Navigation::Grid& blocked = scene.navigation();
+            CHECK(!blocked.walkable(blocked.cellAt({ 100.f, 0.f })), "sonradan eklenen statik engel izgaraya girer");
+
+            // Taşınan statik engel: eski yeri açılır, yeni yeri kapanır.
+            rock.getComponent<TransformComponent>().position.y = 150.f;
+            advance(scene, 1.f / 60.f, 20);
+            const Navigation::Grid& moved = scene.navigation();
+            CHECK(moved.walkable(moved.cellAt({ 100.f, 0.f })) && !moved.walkable(moved.cellAt({ 100.f, 150.f })),
+                  "tasinan statik engel izgarada da tasinir");
+        }
+        {   // Kamera sınırları ızgaraya girer (o an orada nesne olmasa da).
+            Scene scene("Sinir");
+            Entity cam = scene.createEntity("Kamera");
+            auto& c = cam.addComponent<CameraComponent>();
+            c.useLimits = true;
+            c.limits = { -800.f, -400.f, 800.f, 400.f };
+            const Navigation::Grid& nav = scene.navigation();
+            CHECK(nav.inside(nav.cellAt({ 750.f, 350.f })) && nav.inside(nav.cellAt({ -750.f, -350.f })),
+                  "izgara kamera sinirlarini kapsar");
+        }
+    }
+
     printf("\n=== SONUC: %d PASS / %d FAIL ===\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;
 }

@@ -376,7 +376,9 @@ struct Script : NativeScriptComponent::ScriptBase {
         const auto* a = registry->try_get<NavigationAgentComponent>(entity);
         return !a || a->finished || !a->active;
     }
-    // Engeller değişti (kapı açıldı, duvar yıkıldı): ızgara yeniden kurulsun.
+    // Izgarayı hemen yeniden kurdurur. Statik fizik engelleri değişince
+    // (kapı silindi, duvar taşındı) bu kendiliğinden olur; fiziksiz sahnede
+    // tilemap hücreleri değişince çağrılır.
     void refreshNavigation() { if (scene) scene->invalidateNavigation(); }
 
     // ── Parçacıklar ─────────────────────────────────────────────────────

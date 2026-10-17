@@ -84,7 +84,16 @@ public:
     static void setParallelBodyThreshold(int bodies) { s_parallelBodyThreshold = bodies; }
     static int  parallelBodyThreshold() { return s_parallelBodyThreshold; }
 
+    // Statik engel geometrisi her değiştiğinde artar: statik gövde kuruldu,
+    // silindi, taşındı, türü değişti ya da şekli değişti. Yol bulma ızgarası
+    // (Scene::navigation) buna bakarak kendiliğinden yenilenir.
+    std::uint64_t staticGeometryVersion() const { return m_staticVersion; }
+
 private:
+    // Gövde statikse statik geometri sürümünü artırır.
+    void noteStaticChange(b2BodyId body);
+    void noteShapeChange(const void* fixture);
+    void noteShapeListChange(const void* shapes);
     bool createJoint(entt::entity e);
     // Eklem ayarları oyun sırasında değiştiyse: motor alanları yerinde
     // güncellenir, diğerleri eklemi yeniden kurar.
@@ -147,6 +156,7 @@ private:
     };
     std::vector<KinematicDrive> m_drives;
     std::vector<ForceJob>       m_forces;
+    std::uint64_t               m_staticVersion = 0;
 
     b2WorldId m_worldId = b2_nullWorldId;
     Scene* m_scene = nullptr;

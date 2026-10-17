@@ -13,7 +13,9 @@ struct NavigationSettings;
 //  Grid  : ızgara üzerinde A* (Godot AStarGrid2D). Sahnenin engellerinden
 //          kendiliğinden kurulur (Scene::navigation()): statik fizik
 //          şekilleri ve dolu tilemap hücreleri, ajan yarıçapı kadar şişirilir.
-//          Izgara bütün engelleri ve nesneleri (çevresinde payla) kapsar.
+//          Izgara bütün engelleri, nesneleri, kamera sınırlarını ve ajan
+//          hedeflerini (çevresinde payla) kapsar; statik engeller değişince
+//          kendiliğinden yenilenir.
 //          Çapraz adımlar köşe kesmez; bulunan yol görüş hattı açık ara
 //          noktalar atlanarak düzleştirilir.
 //  Graph : elle kurulan nokta ağı üzerinde A* (Godot AStar2D): yol ağları,

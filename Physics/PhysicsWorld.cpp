@@ -242,22 +242,51 @@ void releaseShapeList(void*& runtime) {
 }
 } // namespace
 
+void PhysicsWorld::noteStaticChange(b2BodyId body) {
+    if (b2Body_IsValid(body) && b2Body_GetType(body) == b2_staticBody) ++m_staticVersion;
+}
+void PhysicsWorld::noteShapeChange(const void* fixture) {
+    if (!fixture) return;
+    const b2ShapeId id = *static_cast<const b2ShapeId*>(fixture);
+    if (b2Shape_IsValid(id)) noteStaticChange(b2Shape_GetBody(id));
+}
+void PhysicsWorld::noteShapeListChange(const void* shapes) {
+    if (!shapes) return;
+    for (const b2ShapeId id : *static_cast<const ShapeList*>(shapes))
+        if (b2Shape_IsValid(id)) { noteStaticChange(b2Shape_GetBody(id)); return; }
+}
+
 // Gövde kaldırılınca şekilleri ve eklemleri de gider (destroyBody hepsini bırakır).
 void PhysicsWorld::onRigidBodyRemoved(entt::registry&, entt::entity e) { destroyBody(e); }
 void PhysicsWorld::onBoxRemoved(entt::registry& reg, entt::entity e) {
-    if (auto* c = reg.try_get<BoxColliderComponent>(e)) releaseShape(c->runtimeFixture);
+    if (auto* c = reg.try_get<BoxColliderComponent>(e)) {
+        noteShapeChange(c->runtimeFixture);
+        releaseShape(c->runtimeFixture);
+    }
 }
 void PhysicsWorld::onCircleRemoved(entt::registry& reg, entt::entity e) {
-    if (auto* c = reg.try_get<CircleColliderComponent>(e)) releaseShape(c->runtimeFixture);
+    if (auto* c = reg.try_get<CircleColliderComponent>(e)) {
+        noteShapeChange(c->runtimeFixture);
+        releaseShape(c->runtimeFixture);
+    }
 }
 void PhysicsWorld::onCapsuleRemoved(entt::registry& reg, entt::entity e) {
-    if (auto* c = reg.try_get<CapsuleColliderComponent>(e)) releaseShape(c->runtimeFixture);
+    if (auto* c = reg.try_get<CapsuleColliderComponent>(e)) {
+        noteShapeChange(c->runtimeFixture);
+        releaseShape(c->runtimeFixture);
+    }
 }
 void PhysicsWorld::onPolygonRemoved(entt::registry& reg, entt::entity e) {
-    if (auto* c = reg.try_get<PolygonColliderComponent>(e)) releaseShapeList(c->runtimeShapes);
+    if (auto* c = reg.try_get<PolygonColliderComponent>(e)) {
+        noteShapeListChange(c->runtimeShapes);
+        releaseShapeList(c->runtimeShapes);
+    }
 }
 void PhysicsWorld::onChainRemoved(entt::registry& reg, entt::entity e) {
-    if (auto* c = reg.try_get<ChainColliderComponent>(e)) releaseShapeList(c->runtimeShapes);
+    if (auto* c = reg.try_get<ChainColliderComponent>(e)) {
+        noteShapeListChange(c->runtimeShapes);
+        releaseShapeList(c->runtimeShapes);
+    }
 }
 void PhysicsWorld::onJointRemoved(entt::registry& reg, entt::entity e) {
     auto* j = reg.try_get<JointComponent>(e);
@@ -501,8 +530,10 @@ b2BodyId bodyOf(const RigidBodyComponent& rb) {
 }
 
 // Tek şekilli çarpıştırıcılar (kutu, daire, kapsül) için refreshShapes adımı.
+// Dönen değer: statik bir gövdenin şekli yeniden kuruldu mu.
 template <typename Collider, typename Build>
-void refreshSingleShapes(entt::registry& reg, Build build) {
+bool refreshSingleShapes(entt::registry& reg, Build build) {
+    bool staticChanged = false;
     auto view = reg.view<Collider, RigidBodyComponent, TransformComponent>();
     for (const entt::entity e : view) {
         auto& col = view.template get<Collider>(e);
@@ -516,12 +547,14 @@ void refreshSingleShapes(entt::registry& reg, Build build) {
             build(body, col, ShapeSpace(scale));
             col.runtimeShapeKey = key;
             col.runtimeMaterialKey = materialKey(col);
+            staticChanged |= b2Body_GetType(body) == b2_staticBody;
         } else if (const std::uint64_t mat = materialKey(col); mat != col.runtimeMaterialKey) {
             applyMaterial(*static_cast<b2ShapeId*>(col.runtimeFixture), col.density, col.friction,
                           col.restitution, col.categoryBits, col.maskBits);
             col.runtimeMaterialKey = mat;
         }
     }
+    return staticChanged;
 }
 
 } // namespace
@@ -599,6 +632,7 @@ int PhysicsWorld::buildShapes(entt::entity e, b2BodyId body, const glm::vec2& wo
         c->runtimeMaterialKey = materialKey(*c);
         ++built;
     }
+    if (built > 0) noteStaticChange(body);
     return built;
 }
 
@@ -616,7 +650,10 @@ void PhysicsWorld::applyBodyConfig(entt::entity e, RigidBodyComponent& rb, b2Bod
     }
     // Karakter gövdesini kod yürütür (moveAndSlide): her zaman kinematik.
     if (character) type = b2_kinematicBody;
-    if (b2Body_GetType(body) != type) b2Body_SetType(body, type);
+    if (const b2BodyType old = b2Body_GetType(body); old != type) {
+        if (old == b2_staticBody || type == b2_staticBody) ++m_staticVersion;
+        b2Body_SetType(body, type);
+    }
     b2Body_SetGravityScale(body, rb.gravityScale);
     b2Body_SetFixedRotation(body, rb.fixedRotation);
     b2Body_SetLinearDamping(body, std::max(0.f, rb.linearDamping));
@@ -713,9 +750,10 @@ void PhysicsWorld::createBodyForEntity(entt::entity e) {
 void PhysicsWorld::refreshShapes() {
     auto& reg = m_scene->getRegistry();
     auto scaleOf = [&reg](entt::entity e, const TransformComponent& t) { return colliderScale(reg, e, t); };
-    refreshSingleShapes<BoxColliderComponent>(reg, buildBox);
-    refreshSingleShapes<CircleColliderComponent>(reg, buildCircle);
-    refreshSingleShapes<CapsuleColliderComponent>(reg, buildCapsule);
+    bool staticChanged = refreshSingleShapes<BoxColliderComponent>(reg, buildBox);
+    staticChanged |= refreshSingleShapes<CircleColliderComponent>(reg, buildCircle);
+    staticChanged |= refreshSingleShapes<CapsuleColliderComponent>(reg, buildCapsule);
+    if (staticChanged) ++m_staticVersion;
 
     auto polygons = reg.view<PolygonColliderComponent, RigidBodyComponent, TransformComponent>();
     for (const entt::entity e : polygons) {
@@ -730,6 +768,7 @@ void PhysicsWorld::refreshShapes() {
             buildPolygon(body, col, ShapeSpace(scale));
             col.runtimeShapeKey = key;
             col.runtimeMaterialKey = materialKey(col);
+            noteStaticChange(body);
         } else if (const std::uint64_t mat = materialKey(col); mat != col.runtimeMaterialKey) {
             for (const b2ShapeId s : *static_cast<ShapeList*>(col.runtimeShapes))
                 applyMaterial(s, col.density, col.friction, col.restitution, col.categoryBits, col.maskBits);
@@ -749,6 +788,7 @@ void PhysicsWorld::refreshShapes() {
             buildChain(body, col, ShapeSpace(scale));
             col.runtimeShapeKey = key;
             col.runtimeMaterialKey = materialKey(col);
+            noteStaticChange(body);
         } else if (const std::uint64_t mat = materialKey(col); mat != col.runtimeMaterialKey) {
             for (const b2ShapeId s : *static_cast<ShapeList*>(col.runtimeShapes))
                 applyMaterial(s, 0.f, col.friction, col.restitution, col.categoryBits, col.maskBits);
@@ -860,6 +900,7 @@ void PhysicsWorld::syncBodiesBeforeStep(int steps) {
             }
             if (!inTree && bodyDiffers) {
                 // Gövdeyi bir Box2D çağrısı taşımış: Transform ona uyar.
+                if (type == b2_staticBody) ++m_staticVersion;
                 t.position.x = toPixels(current.x);
                 t.position.y = toPixels(current.y);
                 if (!rb.fixedRotation) t.rotation.z = glm::degrees(currentAngle);
@@ -880,6 +921,7 @@ void PhysicsWorld::syncBodiesBeforeStep(int steps) {
         } else if (bodyDiffers) {
             b2Body_SetTransform(body, target, b2MakeRot(targetAngle));
             if (type == b2_dynamicBody) b2Body_SetAwake(body, true);
+            if (type == b2_staticBody) ++m_staticVersion;
         }
         rb.runtimeSyncedPose = { t.position.x, t.position.y, t.rotation.z };
         rb.runtimeSyncedValid = true;
@@ -1293,8 +1335,10 @@ void PhysicsWorld::destroyBody(entt::entity e) {
     if (auto* rb = reg.try_get<RigidBodyComponent>(e)) {
         if (rb->runtimeBody) {
             b2BodyId* id = static_cast<b2BodyId*>(rb->runtimeBody);
-            if (b2Body_IsValid(*id))
+            if (b2Body_IsValid(*id)) {
+                if (b2Body_GetShapeCount(*id) > 0) noteStaticChange(*id);
                 b2DestroyBody(*id);
+            }
             delete id;
             rb->runtimeBody = nullptr;
         }

@@ -9,9 +9,9 @@
 |---|---|---|
 | A1 Fizik ↔ Transform eşitlemesi (A1.1–A1.10) | ✅ Bitti, 19 test | 4643e1d |
 | A2 Script yaşam döngüsü ve olaylar (A2.1–A2.8) | ✅ Bitti, 15 test | 7e09e4b |
-| A3 Oynat oturumu yalıtımı | ✅ Bitti, 14 test | (bu commit) |
-| A4 Yol bulma | ⏳ Sıradaki | — |
-| A5 Serializer / prefab / hiyerarşi | ⬜ (A5.3 kısmen: yetim çocuk yerinde kalıyor, A2'de yapıldı) | — |
+| A3 Oynat oturumu yalıtımı | ✅ Bitti, 14 test | 6c3c744 |
+| A4 Yol bulma | ✅ Bitti, 8 test | (bu commit) |
+| A5 Serializer / prefab / hiyerarşi | ⏳ Sıradaki (A5.3 kısmen: yetim çocuk yerinde kalıyor, A2'de yapıldı) | — |
 | A6 Çizim / RHI | ⬜ (+ A3'ten taşınan: değişen PNG'nin yeniden yüklenmesi, aşağıda) | — |
 | A7 Editör (14 hata) | ⬜ (A7'deki "Durdur hemen kapatır" A2'de yapıldı) | — |
 | A8 Kod tamamlama bağlantısı, v4.1 belgeleri/sürümü | ⬜ | — |
@@ -50,6 +50,17 @@ Her adımdan sonra: `cmake --build build/mac-debug && ctest --test-dir build/mac
   `hasScene`; `ScriptRegistry::addModuleUnloadHook` (modül kodu kapanmadan önce çağrılır).
 - `Editor/PlaySession.{h,cpp}`: `EditorApp::m_playSession` Oynat'ta kurulur, Durdur'da
   sahnelerden SONRA yıkılır; duraklatma `m_playSession->setPaused(m_scenePaused)`.
+
+### A4'te yapılanlar
+- `PhysicsWorld::staticGeometryVersion()` (`m_staticVersion`, `noteStaticChange`): statik
+  gövde kurulunca/silinince/taşınınca/türü ya da şekli değişince artar.
+- `Scene::navigation()`: önce `createPendingBodies()`; sürüm değiştiyse ızgara yenilenir
+  (sürekli değişimde en çok 0.25 sn'de bir; `m_navigationAge`, `m_navigationVersion`).
+- `Navigation::buildGrid` sınırları: kamera sınırları (`useLimits`) + etkin ajan hedefleri;
+  hedef ızgara dışındaysa `updateAgents` ızgarayı yeniden kurdurur (kMaxCells'e dek).
+- Dinamik gövdeli ajan varınca durur; yerçekimi altındaysa yalnız yatay hız yazılır.
+- Açık kalan: `stopNavigation()` dinamik gövdeyi durdurmuyor; fiziksiz sahnede tilemap
+  düzenlemesi ızgarayı kendiliğinden yenilemiyor (`refreshNavigation()` gerekir).
 
 ### A3 — İLK TASARIM (uygulandı; kayıt için)
 1. **`Core/InputMap`**: `struct Snapshot { vector<pair<string, vector<Binding>>> actions; };`

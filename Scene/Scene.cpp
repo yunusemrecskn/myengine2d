@@ -43,9 +43,22 @@ Scene::Scene(std::string name) : m_name(std::move(name)) {
 }
 
 const Navigation::Grid& Scene::navigation() {
-    if (!m_navigation || m_navigationDirty) {
+    // Bekleyen gövdeler önce kurulur: ilk karede (script'in onCreate'i fizik
+    // adımından önce çalışır) istenen ızgara da sahnenin engellerini görür.
+    if (m_physicsWorld) m_physicsWorld->createPendingBodies();
+    const std::uint64_t version = m_physicsWorld ? m_physicsWorld->staticGeometryVersion() : 0;
+    // Statik engeller değişince (kapı silindi, duvar taşındı) ızgara
+    // kendiliğinden yenilenir. Sürekli değişen geometri (her kare taşınan
+    // statik gövde) onu her istekte değil, en çok kNavigationAutoRebuild
+    // saniyede bir kurdurur; invalidateNavigation() hemen kurdurur.
+    constexpr float kNavigationAutoRebuild = 0.25f;
+    const bool geometryChanged = version != m_navigationVersion &&
+                                 m_navigationAge >= kNavigationAutoRebuild;
+    if (!m_navigation || m_navigationDirty || geometryChanged) {
         m_navigation = std::make_unique<Navigation::Grid>(Navigation::buildGrid(*this, m_settings.navigation));
         m_navigationDirty = false;
+        m_navigationVersion = version;
+        m_navigationAge = 0.f;
     }
     return *m_navigation;
 }
@@ -276,6 +289,8 @@ void Scene::flushDestroyQueue() {
 
 // ──────────────────────────────────────────────────────────────────────────────
 void Scene::onUpdate(float dt) {
+    m_navigationAge += dt;
+
     // 0) Arayüz girdisi (fare, odak): script'ler bu karenin tıklamalarını görür.
     UI::update(*this);
 
