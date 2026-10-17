@@ -22,7 +22,7 @@ void axesToTransform(const glm::vec2& axisX, const glm::vec2& axisY,
 // ── World ────────────────────────────────────────────────────────────────────
 glm::vec2 World::toLocalVector(const glm::vec2& v) const {
     const float det = determinant();
-    if (std::abs(det) < 1e-12f) return { 0.f, 0.f };
+    if (!invertible()) return { 0.f, 0.f };
     return { (v.x * axisY.y - v.y * axisY.x) / det,
              (axisX.x * v.y - axisX.y * v.x) / det };
 }
@@ -173,8 +173,10 @@ bool setParent(entt::registry& reg, entt::entity child, entt::entity newParent,
     }
 
     if (keepWorld) {
-        if (auto* t = reg.try_get<TransformComponent>(child)) {
-            const World pw = parentWorld(reg, child);
+        // Sıfır ölçekli ebeveynde dünya pozu korunamaz: yerel değerler kalır
+        // (yoksa çocuğa 0 ölçek yazılır, ebeveyn büyüyünce de geri gelmezdi).
+        const World pw = parentWorld(reg, child);
+        if (auto* t = reg.try_get<TransformComponent>(child); t && pw.invertible()) {
             const glm::vec2 p = pw.toLocal(before.position);
             float rotation = 0.f;
             glm::vec2 scale;
@@ -192,7 +194,9 @@ bool setParent(entt::registry& reg, entt::entity child, entt::entity newParent,
 void setWorldPosition(entt::registry& reg, entt::entity e, const glm::vec2& position) {
     auto* t = reg.try_get<TransformComponent>(e);
     if (!t) return;
-    const glm::vec2 p = parentWorld(reg, e).toLocal(position);
+    const World pw = parentWorld(reg, e);
+    if (!pw.invertible()) return;   // sıfır ölçekli ebeveyn: yerel konum korunur
+    const glm::vec2 p = pw.toLocal(position);
     t->position.x = p.x;
     t->position.y = p.y;
 }
@@ -202,6 +206,7 @@ void setWorldPose(entt::registry& reg, entt::entity e, const glm::vec2& position
     auto* t = reg.try_get<TransformComponent>(e);
     if (!t) return;
     const World pw = parentWorld(reg, e);
+    if (!pw.invertible()) return;
     const glm::vec2 p = pw.toLocal(position);
     const float r = glm::radians(rotationDegrees);
     const glm::vec2 dir = pw.toLocalVector({ std::cos(r), std::sin(r) });
@@ -216,6 +221,7 @@ void setWorldTransform(entt::registry& reg, entt::entity e, const glm::vec2& pos
     auto* t = reg.try_get<TransformComponent>(e);
     if (!t) return;
     const World pw = parentWorld(reg, e);
+    if (!pw.invertible()) return;
     const float r = glm::radians(rotationDegrees);
     const glm::vec2 ax = glm::vec2(std::cos(r), std::sin(r)) * scale.x;
     const glm::vec2 ay = glm::vec2(-std::sin(r), std::cos(r)) * scale.y;

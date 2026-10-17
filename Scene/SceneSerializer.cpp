@@ -447,6 +447,8 @@ UIStyle readUIStyle(const json& parent, const char* key, const UIStyle& fallback
 //  serialize(), duplicateEntity() ve saveEntityAsPrefab() bu tek fonksiyonu
 //  paylaşır — yeni component desteği yalnız BURAYA ve entityFromJson'a eklenir.
 // ══════════════════════════════════════════════════════════════════════════════
+static bool prefabRootHasGroups(const std::string& source);
+
 static json entityToJson(entt::registry& reg, entt::entity e) {
     json ej;
     const auto* instance = reg.try_get<PrefabInstanceComponent>(e);
@@ -456,8 +458,12 @@ static json entityToJson(entt::registry& reg, entt::entity e) {
         ej["Tag"] = { {"name", reg.get<TagComponent>(e).name} };
 
     // Gruplar — boş liste yazmıyoruz ki sahne dosyaları gereksiz şişmesin.
+    // Ancak prefab kökünün grupları örnekte silindiyse boş liste yazılır;
+    // yoksa yüklemede prefab'ın grupları geri gelirdi.
     if (const auto* gc = reg.try_get<GroupComponent>(e); gc && !gc->groups.empty())
         ej["Groups"] = gc->groups;
+    else if (instance && prefabRootHasGroups(instance->source))
+        ej["Groups"] = json::array();
 
     // Transform
     if (reg.all_of<TransformComponent>(e)) {
@@ -1844,30 +1850,36 @@ static void populateScene(Scene& scene, const json& in) {
         entityFromJson(scene, ej);
 }
 
-static std::unordered_set<std::uint32_t> captureEntities(entt::registry& registry) {
-    std::unordered_set<std::uint32_t> entities;
-    const auto& storage = registry.storage<entt::entity>();
-    entities.reserve(storage.size());
-    for (const auto entity : storage) {
-        if (registry.valid(entity))
-            entities.insert(static_cast<std::uint32_t>(entity));
+namespace {
+// Bir işlemin sahneye eklediği nesneleri kaydeder; işlem yarıda kalırsa
+// yalnız onlar geri alınır. Bütün sahneyi önce/sonra taramak yerine EnTT'nin
+// oluşturma sinyalini dinler: büyük sahnede spawn O(sahne) olmaz. İç içe
+// kayıtlar (prefab içinde prefab) birbirinden bağımsızdır.
+class CreationLog {
+public:
+    explicit CreationLog(Scene& scene) : m_scene(scene) {
+        scene.getRegistry().on_construct<entt::entity>().connect<&CreationLog::add>(*this);
     }
-    return entities;
-}
+    ~CreationLog() {
+        m_scene.getRegistry().on_construct<entt::entity>().disconnect<&CreationLog::add>(*this);
+    }
+    CreationLog(const CreationLog&) = delete;
+    CreationLog& operator=(const CreationLog&) = delete;
 
-static void rollbackNewEntities(Scene& scene,
-                                const std::unordered_set<std::uint32_t>& before) {
-    auto& registry = scene.getRegistry();
-    std::vector<entt::entity> added;
-    for (const auto entity : registry.storage<entt::entity>()) {
-        if (registry.valid(entity)
-            && before.count(static_cast<std::uint32_t>(entity)) == 0u) {
-            added.push_back(entity);
-        }
+    void rollback() {
+        auto& reg = m_scene.getRegistry();
+        // Ebeveyn silinince çocukları da gider; sonraki kayıtlar geçersizdir.
+        for (const entt::entity e : m_created)
+            if (reg.valid(e)) m_scene.destroyEntity(Entity{ e, &m_scene });
+        m_created.clear();
     }
-    for (const auto entity : added)
-        scene.destroyEntity(Entity{entity, &scene});
-}
+
+private:
+    void add(entt::registry&, entt::entity e) { m_created.push_back(e); }
+    Scene& m_scene;
+    std::vector<entt::entity> m_created;
+};
+} // namespace
 
 // ══════════════════════════════════════════════════════════════════════════════
 //  PREFAB ÖRNEKLERİ (iç içe sahneler)
@@ -1905,6 +1917,54 @@ void markInstance(entt::registry& reg, entt::entity root, const std::string& sou
 }
 } // namespace
 
+// Ayrıştırılmış prefab önbellekte: oyunda aynı prefab sık örneklenir
+// (mermi, efekt). Paketli oyunda dosya değişmez; editörde checkStamp ise
+// değişiklik zamanı farklıysa yeniden okunur. Okunamazsa nullptr.
+static const json* prefabSource(const std::string& source, bool checkStamp) {
+    struct CachedSource { json doc; std::filesystem::file_time_type stamp{}; bool stamped = false; };
+    static std::unordered_map<std::string, CachedSource> cache;
+    auto cached = cache.find(source);
+    std::error_code stampEc;
+    const bool packed = VirtualFS::mounted();
+    if (cached != cache.end() && (packed || !checkStamp)) return &cached->second.doc;
+    const auto stamp = packed ? std::filesystem::file_time_type{}
+                              : std::filesystem::last_write_time(std::filesystem::u8path(source), stampEc);
+    if (cached != cache.end() && !stampEc && cached->second.stamped && cached->second.stamp == stamp)
+        return &cached->second.doc;
+    std::string text;
+    if (!VirtualFS::readFile(source, text)) {
+        LOG_WARN("Prefab kaynağı bulunamadı: " << source);
+        if (cached != cache.end()) cache.erase(cached);
+        return nullptr;
+    }
+    CachedSource entry;
+    try { entry.doc = json::parse(text); }
+    catch (const std::exception& ex) {
+        LOG_ERROR("Prefab okunamadı: " << source << " (" << ex.what() << ")");
+        if (cached != cache.end()) cache.erase(cached);
+        return nullptr;
+    }
+    entry.stamp = stamp;
+    entry.stamped = !packed && !stampEc;
+    return &cache.insert_or_assign(source, std::move(entry)).first->second.doc;
+}
+
+// Prefab kaynağının kökü grup taşıyor mu (örnekte gruplar silindiyse bunu
+// dosyaya yazmak için). Birden çok köklü prefab'ın ortak kökü grupsuzdur.
+static bool prefabRootHasGroups(const std::string& source) {
+    const json* doc = prefabSource(source, /*checkStamp=*/false);
+    if (!doc || !doc->is_object()) return false;
+    const json* root = doc;
+    if (const auto it = doc->find("entity"); it != doc->end()) root = &*it;
+    else if (const auto list = doc->find("entities"); list != doc->end()) {
+        if (!list->is_array() || list->size() != 1) return false;
+        root = &(*list)[0];
+    }
+    if (!root->is_object()) return false;
+    const auto groups = root->find("Groups");
+    return groups != root->end() && groups->is_array() && !groups->empty();
+}
+
 // Kaynağı okuyup sahnede kurar. Kök PrefabInstance, altındaki her nesne
 // PrefabPart alır. Açılamayan kaynak sahneyi bozmaz: referansı koruyan bir
 // yer tutucu kurulur (kaydedince kaynak yolu kaybolmaz).
@@ -1917,40 +1977,12 @@ static Entity instantiateSource(Scene& scene, const std::string& source,
         return makePlaceholder(scene, source, fallbackName);
     }
 
-    // Ayrıştırılmış prefab önbellekte: oyunda aynı prefab sık örneklenir
-    // (mermi, efekt). Paketli oyunda dosya değişmez; editörde değişiklik
-    // zamanı farklıysa yeniden okunur.
-    struct CachedSource { json doc; std::filesystem::file_time_type stamp{}; bool stamped = false; };
-    static std::unordered_map<std::string, CachedSource> cache;
-    std::error_code stampEc;
-    const bool packed = VirtualFS::mounted();
-    const auto stamp = packed ? std::filesystem::file_time_type{}
-                              : std::filesystem::last_write_time(std::filesystem::u8path(source), stampEc);
-    auto cached = cache.find(source);
-    const bool fresh = cached != cache.end() &&
-                       (packed || (!stampEc && cached->second.stamped && cached->second.stamp == stamp));
-    if (!fresh) {
-        std::string text;
-        if (!VirtualFS::readFile(source, text)) {
-            LOG_WARN("Prefab kaynağı bulunamadı: " << source);
-            if (cached != cache.end()) cache.erase(cached);
-            return makePlaceholder(scene, source, fallbackName);
-        }
-        CachedSource entry;
-        try { entry.doc = json::parse(text); }
-        catch (const std::exception& ex) {
-            LOG_ERROR("Prefab okunamadı: " << source << " (" << ex.what() << ")");
-            if (cached != cache.end()) cache.erase(cached);
-            return makePlaceholder(scene, source, fallbackName);
-        }
-        entry.stamp = stamp;
-        entry.stamped = !packed && !stampEc;
-        cached = cache.insert_or_assign(source, std::move(entry)).first;
-    }
-    const json& in = cached->second.doc;
+    const json* doc = prefabSource(source, /*checkStamp=*/true);
+    if (!doc) return makePlaceholder(scene, source, fallbackName);
+    const json& in = *doc;
 
     auto& reg = scene.getRegistry();
-    const auto before = captureEntities(reg);
+    CreationLog created(scene);
     stack.push_back(source);
     Entity root;
     try {
@@ -1980,7 +2012,7 @@ static Entity instantiateSource(Scene& scene, const std::string& source,
     }
     catch (const std::exception& ex) {
         stack.pop_back();
-        rollbackNewEntities(scene, before);
+        created.rollback();
         LOG_ERROR("Prefab kurulamadı: " << source << " (" << ex.what() << ")");
         return makePlaceholder(scene, source, fallbackName);
     }
@@ -2019,8 +2051,7 @@ static bool appendSceneTransactional(Scene& scene, const json& input,
         return false;
     }
 
-    auto& registry = scene.getRegistry();
-    const auto before = captureEntities(registry);
+    CreationLog created(scene);
     try {
         for (const auto& entityJson : normalized["entities"])
             entityFromJson(scene, entityJson);
@@ -2029,12 +2060,12 @@ static bool appendSceneTransactional(Scene& scene, const json& input,
         return true;
     }
     catch (const std::exception& ex) {
-        rollbackNewEntities(scene, before);
+        created.rollback();
         LOG_ERROR(operation << " commit: " << ex.what());
         return false;
     }
     catch (...) {
-        rollbackNewEntities(scene, before);
+        created.rollback();
         LOG_ERROR(operation << " commit: unknown error");
         return false;
     }
@@ -2117,17 +2148,17 @@ static entt::entity addEntityTransactional(Scene& scene, const json& input,
         return entt::null;
     }
 
-    const auto before = captureEntities(scene.getRegistry());
+    CreationLog created(scene);
     try {
         return entityFromJson(scene, normalized).getHandle();
     }
     catch (const std::exception& ex) {
-        rollbackNewEntities(scene, before);
+        created.rollback();
         LOG_ERROR(operation << " commit: " << ex.what());
         return entt::null;
     }
     catch (...) {
-        rollbackNewEntities(scene, before);
+        created.rollback();
         LOG_ERROR(operation << " commit: unknown error");
         return entt::null;
     }
@@ -2176,12 +2207,23 @@ namespace {
 std::string projectRelative(const std::string& path) {
     namespace fs = std::filesystem;
     std::error_code ec;
+    const std::string cwd = fs::current_path(ec).generic_string();
+    // spawn aynı yolu sık çevirir; weakly_canonical her seferinde diske sorar.
+    static std::unordered_map<std::string, std::string> cache;
+    static std::string cacheCwd;
+    if (cwd != cacheCwd) { cache.clear(); cacheCwd = cwd; }
+    if (const auto it = cache.find(path); it != cache.end()) return it->second;
+
+    std::string result = path;
     const fs::path absolute = fs::weakly_canonical(path, ec);
-    const fs::path root = fs::weakly_canonical(fs::current_path(ec), ec);
-    if (ec || absolute.empty() || root.empty()) return path;
-    const fs::path rel = absolute.lexically_relative(root);
-    if (!rel.empty() && !rel.is_absolute() && *rel.begin() != "..") return rel.generic_string();
-    return path;
+    const fs::path root = fs::weakly_canonical(fs::path(cwd), ec);
+    if (!ec && !absolute.empty() && !root.empty()) {
+        const fs::path rel = absolute.lexically_relative(root);
+        if (!rel.empty() && !rel.is_absolute() && *rel.begin() != "..") result = rel.generic_string();
+    }
+    if (cache.size() > 1024) cache.clear();
+    cache.emplace(path, result);
+    return result;
 }
 
 } // namespace
@@ -2219,9 +2261,16 @@ bool SceneSerializer::saveEntityAsPrefab(Scene& scene, entt::entity e,
 }
 
 entt::entity SceneSerializer::instantiatePrefab(Scene& scene, const std::string& path, bool announce) {
-    const json input = { {"Prefab", { {"source", projectRelative(path)} }} };
-    const entt::entity entity = addEntityTransactional(scene, input, "Prefab");
-    if (entity == entt::null) return entt::null;
+    // Geçici sahnede doğrulama yapılmaz: instantiateSource hatada kendi
+    // eklediklerini geri alır ve yer tutucu kurar. Prefab bir kez kurulur.
+    entt::entity entity = entt::null;
+    try {
+        entity = instantiateSource(scene, projectRelative(path), "Entity").getHandle();
+    }
+    catch (const std::exception& ex) {
+        LOG_ERROR("Prefab: " << ex.what());
+        return entt::null;
+    }
     auto& reg = scene.getRegistry();
     if (const auto* inst = reg.try_get<PrefabInstanceComponent>(entity); inst && inst->missing) {
         scene.destroyEntity(Entity{ entity, &scene });

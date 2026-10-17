@@ -27,6 +27,7 @@
 #include "Core/Signal.h"
 #include "Systems/ParticleSystem.h"
 
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
@@ -1489,6 +1490,73 @@ int main() {
         } else {
             std::puts("  [SKIP] no audio device: A3 audio checks skipped");
         }
+    }
+
+    std::printf("\n[A5] Serializer, prefab, hiyerarsi\n");
+    {
+        namespace fs = std::filesystem;
+        const fs::path dir = fs::temp_directory_path() / "myengine_a5";
+        fs::remove_all(dir);
+        fs::create_directories(dir);
+        const std::string orcPath = (dir / "orc.prefab.json").string();
+        {
+            Scene src("Kaynak");
+            Entity orc = src.createEntity("Ork");
+            src.addToGroup(orc.getHandle(), "enemy");
+            SceneSerializer::saveEntityAsPrefab(src, orc.getHandle(), orcPath);
+        }
+        {   // Prefab örneğinin bütün grupları silinince bu kayda geçer.
+            Scene level("Seviye");
+            const entt::entity orc = SceneSerializer::instantiatePrefab(level, orcPath);
+            CHECK(orc != entt::null && level.isInGroup(orc, "enemy"), "instance inherits the prefab's groups");
+            level.removeFromGroup(orc, "enemy");
+            std::string text;
+            SceneSerializer::serializeToString(level, text);
+            Scene reloaded("Yeniden");
+            SceneSerializer::deserializeFromString(reloaded, text);
+            const entt::entity again = reloaded.findByTag("Ork");
+            CHECK(again != entt::null && !reloaded.isInGroup(again, "enemy"),
+                  "clearing every group of an instance survives a save");
+        }
+        {   // Bozuk prefab sahneye yarım nesne bırakmaz (yalnız kendi eklediği geri alınır).
+            const std::string brokenPath = (dir / "broken.prefab.json").string();
+            std::ofstream(brokenPath) << R"({"entities":[{"Tag":{"name":"A"},"Children":[{"Tag":{"name":"B"},"Sprite":{"size":"x"}}]}]})";
+            Scene level("Bozuk");
+            level.createEntity("Var");
+            const auto count = level.getRegistry().storage<entt::entity>().size();
+            CHECK(SceneSerializer::instantiatePrefab(level, brokenPath) == entt::null &&
+                  level.findByTag("A") == entt::null && level.findByTag("Var") != entt::null &&
+                  level.getRegistry().view<TagComponent>().size() == 1 &&
+                  level.getRegistry().storage<entt::entity>().size() >= count,
+                  "a broken prefab rolls back only what it created");
+        }
+        {   // 10 bin nesneli sahnede spawn sahne boyutundan bağımsız.
+            Scene big("Buyuk");
+            for (int i = 0; i < 10000; ++i) big.createEntity("Dolgu");
+            const auto t0 = std::chrono::steady_clock::now();
+            int spawned = 0;
+            for (int i = 0; i < 100; ++i)
+                spawned += SceneSerializer::instantiatePrefab(big, orcPath, false) != entt::null;
+            const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+            std::printf("  spawn: %.3f ms / spawn (10k entity scene)\n", ms / 100.0);
+            CHECK(spawned == 100 && ms / 100.0 < 1.0, "spawn in a 10k-entity scene stays under 1 ms");
+        }
+        {   // Sıfır ölçekli ebeveyn çocuğu bozmaz.
+            Scene scene("SifirOlcek");
+            auto& reg = scene.getRegistry();
+            Entity parent = scene.createEntity("Ebeveyn");
+            parent.getComponent<TransformComponent>().scale = { 0.f, 0.f, 1.f };
+            Entity child = scene.createEntity("Cocuk");
+            child.getComponent<TransformComponent>().position = { 10.f, 5.f, 0.f };
+            Hierarchy::setParent(reg, child.getHandle(), parent.getHandle(), /*keepWorld=*/true);
+            const auto& t = child.getComponent<TransformComponent>();
+            CHECK(t.scale.x == 1.f && t.scale.y == 1.f && t.position.x == 10.f,
+                  "moving under a zero-scale parent keeps the child's local transform");
+            Hierarchy::setWorldPosition(reg, child.getHandle(), { 300.f, 300.f });
+            CHECK(t.position.x == 10.f && t.position.y == 5.f,
+                  "world moves under a zero-scale parent keep the local position");
+        }
+        fs::remove_all(dir);
     }
 
     std::printf("\nResult: %d passed, %d failed\n", passes, failures);

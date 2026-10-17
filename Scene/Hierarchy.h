@@ -1,4 +1,5 @@
 #pragma once
+#include <cmath>
 #include <string>
 #include "ECS/Components.h"
 #include <entt/entt.hpp>
@@ -43,6 +44,9 @@ struct World {
     float     rotationDegrees() const;   // X ekseninin açısı
     glm::vec2 scale() const;             // eksen uzunlukları; aynalamada Y negatif
     float     determinant() const { return axisX.x * axisY.y - axisX.y * axisY.x; }
+    // Sıfır ölçekli (tekil) dönüşüm tersine çevrilemez: dünyadan yerele
+    // çeviriler anlamsızdır, yerel değerler olduğu gibi korunur.
+    bool      invertible() const { return std::abs(determinant()) >= 1e-12f; }
 
     // this ∘ child: child yerel dönüşümünü bu dönüşümün içine yerleştirir.
     World operator*(const World& child) const;

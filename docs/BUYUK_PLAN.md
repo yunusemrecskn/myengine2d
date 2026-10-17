@@ -10,15 +10,17 @@
 | A1 Fizik ↔ Transform eşitlemesi (A1.1–A1.10) | ✅ Bitti, 19 test | 4643e1d |
 | A2 Script yaşam döngüsü ve olaylar (A2.1–A2.8) | ✅ Bitti, 15 test | 7e09e4b |
 | A3 Oynat oturumu yalıtımı | ✅ Bitti, 14 test | 6c3c744 |
-| A4 Yol bulma | ✅ Bitti, 8 test | (bu commit) |
-| A5 Serializer / prefab / hiyerarşi | ⏳ Sıradaki (A5.3 kısmen: yetim çocuk yerinde kalıyor, A2'de yapıldı) | — |
-| A6 Çizim / RHI | ⬜ (+ A3'ten taşınan: değişen PNG'nin yeniden yüklenmesi, aşağıda) | — |
+| A4 Yol bulma | ✅ Bitti, 8 test | 2e8ac68 |
+| A5 Serializer / prefab / hiyerarşi | ✅ Bitti, 6 test | (bu commit) |
+| A6 Çizim / RHI | ⏳ Sıradaki (+ A3'ten taşınan: değişen PNG'nin yeniden yüklenmesi, aşağıda) | — |
 | A7 Editör (14 hata) | ⬜ (A7'deki "Durdur hemen kapatır" A2'de yapıldı) | — |
 | A8 Kod tamamlama bağlantısı, v4.1 belgeleri/sürümü | ⬜ | — |
 | Faz B (B0–B11), Faz C | ⬜ | — |
 
-Her adımdan sonra: `cmake --build build/mac-debug && ctest --test-dir build/mac-debug`
-(6 test grubu). Yeni testlerin ESKİ kodda başarısız olduğu da denendi (A1'de 12/19).
+**Test temposu (kullanıcı kararı, 2026-10-17):** adım içinde yalnız ana hatalar için az sayıda
+test yazılır ve yalnız ilgili test ikilisi derlenip çalıştırılır. TAM KONTROL her faz sonunda:
+bütün ctest grupları (`ctest --test-dir build/mac-debug`, 6 grup), çizim değiştiyse
+`tools/rhi_parity.sh`, editör ekran görüntüleri, dışa aktarma uçtan uca.
 
 ### A1/A2'de yapılanların özeti (kodda nerede)
 - `Physics/PhysicsWorld.cpp`: `syncBodiesBeforeStep` (Transform↔gövde iki yönlü:
@@ -50,6 +52,15 @@ Her adımdan sonra: `cmake --build build/mac-debug && ctest --test-dir build/mac
   `hasScene`; `ScriptRegistry::addModuleUnloadHook` (modül kodu kapanmadan önce çağrılır).
 - `Editor/PlaySession.{h,cpp}`: `EditorApp::m_playSession` Oynat'ta kurulur, Durdur'da
   sahnelerden SONRA yıkılır; duraklatma `m_playSession->setPaused(m_scenePaused)`.
+
+### A5'te yapılanlar
+- `SceneSerializer.cpp`: `prefabSource(source, checkStamp)` (ayrıştırılmış prefab önbelleği),
+  `prefabRootHasGroups` → örnekte gruplar silindiyse `"Groups": []`; `CreationLog`
+  (EnTT `on_construct<entt::entity>` ile yalnız eklenenleri geri alır; `captureEntities` kalktı);
+  `instantiatePrefab` doğrudan `instantiateSource` (geçici sahnede ikinci kurulum yok);
+  `projectRelative` önbellekli. 10 bin nesneli sahnede spawn ≈0.02 ms (debug).
+- `Hierarchy`: `World::invertible()`; sıfır ölçekli ebeveynde `setParent(keepWorld)` ve
+  `setWorld*` yerel değerleri korur.
 
 ### A4'te yapılanlar
 - `PhysicsWorld::staticGeometryVersion()` (`m_staticVersion`, `noteStaticChange`): statik
