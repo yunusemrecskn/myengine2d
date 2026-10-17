@@ -385,6 +385,9 @@ int main(int argc, char** argv) {
         GameData::setSaveDirectory(root / ".myengine" / "saves");
         GameRuntime game(cfg);
         game.language = info.game.language;
+        // Otomasyon: başlangıç sahnesi yerine verilen sahne (görsel doğrulama).
+        if (const char* start = std::getenv("MYENGINE_START_SCENE"); start && start[0])
+            game.startScene = start;
         const fs::path module = root / ".myengine" / "build" / "debug" / ScriptModule::defaultFileName();
         if (fs::is_regular_file(module, ec)) game.scriptModule = module;
         game.run();
