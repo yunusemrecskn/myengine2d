@@ -11,6 +11,7 @@
 #include "Editor/Tools/CodeCompletion.h"
 #include "Editor/App/EditorHistory.h"
 #include "Editor/App/EditorActions.h"
+#include "Scene/Autotile.h"
 #include "Editor/Viewport/Picking.h"
 #include "Runtime/GameSession.h"
 #include "Core/Localization.h"
@@ -1643,6 +1644,66 @@ int main() {
             CHECK(t.position.x == 10.f && t.position.y == 5.f,
                   "world moves under a zero-scale parent keep the local position");
         }
+        fs::remove_all(dir);
+    }
+
+    std::printf("\n[C0-1] Autotile\n");
+    {
+        TilemapComponent map;
+        map.width = 5;
+        map.height = 5;
+        map.ensureSize();
+        Autotile::Terrain stone = Autotile::sidesSequential("Taş", 1);   // maske m → gid m+1
+        stone.outsideIsTerrain = false;
+        Autotile::paintRect(map, 1, 1, 3, 3, stone);
+        CHECK(map.at(2, 2) == 16 && map.at(1, 1) == 7 && map.at(2, 1) == 15 && map.at(0, 0) == 0,
+              "a painted block picks inner (15), corner (E|S) and edge (E|S|W) tiles");
+        Autotile::erase(map, 2, 2, stone);
+        CHECK(map.at(2, 2) == 0 && map.at(2, 1) == 11 && map.at(1, 2) == 6,
+              "erasing a cell re-picks its neighbours (top edge loses south)");
+        Autotile::paint(map, 2, 2, stone);
+        CHECK(map.at(2, 1) == 15 && map.at(2, 2) == 16, "painting it back restores the block");
+
+        stone.tiles[15] = { 16, 30, 31 };   // dolu karonun çeşitleri
+        Autotile::refresh(map, stone);
+        const int variant = map.at(2, 2);
+        Autotile::refresh(map, stone);
+        CHECK((variant == 16 || variant == 30 || variant == 31) && map.at(2, 2) == variant,
+              "variants are chosen from the cell position and stay stable");
+
+        CHECK(Autotile::masks(Autotile::Mode::Blob).size() == 47 &&
+              Autotile::masks(Autotile::Mode::Sides).size() == 16, "47 blob masks, 16 side masks");
+        Autotile::Terrain blob;
+        blob.mode = Autotile::Mode::Blob;
+        blob.outsideIsTerrain = false;
+        blob.tiles[255] = { 50 };
+        blob.tiles[1 | 4 | 16 | 64] = { 51 };   // dört kenar, köşesiz
+        TilemapComponent plus;
+        plus.width = plus.height = 3;
+        plus.ensureSize();
+        Autotile::paint(plus, 1, 1, blob);
+        Autotile::paint(plus, 1, 0, blob);
+        Autotile::paint(plus, 0, 1, blob);
+        Autotile::paint(plus, 2, 1, blob);
+        Autotile::paint(plus, 1, 2, blob);
+        CHECK(Autotile::maskAt(plus, 1, 1, blob) == (1 | 4 | 16 | 64) && plus.at(1, 1) == 51,
+              "blob: corners count only with both sides; a plus shape has no corners");
+        CHECK(blob.tileFor(1 | 2 | 4 | 16 | 64, 0, 0) == 51,
+              "blob: a missing corner variant falls back to its side-only tile");
+
+        namespace fs = std::filesystem;
+        const fs::path dir = fs::temp_directory_path() / "myengine_autotile_test";
+        fs::create_directories(dir);
+        const std::string image = (dir / "karolar.png").string();
+        Autotile::Tileset set;
+        set.terrains.push_back(stone);
+        set.terrains.push_back(blob);
+        Autotile::Tileset back;
+        CHECK(Autotile::save(image, set) && Autotile::load(image, back) &&
+              back.terrains.size() == 2 && back.find("Taş") && back.find("Taş")->tiles.at(15).size() == 3 &&
+              back.terrains[1].mode == Autotile::Mode::Blob && !back.terrains[1].outsideIsTerrain &&
+              Autotile::sidecarPath(image).find("karolar.tileset.json") != std::string::npos,
+              "terrains round-trip through the tileset sidecar file");
         fs::remove_all(dir);
     }
 

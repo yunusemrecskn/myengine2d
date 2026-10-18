@@ -652,6 +652,18 @@ def tileset(theme, seed):
     return atlas
 
 
+def write_terrain(name):
+    """Kenar 16 terrain'i: maske m (K=1 D=2 G=4 B=8) → karo m+1; dolu karonun
+    8 çeşidi 17-24 (level_kit.tilemap_solid ile aynı kural). Scene/Autotile.h."""
+    import json
+    tiles = {str(m): [m + 1] for m in range(15)}
+    tiles["15"] = list(range(17, 25))
+    doc = {"format": 1, "terrains": [{"name": "Kaya", "mode": "sides", "tiles": tiles}]}
+    with open(os.path.join(OUT, name), "w", encoding="utf-8") as fh:
+        json.dump(doc, fh, ensure_ascii=False, indent=2)
+        fh.write("\n")
+
+
 def backwall(theme, seed):
     """Mabet içi arka duvar (çarpışmasız, koyu) — 8 karoluk tek satır."""
     rng = np.random.default_rng(seed)
@@ -828,9 +840,10 @@ def main():
     save("ball.png", spiked_ball())
     save("beacon.png", beacon(False))
     save("beacon_lit.png", beacon(True))
-    # Tileset'ler
+    # Tileset'ler (+ editörün terrain fırçası için kenar kuralı: tiles_<tema>.tileset.json)
     for i, theme in enumerate(("cave", "temple", "ember")):
         save(f"tiles_{theme}.png", tileset(theme, 100 + i))
+        write_terrain(f"tiles_{theme}.tileset.json")
     save("backwall_temple.png", backwall("temple", 77))
     # Arka planlar
     for i, theme in enumerate(("cave", "temple", "ember")):

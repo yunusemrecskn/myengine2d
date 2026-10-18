@@ -799,6 +799,13 @@ void EditorApp::paintTiles(const glm::vec2& world, bool erase) {
 
     int b = std::max(1, m_tiles.brush);
     int off = b / 2;
+    // Terrain fırçası: kenar ve köşe karoları kendiliğinden seçilir (Scene/Autotile).
+    if (const Autotile::Terrain* terrain = m_tiles.activeTerrain(*tm)) {
+        const int c0 = c - off, r0 = r - off;
+        if (erase) Autotile::eraseRect(*tm, c0, r0, c0 + b - 1, r0 + b - 1, *terrain);
+        else Autotile::paintRect(*tm, c0, r0, c0 + b - 1, r0 + b - 1, *terrain);
+        return;
+    }
     for (int dr = 0; dr < b; dr++)
         for (int dc = 0; dc < b; dc++)
             tm->set(c + dc - off, r + dr - off, erase ? 0 : m_tiles.gid);

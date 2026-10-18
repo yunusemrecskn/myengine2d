@@ -202,6 +202,8 @@ int main() {
                 if (!entry.is_regular_file() || entry.path().extension() != ".json") continue;
                 const std::string file = entry.path().filename().string();
                 if (file == "project.json" || file == "template.json" || file == "input.json") continue;
+                // Karo görselinin terrain dosyası sahne değildir (Scene/Autotile).
+                if (file.size() > 13 && file.compare(file.size() - 13, 13, ".tileset.json") == 0) continue;
                 const std::string rel = entry.path().lexically_relative(root).generic_string();
                 checkFile(std::string("templates/") + tmpl + "/" + rel, entry.path());
             }

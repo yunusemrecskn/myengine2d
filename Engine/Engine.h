@@ -36,6 +36,7 @@
 // ── Systems (v3) ──────────────────────────────────────────────────────────────
 #include "Systems/ParticleSystem.h"
 #include "SceneRender/TilemapRenderer.h"
+#include "Scene/Autotile.h"         // terrain ile karo boyama
 #include "Scene/Import/TiledImporter.h"
 
 // ── Physics ───────────────────────────────────────────────────────────────────

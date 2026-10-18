@@ -41,7 +41,8 @@
 | B10d main.cpp ikiye: Apps/Editor, Apps/Player + Runtime/GameLauncher | ✅ Bitti: `EDITOR_BUILD` makrosu kalktı; oyun yolu (--project, game.pak, game_boot.json, çalışma dizini) GameLauncher'da, editör girişi yalnız komut satırı + EditorApp. check_layers Apps/'ı tarar. Oyun çalıştırıcısı, editörün oyun modu ve dışa aktarılan .app denendi. | (bu commit) |
 | B11 Belgeler ve sürüm 5.0.0 | ✅ Bitti: docs/MIMARI.md yeniden yazıldı (katmanlar, süreç/oturum, kare döngüsü, bileşen kaydı + "yeni bileşen/sistem nasıl eklenir", script modülü/ABI, editör yapısı, giriş noktaları, tasarım kararları); README (mimari özeti, Oynat oturumu, depo yapısı), CHANGELOG v5.0; sürüm 5.0.0. Kalan: faz sonu tam kontrol (performans karşılaştırması prizde), Windows (push gerekir; kullanıcı kararı). | (bu commit) |
 | Faz B sonu tam kontrol (2026-10-18) | ✅ ctest 9/9; rhi_parity 3 arka uç × 5 sahne eşit; editör Metal/Vulkan/OpenGL'de açılıp oynatıyor (hot reload + GameSession yeniden kurulumu dahil); oyun çalıştırıcısı, editörün oyun modu ve dışa aktarılan .app (paket + ABI'li modül, 21 script) çalışıyor. Bekleyen: performans karşılaştırması (makine pilde; prizde yapılacak), Windows test işi (push gerekir — kullanıcı kararı). | — |
-| Faz C | ⬜ | — |
+| C0-1 Otomatik karo (terrain) | 🔶 Motor + editör ilk sürüm: `Scene/Autotile` (Kenar 16 / Blob 47, çeşitler, .tileset.json, 8 test), karo paletinde terrain fırçası ve yuva düzenleyici, Son Fener setlerine "Kaya" terrain'i. Kalan: sahnede terrain boyamanın elle denenmesi, dolgu/dikdörtgen aracı, script API belgesi. | (bu commit) |
+| Faz C (devamı: C0-2…) | ⬜ | — |
 
 **Test temposu (kullanıcı kararı, 2026-10-17):** adım içinde yalnız ana hatalar için az sayıda
 test yazılır ve yalnız ilgili test ikilisi derlenip çalıştırılır. TAM KONTROL her faz sonunda:
