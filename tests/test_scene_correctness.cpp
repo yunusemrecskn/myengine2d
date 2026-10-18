@@ -11,6 +11,7 @@
 #include "Editor/Tools/CodeCompletion.h"
 #include "Editor/App/EditorHistory.h"
 #include "Editor/App/EditorActions.h"
+#include "Editor/Viewport/Picking.h"
 #include "Runtime/GameSession.h"
 #include "Core/Localization.h"
 #include "Editor/Content/EntityTemplates.h"
@@ -1646,6 +1647,36 @@ int main() {
     }
 
     std::printf("\n[A7] Editor\n");
+    {   // B10c: sahne görünümünde seçim (saf işlev).
+        Scene scene("Secim");
+        auto& reg = scene.getRegistry();
+        auto sprite = [&](const char* name, glm::vec2 at, glm::vec2 size, int layer, float angle = 0.f) {
+            Entity e = scene.createEntity(name);
+            auto& t = e.getComponent<TransformComponent>();
+            t.position = { at.x, at.y, 0.f };
+            t.rotation.z = angle;
+            auto& sp = e.addComponent<SpriteComponent>();
+            sp.size = size;
+            sp.layer = layer;
+            return e.getHandle();
+        };
+        const entt::entity ground = sprite("Zemin", { 0.f, 0.f }, { 1000.f, 100.f }, 0);
+        const entt::entity coin = sprite("Altin", { 0.f, 0.f }, { 20.f, 20.f }, 0);
+        const entt::entity sign = sprite("Tabela", { 200.f, 0.f }, { 200.f, 40.f }, 5);
+        const entt::entity beam = sprite("Kiris", { -300.f, 0.f }, { 100.f, 10.f }, 1, 90.f);
+        Entity cam = scene.createEntity("Kamera");
+        cam.getComponent<TransformComponent>().position = { 0.f, 400.f, 0.f };
+        cam.addComponent<CameraComponent>();
+        const glm::vec2 view{ 800.f, 600.f };
+        auto at = [&](glm::vec2 p) { return Picking::pick(reg, p, { -1.f, -1.f }, view, 12.f); };
+        CHECK(at({ 0.f, 0.f }) == coin, "on equal layers the smaller object wins (coin over ground)");
+        CHECK(at({ 150.f, 0.f }) == sign, "a higher draw layer wins over a lower one");
+        CHECK(at({ 400.f, 0.f }) == ground, "the ground is picked where nothing covers it");
+        CHECK(at({ -300.f, 40.f }) == beam && at({ -260.f, 20.f }) == ground,
+              "a rotated sprite is hit inside its rotated box only");
+        CHECK(at({ 5.f, 405.f }) == cam.getHandle() && at({ 30.f, 430.f }) == entt::null,
+              "an invisible object is picked by its marker radius");
+    }
     {   // B10: editör eylem kaydı — tek tanım, koşul, kısayol yazısı.
         EditorActions actions;
         int saved = 0;
