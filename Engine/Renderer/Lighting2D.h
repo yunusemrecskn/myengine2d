@@ -1,6 +1,5 @@
 #pragma once
 #include "RHI/RHITypes.h"
-#include <entt/entt.hpp>
 #include <glm/glm.hpp>
 #include <cstdint>
 #include <vector>
@@ -32,10 +31,25 @@ struct Frame {
     int shadowRows = 0;
 };
 
-// Sahnenin bu karedeki aydınlatmasını kurar. viewAABB = { minX, minY, maxX,
-// maxY }. Aydınlatma gereksizse (ışık yok, ortam ışığı beyaz) false döner.
-bool build(entt::registry& reg, const glm::vec4& viewAABB, const glm::vec3& ambient,
-           Frame& out);
+// Bir nokta ışık (dünya uzayı). Sahnedeki Light2D bileşenlerini
+// SceneRender/LightGather toplar; çekirdek sahne bilmez.
+struct Light {
+    glm::vec2 position{ 0.f };
+    float     radius = 0.f;
+    float     height = 1.f;
+    float     energy = 1.f;
+    glm::vec3 color{ 1.f };
+    float     falloff = 1.f;
+    bool      shadows = false;
+    float     shadowSoftness = 0.f;
+};
+
+// Görüşe girmeyen (ya da yarıçapı/enerjisi 0) ışıkları atar; fazlaysa görüş
+// merkezine en yakın RHI::kMaxLights ışık kalır. viewAABB = { minX, minY, maxX, maxY }.
+void selectLights(std::vector<Light>& lights, const glm::vec4& viewAABB);
+bool anyShadows(const std::vector<Light>& lights);
+
+
 
 // Gölge haritasını GPU'ya yükler ve dokusunu döndürür (cihaz yoksa 0).
 unsigned int uploadShadows(const Frame& frame);
@@ -54,6 +68,10 @@ struct Segment {
 // light'tan bakınca her açı kutusunda en yakın kenarın uzaklığı / radius
 // (1 = engel yok). bins.size() açı kutusu sayısıdır; açı kutusu b'nin merkezi
 // θ = (b + 0.5) / n · 2π − π (shader: u = atan(y, x) / 2π + 0.5).
+// Seçilmiş ışıklar (selectLights) ve engelleyici kenarlarla bu karenin
+// aydınlatmasını kurar. Aydınlatma gereksizse (ışık yok, ortam ışığı beyaz) false.
+bool build(const std::vector<Light>& lights, const std::vector<Segment>& segments,
+           const glm::vec3& ambient, Frame& out);
 void buildShadowRow(const glm::vec2& light, float radius, const std::vector<Segment>& segments,
                     std::vector<float>& bins);
 // Tilemap'in dolu hücrelerinin dış kenarları (komşusu boş olan kenarlar,

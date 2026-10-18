@@ -1,13 +1,10 @@
 #include "Renderer/Lighting2D.h"
 #include "RHI/GraphicsDevice.h"
 #include "Core/JobSystem.h"
-#include "Scene/Components/Components.h"
-#include "Scene/Hierarchy.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstring>
-#include <unordered_map>
 
 namespace Lighting2D {
 namespace {
@@ -31,32 +28,6 @@ const std::array<glm::vec2, RHI::kShadowBins>& binDirections() {
     return table;
 }
 
-// Gölge düşüren tilemap'lerin dış kenarları (yerel uzay), karo dizisi
-// değişmedikçe yeniden üretilmez. Kullanılmayan girdiler her kurulumda atılır.
-struct OutlineCache {
-    std::uint64_t        hash = 0;
-    std::vector<Segment> local;
-    bool                 touched = false;
-};
-std::unordered_map<const TilemapComponent*, OutlineCache> g_outlines;
-
-std::uint64_t hashTilemap(const TilemapComponent& tm) {
-    std::uint64_t h = 1469598103934665603ull;
-    auto mix = [&h](std::uint64_t v) { h ^= v; h *= 1099511628211ull; };
-    mix(static_cast<std::uint64_t>(tm.width));
-    mix(static_cast<std::uint64_t>(tm.height));
-    std::uint32_t cellBits = 0;
-    static_assert(sizeof(cellBits) == sizeof(tm.cellSize));
-    std::memcpy(&cellBits, &tm.cellSize, sizeof(cellBits));
-    mix(cellBits);
-    for (const int gid : tm.tiles) mix(static_cast<std::uint32_t>(gid > 0 ? 1 : 0));
-    return h;
-}
-
-glm::vec2 worldPosition(const entt::registry& reg, entt::entity e, const TransformComponent& t) {
-    return Hierarchy::hasParent(reg, e) ? Hierarchy::world(reg, e).position
-                                        : glm::vec2{ t.position.x, t.position.y };
-}
 
 }  // namespace
 
@@ -174,89 +145,34 @@ void tilemapOutline(const std::vector<int>& tiles, int width, int height, float 
 // ═══════════════════════════════════════════════════════════════════════════
 //  Kare kurulumu
 // ═══════════════════════════════════════════════════════════════════════════
-bool build(entt::registry& reg, const glm::vec4& view, const glm::vec3& ambient, Frame& out) {
-    struct Candidate {
-        glm::vec2               pos;
-        const Light2DComponent* light;
-        float                   score;
-    };
-    static std::vector<Candidate> candidates;
-    candidates.clear();
+void selectLights(std::vector<Light>& lights, const glm::vec4& view) {
     const bool finiteView = std::isfinite(view.x) && std::isfinite(view.z) &&
                             std::abs(view.x) < 1e30f && std::abs(view.z) < 1e30f;
     const glm::vec2 center = finiteView ? glm::vec2((view.x + view.z) * 0.5f,
                                                     (view.y + view.w) * 0.5f)
                                         : glm::vec2(0.f);
-    reg.view<TransformComponent, Light2DComponent>().each(
-        [&](entt::entity e, const TransformComponent& t, const Light2DComponent& l) {
-            if (!l.enabled || l.radius <= 0.f || l.energy <= 0.f) return;
-            const glm::vec2 p = worldPosition(reg, e, t);
-            if (p.x + l.radius < view.x || p.x - l.radius > view.z ||
-                p.y + l.radius < view.y || p.y - l.radius > view.w)
-                return;
-            const glm::vec2 d = p - center;
-            candidates.push_back({ p, &l, glm::dot(d, d) });
-        });
-
-    const bool ambientWhite = ambient == glm::vec3(1.f);
-    if (candidates.empty() && ambientWhite) return false;
-
+    lights.erase(std::remove_if(lights.begin(), lights.end(), [&](const Light& l) {
+        if (l.radius <= 0.f || l.energy <= 0.f) return true;
+        const glm::vec2 p = l.position;
+        return p.x + l.radius < view.x || p.x - l.radius > view.z ||
+               p.y + l.radius < view.y || p.y - l.radius > view.w;
+    }), lights.end());
     // Fazla ışık varsa görüş merkezine en yakın olanlar.
-    if (candidates.size() > RHI::kMaxLights) {
-        std::partial_sort(candidates.begin(), candidates.begin() + RHI::kMaxLights,
-                          candidates.end(),
-                          [](const Candidate& a, const Candidate& b) { return a.score < b.score; });
-        candidates.resize(RHI::kMaxLights);
+    if (lights.size() > RHI::kMaxLights) {
+        auto score = [&](const Light& l) { const glm::vec2 d = l.position - center; return glm::dot(d, d); };
+        std::partial_sort(lights.begin(), lights.begin() + RHI::kMaxLights, lights.end(),
+                          [&](const Light& a, const Light& b) { return score(a) < score(b); });
+        lights.resize(RHI::kMaxLights);
     }
+}
 
-    // ── Engelleyiciler (yalnız gölge düşüren ışık varsa) ────────────────
-    static std::vector<Segment> segments;
-    segments.clear();
-    const bool anyShadow = std::any_of(candidates.begin(), candidates.end(),
-                                       [](const Candidate& c) { return c.light->shadows; });
-    if (anyShadow) {
-        reg.view<TransformComponent, LightOccluder2DComponent>().each(
-            [&](entt::entity e, const TransformComponent&, const LightOccluder2DComponent& occ) {
-                const size_t n = occ.points.size();
-                if (n < 2) return;
-                const Hierarchy::World w = Hierarchy::world(reg, e);
-                const bool closed = occ.closed && n > 2;
-                const size_t edges = closed ? n : n - 1;
-                // Kapalı çokgende iç bölge solda kalsın: saat yönündeyse (dünya
-                // uzayında, aynalama dahil) kenarlar ters çevrilir.
-                float area2 = 0.f;
-                for (size_t i = 0; i < n; ++i) {
-                    const glm::vec2 p = w.apply(occ.points[i]);
-                    const glm::vec2 q = w.apply(occ.points[(i + 1) % n]);
-                    area2 += p.x * q.y - q.x * p.y;
-                }
-                const bool frontLit = closed && occ.frontLit;
-                for (size_t i = 0; i < edges; ++i) {
-                    glm::vec2 a = w.apply(occ.points[i]);
-                    glm::vec2 b = w.apply(occ.points[(i + 1) % n]);
-                    if (area2 < 0.f) std::swap(a, b);
-                    segments.push_back({ a, b, frontLit });
-                }
-            });
-        for (auto& entry : g_outlines) entry.second.touched = false;
-        reg.view<TransformComponent, TilemapComponent>().each(
-            [&](entt::entity e, const TransformComponent& t, const TilemapComponent& tm) {
-                if (!tm.castShadows) return;
-                OutlineCache& cache = g_outlines[&tm];
-                cache.touched = true;
-                const std::uint64_t h = hashTilemap(tm);
-                if (h != cache.hash || cache.local.empty()) {
-                    tilemapOutline(tm.tiles, tm.width, tm.height, std::max(1.f, tm.cellSize),
-                                   cache.local);
-                    cache.hash = h;
-                }
-                const glm::vec2 origin = worldPosition(reg, e, t);   // sol üst köşe
-                for (const Segment& s : cache.local)
-                    segments.push_back({ s.a + origin, s.b + origin, s.frontLit });
-            });
-        for (auto it = g_outlines.begin(); it != g_outlines.end();)
-            it = it->second.touched ? std::next(it) : g_outlines.erase(it);
-    }
+bool anyShadows(const std::vector<Light>& lights) {
+    return std::any_of(lights.begin(), lights.end(), [](const Light& l) { return l.shadows; });
+}
+
+bool build(const std::vector<Light>& candidates, const std::vector<Segment>& segments,
+           const glm::vec3& ambient, Frame& out) {
+    if (candidates.empty() && ambient == glm::vec3(1.f)) return false;
 
     // ── Uniform'lar ve gölge satırları ───────────────────────────────────
     out.uniforms = LightingUniforms{};
@@ -273,15 +189,14 @@ bool build(entt::registry& reg, const glm::vec4& view, const glm::vec3& ambient,
     static std::vector<ShadowJob> jobs;
     jobs.clear();
     for (size_t i = 0; i < candidates.size(); ++i) {
-        const Candidate& c = candidates[i];
-        const Light2DComponent& l = *c.light;
+        const Light& l = candidates[i];
         LightGPU& g = out.uniforms.lights[i];
-        g.posRadius    = { c.pos.x, c.pos.y, l.radius, std::max(l.height, 1.f) };
+        g.posRadius    = { l.position.x, l.position.y, l.radius, std::max(l.height, 1.f) };
         g.colorFalloff = { l.color * l.energy, std::max(l.falloff, 0.01f) };
         g.shadow       = { -1.f, std::max(l.shadowSoftness, 0.f), 0.f, 0.f };
         if (l.shadows) {
             g.shadow.x = static_cast<float>(out.shadowRows);
-            jobs.push_back({ c.pos, l.radius, out.shadowRows });
+            jobs.push_back({ l.position, l.radius, out.shadowRows });
             ++out.shadowRows;
         }
     }
@@ -343,7 +258,6 @@ void shutdown() {
         g_shadowDevice->destroyTexture(g_shadowTexture);
     g_shadowTexture = kInvalidTexture;
     g_shadowDevice = nullptr;
-    g_outlines.clear();
 }
 
 }  // namespace Lighting2D

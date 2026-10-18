@@ -4,7 +4,7 @@
 #include "Scene/Components/Components.h"
 #include "Core/Types.h"
 #include "Core/JobSystem.h"
-#include "Renderer/Geometry2D.h"
+#include "Core/Geometry.h"
 #include <glm/gtc/constants.hpp>
 #include <algorithm>
 #include <chrono>
@@ -492,7 +492,7 @@ void buildPolygon(b2BodyId body, PolygonColliderComponent& col, const ShapeSpace
         return;
     }
     std::vector<std::uint32_t> indices;
-    if (!Geometry2D::triangulate(col.points, indices)) {
+    if (!Geometry::triangulate(col.points, indices)) {
         LOG_WARN("Çokgen çarpıştırıcı üçgenlenemedi (kendini kesiyor olabilir).");
         return;
     }

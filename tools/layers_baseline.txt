@@ -1,12 +1,8 @@
 # tools/check_layers.py --update ile üretilir: bugünkü katman ihlalleri.
 # Faz B bu listeyi boşaltır; yeni ihlal eklenemez.
 Engine/Audio/AudioEngine.cpp -> Scene/Components/Components.h  [Audio -> Scene]
-Engine/Physics/PhysicsWorld.cpp -> Renderer/Geometry2D.h  [Physics -> Renderer]
 Engine/Platform/AppConfig.h -> RHI/RHITypes.h  [Platform -> RHI]
 Engine/Platform/Window.h -> RHI/GraphicsDevice.h  [Platform -> RHI]
-Engine/Renderer/Geometry2D.cpp -> Scene/Components/Components.h  [Renderer -> Scene]
-Engine/Renderer/Lighting2D.cpp -> Scene/Components/Components.h  [Renderer -> Scene]
-Engine/Renderer/Lighting2D.cpp -> Scene/Hierarchy.h  [Renderer -> Scene]
 Engine/Renderer/ShaderLibrary.cpp -> Assets/AssetManager.h  [Renderer -> Assets]
 Engine/Renderer/ShaderLibrary.cpp -> Scene/Components/Components.h  [Renderer -> Scene]
 Engine/Scene/Scene.cpp -> Physics/PhysicsWorld.h  [Scene -> Physics]

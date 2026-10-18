@@ -10,6 +10,7 @@
 #include "Renderer/Font.h"
 #include "Renderer/PostProcess.h"
 #include "Renderer/Lighting2D.h"
+#include "SceneRender/LightGather.h"
 #include "Renderer/Geometry2D.h"
 #include "SceneRender/Parallax.h"
 #include "Renderer/QuadMath.h"
@@ -68,7 +69,7 @@ const ShapeMeshCache& polygonMesh(const Polygon2DComponent& p) {
     k.value(p.color); k.value(p.textureOffset); k.value(p.textureScale);
     k.value(p.textureRotation); k.value(p.textureID);
     if (k.h != p.meshCache.key) {
-        Geometry2D::buildPolygon(p, textureSizeOf(p.textureID), p.meshCache.vertices,
+        Geometry2D::buildPolygon(p.points, p.style(), textureSizeOf(p.textureID), p.meshCache.vertices,
                                  p.meshCache.indices);
         p.meshCache.key = k.h;
     }
@@ -82,7 +83,7 @@ const ShapeMeshCache& lineMesh(const Line2DComponent& l) {
     k.value(l.joint); k.value(l.beginCap); k.value(l.endCap); k.value(l.closed);
     k.value(l.sharpLimit); k.value(l.textureMode); k.value(l.textureID);
     if (k.h != l.meshCache.key) {
-        Geometry2D::buildLine(l, textureSizeOf(l.textureID), l.meshCache.vertices,
+        Geometry2D::buildLine(l.points, l.style(), textureSizeOf(l.textureID), l.meshCache.vertices,
                               l.meshCache.indices);
         l.meshCache.key = k.h;
     }
@@ -204,7 +205,7 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
 
     // ── 2D aydınlatma: görünür ışıklar + gölge haritası (yoksa kapalı) ──
     static Lighting2D::Frame s_lighting;
-    if (Lighting2D::build(reg, camAABB, env.ambientLight, s_lighting))
+    if (LightGather::build(reg, camAABB, env.ambientLight, s_lighting))
         Renderer2D::setLighting(&s_lighting.uniforms, Lighting2D::uploadShadows(s_lighting));
 
     // Kovalar bileşen İŞARETÇİSİ tutar: çizim döngüsü her sprite için iki

@@ -1,6 +1,7 @@
 #pragma once
 // Çizim: sprite, shader materyali, ışık, çokgen, çizgi, parallax, yazı, kamera bileşenleri. Toplayıcı: Scene/Components/Components.h
 #include "RHI/RHITypes.h"   // BlendMode, SamplerFilter, TextureWrap
+#include "Renderer/Geometry2D.h"   // çizgi biçimleri, çokgen/çizgi stili
 #include <glm/glm.hpp>
 #include <string>
 #include <vector>
@@ -140,13 +141,18 @@ struct Polygon2DComponent {
     bool         unshaded = false;
 
     mutable ShapeMeshCache meshCache;   // çalışma zamanı
+
+    // Üçgen üretiminin (Geometry2D) aldığı stil.
+    Geometry2D::PolygonStyle style() const {
+        return { color, textureOffset, textureScale, textureRotation };
+    }
 };
 
 // ─── Kalın çizgi (Godot Line2D) ────────────────────────────────────────────
 struct Line2DComponent {
-    enum class Joint : std::uint8_t { Sharp = 0, Bevel, Round };
-    enum class Cap   : std::uint8_t { None = 0, Box, Round };
-    enum class TextureMode : std::uint8_t { Stretch = 0, Tile };
+    using Joint = Geometry2D::LineJoint;          // Sharp, Bevel, Round
+    using Cap = Geometry2D::LineCap;              // None, Box, Round
+    using TextureMode = Geometry2D::LineTextureMode;   // Stretch, Tile
 
     std::vector<glm::vec2> points = { { -64.f, 0.f }, { 0.f, 32.f }, { 64.f, 0.f } };
     float     width = 8.f;
@@ -166,6 +172,11 @@ struct Line2DComponent {
     bool      unshaded = false;
 
     mutable ShapeMeshCache meshCache;   // çalışma zamanı
+
+    // Üçgen üretiminin (Geometry2D) aldığı stil.
+    Geometry2D::LineStyle style() const {
+        return { width, color, gradient, endColor, joint, beginCap, endCap, closed, sharpLimit, textureMode };
+    }
 };
 
 // ─── Parallax (Godot Parallax2D) ───────────────────────────────────────────

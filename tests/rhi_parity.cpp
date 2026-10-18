@@ -30,6 +30,7 @@
 #include "Renderer/ScreenCapture.h"
 #include "Renderer/PostProcess.h"
 #include "Renderer/Lighting2D.h"
+#include "SceneRender/LightGather.h"
 #include "Renderer/Geometry2D.h"
 #include "SceneRender/SceneRenderer.h"
 #include "Renderer/ShaderLibrary.h"
@@ -108,7 +109,7 @@ void drawShapes() {
     poly.points = { { 0, 0 }, { 90, 0 }, { 90, 30 }, { 40, 30 }, { 40, 90 }, { 0, 90 } };
     poly.color = { 1.f, 0.9f, 0.8f, 1.f };
     poly.textureScale = { 0.5f, 0.5f };
-    Geometry2D::buildPolygon(poly, { 32.f, 32.f }, v, idx);
+    Geometry2D::buildPolygon(poly.points, poly.style(), { 32.f, 32.f }, v, idx);
     place({ 20.f, 220.f });
     Renderer2D::setSampler(makeSamplerCode(SamplerFilter::Default, TextureWrap::Repeat));
     Renderer2D::drawMesh(v.data(), v.size(), idx.data(), idx.size(), texA);
@@ -125,7 +126,7 @@ void drawShapes() {
     line.gradient = true;
     line.color = { 1.f, 0.85f, 0.2f, 1.f };
     line.endColor = { 0.2f, 0.9f, 0.5f, 0.6f };
-    Geometry2D::buildLine(line, { 1.f, 1.f }, v, idx);
+    Geometry2D::buildLine(line.points, line.style(), { 1.f, 1.f }, v, idx);
     place({ 70.f, 110.f });
     Renderer2D::drawMesh(v.data(), v.size(), idx.data(), idx.size(), 0);
 
@@ -134,7 +135,7 @@ void drawShapes() {
     box.closed = true;
     box.width = 6.f;
     box.color = { 0.9f, 0.3f, 0.8f, 1.f };
-    Geometry2D::buildLine(box, { 1.f, 1.f }, v, idx);
+    Geometry2D::buildLine(box.points, box.style(), { 1.f, 1.f }, v, idx);
     place({ 30.f, 30.f });
     Renderer2D::drawMesh(v.data(), v.size(), idx.data(), idx.size(), 0);
     Renderer2D::drawSpriteRotated({ 65.f, 55.f, 0.f }, { 30.f, 30.f }, 0.4f, texA);
@@ -186,7 +187,7 @@ void setupLighting(Scene& scene, Lighting2D::Frame& frame) {
     wall.getComponent<TransformComponent>().position = { 120.f, 215.f, 0.f };
     wall.addComponent<LightOccluder2DComponent>();   // 32×32 kare
     const glm::vec4 view{ 0.f, 0.f, static_cast<float>(kSize), static_cast<float>(kHeight) };
-    Lighting2D::build(scene.getRegistry(), view, { 0.15f, 0.15f, 0.25f }, frame);
+    LightGather::build(scene.getRegistry(), view, { 0.15f, 0.15f, 0.25f }, frame);
 }
 
 void drawScene(const Lighting2D::Frame* lighting = nullptr,

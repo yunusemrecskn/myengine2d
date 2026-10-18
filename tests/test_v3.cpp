@@ -21,6 +21,7 @@
 #include "Core/Utf8.h"
 #include "Core/JobSystem.h"
 #include "Renderer/Lighting2D.h"
+#include "SceneRender/LightGather.h"
 #include "Renderer/Geometry2D.h"
 #include "SceneRender/Parallax.h"
 #include "Renderer/ShaderCompiler.h"
@@ -635,9 +636,9 @@ int main() {
         Scene sc("Isik");
         Lighting2D::Frame frame;
         const glm::vec4 view{ -500.f, -500.f, 500.f, 500.f };
-        CHECK(!Lighting2D::build(sc.getRegistry(), view, glm::vec3(1.f), frame),
+        CHECK(!LightGather::build(sc.getRegistry(), view, glm::vec3(1.f), frame),
               "isik yok + beyaz ortam = kapali");
-        CHECK(Lighting2D::build(sc.getRegistry(), view, glm::vec3(0.2f), frame) &&
+        CHECK(LightGather::build(sc.getRegistry(), view, glm::vec3(0.2f), frame) &&
               frame.lightCount == 0 && frame.uniforms.ambient.a == 1.f,
               "karanlik ortam isiksiz da acik");
         for (int i = 0; i < 20; ++i) {
@@ -649,7 +650,7 @@ int main() {
         Entity hidden = sc.createEntity("Uzak");
         hidden.getComponent<TransformComponent>().position = { 5000.f, 0.f, 0.f };
         hidden.addComponent<Light2DComponent>();
-        Lighting2D::build(sc.getRegistry(), view, glm::vec3(1.f), frame);
+        LightGather::build(sc.getRegistry(), view, glm::vec3(1.f), frame);
         CHECK(frame.lightCount == static_cast<int>(RHI::kMaxLights), "en fazla 16 isik secilir");
         CHECK(frame.uniforms.info.x == static_cast<float>(RHI::kMaxLights), "uniform isik sayisi");
         bool nearest = true;
@@ -721,7 +722,7 @@ int main() {
         poly.points = square;
         poly.textureScale = { 2.f, 2.f };
         std::vector<MeshVertex> verts;
-        CHECK(Geometry2D::buildPolygon(poly, { 20.f, 20.f }, verts, idx) && verts.size() == 4,
+        CHECK(Geometry2D::buildPolygon(poly.points, poly.style(), { 20.f, 20.f }, verts, idx) && verts.size() == 4,
               "cokgen koseleri uretilir");
         CHECK(std::fabs(verts[2].uv.x - 0.25f) < 1e-5f && std::fabs(verts[2].uv.y - 0.25f) < 1e-5f,
               "cokgen UV: nokta / olcek / doku boyutu");
@@ -729,14 +730,14 @@ int main() {
         Line2DComponent line;
         line.points = { { 0, 0 }, { 100, 0 } };
         line.width = 10.f;
-        Geometry2D::buildLine(line, { 1.f, 1.f }, verts, idx);
+        Geometry2D::buildLine(line.points, line.style(), { 1.f, 1.f }, verts, idx);
         CHECK(verts.size() == 4 && idx.size() == 6 && std::fabs(meshArea(verts, idx) - 1000.f) < 1e-2f,
               "duz cizgi: tek dortgen, alan uzunluk x kalinlik");
         line.beginCap = line.endCap = Line2DComponent::Cap::Box;
-        Geometry2D::buildLine(line, { 1.f, 1.f }, verts, idx);
+        Geometry2D::buildLine(line.points, line.style(), { 1.f, 1.f }, verts, idx);
         CHECK(std::fabs(meshArea(verts, idx) - 1100.f) < 1e-2f, "kare uclar yarim kalinlik uzatir");
         line.beginCap = line.endCap = Line2DComponent::Cap::Round;
-        Geometry2D::buildLine(line, { 1.f, 1.f }, verts, idx);
+        Geometry2D::buildLine(line.points, line.style(), { 1.f, 1.f }, verts, idx);
         const float roundArea = 1000.f + 3.14159265f * 25.f;   // iki yarım daire = bir daire
         CHECK(std::fabs(meshArea(verts, idx) - roundArea) < roundArea * 0.02f, "yuvarlak uclar ~daire alani");
 
@@ -744,26 +745,26 @@ int main() {
         line.beginCap = line.endCap = Line2DComponent::Cap::None;
         line.points = { { 0, 0 }, { 100, 0 }, { 100, 100 } };
         line.joint = Line2DComponent::Joint::Sharp;
-        Geometry2D::buildLine(line, { 1.f, 1.f }, verts, idx);
+        Geometry2D::buildLine(line.points, line.style(), { 1.f, 1.f }, verts, idx);
         CHECK(idx.size() == 12 && std::fabs(meshArea(verts, idx) - 2000.f) < 1.f,
               "sivri dik kose: 2 parca, ust uste binme yok (alan 2000)");
         line.joint = Line2DComponent::Joint::Bevel;
-        Geometry2D::buildLine(line, { 1.f, 1.f }, verts, idx);
+        Geometry2D::buildLine(line.points, line.style(), { 1.f, 1.f }, verts, idx);
         CHECK(idx.size() == 21, "kesik birlesim: dis dolgu + iki ic dolgu ucgeni");
         line.joint = Line2DComponent::Joint::Round;
-        Geometry2D::buildLine(line, { 1.f, 1.f }, verts, idx);
+        Geometry2D::buildLine(line.points, line.style(), { 1.f, 1.f }, verts, idx);
         CHECK(idx.size() > 21, "yuvarlak birlesim yelpaze ekler");
         line.joint = Line2DComponent::Joint::Sharp;
         line.closed = true;
         line.points = square;
-        Geometry2D::buildLine(line, { 1.f, 1.f }, verts, idx);
+        Geometry2D::buildLine(line.points, line.style(), { 1.f, 1.f }, verts, idx);
         CHECK(idx.size() == 24, "kapali kare: 4 parca");
         line.gradient = true;
         line.closed = false;
         line.points = { { 0, 0 }, { 100, 0 } };
         line.color = { 1, 0, 0, 1 };
         line.endColor = { 0, 0, 1, 1 };
-        Geometry2D::buildLine(line, { 1.f, 1.f }, verts, idx);
+        Geometry2D::buildLine(line.points, line.style(), { 1.f, 1.f }, verts, idx);
         CHECK(verts[0].color == packRGBA8({ 1, 0, 0, 1 }) && verts[3].color == packRGBA8({ 0, 0, 1, 1 }),
               "renk gecisi uzunluk boyunca");
 
