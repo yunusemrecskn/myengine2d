@@ -1,3 +1,7 @@
+// miniaudio Windows'ta windows.h'yi içerir: min/max makroları std::max'ı bozmasın.
+#if defined(_WIN32) && !defined(NOMINMAX)
+#  define NOMINMAX
+#endif
 #include <cstdlib>
 #include "Audio/AudioEngine.h"
 #include "Core/SessionScope.h"
