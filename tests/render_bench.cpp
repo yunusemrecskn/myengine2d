@@ -32,6 +32,7 @@
 // ══════════════════════════════════════════════════════════════════════════════
 #include "Platform/Window.h"
 #include "Runtime/DefaultSystems.h"
+#include "Assets/AssetManager.h"
 #include "Scene/Components/Components.h"
 #include "Renderer/Font.h"
 #include "Renderer/Framebuffer.h"
@@ -671,6 +672,7 @@ void usage() {
 
 int main(int argc, char** argv) {
     Runtime::useDefaultSystems();   // sahneler uygulamadaki sistem sırasıyla çalışır
+    AssetManager::init();           // shader materyallerinin dokuları (uygulamadaki gibi)
     if (argc < 2) { usage(); return 2; }
 
     if (std::strcmp(argv[1], "compare") == 0) {

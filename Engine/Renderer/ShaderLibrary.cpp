@@ -1,8 +1,7 @@
 #include "Renderer/ShaderLibrary.h"
-#include "Assets/AssetManager.h"
 #include "Core/Log.h"
 #include "Core/VirtualFS.h"
-#include "Scene/Components/Components.h"
+#include "Renderer/ShaderMaterial.h"
 #include "RHI/GraphicsDevice.h"
 #include <chrono>
 #include <cmath>
@@ -12,7 +11,7 @@
 #include <sstream>
 #include <unordered_map>
 
-// Materyal bileşeninin çalışma zamanı önbelleği (Scene/Components/Components.h).
+// Materyalin çalışma zamanı önbelleği (Renderer/ShaderMaterial.h).
 struct ShaderMaterialRuntime {
     std::string                  path;                 // çözülen shaderPath
     const ShaderLibrary::Shader* shader = nullptr;
@@ -124,7 +123,9 @@ TextureHandle fallbackTexture(const glm::vec4& texel) {
     return tex;
 }
 
-void pack(const ShaderMaterialComponent& m, const ShaderLibrary::Shader& shader,
+ShaderLibrary::TextureLoader g_textureLoader = nullptr;
+
+void pack(const ShaderMaterial& m, const ShaderLibrary::Shader& shader,
           ShaderLibrary::Resolved& out) {
     out = ShaderLibrary::Resolved{};
     Renderer2D::ShaderState& st = out.state;
@@ -136,7 +137,7 @@ void pack(const ShaderMaterialComponent& m, const ShaderLibrary::Shader& shader,
             TextureHandle tex = kInvalidTexture;
             const auto it = m.textures.find(p.name);
             if (!p.screen && it != m.textures.end() && !it->second.empty())
-                tex = AssetManager::loadTexture(it->second);
+                tex = g_textureLoader ? g_textureLoader(it->second) : kInvalidTexture;
             if (tex == kInvalidTexture) tex = fallbackTexture(p.defaultTexel);
             if (p.screen && out.screenTexture < 0) out.screenTexture = st.textureCount;
             const int i = st.textureCount++;
@@ -180,7 +181,7 @@ void ShaderLibrary::registerSource(const std::string& path, const std::string& s
 namespace {
 // params/textures içerik özeti (FNV-1a): script alanlara setParam yerine
 // doğrudan yazsa da (m.params["x"] = ...) önbellek bayat kalmaz.
-std::uint64_t materialContentKey(const ShaderMaterialComponent& m) {
+std::uint64_t materialContentKey(const ShaderMaterial& m) {
     std::uint64_t h = 1469598103934665603ull;
     auto bytes = [&h](const void* p, std::size_t n) {
         const auto* b = static_cast<const unsigned char*>(p);
@@ -200,7 +201,7 @@ std::uint64_t materialContentKey(const ShaderMaterialComponent& m) {
 }
 } // namespace
 
-const ShaderLibrary::Resolved* ShaderLibrary::resolve(const ShaderMaterialComponent& m) {
+const ShaderLibrary::Resolved* ShaderLibrary::resolve(const ShaderMaterial& m) {
     if (m.shaderPath.empty()) return nullptr;
     if (!m.runtime.ptr) m.runtime.ptr = std::make_shared<ShaderMaterialRuntime>();
     ShaderMaterialRuntime& rt = *m.runtime.ptr;
@@ -221,6 +222,8 @@ const ShaderLibrary::Resolved* ShaderLibrary::resolve(const ShaderMaterialCompon
     }
     return &rt.resolved;
 }
+
+void ShaderLibrary::setTextureLoader(TextureLoader loader) { g_textureLoader = loader; }
 
 int ShaderLibrary::pollChanges() {
     int rebuilt = 0;

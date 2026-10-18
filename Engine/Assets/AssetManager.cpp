@@ -1,4 +1,5 @@
 #include "Assets/AssetManager.h"
+#include "Renderer/ShaderLibrary.h"
 #include "Renderer/Renderer2D.h"
 #include "Renderer/Font.h"
 #include "RHI/GraphicsDevice.h"
@@ -22,6 +23,8 @@ long long fileStamp(const std::string& path) {
 std::unordered_map<std::string, std::unique_ptr<Font>> AssetManager::s_fonts;
 
 void AssetManager::init() {
+    // Shader materyallerinin dokuları buradan yüklenir (çizim katmanı varlıkları bilmez).
+    ShaderLibrary::setTextureLoader(&AssetManager::loadTexture);
     LOG_INFO("AssetManager initialized.");
 }
 

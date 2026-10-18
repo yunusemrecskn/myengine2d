@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <string>
 
-struct ShaderMaterialComponent;
+struct ShaderMaterial;
 
 // ══════════════════════════════════════════════════════════════════════════════
 //  ShaderLibrary — .shader dosyaları (önbellek, cihaz shader'ları, sıcak yükleme)
@@ -46,8 +46,12 @@ void registerSource(const std::string& path, const std::string& source);
 
 // Materyali çizim durumuna çevirir; sonuç bileşenin önbelleğindedir. Shader
 // yoksa, hiç derlenmediyse ya da cihaz yoksa nullptr (varsayılan çizim).
-const Resolved* resolve(const ShaderMaterialComponent& material);
+const Resolved* resolve(const ShaderMaterial& material);
 
+// Materyalin sampler2D dokularını dosyadan yükleyen işlev (varlık katmanı,
+// AssetManager::init verir). Verilmemişse dokular varsayılan renkle çizilir.
+using TextureLoader = TextureHandle (*)(const std::string& path);
+void setTextureLoader(TextureLoader loader);
 // Değişen .shader dosyalarını yeniden derler (editör düzenli çağırır).
 // Dönen değer: yeniden derlenen dosya sayısı.
 int pollChanges();

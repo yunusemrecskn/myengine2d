@@ -2,6 +2,7 @@
 // Çizim: sprite, shader materyali, ışık, çokgen, çizgi, parallax, yazı, kamera bileşenleri. Toplayıcı: Scene/Components/Components.h
 #include "RHI/RHITypes.h"   // BlendMode, SamplerFilter, TextureWrap
 #include "Renderer/Geometry2D.h"   // çizgi biçimleri, çokgen/çizgi stili
+#include "Renderer/ShaderMaterial.h"
 #include <glm/glm.hpp>
 #include <string>
 #include <vector>
@@ -55,48 +56,9 @@ struct SpriteComponent {
 //  shader'daki varsayılandan farklı verilen değerleri tutar (float: x, vec2:
 //  xy, ... int/bool: x). Değerler setParam/setTexture ile değiştirilir;
 //  alanlara doğrudan yazmak da çalışır (çizim önbelleği içeriği karşılaştırır).
-struct ShaderMaterialRuntime;   // Renderer/ShaderLibrary.cpp
-// Çalışma zamanı önbelleği: serileştirilmez, kopyalanmaz (TilemapCacheSlot gibi).
-struct ShaderMaterialSlot {
-    std::shared_ptr<ShaderMaterialRuntime> ptr;
-    ShaderMaterialSlot() = default;
-    ShaderMaterialSlot(const ShaderMaterialSlot&) {}
-    ShaderMaterialSlot& operator=(const ShaderMaterialSlot&) { ptr.reset(); return *this; }
-    ShaderMaterialSlot(ShaderMaterialSlot&&) noexcept = default;
-    ShaderMaterialSlot& operator=(ShaderMaterialSlot&&) noexcept = default;
-};
-
-struct ShaderMaterialComponent {
-    std::string                        shaderPath;
-    std::map<std::string, glm::vec4>   params;     // uniform adı → değer
-    std::map<std::string, std::string> textures;   // sampler2D uniform'u → doku dosyası
-    std::uint64_t                      revision = 0;
-
-    void setParam(const std::string& name, const glm::vec4& value) {
-        params[name] = value;
-        ++revision;
-    }
-    void setParam(const std::string& name, float value) {
-        setParam(name, glm::vec4(value, 0.f, 0.f, 0.f));
-    }
-    void setTexture(const std::string& name, const std::string& path) {
-        if (path.empty()) textures.erase(name);
-        else textures[name] = path;
-        ++revision;
-    }
-    // Uniform'u shader'daki varsayılanına döndürür.
-    void resetParam(const std::string& name) {
-        params.erase(name);
-        textures.erase(name);
-        ++revision;
-    }
-    void setShader(const std::string& path) {
-        shaderPath = path;
-        ++revision;
-    }
-
-    mutable ShaderMaterialSlot runtime;
-};
+// Veri ve önbellek çizim katmanındadır (Renderer/ShaderMaterial.h); bileşen
+// aynı alanları taşır: shaderPath, params, textures, setParam, setTexture…
+struct ShaderMaterialComponent : ShaderMaterial {};
 
 // ─── 2D ışık (Godot PointLight2D) ─────────────────────────────────────────
 //  Çevresini yarıçapı kadar aydınlatır; sahne ayarlarındaki ortam ışığına
