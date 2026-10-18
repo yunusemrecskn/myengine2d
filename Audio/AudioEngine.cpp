@@ -1,3 +1,4 @@
+#include <cstdlib>
 #include "Audio/AudioEngine.h"
 
 // miniaudio tek header — STB gibi bir TU'da implementation tanımlanır.
@@ -136,6 +137,8 @@ static ma_sound  s_music;
 static bool      s_musicLoaded = false;
 static bool      s_musicPausedBySystem = false;
 static bool      s_paused = false;           // AudioEngine::setPaused
+static bool      s_muted = false;            // MYENGINE_MUTE (otomasyon)
+static float     s_masterVolume = 1.f;       // istenen ana ses (sessizdeyken de)
 
 // Tek seferlik sesler. Hepsi burada izlenir (miniaudio'nun kendi izlenmeyen
 // tek seferlik yolu kullanılmaz): editör Durdur'da susturabilsin, duraklatma
@@ -189,6 +192,12 @@ bool AudioEngine::init() {
         return false;
     }
     s_initialized = true;
+    // Otomasyon (ekran görüntüsü, CI): ses aygıtı açık kalır ama hiçbir şey
+    // duyulmaz; oyunun kendi ses ayarı bunu ezmez.
+    if (const char* mute = std::getenv("MYENGINE_MUTE"); mute && mute[0] && mute[0] != '0') {
+        s_muted = true;
+        ma_engine_set_volume(&s_engine, 0.f);
+    }
     LOG_INFO("AudioEngine initialized (miniaudio).");
     return true;
 }
@@ -435,10 +444,11 @@ bool AudioEngine::isMusicPlaying() {
 // ──────────────────────────────────────────────────────────────────────────────
 void AudioEngine::setMasterVolume(float v) {
     if (!s_initialized) return;
-    ma_engine_set_volume(&s_engine, v);
+    s_masterVolume = v;
+    ma_engine_set_volume(&s_engine, s_muted ? 0.f : v);
 }
 
 float AudioEngine::getMasterVolume() {
     if (!s_initialized) return 0.f;
-    return ma_engine_get_volume(&s_engine);
+    return s_masterVolume;
 }
