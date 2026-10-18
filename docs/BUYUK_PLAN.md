@@ -747,6 +747,30 @@ gelenler orada genişletilir, yeniler ilgili bölüme eklenir:
 
 ---
 
+## D — Bitirme belgesi (planların sonunda; kullanıcı isteği 2026-10-18)
+
+Motor ve Son Fener bitirme projesidir. Planlar bitince **bütün özellikleri listeleyen ve her birinin
+altındaki mekanizmanın nasıl çalıştığını anlatan** bir belge hazırlanır.
+- **İçerik iskeleti:**
+  1. Genel mimari: katmanlar, bağımlılık kuralı, derleme hedefleri.
+  2. Kare döngüsü ve sistem boru hattı.
+  3. Sahne ve ECS: bileşenler, yansıma, serileştirme, prefab.
+  4. Script'ler: C++ hot reload, script host, SDK.
+  5. Fizik: Box2D köprüsü, CharacterBody.
+  6. Çizim: RHI ve üç arka uç, batch, 2D ışık ve gölge haritası, shader derleyicisi, post-process.
+  7. Yol bulma.
+  8. Ses.
+  9. Arayüz.
+  10. Animasyon.
+  11. Editör: paneller, geri alma, Oynat oturumu yalıtımı.
+  12. Dışa aktarma ve paketleme.
+  13. Testler ve doğrulama yöntemleri (altın dosyalar, rhi_parity, uçtan uca oyun testi).
+  14. Örnek oyun Son Fener: tasarım, ve motorda bulunan hatalar ve sürtünme günlüğü.
+  15. Ölçümler (Godot karşılaştırması, boyutlar).
+- **Kaynaklar:** `docs/BUYUK_PLAN.md`'deki adım adım "yapılanlar" notları, `docs/MIMARI.md` (B11'de yeniden
+  yazılır), `docs/SON_FENER.md`, `docs/TABAN_CIZGILERI.md`, CHANGELOG'lar.
+- **Biçim:** o adıma gelince kullanıcıyla kararlaştırılır (depoda Markdown + teslim için Word/PDF).
+
 ## Kritik dosyalar
 
 - **Faz A:**

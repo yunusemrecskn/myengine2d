@@ -1,4 +1,5 @@
 #pragma once
+#include "Scene/Reflection/Fields.h"
 #include "nlohmann/json.hpp"
 #include <entt/entt.hpp>
 #include <string>
@@ -17,11 +18,37 @@ class Entity;
 struct ComponentInfo {
     std::string key;    // sahne dosyasındaki anahtar ("Sprite")
     int         order = 0;
-    // Bileşen varsa entityJson[key]'i yazar.
+    // Özel kancalar (alan tanımına sığmayan bileşenler). Verilmişse genel
+    // kayıt/yükleme yerine bunlar çalışır:
+    //   write: bileşen varsa entityJson[key]'i yazar.
+    //   read : entityJson[key] varsa bileşeni kurar ve okur (hatada istisna).
     void (*write)(entt::registry& reg, entt::entity e, nlohmann::json& entityJson) = nullptr;
-    // entityJson[key] varsa bileşeni kurar ve okur (hatalı değerde istisna atar).
     void (*read)(Scene& scene, Entity e, const nlohmann::json& entityJson) = nullptr;
+
+    // ── Genel tanım (describe<T>) ──────────────────────────────────────────
+    std::vector<FieldInfo> fields;
+    void* (*find)(entt::registry& reg, entt::entity e) = nullptr;      // yoksa nullptr
+    void* (*emplace)(entt::registry& reg, entt::entity e) = nullptr;
+    const void* defaults = nullptr;   // varsayılan kurulmuş örnek (IfNotDefault)
+    // Okumadan sonra: alanlar arası düzeltmeler ve yan etkiler (doku yükleme).
+    void (*afterRead)(Scene& scene, Entity e, void* component) = nullptr;
+    // Yazmadan sonra: alanlara sığmayan anahtarlar (out = bileşenin JSON nesnesi).
+    void (*afterWrite)(const void* component, nlohmann::json& out) = nullptr;
 };
+
+// Alan listesiyle tanımlanan bileşen: kayıt ve yükleme genel kodla yapılır.
+template <typename C>
+ComponentInfo describe(std::string key, int order, std::vector<FieldInfo> fields) {
+    ComponentInfo info;
+    info.key = std::move(key);
+    info.order = order;
+    info.fields = std::move(fields);
+    info.find = [](entt::registry& reg, entt::entity e) -> void* { return reg.try_get<C>(e); };
+    info.emplace = [](entt::registry& reg, entt::entity e) -> void* { return &reg.emplace<C>(e); };
+    static const C defaults{};
+    info.defaults = &defaults;
+    return info;
+}
 
 namespace ComponentRegistry {
 // Aynı anahtar zaten kayıtlıysa yerine geçer.

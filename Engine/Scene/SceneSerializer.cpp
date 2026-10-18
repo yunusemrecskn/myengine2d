@@ -529,65 +529,6 @@ void readSprite([[maybe_unused]] Scene& scene, Entity e, const json& ej) {
     }
 }
 
-// Light2D
-void writeLight2D([[maybe_unused]] entt::registry& reg, entt::entity e, json& ej) {
-    // Light2D
-    if (reg.all_of<Light2DComponent>(e)) {
-        const auto& l = reg.get<Light2DComponent>(e);
-        ej["Light2D"] = {
-            {"color",   vec3ToJson(l.color)},
-            {"energy",  l.energy},
-            {"radius",  l.radius},
-            {"falloff", l.falloff},
-            {"height",  l.height},
-            {"shadows", l.shadows},
-            {"shadowSoftness", l.shadowSoftness},
-            {"enabled", l.enabled},
-        };
-    }
-}
-void readLight2D([[maybe_unused]] Scene& scene, Entity e, const json& ej) {
-    [[maybe_unused]] auto& reg = scene.getRegistry();
-    // Light2D
-    if (const auto* jl = optionalObject(ej, "Light2D", "entity")) {
-        auto& l = e.addComponent<Light2DComponent>();
-        const std::string ctx = "entity.Light2D";
-        l.color   = readOptionalVector<3>(*jl, "color", l.color, ctx);
-        l.energy  = std::max(0.f, readFloat(*jl, "energy", l.energy, ctx));
-        l.radius  = std::max(0.f, readFloat(*jl, "radius", l.radius, ctx));
-        l.falloff = std::max(0.01f, readFloat(*jl, "falloff", l.falloff, ctx));
-        l.height  = std::max(0.f, readFloat(*jl, "height", l.height, ctx));
-        l.shadows = readBool(*jl, "shadows", l.shadows, ctx);
-        l.shadowSoftness = std::max(0.f, readFloat(*jl, "shadowSoftness", l.shadowSoftness, ctx));
-        l.enabled = readBool(*jl, "enabled", l.enabled, ctx);
-    }
-}
-
-// Parallax
-void writeParallax([[maybe_unused]] entt::registry& reg, entt::entity e, json& ej) {
-    // Parallax
-    if (reg.all_of<ParallaxComponent>(e)) {
-        const auto& p = reg.get<ParallaxComponent>(e);
-        ej["Parallax"] = {
-            {"scrollScale", vec2ToJson(p.scrollScale)},
-            {"repeatSize",  vec2ToJson(p.repeatSize)},
-            {"autoScroll",  vec2ToJson(p.autoScroll)},
-        };
-    }
-}
-void readParallax([[maybe_unused]] Scene& scene, Entity e, const json& ej) {
-    [[maybe_unused]] auto& reg = scene.getRegistry();
-    // Parallax
-    if (const auto* jx = optionalObject(ej, "Parallax", "entity")) {
-        auto& p = e.addComponent<ParallaxComponent>();
-        const std::string ctx = "entity.Parallax";
-        p.scrollScale = readOptionalVector<2>(*jx, "scrollScale", p.scrollScale, ctx);
-        p.repeatSize = glm::max(readOptionalVector<2>(*jx, "repeatSize", p.repeatSize, ctx),
-                                glm::vec2(0.f));
-        p.autoScroll = readOptionalVector<2>(*jx, "autoScroll", p.autoScroll, ctx);
-    }
-}
-
 // ShaderMaterial
 void writeShaderMaterial([[maybe_unused]] entt::registry& reg, entt::entity e, json& ej) {
     // Shader materyali: parametre yalnız x ise tek sayı, değilse 4'lü dizi.
@@ -731,64 +672,6 @@ void readLine2D([[maybe_unused]] Scene& scene, Entity e, const json& ej) {
         l.blend = readBlend(*jl, "blend", l.blend, ctx);
         l.unshaded = readBool(*jl, "unshaded", l.unshaded, ctx);
         if (!l.texturePath.empty()) l.textureID = AssetManager::loadTexture(l.texturePath);
-    }
-}
-
-// LightOccluder2D
-void writeLightOccluder2D([[maybe_unused]] entt::registry& reg, entt::entity e, json& ej) {
-    // LightOccluder2D
-    if (reg.all_of<LightOccluder2DComponent>(e)) {
-        const auto& o = reg.get<LightOccluder2DComponent>(e);
-        ej["LightOccluder2D"] = { {"points", pointsToJson(o.points)}, {"closed", o.closed},
-                                  {"frontLit", o.frontLit} };
-    }
-}
-void readLightOccluder2D([[maybe_unused]] Scene& scene, Entity e, const json& ej) {
-    [[maybe_unused]] auto& reg = scene.getRegistry();
-    // LightOccluder2D
-    if (const auto* jo = optionalObject(ej, "LightOccluder2D", "entity")) {
-        auto& o = e.addComponent<LightOccluder2DComponent>();
-        const std::string ctx = "entity.LightOccluder2D";
-        readPoints(*jo, "points", o.points, ctx);
-        o.closed = readBool(*jo, "closed", o.closed, ctx);
-        o.frontLit = readBool(*jo, "frontLit", o.frontLit, ctx);
-    }
-}
-
-// Camera
-void writeCamera([[maybe_unused]] entt::registry& reg, entt::entity e, json& ej) {
-    // Camera
-    if (reg.all_of<CameraComponent>(e)) {
-        auto& c = reg.get<CameraComponent>(e);
-        ej["Camera"] = {
-            {"zoom", c.zoom},
-            {"near", c.nearPlane},
-            {"far",  c.farPlane},
-            {"primary", c.primary},
-            {"followTag", c.followTag},
-            {"followOffset", vec2ToJson(c.followOffset)},
-            {"followSmoothing", c.followSmoothing},
-            {"useLimits", c.useLimits},
-            {"limits", vec4ToJson(c.limits)},
-        };
-    }
-}
-void readCamera([[maybe_unused]] Scene& scene, Entity e, const json& ej) {
-    [[maybe_unused]] auto& reg = scene.getRegistry();
-    // Camera
-    if (const auto* jc = optionalObject(ej, "Camera", "entity")) {
-        auto& c = e.addComponent<CameraComponent>();
-        c.zoom = readFloat(*jc, "zoom", c.zoom, "entity.Camera");
-        c.nearPlane = readFloat(*jc, "near", c.nearPlane, "entity.Camera");
-        c.farPlane = readFloat(*jc, "far", c.farPlane, "entity.Camera");
-        c.primary = readBool(*jc, "primary", c.primary, "entity.Camera");
-        c.followTag = readString(*jc, "followTag", c.followTag, "entity.Camera");
-        c.followOffset = readOptionalVector<2>(*jc, "followOffset",
-                                               c.followOffset, "entity.Camera");
-        c.followSmoothing = readFloat(*jc, "followSmoothing",
-                                      c.followSmoothing, "entity.Camera");
-        c.useLimits = readBool(*jc, "useLimits", c.useLimits, "entity.Camera");
-        c.limits = readOptionalVector<4>(*jc, "limits", c.limits, "entity.Camera");
     }
 }
 
@@ -1799,18 +1682,175 @@ void readParticleEmitter([[maybe_unused]] Scene& scene, Entity e, const json& ej
     }
 }
 
+// ── Genel alan kaydı/yüklemesi (Faz B8b) ─────────────────────────────────────
+// describe<T> ile tanımlanan bileşenler: her alan türüne göre yazılır/okunur.
+// Okuma, elle yazılmış bloklarla aynı denetimleri yapar (aynı hata iletileri).
+json fieldToJson(const FieldInfo& f, const void* component) {
+    const void* p = f.access(const_cast<void*>(component));
+    switch (f.type) {
+    case FieldType::Bool:   return *static_cast<const bool*>(p);
+    case FieldType::Int:    return *static_cast<const int*>(p);
+    case FieldType::Float:  return *static_cast<const float*>(p);
+    case FieldType::Vec2:   return vec2ToJson(*static_cast<const glm::vec2*>(p));
+    case FieldType::Vec3:   return vec3ToJson(*static_cast<const glm::vec3*>(p));
+    case FieldType::Vec4:   return vec4ToJson(*static_cast<const glm::vec4*>(p));
+    case FieldType::String: return *static_cast<const std::string*>(p);
+    case FieldType::Points: return pointsToJson(*static_cast<const std::vector<glm::vec2>*>(p));
+    case FieldType::Enum: {
+        const int value = f.getEnum(component);
+        for (const EnumName& n : f.enums)
+            if (n.value == value) return n.name;
+        return f.enums.empty() ? json() : json(f.enums.front().name);
+    }
+    }
+    return {};
+}
+
+bool fieldEquals(const FieldInfo& f, const void* a, const void* b) {
+    const void* pa = f.access(const_cast<void*>(a));
+    const void* pb = f.access(const_cast<void*>(b));
+    switch (f.type) {
+    case FieldType::Bool:   return *static_cast<const bool*>(pa) == *static_cast<const bool*>(pb);
+    case FieldType::Int:    return *static_cast<const int*>(pa) == *static_cast<const int*>(pb);
+    case FieldType::Float:  return *static_cast<const float*>(pa) == *static_cast<const float*>(pb);
+    case FieldType::Vec2:   return *static_cast<const glm::vec2*>(pa) == *static_cast<const glm::vec2*>(pb);
+    case FieldType::Vec3:   return *static_cast<const glm::vec3*>(pa) == *static_cast<const glm::vec3*>(pb);
+    case FieldType::Vec4:   return *static_cast<const glm::vec4*>(pa) == *static_cast<const glm::vec4*>(pb);
+    case FieldType::String: return *static_cast<const std::string*>(pa) == *static_cast<const std::string*>(pb);
+    case FieldType::Points:
+        return *static_cast<const std::vector<glm::vec2>*>(pa) == *static_cast<const std::vector<glm::vec2>*>(pb);
+    case FieldType::Enum:   return f.getEnum(a) == f.getEnum(b);
+    }
+    return false;
+}
+
+template <int N>
+void clampVector(glm::vec<N, float, glm::defaultp>& v, const FieldInfo& f) {
+    for (int i = 0; i < N; ++i) v[i] = std::clamp(v[i], f.loadMin, f.loadMax);
+}
+
+void readField(const FieldInfo& f, const json& object, void* component, const std::string& ctx) {
+    void* p = f.access(component);
+    switch (f.type) {
+    case FieldType::Bool: {
+        auto& v = *static_cast<bool*>(p);
+        v = readBool(object, f.key, v, ctx);
+        break;
+    }
+    case FieldType::Int: {
+        auto& v = *static_cast<int*>(p);
+        v = readInt(object, f.key, v, ctx);
+        if (std::isfinite(f.loadMin)) v = std::max(v, static_cast<int>(f.loadMin));
+        if (std::isfinite(f.loadMax)) v = std::min(v, static_cast<int>(f.loadMax));
+        break;
+    }
+    case FieldType::Float: {
+        auto& v = *static_cast<float*>(p);
+        v = std::clamp(readFloat(object, f.key, v, ctx), f.loadMin, f.loadMax);
+        break;
+    }
+    case FieldType::Vec2: {
+        auto& v = *static_cast<glm::vec2*>(p);
+        v = readOptionalVector<2>(object, f.key, v, ctx);
+        clampVector<2>(v, f);
+        break;
+    }
+    case FieldType::Vec3: {
+        auto& v = *static_cast<glm::vec3*>(p);
+        v = readOptionalVector<3>(object, f.key, v, ctx);
+        clampVector<3>(v, f);
+        break;
+    }
+    case FieldType::Vec4: {
+        auto& v = *static_cast<glm::vec4*>(p);
+        v = readOptionalVector<4>(object, f.key, v, ctx);
+        clampVector<4>(v, f);
+        break;
+    }
+    case FieldType::String: {
+        auto& v = *static_cast<std::string*>(p);
+        v = readString(object, f.key, v, ctx);
+        break;
+    }
+    case FieldType::Points:
+        readPoints(object, f.key, *static_cast<std::vector<glm::vec2>*>(p), ctx);
+        break;
+    case FieldType::Enum: {
+        const std::string v = readString(object, f.key, "", ctx);
+        if (v.empty()) break;   // yok ya da boş: varsayılan kalır
+        bool found = false;
+        for (const EnumName& n : f.enums)
+            if (sameName(v, n.name)) {
+                f.setEnum(component, n.value);
+                found = true;
+                break;
+            }
+        if (!found) schemaError(ctx + "." + f.key, std::string("unknown ") + f.enumWhat + " '" + v + "'");
+        break;
+    }
+    }
+}
+
+void writeFields(const ComponentInfo& info, entt::registry& reg, entt::entity e, json& ej) {
+    const void* component = info.find(reg, e);
+    if (!component) return;
+    json out = json::object();
+    for (const FieldInfo& f : info.fields) {
+        if (f.write == FieldWrite::IfNotDefault && fieldEquals(f, component, info.defaults)) continue;
+        out[f.key] = fieldToJson(f, component);
+    }
+    if (info.afterWrite) info.afterWrite(component, out);
+    ej[info.key] = std::move(out);
+}
+
+void readFields(const ComponentInfo& info, Scene& scene, Entity e, const json& ej) {
+    const json* object = optionalObject(ej, info.key.c_str(), "entity");
+    if (!object) return;
+    void* component = info.emplace(scene.getRegistry(), e.getHandle());
+    const std::string ctx = "entity." + info.key;
+    for (const FieldInfo& f : info.fields) readField(f, *object, component, ctx);
+    if (info.afterRead) info.afterRead(scene, e, component);
+}
+
 void registerBuiltinComponents() {
     // Sıra yükleme sırasıdır: fizik gövdesi çarpıştırıcılardan önce kurulur,
     // script en sona yakın bağlanır. Yazılan JSON'da anahtarlar sıralıdır.
     int order = 0;
     ComponentRegistry::add({ "Sprite", order += 10, &writeSprite, &readSprite });
-    ComponentRegistry::add({ "Light2D", order += 10, &writeLight2D, &readLight2D });
-    ComponentRegistry::add({ "Parallax", order += 10, &writeParallax, &readParallax });
+    ComponentRegistry::add(describe<Light2DComponent>("Light2D", order += 10, {
+        MYENGINE_FIELD(Light2DComponent, color, "color"),
+        MYENGINE_FIELD(Light2DComponent, energy, "energy").clampOnLoad(0.f),
+        MYENGINE_FIELD(Light2DComponent, radius, "radius").clampOnLoad(0.f),
+        MYENGINE_FIELD(Light2DComponent, falloff, "falloff").clampOnLoad(0.01f),
+        MYENGINE_FIELD(Light2DComponent, height, "height").clampOnLoad(0.f),
+        MYENGINE_FIELD(Light2DComponent, shadows, "shadows"),
+        MYENGINE_FIELD(Light2DComponent, shadowSoftness, "shadowSoftness").clampOnLoad(0.f),
+        MYENGINE_FIELD(Light2DComponent, enabled, "enabled"),
+    }));
+    ComponentRegistry::add(describe<ParallaxComponent>("Parallax", order += 10, {
+        MYENGINE_FIELD(ParallaxComponent, scrollScale, "scrollScale"),
+        MYENGINE_FIELD(ParallaxComponent, repeatSize, "repeatSize").clampOnLoad(0.f),
+        MYENGINE_FIELD(ParallaxComponent, autoScroll, "autoScroll"),
+    }));
     ComponentRegistry::add({ "ShaderMaterial", order += 10, &writeShaderMaterial, &readShaderMaterial });
     ComponentRegistry::add({ "Polygon2D", order += 10, &writePolygon2D, &readPolygon2D });
     ComponentRegistry::add({ "Line2D", order += 10, &writeLine2D, &readLine2D });
-    ComponentRegistry::add({ "LightOccluder2D", order += 10, &writeLightOccluder2D, &readLightOccluder2D });
-    ComponentRegistry::add({ "Camera", order += 10, &writeCamera, &readCamera });
+    ComponentRegistry::add(describe<LightOccluder2DComponent>("LightOccluder2D", order += 10, {
+        MYENGINE_FIELD(LightOccluder2DComponent, points, "points"),
+        MYENGINE_FIELD(LightOccluder2DComponent, closed, "closed"),
+        MYENGINE_FIELD(LightOccluder2DComponent, frontLit, "frontLit"),
+    }));
+    ComponentRegistry::add(describe<CameraComponent>("Camera", order += 10, {
+        MYENGINE_FIELD(CameraComponent, zoom, "zoom"),
+        MYENGINE_FIELD(CameraComponent, nearPlane, "near"),
+        MYENGINE_FIELD(CameraComponent, farPlane, "far"),
+        MYENGINE_FIELD(CameraComponent, primary, "primary"),
+        MYENGINE_FIELD(CameraComponent, followTag, "followTag"),
+        MYENGINE_FIELD(CameraComponent, followOffset, "followOffset"),
+        MYENGINE_FIELD(CameraComponent, followSmoothing, "followSmoothing"),
+        MYENGINE_FIELD(CameraComponent, useLimits, "useLimits"),
+        MYENGINE_FIELD(CameraComponent, limits, "limits"),
+    }));
     ComponentRegistry::add({ "Text", order += 10, &writeText, &readText });
     ComponentRegistry::add({ "UIRect", order += 10, &writeUIRect, &readUIRect });
     ComponentRegistry::add({ "UIPanel", order += 10, &writeUIPanel, &readUIPanel });
@@ -1889,6 +1929,7 @@ static json entityToJson(entt::registry& reg, entt::entity e) {
     // Bileşenler (ComponentRegistry sırasıyla).
     for (const ComponentInfo& component : components())
         if (component.write) component.write(reg, e, ej);
+        else if (component.find) writeFields(component, reg, e, ej);
 
     // Sahne ağacı: çocuklar ebeveynin içinde, sıralarıyla (dönüşümleri yerel).
     const auto& kids = Hierarchy::children(reg, e);
@@ -1983,6 +2024,7 @@ static Entity entityFromJson(Scene& scene, const json& ej) {
     // Bileşenler (ComponentRegistry sırasıyla).
     for (const ComponentInfo& component : components())
         if (component.read) component.read(scene, e, ej);
+        else if (component.emplace) readFields(component, scene, e, ej);
 
     // Çocuklar (iç içe). Dönüşümleri dosyada zaten yereldir.
     if (const auto it = ej.find("Children"); it != ej.end()) {
