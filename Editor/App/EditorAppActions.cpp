@@ -1,0 +1,183 @@
+#include "Editor/EditorApp.h"
+#include "Scene/ProjectSettings.h"
+#include "Runtime/Application.h"
+#include <filesystem>
+#include <imgui.h>
+
+// ════════════════════════════════════════════════════════════════════════════
+//  Editör eylemleri (Faz B10): menüler, Hızlı Komut, kısayollar, sağ tık menüsü
+//  ve Hakkında tablosu bu listeden üretilir (Editor/App/EditorActions.h).
+//  Sıra paletteki ve Hakkında'daki sıradır.
+// ════════════════════════════════════════════════════════════════════════════
+void EditorApp::setupActions() {
+    using EditorUI::Icon;
+    EditorActions& a = m_actions;
+    auto editing = [this] { return !m_playing; };
+    auto hasSelection = [this] { return !m_playing && m_selected != entt::null; };
+
+    // ── Oynatma (oyun görünümü odaktayken de: motorun girdisinden okunur) ──
+    a.add({ "play.toggle", "Oyunu oynat / durdur" }).search("play run stop oynat")
+        .icon(Icon::Play).keys({ ImGuiKey_F5, false, false, false, true })
+        .does([this] { if (m_playing) stopPlay(); else startPlay(); });
+    a.add({ "play.pause", "Duraklat / sürdür" }).search("pause duraklat")
+        .icon(Icon::Pause).keys({ ImGuiKey_F6, false, false, false, true })
+        .when([this] { return m_playing; })
+        .does([this] {
+            m_paused = !m_paused;
+            if (!m_paused) m_stepOnce = false;
+        });
+    a.add({ "play.step", "Tek kare ilerle" }).search("step frame kare")
+        .icon(Icon::Step).keys({ ImGuiKey_F7, false, false, false, true })
+        .when([this] { return m_playing && m_paused; })
+        .does([this] { m_stepOnce = true; });
+    a.add({ "play.window", "Ayrı pencerede oyna" }).search("play window pencere editörsüz")
+        .icon(Icon::Monitor).when([this] { return !m_playing && m_hasProject; })
+        .does([this] { playInSeparateWindow(); });
+
+    // ── Sahne ──
+    a.add({ "scene.save", "Sahneyi kaydet" }).menu("Kaydet").search("save scene")
+        .icon(Icon::Save).keys({ ImGuiKey_S, true, false, true })
+        .when([this] { return m_code.hasFocus() || !m_playing; })
+        .does([this] {
+            if (m_code.hasFocus()) m_code.saveActive();   // kod editörü odakta → kodu kaydet
+            else saveScene();
+        });
+    a.add({ "scene.saveAs", "Sahneyi farklı kaydet..." }).menu("Farklı kaydet...")
+        .search("save as scene yeni ad").icon(Icon::Save).when(editing)
+        .does([this] { m_openSaveAsPopup = true; });
+    a.add({ "scene.new", "Yeni sahne..." }).search("new scene sahne olustur sablon")
+        .icon(Icon::Plus).keys({ ImGuiKey_N, true }).when(editing)
+        .does([this] { requestNewScene(); });
+    a.add({ "scene.open", "Sahne aç..." }).search("open scene liste sahneler")
+        .icon(Icon::Scene).keys({ ImGuiKey_O, true }).when(editing)
+        .does([this] { m_openSceneList = true; });
+    a.add({ "scene.settings", "Sahne ayarları (yerçekimi, müzik)" }).menu("Sahne ayarları")
+        .search("scene settings gravity music").icon(Icon::Scene).when(editing)
+        .does([this] { showSceneSettings(); });
+    a.add({ "scene.makeStart", "Bu sahneyi başlangıç sahnesi yap" }).menu("Başlangıç sahnesi yap")
+        .search("start scene baslangic ilk").icon(Icon::Play)
+        .when([this] {
+            std::error_code ec;
+            return !m_playing && std::filesystem::exists(m_scenePath, ec) &&
+                   relativeToProject(m_scenePath) != m_startScene;
+        })
+        .does([this] { makeStartScene(); });
+
+    // ── Düzenleme ──
+    a.add({ "edit.undo", "Geri al" }).search("undo").icon(Icon::Undo)
+        .keys({ ImGuiKey_Z, true }).when([this] { return !m_playing && m_history.canUndo(); })
+        .does([this] { doUndo(); });
+    a.add({ "edit.redo", "Yinele" }).search("redo").icon(Icon::Redo)
+        .keys({ ImGuiKey_Y, true }).keys({ ImGuiKey_Z, true, true })
+        .when([this] { return !m_playing && m_history.canRedo(); })
+        .does([this] { doRedo(); });
+    a.add({ "edit.duplicate", "Seçili nesneyi çoğalt" }).menu("Çoğalt").search("duplicate copy kopya")
+        .icon(Icon::Copy).keys({ ImGuiKey_D, true }).when(hasSelection)
+        .does([this] { duplicateSelected(); });
+    {
+        EditorAction& erase = a.add({ "edit.delete", "Seçili nesneyi sil" }).menu("Sil")
+            .search("delete remove").icon(Icon::Trash).keys({ ImGuiKey_Delete })
+            .when(hasSelection).does([this] { deleteSelected(); });
+#if defined(__APPLE__)
+        erase.keys({ ImGuiKey_Backspace });   // Mac klavyelerindeki "delete" tuşu
+#else
+        (void)erase;
+#endif
+    }
+    a.add({ "edit.focus", "Seçiliye odaklan" }).search("focus frame kamera")
+        .icon(Icon::Crosshair).keys({ ImGuiKey_F }).when(hasSelection)
+        .does([this] { focusSelected(); });
+    a.add({ "edit.savePrefab", "Seçili nesneyi prefab olarak kaydet" }).menu("Prefab olarak kaydet")
+        .search("prefab save").icon(Icon::Save).when(hasSelection)
+        .does([this] { savePrefabOfSelected(); });
+    a.add({ "gizmo.select", "Seç aracı" }).search("select tool gizmo").icon(Icon::Cursor)
+        .keys({ ImGuiKey_Q }).when(editing).does([this] { m_gizmo.mode = Gizmo::Mode::None; });
+    a.add({ "gizmo.move", "Taşı aracı" }).search("move tool gizmo").icon(Icon::Move)
+        .keys({ ImGuiKey_W }).when(editing).does([this] { m_gizmo.mode = Gizmo::Mode::Move; });
+    a.add({ "gizmo.rotate", "Döndür aracı" }).search("rotate tool gizmo").icon(Icon::Rotate)
+        .keys({ ImGuiKey_E }).when(editing).does([this] { m_gizmo.mode = Gizmo::Mode::Rotate; });
+    a.add({ "gizmo.scale", "Ölçekle aracı" }).search("scale tool gizmo").icon(Icon::Scale)
+        .keys({ ImGuiKey_R }).when(editing).does([this] { m_gizmo.mode = Gizmo::Mode::Scale; });
+
+    // ── Proje ──
+    a.add({ "project.files", "Proje dosyalarını göster" }).search("asset browser klasor panel")
+        .icon(Icon::Folder).keys({ ImGuiKey_P, true, false, true })
+        .does([this] { m_focusProjectPanel = true; });
+    a.add({ "project.manager", "Proje Yöneticisi..." }).search("project manager sablon yeni proje")
+        .icon(Icon::Home).when(editing).does([this] { showProjectManager(); });
+    a.add({ "project.open", "Başka proje klasörü aç..." }).menu("Proje aç...")
+        .search("project root klasor sec").icon(Icon::Folder).when(editing)
+        .does([this] {
+            m_focusProjectPanel = true;
+            m_assets.chooseProjectRoot();
+        });
+    a.add({ "project.settings", "Ayarlar..." }).search("settings proje ayarlari tercihler")
+        .icon(Icon::Gear).keys({ ImGuiKey_Comma, true, false, true })
+        .when([this] { return !m_settings.isOpen(); })
+        .does([this] {
+            openSettings(m_hasProject ? SettingsWindow::Page::General
+                                      : SettingsWindow::Page::EditorRendering);
+        });
+    a.add({ "project.newFolder", "Projede yeni klasör oluştur" }).search("folder dizin yeni")
+        .icon(Icon::Plus).when(editing)
+        .does([this] {
+            m_focusProjectPanel = true;
+            m_assets.beginCreateFolder();
+        });
+    a.add({ "project.import", "Projeye dosya ekle..." }).search("import copy asset ekle")
+        .icon(Icon::Import).when(editing)
+        .does([this] {
+            m_focusProjectPanel = true;
+            m_assets.chooseFileToImport();
+        });
+    a.add({ "project.importTiled", "Tiled haritası içe aktar..." }).search("tiled tmx harita import")
+        .icon(Icon::Import).when(editing).does([this] { m_openImportPopup = true; });
+    a.add({ "game.export", "Oyunu dışa aktar..." }).search("export build paket")
+        .icon(Icon::Export).when(editing).does([this] { m_openExportPopup = true; });
+    a.add({ "scripts.rebuild", "Script'leri yeniden derle (hot reload)" }).menu("Script'leri yeniden derle")
+        .search("script derle reload cpp").icon(Icon::Refresh).keys({ ImGuiKey_R, true })
+        .when([this] {
+            return m_hotReload.enabled() && m_hotReload.state() != ScriptHotReload::State::Building;
+        })
+        .does([this] { m_hotReload.requestBuild(); });
+#if defined(__APPLE__)
+    a.add({ "scripts.installCompiler", "Script derleyicisini kur..." })
+        .search("xcode command line tools derleyici clang").icon(Icon::Code)
+        .when([this] { return m_hotReload.enabled(); })
+        .does([this] { installScriptCompiler(); });
+#endif
+
+    // ── Görünüm ve yardım ──
+    a.add({ "view.colliders", "Çarpıştırıcıları göster / gizle" }).search("collider debug fizik")
+        .icon(Icon::Box).keys({ ImGuiKey_F1, false, false, false, true })   // Application işler
+        .does([] { Application::setShowColliders(!Application::showColliders()); });
+    a.add({ "view.console", "Konsolu göster" }).search("log console").icon(Icon::Terminal)
+        .does([this] {
+            m_showConsole = true;
+            ImGui::SetWindowFocus("Konsol");
+        });
+    a.add({ "view.profiler", "Performans / Profiler'ı göster" }).search("fps frame draw call stres test")
+        .icon(Icon::Chart)
+        .does([this] {
+            m_showProfiler = true;
+            m_focusProfilerPanel = true;
+        });
+    a.add({ "view.resetLayout", "Yerleşimi sıfırla" }).search("layout dock reset panel")
+        .icon(Icon::Refresh).does([this] { m_resetLayout = true; });
+    a.add({ "palette.open", "Hızlı komut..." }).hidden().icon(Icon::Terminal)
+        .keys({ ImGuiKey_K, true, false, true }).does([this] { m_openCommandPalette = true; });
+    a.add({ "help.about", "Kısayollar ve hakkında" }).search("about shortcuts kisayol surum")
+        .icon(Icon::Info).does([this] { m_openAboutPopup = true; });
+    a.add({ "app.quit", "Çık" }).search("quit exit kapat").icon(Icon::Back)
+        .does([this] { requestQuit(); });
+}
+
+// Açık sahneyi oyunun başlangıç sahnesi yapar (project.json).
+void EditorApp::makeStartScene() {
+    if (ProjectSettings::setStartScene(m_scenePath, m_projectRoot)) {
+        m_startScene = relativeToProject(m_scenePath);
+        m_status = "Başlangıç sahnesi: " + m_startScene;
+    } else {
+        m_status = "project.json yazılamadı";
+    }
+}

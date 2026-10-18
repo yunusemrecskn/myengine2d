@@ -9,6 +9,7 @@
 #include "Editor/EditorTheme.h"
 #include "Editor/EditorHistory.h"
 #include "Editor/Gizmo.h"
+#include "Editor/App/EditorActions.h"
 #include "Editor/ConsolePanel.h"
 #include "Editor/ProfilerPanel.h"
 #include "Editor/TilePalettePanel.h"
@@ -113,6 +114,9 @@ private:
     void drawAboutPopup();
     void drawCommandPalette();
     void requestQuit();
+    // Eylem kaydını kurar (Editor/App/EditorAppActions.cpp); bir kez, onInit'te.
+    void setupActions();
+    void makeStartScene();                    // açık sahneyi başlangıç sahnesi yap
     void drawQuitConfirmPopup();
     // Açık sahnenin JSON'u başka yerde (kod editörü) kaydedilince.
     void reloadSceneFromDisk();
@@ -227,6 +231,8 @@ private:
     TilePalettePanel    m_tiles;
     EditorHistory       m_history;
     Gizmo               m_gizmo;
+    // Menüler, palet, kısayollar ve Hakkında tablosu bu kayıttan üretilir.
+    EditorActions       m_actions;
     ScriptHotReload     m_hotReload;
     std::uint64_t       m_seenDiagnosticsSerial = 0;   // kod editörüne aktarılan son derleme
     ProjectManagerPanel m_projectManager;

@@ -10,6 +10,7 @@
 #include "Editor/AssetTypes.h"
 #include "Editor/CodeCompletion.h"
 #include "Editor/EditorHistory.h"
+#include "Editor/App/EditorActions.h"
 #include "Runtime/GameSession.h"
 #include "Core/Localization.h"
 #include "Editor/EntityTemplates.h"
@@ -1645,6 +1646,27 @@ int main() {
     }
 
     std::printf("\n[A7] Editor\n");
+    {   // B10: editör eylem kaydı — tek tanım, koşul, kısayol yazısı.
+        EditorActions actions;
+        int saved = 0;
+        bool canSave = false;
+        actions.add({ "scene.save", "Sahneyi kaydet" }).menu("Kaydet")
+            .keys({ ImGuiKey_S, true }).when([&] { return canSave; }).does([&] { ++saved; });
+        actions.add({ "edit.redo", "Yinele" }).keys({ ImGuiKey_Y, true }).keys({ ImGuiKey_Z, true, true })
+            .does([] {});
+        CHECK(!actions.run("scene.save") && saved == 0, "a disabled action does not run");
+        canSave = true;
+        CHECK(actions.run("scene.save") && saved == 1, "an enabled action runs by id");
+        CHECK(!actions.run("olmayan.eylem"), "an unknown action id does nothing");
+        actions.add({ "scene.save", "Sahneyi kaydet" }).does([&] { saved += 10; });
+        CHECK(actions.all().size() == 2 && actions.run("scene.save") && saved == 11,
+              "adding an existing id replaces the action");
+        CHECK(actions.find("edit.redo")->label() == "Yinele", "the menu label falls back to the title");
+        CHECK(EditorActions::formatShortcut({ ImGuiKey_Z, true, true }) == "Ctrl/⌘+Shift+Z" &&
+              EditorActions::formatShortcut({ ImGuiKey_Delete }) == "Del" &&
+              actions.shortcutText("edit.redo") == "Ctrl/⌘+Y",
+              "shortcut text is generated from the key and modifiers");
+    }
     {
         // Geri al/yinele kaydedilmiş hale dönünce sahne kirli sayılmaz.
         auto scene = std::make_shared<Scene>("Gecmis");
