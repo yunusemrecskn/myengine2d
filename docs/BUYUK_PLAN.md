@@ -22,7 +22,8 @@
 | B2 Editör kütüphanesi ayrılır | ✅ Bitti (player'da 0 ImGui sembolü; Windows test işi push bekliyor) | 3994b78 |
 | B4 ImGui'siz oyun (denetimler + boyut ölçümü + belgeler) | ✅ Bitti (ctest `game_purity`) | (bu commit) |
 | (ara iş) Son Fener örnek oyunu — kullanıcı isteği, `docs/SON_FENER.md` | ✅ G0–G6 (eski platform örneği kaldırıldı, motor kodu oyun adı bilmiyor) | 0321453…(son) |
-| B5 Tek taşıma commit'i | ⏳ | — |
+| A9 Son Fener'den çıkan hatalar (B5'ten önce; plan sırası "önce hatalar") | ⏳ SIRADAKİ | — |
+| B5 Tek taşıma commit'i | ⬜ A9'dan sonra | — |
 | Faz B (B6–B11), Faz C | ⬜ | — |
 
 **Test temposu (kullanıcı kararı, 2026-10-17):** adım içinde yalnız ana hatalar için az sayıda
@@ -369,6 +370,32 @@ Ayrıca:
 - **`wip/subviewport` dalı.** Birleştirilmez. Dal eski bir tabana dayanıyor (e61e5f3) ve Faz B'nin yeniden düzenleyeceği 6 dosyaya dokunuyor. A6.1'den sonra kaynak olarak saklanır ve B9'dan sonra "yeni bileşen = 1 dosya" sınaması olarak yeniden yazılır (C1.10).
 - **Sürüm.** Faz A sonunda README/CHANGELOG v4.1 güncellenir; sürüm 4.1.0 olur.
 
+### A9. Son Fener'den çıkan hatalar (2026-10-18 eklendi)
+Örnek oyun yazılırken bulunan, kullanıcının kendi başına aşamayacağı ya da nedenini göremeyeceği
+hatalar (numaralar `docs/SON_FENER.md` sürtünme günlüğündeki maddeler). B5'teki dosya taşımasından
+önce yapılır: küçük, mevcut yapıda düzeltilebilir.
+- **A9.1 Çok satırlı sprite sayfası ters oynuyor (#1).** Dokular dikey çevrilerek yüklendiği hâlde
+  `SpriteAnimation` satırı görselin altından sayıyor; tilemap (`TilemapRenderer.cpp:125`) doğru sayıyor.
+  Kare → UV hesabı üç yerde kopya (`Scene.cpp:363`, `AnimationSystem.cpp:200` `sprite.frame` izi,
+  `EditorApp.cpp:1509` önizleme). Tek yardımcıya (`SpriteAnimationComponent::frameUV`) toplanır,
+  satır üstten sayılır. Test: 2×2 sayfada kare 0 = sol üst.
+- **A9.2 Sahne dosyasındaki adlar büyük/küçük harfe duyarlı (#17).** `"In"` yazılmış bir geçiş eğrisi
+  bütün sahneyi açılmaz yapıyor ve editör yalnız "yüklenemedi" diyor. Bütün ad okuyucular (eğri, karışım,
+  filtre, eklem, hizalama, gövde türü…) harf duyarsız karşılaştırır. Bilinmeyen değer yine hata olarak
+  kalır (yeniden kayıtta veri kaybolmasın), ama nedeni (`SceneSerializer::lastError()`) editörün durum
+  çubuğunda gösterilir.
+- **A9.3 `overlaps()` çarpıştırıcı şeklini bilmiyor (#6).** Kutu çarpıştırıcı yoksa sprite boyutuna
+  düşüyor; kapsüllü karakterde temas kutusu sprite kadar büyük. Daire/kapsül/çokgen çarpıştırıcıların
+  sınır kutusu (ofset ve ölçek dahil) kullanılır.
+- **A9.4 Güvenli "oyundan çık" yok (#5).** `Application::get()->quit()` editörde oynarken editörü
+  kapatıyor. Script API'sine `quitGame()`: dışa aktarılan oyunda uygulamayı kapatır, editörde
+  oynatmayı durdurur.
+- **A9.5 Aralık dışı katman sessizce sıkıştırılıyor (#21).** Çizim 0–15; koddan/dosyadan gelen
+  `layer = -1` uyarısız 0 oluyor. Nesne başına bir kez uyarı günlüğe yazılır.
+- **A9.6 Kinematik ↔ kinematik temas (#13).** Box2D v3 iki kinematik gövde arasında temas üretmez;
+  CharacterBody'li oyuncu ile kinematik düşmanda `onCollision` gelmez. Doğrulanır; `onCollision`
+  açıklamasına ve README'ye not, gerekirse sensörle çözüm.
+
 ---
 
 ## Faz B — Saf, katmanlı mimari (v5.0)
@@ -545,8 +572,31 @@ Sıra, en görünür kazancı (editörsüz, ImGui'siz oyun) küçük diff'lerle 
 
 ## Faz C — Yeni özellikler (öncelik sırasıyla)
 
+### C0. Son Fener gereklilikleri — Faz C buradan başlar (2026-10-18 eklendi)
+Örnek oyunu yazarken çıkan "kullanıcı bunu editörde kolayca yapamazdı" maddeleri (`docs/SON_FENER.md`,
+sürtünme günlüğü). Faz C'nin geri kalanından önce, aşağıdaki sırayla yapılır. Var olan maddeye denk
+gelenler orada genişletilir, yeniler ilgili bölüme eklenir:
+
+| Sıra | Gereklilik (günlük #) | Plan maddesi |
+|---:|---|---|
+| 1 | Otomatik karo / terrain: kenar karoları kendiliğinden seçilir (#11) | C3.1 (öne alındı) |
+| 2 | Adlı sprite kare aralıkları: `playFrames("kos")`, editörde kare seçici (#2) | **C3.6 yeni** |
+| 3 | Prefab örneğinde script ayarı ve bileşen geçersiz kılma (#10) | C1.5 (öne alındı) |
+| 4 | Başka nesnenin script'ine erişim: `scriptOf<T>(entity)` (#3) | **C1.14 yeni** |
+| 5 | Tween hedefleri: arayüz rengi/konumu, ışık enerjisi/yarıçapı, kamera yakınlığı, ses düzeyi (#4) | **C1.15 yeni** |
+| 6 | Üst katman sahne: altındaki sahne de çizilir (yarı saydam duraklatma) (#15) | C1.1 (işleme modu ile) |
+| 7 | Eklem zinciri yardımcısı: ip köprü/zincir tek nesneden (#24) | **C3.7 yeni** |
+| 8 | Kamera: öne bakma (lookahead) ve ölü bölge (#12) | **C1.16 yeni** |
+| 9 | Ayarlar deposu kayıttan ayrı, otomatik kalıcı (`Settings::set/get`) (#8) | C1.12 (kayıt v2 ile) |
+| 10 | `spawnBurst` görünüm seçenekleri (karışım, ışıksız, yerçekimi, katman) (#9) | **C1.17 yeni** |
+| 11 | Harici IDE: derlerken `compile_commands.json`, kökte `.clangd` (#14) | **C2.13 yeni** |
+| 12 | Girdi haritası düzenleyicisi; varsayılanda W hem zıplama hem yukarı (#7) | C1.11 (genişletildi) |
+| 13 | Şablonlarla birkaç OFL yazı tipi + editörde yazı tipi önizlemesi (#19) | C1.7 (genişletildi) |
+| 14 | Parallax kaymasını katmanın kendi konumuna göre seçeneği + editörde oyun görünümü önizlemesi (#16) | C1.10 (genişletildi) |
+| 15 | Nesne başına tek script: Inspector'da "çocuk nesneye ekle" önerisi, belgede kalıp (#23) | C2.1 ile |
+
 ### C1. Oyun çalışma zamanı (öncelik 1)
-1. **Etkin/görünür bayrakları ve işleme modu.** Nesneye `enabled` ve `visible` bayrakları eklenir; hiyerarşide miras alınır. İşleme modu `Pausable/Always/WhenPaused` olur (Godot `process_mode`). Duraklatma menüsü `pushScene` hilesine gerek kalmadan yapılabilir. Bugün entity düzeyinde böyle bir bayrak yok.
+1. **Etkin/görünür bayrakları, işleme modu ve üst katman sahne (C0-6).** Sahne ayarında "üst katman": altındaki sahneler de çizilir. Nesneye `enabled` ve `visible` bayrakları eklenir; hiyerarşide miras alınır. İşleme modu `Pausable/Always/WhenPaused` olur (Godot `process_mode`). Duraklatma menüsü `pushScene` hilesine gerek kalmadan yapılabilir. Bugün entity düzeyinde böyle bir bayrak yok.
 2. **`onFixedUpdate` ve fizik interpolasyonu.** Boru hattına sabit adımlı bir script aşaması eklenir. Çizim pozu = önceki ve güncel adım arasında oranlı ara değer; 144 Hz'deki takılma biter. Yeni yaşam döngüsü kancaları: `onReady`, `onEnable/onDisable`, `onLateUpdate`.
 3. **Varlık sistemi v2.**
    - UUID + `.meta` yan dosyası; içe aktarma ayarları: filtre/pixel-art, mipmap.
@@ -555,9 +605,9 @@ Sıra, en görünür kazancı (editörsüz, ImGui'siz oyun) küçük diff'lerle 
    - Düzenlenen varlığın sıcak yeniden yüklenmesi.
    - Asenkron yükleme ve `loadSceneAsync` / yükleme ekranı.
 4. **Ses veri yolları ve efektler.** Master/Müzik/SFX/UI yolları; ses düzeyi, sessiz, solo. Alçak geçiren filtre, yankı ve gecikme (miniaudio node grafiği). 2D konumsal ses (kaydırma ve uzaklık zayıflaması).
-5. **Prefab v2.** Örnek kökünde bileşen ve script özelliği geçersiz kılma, "prefab'a geri dön", hızlı spawn yolu.
+5. **Prefab v2 (C0-3, öne alındı).** Örnek kökünde bileşen ve script özelliği geçersiz kılma, "prefab'a geri dön", hızlı spawn yolu. Son Fener'de plaka→kapı bağlantısı yüzünden plaka prefab olamadı.
 6. **Ekran ölçekleme.** Germe modları (canvas/viewport), en-boy oranı (keep/expand/letterbox), pixel-art için tam sayı ölçek ve pixel snap. Proje ayarı olur; bugün kamera pencereyi doğrudan izliyor.
-7. **Yazı.** Dinamik glif atlası: bugün sabit karakter kümesi dışındaki her şey (Kiril, CJK) "?" görünüyor. MSDF, zengin metin (renk, kalın, simge), otomatik kaydırma ve sığdırma.
+7. **Yazı.** Dinamik glif atlası: bugün sabit karakter kümesi dışındaki her şey (Kiril, CJK) "?" görünüyor. MSDF, zengin metin (renk, kalın, simge), otomatik kaydırma ve sığdırma. Şablonlarla birkaç OFL yazı tipi (piksel, serif, el yazısı) ve editörde yazı tipi önizlemesi (C0-13).
 8. **UI v2.** ScrollContainer, metin girişi (LineEdit + IME), Dropdown, TabContainer, GridContainer, tema kaynağı, ipucu.
 9. **Yol bulma v2.** Dinamik engeller (artımlı ızgara), yerel kaçınma (RVO), ileride navmesh çokgenleri.
 10. **Çizim.**
@@ -566,9 +616,14 @@ Sıra, en görünür kazancı (editörsüz, ImGui'siz oyun) küçük diff'lerle 
     - Işık cull maskeleri ve 16'dan fazla ışık.
     - **SubViewport**: `wip/subviewport` dalını kaynak alıp B8'in "yeni bileşen = 1 dosya" sınaması olarak yeniden yazılır. Kendi hedefini örnekleme koruması eklenir: tilemap, çokgen, malzeme ve parçacık çizimleri, o an çizilen hedefin dokusunu örneklemez.
     - Path2D/PathFollow2D.
-11. **Girdi.** Dokunmatik giriş, oyun içi tuş atama yardımcı API'si ve kalıcılığı.
-12. **Kayıt v2.** Sürümlü kayıtlar; seçilen nesneleri ve alanları otomatik kaydeden `Persist` bileşeni (yansımayı kullanır).
+    - Parallax: kayma kökü seçeneği (katmanın kendi konumu) ve editörde oyun görünümüyle aynı önizleme (C0-14).
+11. **Girdi.** Dokunmatik giriş, oyun içi tuş atama yardımcı API'si ve kalıcılığı. Editörde proje girdi haritası düzenleyicisi (`input.json`); varsayılan haritada W hem `jump` hem `move_up` (C0-12).
+12. **Kayıt v2.** Sürümlü kayıtlar; seçilen nesneleri ve alanları otomatik kaydeden `Persist` bileşeni (yansımayı kullanır). Kayıttan ayrı, otomatik kalıcı ayar deposu `Settings::set/get` (C0-9).
 13. *(İleride)* Ağ temeli: UDP taşıma + yansıma tabanlı çoğaltma.
+14. **Script'ler arası erişim (C0-4).** `scriptOf<T>(Entity)` / `Entity::script<T>()`; hot reload'da tür denetimi (modül değişince eski işaretçi verilmez).
+15. **Tween hedefleri (C0-5).** UI rengi/konumu/boyutu, Light2D enerji/yarıçap/renk, kamera yakınlığı/ofseti, ses düzeyi; AnimationPlayer izleri de aynı listeyi kullanır (B8d).
+16. **Kamera takibi (C0-8).** Öne bakma (hıza göre), yatay/dikey ölü bölge, yumuşatma; Inspector'da kamera kartı.
+17. **Patlama görünümü (C0-10).** `spawnBurst(..., BurstStyle)` ya da prefab'lı patlama: karışım, ışıksız, yerçekimi, katman.
 
 ### C2. Editör üretkenliği (öncelik 1)
 1. **Çoklu seçim ve çoklu düzenleme.** Yansımaya dayalı genel Inspector alan çizicisi burada yazılır ve ortak alanları gösterir. Görüntü alanında kutu seçimi, toplu dönüşüm.
@@ -583,13 +638,16 @@ Sıra, en görünür kazancı (editörsüz, ImGui'siz oyun) küçük diff'lerle 
 10. **Düzenleyiciler.** Kısayol düzenleyici (`EditorActions`'tan), çeviri tablosu düzenleyici (CSV ızgarası), tema renk düzenleyici.
 11. **Shader.** Hazır efekt galerisi (açık iş) ve daha dostça shader kartı.
 12. **Proje güven sorusu.** Güvenilmeyen projenin script'leri kullanıcı yetkisiyle çalışıyor; açmadan önce sorulur.
+13. **Harici IDE desteği (C0-11).** ScriptBuilder derlerken `.myengine/compile_commands.json` yazar, proje köküne `.clangd` önerir; VS Code/CLion'da tamamlama ve hata işaretleri gerçek derlemeyle aynı olur.
 
 ### C3. İçerik araçları
-1. **Tileset v2.** Terrain/autotile (Godot terrain sets), dolgu/dikdörtgen/çizgi araçları, çoklu katman, karo başına çarpışma ve gölge şekli, animasyonlu karolar, karo özellikleri.
+1. **Tileset v2 (C0-1, Faz C'nin ilk işi).** Terrain/autotile (Godot terrain sets), dolgu/dikdörtgen/çizgi araçları, çoklu katman, karo başına çarpışma ve gölge şekli, animasyonlu karolar, karo özellikleri.
 2. **Animasyon durum makinesi (AnimationTree).** Durumlar, koşullu geçişler, çapraz geçiş, 1D blend space ve grafik editörü.
 3. **Path2D eğri editörü.** Hareketli platformlar ve düşman rotaları için.
 4. **Sprite araçları.** Sprite sheet dilimleyici, dışa aktarmada atlas paketleyici.
 5. *(İleride)* Skeleton2D: kemikler, IK, mesh deformasyonu.
+6. **Adlı sprite kareleri (C0-2).** Godot SpriteFrames gibi: sayfa üstünde kare aralıklarına ad verilir (`bekle`, `kos`, `zipla`), hız ve döngü klip başına; script'ten `playFrames("kos")`, editörde ızgara üstünden kare seçici. AnimationTree (C3.2) bu klipleri kullanır.
+7. **Eklem zinciri (C0-7).** Tek bileşen: iki uç nokta, halka sayısı, halka prefab'ı/görseli, eklem türü; halkalar ve eklemler çalışma zamanında kurulur, Line2D ile çizilir.
 
 ### C4. Platformlar ve dağıtım
 1. **Linux.** Script host + AppImage paketi + Linux CI.
