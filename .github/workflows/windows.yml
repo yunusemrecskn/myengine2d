@@ -2,15 +2,24 @@
 # taşınabilir zip'i üretir, kurulum programını sessizce kurup dener.
 # Çıktılar çalıştırmanın "Artifacts" bölümündedir (MyEngine2D-Windows-x64).
 #
-# İki iş aynı anda koşar: testler (Debug) ve paket (Release). İkisi de derleme
+# Varsayılan çalıştırma yalnız testleri (Debug) yapar; "paket" seçilirse paket
+# işi (Release, Setup.exe denemesi) de aynı anda koşar. İkisi de derleme
 # önbelleği (sccache, GitHub Actions önbelleğinde) kullanır: değişmeyen
 # dosyalar yeniden derlenmez. Bağımlılıklar vcpkg önbelleğinden gelir.
+#
+#   gh workflow run windows.yml               # yalnız testler
+#   gh workflow run windows.yml -f paket=true # testler + kurulum paketi
 name: Windows paketi
 
 # Yalnız elle başlatılır (Actions > Windows paketi > Run workflow): paket,
 # geliştirme bitince tek seferde üretilir; her gönderimde CI dakikası harcanmaz.
 on:
   workflow_dispatch:
+    inputs:
+      paket:
+        description: "Kurulum paketini de üret (Release + Setup.exe denemesi)"
+        type: boolean
+        default: false
 
 env:
   SCCACHE_GHA_ENABLED: "true"
@@ -54,6 +63,7 @@ jobs:
 
   package:
     name: Paket (Release)
+    if: ${{ inputs.paket }}
     runs-on: windows-latest
     timeout-minutes: 90
     steps:
