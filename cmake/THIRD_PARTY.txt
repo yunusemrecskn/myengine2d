@@ -12,7 +12,7 @@ Box2D v3           MIT                          https://box2d.org
 GLM                MIT                          https://github.com/g-truc/glm
 glslang            BSD-3-Clause ve diğerleri    https://github.com/KhronosGroup/glslang
 SPIRV-Cross        Apache-2.0                   https://github.com/KhronosGroup/SPIRV-Cross
-Dear ImGui         MIT                          https://github.com/ocornut/imgui
+Dear ImGui         MIT (yalnız editör)          https://github.com/ocornut/imgui
 EnTT               MIT                          https://github.com/skypjack/entt
 nlohmann/json      MIT                          https://github.com/nlohmann/json
 stb_image,
@@ -27,3 +27,9 @@ Source Code Pro, VT323 — SIL Open Font License 1.1
 Lucide simgeleri (Lucide.ttf) — ISC (Lucide-LICENSE.txt), https://lucide.dev
 Fixedsys Excelsior, PxPlus IBM VGA8 — kendi lisans dosyalarına bakın
 (Assets/fonts altındaki *-OFL.txt / *-LICENSE.txt).
+
+Proje şablonlarının fontları (şablondan oluşturulan projeye kopyalanır):
+Inter (Boş proje), Pixelify Sans (Son Fener) — SIL Open Font License 1.1
+(templates/<şablon>/fonts altındaki *-OFL.txt).
+Son Fener'in görselleri, sesleri ve müziği motorla birlikte üretilmiştir
+(tools/sonfener); motor lisansıyla dağıtılır.

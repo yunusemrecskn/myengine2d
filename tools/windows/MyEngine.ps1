@@ -378,7 +378,7 @@ switch ($Mode) {
                                 'vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll',
                                 'engine\player\MyEnginePlayer.exe', 'engine\player\MyEngineCore.dll',
                                 'engine\player\vcruntime140.dll', 'engine\player\msvcp140.dll',
-                                'engine\templates\platformer\project.json', 'engine\Assets\fonts\Inter.ttf')) {
+                                'engine\templates\sonfener\project.json', 'engine\Assets\fonts\Inter.ttf')) {
             if (-not (Test-Path (Join-Path $stage $required))) {
                 Stop-WithError "Pakette $required eksik; kurulum kurallarını kontrol edin."
             }
@@ -413,7 +413,7 @@ switch ($Mode) {
         # kullanıcı da örneği açıp oynayabilir ve dışa aktarabilir.
         Write-Step 'Örnek projenin hazır script modülü'
         $engineExe = Join-Path $stage 'MyEngine.exe'
-        $tpl = Join-Path $stage 'engine\templates\platformer'
+        $tpl = Join-Path $stage 'engine\templates\sonfener'
         Invoke-Cli $engineExe @('--build-scripts', $tpl, '--release', '--out',
             (Join-Path $tpl '.myengine\build\debug\GameScripts.dll')) 'Script derleme'
         Remove-Item -Recurse -Force (Join-Path $tpl '.myengine\build\release') -ErrorAction SilentlyContinue

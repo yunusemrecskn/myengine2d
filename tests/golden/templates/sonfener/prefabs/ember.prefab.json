@@ -1,0 +1,137 @@
+{
+ "entities": [
+  {
+   "Children": [
+    {
+     "Sprite": {
+      "blend": "add",
+      "color": [
+       1.0,
+       0.44999998807907104,
+       0.15000000596046448,
+       0.4000000059604645
+      ],
+      "flipX": false,
+      "flipY": false,
+      "layer": 7,
+      "size": [
+       80.0,
+       80.0
+      ],
+      "texturePath": "art/glow.png",
+      "unshaded": true,
+      "uvOffset": [
+       0.0,
+       0.0
+      ],
+      "uvSize": [
+       1.0,
+       1.0
+      ]
+     },
+     "Tag": {
+      "name": "Hale"
+     },
+     "Transform": {
+      "position": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "rotation": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "scale": [
+       1.0,
+       1.0,
+       1.0
+      ]
+     }
+    }
+   ],
+   "Light2D": {
+    "color": [
+     1.0,
+     0.5,
+     0.20000000298023224
+    ],
+    "enabled": true,
+    "energy": 0.8999999761581421,
+    "falloff": 1.399999976158142,
+    "height": 48.0,
+    "radius": 110.0,
+    "shadowSoftness": 2.0,
+    "shadows": false
+   },
+   "Script": {
+    "name": "Ember"
+   },
+   "Sprite": {
+    "color": [
+     1.0,
+     1.0,
+     1.0,
+     1.0
+    ],
+    "filter": "nearest",
+    "flipX": false,
+    "flipY": false,
+    "layer": 8,
+    "size": [
+     20.0,
+     24.0
+    ],
+    "texturePath": "art/ember.png",
+    "unshaded": true,
+    "uvOffset": [
+     0.0,
+     0.0
+    ],
+    "uvSize": [
+     0.25,
+     1.0
+    ]
+   },
+   "SpriteAnimation": {
+    "columns": 4,
+    "currentFrame": 0,
+    "fps": 9.0,
+    "frameCount": 4,
+    "loop": true,
+    "playing": true,
+    "rows": 1
+   },
+   "Tag": {
+    "name": "Kor"
+   },
+   "Transform": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   }
+  }
+ ],
+ "name": "ember",
+ "settings": {
+  "gravity": [
+   0.0,
+   -800.0
+  ],
+  "music": "",
+  "musicVolume": 0.5
+ }
+}

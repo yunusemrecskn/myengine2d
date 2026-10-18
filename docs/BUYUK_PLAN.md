@@ -21,8 +21,8 @@
 | B3 ImGui RHI'den çıkar (B2'den ÖNCE yapıldı: Windows'ta DLL+editörde iki ImGui kopyası olmasın) | ✅ Bitti | bdaaac6 |
 | B2 Editör kütüphanesi ayrılır | ✅ Bitti (player'da 0 ImGui sembolü; Windows test işi push bekliyor) | 3994b78 |
 | B4 ImGui'siz oyun (denetimler + boyut ölçümü + belgeler) | ✅ Bitti (ctest `game_purity`) | (bu commit) |
-| (ara iş) Son Fener örnek oyunu — kullanıcı isteği, `docs/SON_FENER.md` | ✅ G0–G5; G6 (eski örneği kaldırma) sırada | 0321453…(son) |
-| B5 Tek taşıma commit'i | ⏳ G6'dan sonra | — |
+| (ara iş) Son Fener örnek oyunu — kullanıcı isteği, `docs/SON_FENER.md` | ✅ G0–G6 (eski platform örneği kaldırıldı, motor kodu oyun adı bilmiyor) | 0321453…(son) |
+| B5 Tek taşıma commit'i | ⏳ | — |
 | Faz B (B6–B11), Faz C | ⬜ | — |
 
 **Test temposu (kullanıcı kararı, 2026-10-17):** adım içinde yalnız ana hatalar için az sayıda

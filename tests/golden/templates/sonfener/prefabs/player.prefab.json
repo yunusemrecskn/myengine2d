@@ -1,0 +1,429 @@
+{
+ "entities": [
+  {
+   "CapsuleCollider": {
+    "category": 2,
+    "density": 1.0,
+    "friction": 0.0,
+    "height": 40.0,
+    "horizontal": false,
+    "isSensor": false,
+    "mask": 17,
+    "offset": [
+     0.0,
+     0.0
+    ],
+    "radius": 9.0,
+    "restitution": 0.0
+   },
+   "CharacterBody": {
+    "floorMaxAngle": 46.0,
+    "floorSnap": 6.0,
+    "gravityScale": 1.0,
+    "pushForce": 0.6000000238418579,
+    "stopOnSlope": true
+   },
+   "Children": [
+    {
+     "ShaderMaterial": {
+      "params": {
+       "miktar": 0.0
+      },
+      "shader": "shaders/vurus_parlamasi.shader"
+     },
+     "Sprite": {
+      "color": [
+       1.0,
+       1.0,
+       1.0,
+       1.0
+      ],
+      "filter": "nearest",
+      "flipX": false,
+      "flipY": false,
+      "layer": 10,
+      "size": [
+       48.0,
+       48.0
+      ],
+      "texturePath": "art/player.png",
+      "uvOffset": [
+       0.0,
+       0.0
+      ],
+      "uvSize": [
+       0.06666667014360428,
+       1.0
+      ]
+     },
+     "Tag": {
+      "name": "Gorsel"
+     },
+     "Transform": {
+      "position": [
+       0.0,
+       4.0,
+       0.0
+      ],
+      "rotation": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "scale": [
+       1.0,
+       1.0,
+       1.0
+      ]
+     }
+    },
+    {
+     "Children": [
+      {
+       "Sprite": {
+        "blend": "add",
+        "color": [
+         1.0,
+         0.7200000286102295,
+         0.3799999952316284,
+         0.2199999988079071
+        ],
+        "flipX": false,
+        "flipY": false,
+        "layer": 9,
+        "size": [
+         150.0,
+         150.0
+        ],
+        "texturePath": "art/glow.png",
+        "unshaded": true,
+        "uvOffset": [
+         0.0,
+         0.0
+        ],
+        "uvSize": [
+         1.0,
+         1.0
+        ]
+       },
+       "Tag": {
+        "name": "Hale"
+       },
+       "Transform": {
+        "position": [
+         0.0,
+         0.0,
+         0.0
+        ],
+        "rotation": [
+         0.0,
+         0.0,
+         0.0
+        ],
+        "scale": [
+         1.0,
+         1.0,
+         1.0
+        ]
+       }
+      }
+     ],
+     "Light2D": {
+      "color": [
+       1.0,
+       0.7799999713897705,
+       0.47999998927116394
+      ],
+      "enabled": true,
+      "energy": 1.5,
+      "falloff": 1.0,
+      "height": 40.0,
+      "radius": 330.0,
+      "shadowSoftness": 2.5,
+      "shadows": true
+     },
+     "Sprite": {
+      "color": [
+       1.0,
+       1.0,
+       1.0,
+       1.0
+      ],
+      "filter": "nearest",
+      "flipX": false,
+      "flipY": false,
+      "layer": 11,
+      "size": [
+       16.0,
+       22.0
+      ],
+      "texturePath": "art/lantern.png",
+      "unshaded": true,
+      "uvOffset": [
+       0.0,
+       0.0
+      ],
+      "uvSize": [
+       1.0,
+       1.0
+      ]
+     },
+     "Tag": {
+      "name": "Fener"
+     },
+     "Transform": {
+      "position": [
+       15.0,
+       -1.0,
+       0.0
+      ],
+      "rotation": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "scale": [
+       1.0,
+       1.0,
+       1.0
+      ]
+     }
+    },
+    {
+     "Line2D": {
+      "beginCap": "round",
+      "blend": "mix",
+      "closed": false,
+      "color": [
+       1.0,
+       0.6200000047683716,
+       0.2199999988079071,
+       1.0
+      ],
+      "endCap": "round",
+      "endColor": [
+       0.699999988079071,
+       0.4300000071525574,
+       0.15000000596046448,
+       0.8999999761581421
+      ],
+      "gradient": true,
+      "joint": "round",
+      "layer": 9,
+      "points": [
+       [
+        0.0,
+        9.0
+       ],
+       [
+        -4.0,
+        9.0
+       ],
+       [
+        -8.0,
+        9.0
+       ],
+       [
+        -12.0,
+        9.0
+       ],
+       [
+        -16.0,
+        9.0
+       ],
+       [
+        -20.0,
+        9.0
+       ]
+      ],
+      "sharpLimit": 2.0,
+      "textureMode": "stretch",
+      "texturePath": "",
+      "unshaded": false,
+      "width": 3.5
+     },
+     "Tag": {
+      "name": "Atki"
+     },
+     "Transform": {
+      "position": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "rotation": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "scale": [
+       1.0,
+       1.0,
+       1.0
+      ]
+     }
+    },
+    {
+     "ParticleEmitter": {
+      "autoDestroy": false,
+      "blend": "add",
+      "colorEnd": [
+       0.550000011920929,
+       0.30000001192092896,
+       0.949999988079071,
+       0.0
+      ],
+      "colorStart": [
+       1.0,
+       0.7200000286102295,
+       0.3199999928474426,
+       0.8500000238418579
+      ],
+      "emissionRate": 110.0,
+      "emitting": false,
+      "gravity": 0.0,
+      "layer": 9,
+      "lifeMax": 0.3199999928474426,
+      "lifeMin": 0.18000000715255737,
+      "maxParticles": 160,
+      "preview": false,
+      "sizeEnd": 0.0,
+      "sizeStart": 7.0,
+      "spawnRadius": 7.0,
+      "texturePath": "",
+      "unshaded": true,
+      "velMax": [
+       20.0,
+       20.0
+      ],
+      "velMin": [
+       -20.0,
+       -20.0
+      ]
+     },
+     "Tag": {
+      "name": "Iz"
+     },
+     "Transform": {
+      "position": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "rotation": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "scale": [
+       1.0,
+       1.0,
+       1.0
+      ]
+     }
+    },
+    {
+     "ParticleEmitter": {
+      "autoDestroy": false,
+      "colorEnd": [
+       0.5,
+       0.5,
+       0.6000000238418579,
+       0.0
+      ],
+      "colorStart": [
+       0.7200000286102295,
+       0.699999988079071,
+       0.7799999713897705,
+       0.699999988079071
+      ],
+      "emissionRate": 0.0,
+      "emitting": false,
+      "gravity": -160.0,
+      "layer": 11,
+      "lifeMax": 0.5,
+      "lifeMin": 0.25,
+      "maxParticles": 96,
+      "preview": false,
+      "sizeEnd": 0.0,
+      "sizeStart": 5.0,
+      "spawnRadius": 6.0,
+      "texturePath": "",
+      "velMax": [
+       70.0,
+       70.0
+      ],
+      "velMin": [
+       -70.0,
+       10.0
+      ]
+     },
+     "Tag": {
+      "name": "Toz"
+     },
+     "Transform": {
+      "position": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "rotation": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "scale": [
+       1.0,
+       1.0,
+       1.0
+      ]
+     }
+    }
+   ],
+   "Groups": [
+    "player"
+   ],
+   "RigidBody": {
+    "angularDamping": 0.05000000074505806,
+    "bullet": false,
+    "canSleep": true,
+    "fixedRotation": true,
+    "gravityScale": 1.0,
+    "linearDamping": 0.0,
+    "type": "Kinematic"
+   },
+   "Script": {
+    "name": "Player"
+   },
+   "Tag": {
+    "name": "Player"
+   },
+   "Transform": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   }
+  }
+ ],
+ "name": "player",
+ "settings": {
+  "gravity": [
+   0.0,
+   -800.0
+  ],
+  "music": "",
+  "musicVolume": 0.5
+ }
+}

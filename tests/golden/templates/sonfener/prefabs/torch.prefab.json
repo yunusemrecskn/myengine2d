@@ -1,0 +1,206 @@
+{
+ "entities": [
+  {
+   "Children": [
+    {
+     "Sprite": {
+      "color": [
+       1.0,
+       1.0,
+       1.0,
+       1.0
+      ],
+      "filter": "nearest",
+      "flipX": false,
+      "flipY": false,
+      "layer": 6,
+      "size": [
+       16.0,
+       32.0
+      ],
+      "texturePath": "art/torch.png",
+      "uvOffset": [
+       0.0,
+       0.0
+      ],
+      "uvSize": [
+       1.0,
+       1.0
+      ]
+     },
+     "Tag": {
+      "name": "Kaide"
+     },
+     "Transform": {
+      "position": [
+       0.0,
+       -22.0,
+       0.0
+      ],
+      "rotation": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "scale": [
+       1.0,
+       1.0,
+       1.0
+      ]
+     }
+    },
+    {
+     "Sprite": {
+      "color": [
+       1.0,
+       1.0,
+       1.0,
+       0.0
+      ],
+      "filter": "nearest",
+      "flipX": false,
+      "flipY": false,
+      "layer": 7,
+      "size": [
+       16.0,
+       24.0
+      ],
+      "texturePath": "art/flame.png",
+      "unshaded": true,
+      "uvOffset": [
+       0.0,
+       0.0
+      ],
+      "uvSize": [
+       0.25,
+       1.0
+      ]
+     },
+     "SpriteAnimation": {
+      "columns": 4,
+      "currentFrame": 0,
+      "fps": 10.0,
+      "frameCount": 4,
+      "loop": true,
+      "playing": true,
+      "rows": 1
+     },
+     "Tag": {
+      "name": "Alev"
+     },
+     "Transform": {
+      "position": [
+       0.0,
+       2.0,
+       0.0
+      ],
+      "rotation": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "scale": [
+       1.0,
+       1.0,
+       1.0
+      ]
+     }
+    },
+    {
+     "Sprite": {
+      "blend": "add",
+      "color": [
+       1.0,
+       0.6000000238418579,
+       0.2800000011920929,
+       0.0
+      ],
+      "flipX": false,
+      "flipY": false,
+      "layer": 6,
+      "size": [
+       110.0,
+       110.0
+      ],
+      "texturePath": "art/glow.png",
+      "unshaded": true,
+      "uvOffset": [
+       0.0,
+       0.0
+      ],
+      "uvSize": [
+       1.0,
+       1.0
+      ]
+     },
+     "Tag": {
+      "name": "Hale"
+     },
+     "Transform": {
+      "position": [
+       0.0,
+       2.0,
+       0.0
+      ],
+      "rotation": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "scale": [
+       1.0,
+       1.0,
+       1.0
+      ]
+     }
+    }
+   ],
+   "Light2D": {
+    "color": [
+     1.0,
+     0.6200000047683716,
+     0.3199999928474426
+    ],
+    "enabled": false,
+    "energy": 1.399999976158142,
+    "falloff": 1.0,
+    "height": 48.0,
+    "radius": 300.0,
+    "shadowSoftness": 2.0,
+    "shadows": true
+   },
+   "Script": {
+    "name": "Torch"
+   },
+   "Tag": {
+    "name": "Mesale"
+   },
+   "Transform": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   }
+  }
+ ],
+ "name": "torch",
+ "settings": {
+  "gravity": [
+   0.0,
+   -800.0
+  ],
+  "music": "",
+  "musicVolume": 0.5
+ }
+}

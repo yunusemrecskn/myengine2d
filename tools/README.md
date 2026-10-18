@@ -1,7 +1,8 @@
 # Geliştirme araçları
 
 Bu klasör motorun kendisinin parçası değildir; derlemeye dahil edilmez.
-Örnek oyunun scriptleri `templates/platformer/Scripts/` klasöründedir.
+Örnek oyunun (Son Fener) script'leri `templates/sonfener/Scripts/` klasöründedir; görsellerini,
+seslerini ve bölümlerini `tools/sonfener/` altındaki üreticiler yazar (bkz. `docs/SON_FENER.md`).
 
 | Araç | Ne yapar |
 |---|---|

@@ -52,7 +52,7 @@ Derleyici yoksa durum çubuğunda **DERLEYİCİ YOK** rozeti görünür; tıklam
 
 MyEngine açıldığında **Proje Yöneticisi** gelir:
 
-- **Yeni proje:** bir şablon seçin, ad ve konum verin. *Platform oyunu (örnek)* menüsü, bölümü, para toplama ve kazanma/kaybetme ekranları olan oynanabilir bir oyundur; motoru tanımanın en hızlı yolu. *Boş proje* ilk sahneyi hazır bir sahne şablonundan oluşturur.
+- **Yeni proje:** bir şablon seçin, ad ve konum verin. *Son Fener (örnek oyun)* üç bölümlük, menüsü, ayarları ve sonu olan oynanabilir bir aksiyon-platform oyunudur. Işık, gölge, fizik bulmacaları, düşman yapay zekâsı, shader, ses ve arayüz gibi motorun bütün özelliklerini kullanır; motoru tanımanın en hızlı yolu. *Boş proje* ilk sahneyi hazır bir sahne şablonundan oluşturur.
 - **Son projeler:** tıklayınca açılır; bulunamayan projeler soluk görünür, listeden kaldırmak dosyalara dokunmaz.
 - **Klasörden aç:** `project.json` içeren bir proje klasörü seçin. Sahneleri olan ama `project.json`'u olmayan eski bir klasör projeye çevrilir.
 
@@ -494,7 +494,7 @@ void vertex() {
 - **Sıcak yükleme:** dosya kaydedilince shader yeniden derlenir ve sahnede hemen görünür. Hatada eski sürüm çizilmeye devam eder; hata kullanıcının dosyasındaki satır numarasıyla ("satır 12: …") Inspector'da ve durum çubuğunda gösterilir.
 - **Script'ten:** `entity.getComponent<ShaderMaterialComponent>().setParam("miktar", t);` (`setTexture`, `resetParam`, `setShader` de vardır).
 
-`shaders/` klasöründe 11 örnek var: dalga, su, çözülme, kontur, vuruş parlaması, gri ton/sepya, hologram, buzlu cam, ısı titremesi, şok dalgası ve köşe aşamasıyla sallanma (`salinim.shader`). İlk on tanesi `ornekler/shader_vitrini.json` sahnesinde yan yana görülebilir.
+Son Fener şablonunun `shaders/` klasöründe 13 örnek var: dalga, su, çözülme, kontur, vuruş parlaması, gri ton/sepya, hologram, buzlu cam, ısı titremesi, şok dalgası, köşe aşamasıyla sallanma (`salinim.shader`), köşe aşamasında dalgalanan ışıksız lav (`lav.shader`) ve kara su (`kara_su.shader`). İlk on tanesi `ornekler/shader_vitrini.json` sahnesinde yan yana görülebilir; çözülme, vuruş parlaması, ısı titremesi, lav ve kara su oyunun kendisinde kullanılır.
 
 Shader, motorun batch fragment shader'ına eklenen GLSL 450 koduna çevrilir. glslang onu SPIR-V'ye (Vulkan), SPIRV-Cross da GLSL 330'a (OpenGL) ve MSL'ye (Metal) dönüştürür. Böylece üç backend aynı derlenmiş kodu çalıştırır; `tools/rhi_parity.sh` bunu "shader" sahnesiyle karşılaştırır. Aynı shader'ı ve aynı değerleri kullanan nesneler tek draw call'da birleşir. Komut satırında derlemeyi denemek ve üretilen kodu görmek için: `./build/mac-release/MyEngineShaderc shaders/su.shader --msl` (`--glsl450`, `--glsl330`; sona `--vertex` eklenirse köşe aşaması).
 
@@ -542,7 +542,15 @@ Editörde başlıktaki **sahne adı ▾** listesi (`Ctrl/⌘+O`) projedeki büt�
 
 **Yeni sahne** (`Ctrl/⌘+N`) bir ad ve dört şablondan birini ister: Boş sahne, Platform (yerçekimi, zemin, fizik kutusu), Kuşbakışı (yerçekimi yok) ve Menü ekranı (başlık ve bilgi yazısı). Sahne hemen proje köküne kaydedilip açılır; projenin ilk sahnesi başlangıç sahnesi olur.
 
-**Örnek oyun** tamamen bu yolla yazılmıştır: `Menu.json` → `level1.json` → `GameOver.json`, üstüne `Pause.json`. Kurallar `Scripts/` klasöründedir: `CoinScript` (para toplama ve kazanma), `DeathZoneScript` (düşünce kaybetme), `LevelScript` (skor sıfırlama, duraklatma), `HudScript` (para sayacı), `MenuScript`, `GameOverScript`, `PauseScript`, `PlayerScript` ve `FollowCameraScript`. Başka bir oyun yapmak için bu dosyaları ve sahneleri kendi oyununuzunkilerle değiştirmeniz yeterlidir; motor ya da editör kodu değişmez.
+**Örnek oyun (Son Fener)** tamamen bu yolla yazılmıştır: `Menu.json` → `Level1.json` → `Level2.json` → `Level3.json` → `Ending.json`, üstüne `Pause.json`. Kurallar `Scripts/` klasöründedir:
+
+- `PlayerScript`: koşu, değişken zıplama, coyote süresi, zıplama tamponu, duvar kayması, 8 yönlü atılma; can olarak fener.
+- `LevelScript`: arayüz göstergeleri, ölüm ve kontrol noktasından dönüş, bölüm sonucu, duraklatma.
+- `EnemyScripts`: yol bularak kovalayan ve ışıktan kaçan Gölge, kenarda dönen ve üstüne zıplanınca ezilen böcek.
+- `WorldScripts`: diken, yay, düşen platform, basınç plakası ve kapı, ip köprü, yükselen lav, ipucu, Işık Taşı.
+- `TorchScript`, `PickupScripts`, `CameraScript`, `MenuScripts` (menü, ayarlar, duraklatma, son ekranı).
+
+Script'ler birbirine sahne olaylarıyla haber verir (`Common.h`: `HurtPlayer`, `CheckpointLit` …). Başka bir oyun yapmak için bu dosyaları ve sahneleri kendi oyununuzunkilerle değiştirmeniz yeterlidir; motor ya da editör kodu değişmez. Tasarım notları ve oyunu yazarken motorda karşılaşılan engellerin listesi `docs/SON_FENER.md`'dedir.
 
 ## Kaynaktan derleme
 
@@ -839,11 +847,12 @@ MyEngine --build-scripts "<proje klasörü>" [--release]
 ├── Audio/            miniaudio tabanlı ses
 ├── Assets/           Varlık yönetimi, Tiled içe aktarma, editör fontları
 ├── Editor/           Editör uygulaması ve paneller
-├── templates/        Proje şablonları: platformer/ (örnek oyun: sahneler, varlıklar, Scripts/), empty/
+├── templates/        Proje şablonları: sonfener/ (örnek oyun: sahneler, prefab'lar, varlıklar, Scripts/), empty/
 ├── tests/            Başlıksız testler, RHI paritesi, render ölçüm aracı
 ├── bench/godot/      Ölçüm senaryolarının Godot 4 karşılığı (tools/compare_godot.sh)
 ├── tools/            Paketleme (package_mac.sh, build_deps_mac.sh, make_script_sdk.py, make_icon.cpp),
 │                     ölçüm araçları; tools/windows/ Windows başlatıcı ve paketleyici
+│                     tools/sonfener/ örnek oyunun görsel, ses ve bölüm üreticileri
 ├── cmake/            Info.plist, uygulama ikonu, Windows manifesti, üçüncü taraf lisansları
 ├── docs/             Mimari belgeleri, büyük plan (BUYUK_PLAN.md), eski sürüm belgeleri (gecmis/)
 ├── ThirdParty/       Dear ImGui, EnTT, nlohmann/json, stb (image, image_write, truetype, vorbis), miniaudio

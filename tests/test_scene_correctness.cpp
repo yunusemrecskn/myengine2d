@@ -734,7 +734,7 @@ int main() {
 
         const fs::path templatesDir = fs::path(MYENGINE_TEST_SOURCE_DIR) / "templates";
         const auto templates = ProjectTemplates::list(templatesDir);
-        CHECK(templates.size() >= 2 && templates[0].id == "platformer" &&
+        CHECK(templates.size() >= 2 && templates[0].id == "sonfener" &&
               !templates[0].name.empty() && !templates[0].description.empty(),
               "templates are listed in order with names");
 

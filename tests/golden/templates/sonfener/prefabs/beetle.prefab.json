@@ -1,0 +1,104 @@
+{
+ "entities": [
+  {
+   "BoxCollider": {
+    "category": 4,
+    "density": 1.0,
+    "friction": 0.6000000238418579,
+    "isSensor": false,
+    "mask": 17,
+    "offset": [
+     0.0,
+     -6.0
+    ],
+    "restitution": 0.0,
+    "size": [
+     34.0,
+     20.0
+    ]
+   },
+   "CharacterBody": {
+    "floorMaxAngle": 46.0,
+    "floorSnap": 6.0,
+    "gravityScale": 1.0,
+    "pushForce": 0.0,
+    "stopOnSlope": true
+   },
+   "RigidBody": {
+    "angularDamping": 0.05000000074505806,
+    "bullet": false,
+    "canSleep": true,
+    "fixedRotation": true,
+    "gravityScale": 1.0,
+    "linearDamping": 0.0,
+    "type": "Kinematic"
+   },
+   "Script": {
+    "name": "Beetle"
+   },
+   "Sprite": {
+    "color": [
+     1.0,
+     1.0,
+     1.0,
+     1.0
+    ],
+    "filter": "nearest",
+    "flipX": false,
+    "flipY": false,
+    "layer": 8,
+    "size": [
+     48.0,
+     32.0
+    ],
+    "texturePath": "art/beetle.png",
+    "uvOffset": [
+     0.0,
+     0.0
+    ],
+    "uvSize": [
+     0.20000000298023224,
+     1.0
+    ]
+   },
+   "SpriteAnimation": {
+    "columns": 5,
+    "currentFrame": 0,
+    "fps": 8.0,
+    "frameCount": 4,
+    "loop": true,
+    "playing": true,
+    "rows": 1
+   },
+   "Tag": {
+    "name": "Bocek"
+   },
+   "Transform": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   }
+  }
+ ],
+ "name": "beetle",
+ "settings": {
+  "gravity": [
+   0.0,
+   -800.0
+  ],
+  "music": "",
+  "musicVolume": 0.5
+ }
+}

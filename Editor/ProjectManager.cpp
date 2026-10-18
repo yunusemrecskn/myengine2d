@@ -317,10 +317,10 @@ void CardBackground(ImVec2 mn, ImVec2 mx) {
 void ProjectManagerPanel::init(const fs::path& recentFile) {
     m_recent.setFile(recentFile);
     m_recent.load();
+    // Şablonlar templates/ klasöründen okunur (template.json "order" sırasıyla);
+    // motor hiçbir şablonu adıyla tanımaz. Varsayılan seçim listenin ilkidir.
     m_templates = ProjectTemplates::list();
-    // Varsayılan şablon: örnek oyun (ilk kez gelen kullanıcı motoru onunla tanır).
-    for (size_t i = 0; i < m_templates.size(); ++i)
-        if (m_templates[i].id == "platformer") m_template = static_cast<int>(i);
+    m_template = 0;
     const fs::path location = ProjectTemplates::defaultLocation();
     std::snprintf(m_location, sizeof(m_location), "%s", location.string().c_str());
     // Varsayılan ad konumda doluysa ilk boş numaralı ad (düğme kapalı kalmasın).
@@ -443,7 +443,10 @@ void ProjectManagerPanel::drawNewProject(float width, float height) {
     for (int i = 0; i < static_cast<int>(m_templates.size()); ++i) {
         const ProjectTemplates::Template& t = m_templates[static_cast<size_t>(i)];
         ImGui::PushID(i);
-        const ImVec2 card(inner, 78.f);
+        // Yükseklik açıklamaya göre: uzun açıklama kartın dışına taşmaz.
+        const float descH = ImGui::CalcTextSize(t.description.c_str(), nullptr, false,
+                                                inner - 90.f).y;
+        const ImVec2 card(inner, std::max(78.f, 37.f + descH + 14.f));
         if (ImGui::InvisibleButton("##tpl", card)) m_template = i;
         if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
             m_template = i;

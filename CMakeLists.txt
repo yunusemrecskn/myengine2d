@@ -450,7 +450,7 @@ endif()
 
 # ---- Editor / runtime executable -------------------------------------------
 # ---- Oyun scriptleri --------------------------------------------------------
-# Örnek oyun (templates/platformer) motordan ayrı bir projedir; script'leri
+# Örnek oyun (templates/sonfener, "Son Fener") motordan ayrı bir projedir; script'leri
 # yalnız Windows derlemesine ve uçtan uca teste gömülür. Kullanıcı projelerinin
 # script'lerini editör kendisi derler (Editor/ScriptBuilder).
 # Scripts/ klasörüne konan her .cpp otomatik derlenir; kullanıcı CMake'e
@@ -458,7 +458,7 @@ endif()
 # hedefe eklenir: MYENGINE_REGISTER_SCRIPT yalnız bir global nesne yarattığından,
 # statik kütüphanede kalsalardı bağlayıcı "kimse kullanmıyor" deyip obje
 # dosyasını atar ve script hiç kaydolmazdı.
-set(MYENGINE_DEMO_PROJECT_DIR "${CMAKE_SOURCE_DIR}/templates/platformer")
+set(MYENGINE_DEMO_PROJECT_DIR "${CMAKE_SOURCE_DIR}/templates/sonfener")
 file(GLOB MYENGINE_GAME_SCRIPTS CONFIGURE_DEPENDS "${MYENGINE_DEMO_PROJECT_DIR}/Scripts/*.cpp")
 if(MYENGINE_GAME_SCRIPTS)
     list(LENGTH MYENGINE_GAME_SCRIPTS MYENGINE_GAME_SCRIPT_COUNT)
@@ -573,6 +573,9 @@ ${_sdk_platform}
     endif()
 else()
     add_executable(MyEngine main.cpp ${MYENGINE_GAME_SCRIPTS})
+    target_include_directories(MyEngine PRIVATE "${MYENGINE_DEMO_PROJECT_DIR}/Scripts")
+    get_filename_component(_embedded_game "${MYENGINE_DEMO_PROJECT_DIR}" NAME)
+    target_compile_definitions(MyEngine PRIVATE MYENGINE_EMBEDDED_GAME="${_embedded_game}")
     target_link_libraries(MyEngine PRIVATE MyEngineRuntime)
 endif()
 if(MYENGINE_BUILD_EDITOR)
@@ -745,22 +748,14 @@ if(BUILD_TESTING)
     add_executable(MyEngineRhiParity tests/rhi_parity.cpp)
     target_link_libraries(MyEngineRhiParity PRIVATE MyEngineRuntime)
 
-    # Örnek oyun (Scripts/ + sahne dosyaları) uçtan uca: pencere açmadan
-    # menü → bölüm → sonuç akışı gerçek script'lerle oynanır.
-    add_executable(MyEngineDemoGameTests tests/test_demo_game.cpp ${MYENGINE_GAME_SCRIPTS})
-    target_link_libraries(MyEngineDemoGameTests PRIVATE MyEngineRuntime)
-    add_test(NAME demo_game COMMAND MyEngineDemoGameTests)
-    set_tests_properties(demo_game PROPERTIES WORKING_DIRECTORY "${MYENGINE_DEMO_PROJECT_DIR}")
-
-    # Son Fener örnek oyunu uçtan uca: script'leri teste derlenir, oyun klavye
-    # olaylarıyla oynanır (hareket hissi, kontrol noktası, düşman, bölüm sonu).
-    set(MYENGINE_SONFENER_DIR "${CMAKE_SOURCE_DIR}/templates/sonfener")
-    file(GLOB MYENGINE_SONFENER_SCRIPTS CONFIGURE_DEPENDS "${MYENGINE_SONFENER_DIR}/Scripts/*.cpp")
-    add_executable(MyEngineSonFenerTests tests/test_sonfener.cpp ${MYENGINE_SONFENER_SCRIPTS})
-    target_include_directories(MyEngineSonFenerTests PRIVATE "${MYENGINE_SONFENER_DIR}/Scripts")
+    # Örnek oyun (Son Fener) uçtan uca: script'leri teste derlenir, pencere
+    # açmadan klavye olaylarıyla oynanır (menü → üç bölüm → son; hareket hissi,
+    # kontrol noktası, düşmanlar, bulmacalar, duraklatma).
+    add_executable(MyEngineSonFenerTests tests/test_sonfener.cpp ${MYENGINE_GAME_SCRIPTS})
+    target_include_directories(MyEngineSonFenerTests PRIVATE "${MYENGINE_DEMO_PROJECT_DIR}/Scripts")
     target_link_libraries(MyEngineSonFenerTests PRIVATE MyEngineRuntime)
     add_test(NAME sonfener COMMAND MyEngineSonFenerTests)
-    set_tests_properties(sonfener PROPERTIES WORKING_DIRECTORY "${MYENGINE_SONFENER_DIR}"
+    set_tests_properties(sonfener PROPERTIES WORKING_DIRECTORY "${MYENGINE_DEMO_PROJECT_DIR}"
                          TIMEOUT 120 LABELS "headless")
 
     # Katman kuralı (tools/check_layers.py): taban çizgisine YENİ ihlal eklenemez.
@@ -781,7 +776,7 @@ if(BUILD_TESTING)
         endif()
     endif()
 
-    set_tests_properties(engine_core game_exporter gameplay_layer scene_correctness demo_game
+    set_tests_properties(engine_core game_exporter gameplay_layer scene_correctness
         script_builder baseline PROPERTIES
         TIMEOUT 60
         LABELS "headless"
@@ -792,8 +787,7 @@ if(BUILD_TESTING)
         # hata anında pencere açmadan çıkış (tests/windows_test_init.cpp).
         foreach(_test IN ITEMS MyEngineCoreTests MyEngineExporterTests
                 MyEngineScriptBuilderTests MyEngineGameplayTests MyEngineBaselineTests
-                MyEngineSceneCorrectnessTests MyEngineRhiParity MyEngineDemoGameTests
-                MyEngineSonFenerTests)
+                MyEngineSceneCorrectnessTests MyEngineRhiParity MyEngineSonFenerTests)
             target_sources(${_test} PRIVATE tests/windows_test_init.cpp
                                             "${CMAKE_SOURCE_DIR}/cmake/windows.manifest")
         endforeach()

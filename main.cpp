@@ -74,9 +74,12 @@ static void selectContentRoot() {
     if (!bundledResources.empty() &&
         fs::exists(bundledResources / "game_boot.json", ec))
         candidates.push_back(bundledResources);
-    // Proje seçilmemişse örnek oyun şablonu (geliştirme ve Windows paketi).
+#ifdef MYENGINE_EMBEDDED_GAME
+    // Script'leri uygulamaya gömülü derleme (script host'suz Windows): proje
+    // seçilmemişse gömülü oyunun şablonu. Adını CMake verir; motor kodu oyunu tanımaz.
     if (const fs::path engineData = PlatformPaths::engineDataDirectory(); !engineData.empty())
-        candidates.push_back(engineData / "templates" / "platformer");
+        candidates.push_back(engineData / "templates" / MYENGINE_EMBEDDED_GAME);
+#endif
     candidates.push_back(bundledResources);
     candidates.push_back(PlatformPaths::executableDirectory());
 

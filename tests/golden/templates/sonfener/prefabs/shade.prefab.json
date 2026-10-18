@@ -1,0 +1,223 @@
+{
+ "entities": [
+  {
+   "CharacterBody": {
+    "floorMaxAngle": 46.0,
+    "floorSnap": 0.0,
+    "gravityScale": 0.0,
+    "pushForce": 0.0,
+    "stopOnSlope": true
+   },
+   "Children": [
+    {
+     "Sprite": {
+      "blend": "add",
+      "color": [
+       1.0,
+       0.30000001192092896,
+       0.800000011920929,
+       0.18000000715255737
+      ],
+      "flipX": false,
+      "flipY": false,
+      "layer": 9,
+      "size": [
+       56.0,
+       40.0
+      ],
+      "texturePath": "art/glow.png",
+      "unshaded": true,
+      "uvOffset": [
+       0.0,
+       0.0
+      ],
+      "uvSize": [
+       1.0,
+       1.0
+      ]
+     },
+     "Tag": {
+      "name": "Hale"
+     },
+     "Transform": {
+      "position": [
+       0.0,
+       3.0,
+       0.0
+      ],
+      "rotation": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "scale": [
+       1.0,
+       1.0,
+       1.0
+      ]
+     }
+    },
+    {
+     "Sprite": {
+      "blend": "add",
+      "color": [
+       1.0,
+       1.0,
+       1.0,
+       1.0
+      ],
+      "filter": "nearest",
+      "flipX": false,
+      "flipY": false,
+      "layer": 10,
+      "size": [
+       48.0,
+       48.0
+      ],
+      "texturePath": "art/shade_eyes.png",
+      "unshaded": true,
+      "uvOffset": [
+       0.0,
+       0.0
+      ],
+      "uvSize": [
+       1.0,
+       1.0
+      ]
+     },
+     "Tag": {
+      "name": "Gozler"
+     },
+     "Transform": {
+      "position": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "rotation": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "scale": [
+       1.0,
+       1.0,
+       1.0
+      ]
+     }
+    }
+   ],
+   "CircleCollider": {
+    "category": 4,
+    "density": 1.0,
+    "friction": 0.4000000059604645,
+    "isSensor": false,
+    "mask": 17,
+    "offset": [
+     0.0,
+     0.0
+    ],
+    "radius": 13.0,
+    "restitution": 0.0
+   },
+   "NavigationAgent": {
+    "arriveDistance": 8.0,
+    "autoMove": true,
+    "followTarget": "",
+    "repathInterval": 0.3499999940395355,
+    "speed": 105.0
+   },
+   "RigidBody": {
+    "angularDamping": 0.05000000074505806,
+    "bullet": false,
+    "canSleep": true,
+    "fixedRotation": true,
+    "gravityScale": 1.0,
+    "linearDamping": 0.0,
+    "type": "Kinematic"
+   },
+   "Script": {
+    "name": "Shade"
+   },
+   "ShaderMaterial": {
+    "params": {
+     "kenar_rengi": [
+      0.800000011920929,
+      0.4000000059604645,
+      1.0,
+      1.0
+     ],
+     "miktar": 0.0,
+     "olcek": 1.5
+    },
+    "shader": "shaders/cozulme.shader",
+    "textures": {
+     "gurultu": "shaders/gurultu.png"
+    }
+   },
+   "Sprite": {
+    "color": [
+     1.0,
+     1.0,
+     1.0,
+     1.0
+    ],
+    "filter": "nearest",
+    "flipX": false,
+    "flipY": false,
+    "layer": 9,
+    "size": [
+     48.0,
+     48.0
+    ],
+    "texturePath": "art/shade.png",
+    "uvOffset": [
+     0.0,
+     0.0
+    ],
+    "uvSize": [
+     0.25,
+     1.0
+    ]
+   },
+   "SpriteAnimation": {
+    "columns": 4,
+    "currentFrame": 0,
+    "fps": 6.0,
+    "frameCount": 4,
+    "loop": true,
+    "playing": true,
+    "rows": 1
+   },
+   "Tag": {
+    "name": "Golge"
+   },
+   "Transform": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   }
+  }
+ ],
+ "name": "shade",
+ "settings": {
+  "gravity": [
+   0.0,
+   -800.0
+  ],
+  "music": "",
+  "musicVolume": 0.5
+ }
+}

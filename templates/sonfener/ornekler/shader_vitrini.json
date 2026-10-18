@@ -1,0 +1,1002 @@
+{
+ "entities": [
+  {
+   "Camera": {
+    "far": 1.0,
+    "followOffset": [
+     0.0,
+     0.0
+    ],
+    "followSmoothing": 0.15000000596046448,
+    "followTag": "",
+    "limits": [
+     -2000.0,
+     -2000.0,
+     2000.0,
+     2000.0
+    ],
+    "near": -1.0,
+    "primary": true,
+    "useLimits": false,
+    "zoom": 1.0
+   },
+   "Tag": {
+    "name": "Kamera"
+   },
+   "Transform": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   }
+  },
+  {
+   "Sprite": {
+    "color": [
+     0.41999998688697815,
+     0.44999998807907104,
+     0.550000011920929,
+     1.0
+    ],
+    "flipX": false,
+    "flipY": false,
+    "layer": 0,
+    "size": [
+     1320.0,
+     760.0
+    ],
+    "texturePath": "art/bg_cave_far.png",
+    "uvOffset": [
+     0.0,
+     0.0
+    ],
+    "uvSize": [
+     1.0,
+     1.0
+    ]
+   },
+   "Tag": {
+    "name": "Zemin"
+   },
+   "Transform": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   }
+  },
+  {
+   "Tag": {
+    "name": "Baslik"
+   },
+   "Text": {
+    "anchor": [
+     0.0,
+     1.0
+    ],
+    "centered": true,
+    "color": [
+     1.0,
+     1.0,
+     1.0,
+     1.0
+    ],
+    "fontPath": "fonts/PixelifySans.ttf",
+    "fontSize": 30.0,
+    "layer": 9,
+    "scale": 1.0,
+    "screenSpace": false,
+    "text": "Shader vitrini — shaders/ klasöründeki örnekler"
+   },
+   "Transform": {
+    "position": [
+     0.0,
+     315.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   }
+  },
+  {
+   "ShaderMaterial": {
+    "params": {
+     "frekans": 10.0,
+     "genlik": 0.012000000104308128
+    },
+    "shader": "shaders/dalga.shader"
+   },
+   "Sprite": {
+    "color": [
+     1.0,
+     1.0,
+     1.0,
+     1.0
+    ],
+    "flipX": false,
+    "flipY": false,
+    "layer": 3,
+    "size": [
+     380.0,
+     151.0
+    ],
+    "texturePath": "art/bg_ember_far.png",
+    "uvOffset": [
+     0.0,
+     0.0
+    ],
+    "uvSize": [
+     1.0,
+     1.0
+    ]
+   },
+   "Tag": {
+    "name": "Dalga"
+   },
+   "Transform": {
+    "position": [
+     -430.0,
+     140.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   }
+  },
+  {
+   "Tag": {
+    "name": "Dalga Yazi"
+   },
+   "Text": {
+    "anchor": [
+     0.0,
+     1.0
+    ],
+    "centered": true,
+    "color": [
+     0.9200000166893005,
+     0.9399999976158142,
+     1.0,
+     1.0
+    ],
+    "fontPath": "fonts/PixelifySans.ttf",
+    "fontSize": 22.0,
+    "layer": 9,
+    "scale": 1.0,
+    "screenSpace": false,
+    "text": "Dalga (bayrak, su yüzeyi)"
+   },
+   "Transform": {
+    "position": [
+     -430.0,
+     15.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   }
+  },
+  {
+   "ShaderMaterial": {
+    "params": {
+     "miktar": 0.41999998688697815
+    },
+    "shader": "shaders/cozulme.shader",
+    "textures": {
+     "gurultu": "shaders/gurultu.png"
+    }
+   },
+   "Sprite": {
+    "color": [
+     1.0,
+     1.0,
+     1.0,
+     1.0
+    ],
+    "filter": "nearest",
+    "flipX": false,
+    "flipY": false,
+    "layer": 3,
+    "size": [
+     190.0,
+     190.0
+    ],
+    "texturePath": "art/crate.png",
+    "uvOffset": [
+     0.0,
+     0.0
+    ],
+    "uvSize": [
+     1.0,
+     1.0
+    ]
+   },
+   "Tag": {
+    "name": "Cozulme"
+   },
+   "Transform": {
+    "position": [
+     -90.0,
+     140.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   }
+  },
+  {
+   "Tag": {
+    "name": "Cozulme Yazi"
+   },
+   "Text": {
+    "anchor": [
+     0.0,
+     1.0
+    ],
+    "centered": true,
+    "color": [
+     0.9200000166893005,
+     0.9399999976158142,
+     1.0,
+     1.0
+    ],
+    "fontPath": "fonts/PixelifySans.ttf",
+    "fontSize": 22.0,
+    "layer": 9,
+    "scale": 1.0,
+    "screenSpace": false,
+    "text": "Çözülme (gürültü dokusu)"
+   },
+   "Transform": {
+    "position": [
+     -90.0,
+     15.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   }
+  },
+  {
+   "ShaderMaterial": {
+    "params": {
+     "kalinlik": 1.2000000476837158
+    },
+    "shader": "shaders/kontur.shader"
+   },
+   "Sprite": {
+    "color": [
+     1.0,
+     1.0,
+     1.0,
+     1.0
+    ],
+    "filter": "nearest",
+    "flipX": false,
+    "flipY": false,
+    "layer": 3,
+    "size": [
+     180.0,
+     180.0
+    ],
+    "texturePath": "art/player.png",
+    "uvOffset": [
+     0.0,
+     0.0
+    ],
+    "uvSize": [
+     0.06666667014360428,
+     1.0
+    ]
+   },
+   "Tag": {
+    "name": "Kontur"
+   },
+   "Transform": {
+    "position": [
+     160.0,
+     140.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   }
+  },
+  {
+   "Tag": {
+    "name": "Kontur Yazi"
+   },
+   "Text": {
+    "anchor": [
+     0.0,
+     1.0
+    ],
+    "centered": true,
+    "color": [
+     0.9200000166893005,
+     0.9399999976158142,
+     1.0,
+     1.0
+    ],
+    "fontPath": "fonts/PixelifySans.ttf",
+    "fontSize": 22.0,
+    "layer": 9,
+    "scale": 1.0,
+    "screenSpace": false,
+    "text": "Kontur (vurgulama)"
+   },
+   "Transform": {
+    "position": [
+     160.0,
+     15.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   }
+  },
+  {
+   "ShaderMaterial": {
+    "params": {
+     "miktar": 0.550000011920929,
+     "renk": [
+      1.0,
+      0.25,
+      0.20000000298023224,
+      1.0
+     ]
+    },
+    "shader": "shaders/vurus_parlamasi.shader"
+   },
+   "Sprite": {
+    "color": [
+     1.0,
+     1.0,
+     1.0,
+     1.0
+    ],
+    "filter": "nearest",
+    "flipX": false,
+    "flipY": false,
+    "layer": 3,
+    "size": [
+     150.0,
+     150.0
+    ],
+    "texturePath": "art/shade.png",
+    "uvOffset": [
+     0.0,
+     0.0
+    ],
+    "uvSize": [
+     0.25,
+     1.0
+    ]
+   },
+   "Tag": {
+    "name": "Vurus"
+   },
+   "Transform": {
+    "position": [
+     420.0,
+     140.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   }
+  },
+  {
+   "Tag": {
+    "name": "Vurus Yazi"
+   },
+   "Text": {
+    "anchor": [
+     0.0,
+     1.0
+    ],
+    "centered": true,
+    "color": [
+     0.9200000166893005,
+     0.9399999976158142,
+     1.0,
+     1.0
+    ],
+    "fontPath": "fonts/PixelifySans.ttf",
+    "fontSize": 22.0,
+    "layer": 9,
+    "scale": 1.0,
+    "screenSpace": false,
+    "text": "Vuruş parlaması"
+   },
+   "Transform": {
+    "position": [
+     420.0,
+     15.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   }
+  },
+  {
+   "ShaderMaterial": {
+    "params": {
+     "sepya": 1.0
+    },
+    "shader": "shaders/gri_ton.shader"
+   },
+   "Sprite": {
+    "color": [
+     1.0,
+     1.0,
+     1.0,
+     1.0
+    ],
+    "filter": "nearest",
+    "flipX": false,
+    "flipY": false,
+    "layer": 3,
+    "size": [
+     190.0,
+     190.0
+    ],
+    "texturePath": "art/crate.png",
+    "uvOffset": [
+     0.0,
+     0.0
+    ],
+    "uvSize": [
+     1.0,
+     1.0
+    ]
+   },
+   "Tag": {
+    "name": "Sepya"
+   },
+   "Transform": {
+    "position": [
+     -430.0,
+     -150.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   }
+  },
+  {
+   "Tag": {
+    "name": "Sepya Yazi"
+   },
+   "Text": {
+    "anchor": [
+     0.0,
+     1.0
+    ],
+    "centered": true,
+    "color": [
+     0.9200000166893005,
+     0.9399999976158142,
+     1.0,
+     1.0
+    ],
+    "fontPath": "fonts/PixelifySans.ttf",
+    "fontSize": 22.0,
+    "layer": 9,
+    "scale": 1.0,
+    "screenSpace": false,
+    "text": "Gri ton / sepya"
+   },
+   "Transform": {
+    "position": [
+     -430.0,
+     -275.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   }
+  },
+  {
+   "ShaderMaterial": {
+    "shader": "shaders/hologram.shader"
+   },
+   "Sprite": {
+    "color": [
+     1.0,
+     1.0,
+     1.0,
+     1.0
+    ],
+    "filter": "nearest",
+    "flipX": false,
+    "flipY": false,
+    "layer": 3,
+    "size": [
+     180.0,
+     180.0
+    ],
+    "texturePath": "art/player.png",
+    "uvOffset": [
+     0.0,
+     0.0
+    ],
+    "uvSize": [
+     0.06666667014360428,
+     1.0
+    ]
+   },
+   "Tag": {
+    "name": "Hologram"
+   },
+   "Transform": {
+    "position": [
+     -90.0,
+     -150.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   }
+  },
+  {
+   "Tag": {
+    "name": "Hologram Yazi"
+   },
+   "Text": {
+    "anchor": [
+     0.0,
+     1.0
+    ],
+    "centered": true,
+    "color": [
+     0.9200000166893005,
+     0.9399999976158142,
+     1.0,
+     1.0
+    ],
+    "fontPath": "fonts/PixelifySans.ttf",
+    "fontSize": 22.0,
+    "layer": 9,
+    "scale": 1.0,
+    "screenSpace": false,
+    "text": "Hologram (toplamalı, ışıksız)"
+   },
+   "Transform": {
+    "position": [
+     -90.0,
+     -275.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   }
+  },
+  {
+   "ShaderMaterial": {
+    "shader": "shaders/su.shader",
+    "textures": {
+     "gurultu": "shaders/gurultu.png"
+    }
+   },
+   "Sprite": {
+    "color": [
+     1.0,
+     1.0,
+     1.0,
+     1.0
+    ],
+    "flipX": false,
+    "flipY": false,
+    "layer": 3,
+    "size": [
+     400.0,
+     225.0
+    ],
+    "texturePath": "art/bg_temple_far.png",
+    "uvOffset": [
+     0.0,
+     0.0
+    ],
+    "uvSize": [
+     1.0,
+     1.0
+    ]
+   },
+   "Tag": {
+    "name": "Su"
+   },
+   "Transform": {
+    "position": [
+     280.0,
+     -150.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   }
+  },
+  {
+   "Tag": {
+    "name": "Su Yazi"
+   },
+   "Text": {
+    "anchor": [
+     0.0,
+     1.0
+    ],
+    "centered": true,
+    "color": [
+     0.9200000166893005,
+     0.9399999976158142,
+     1.0,
+     1.0
+    ],
+    "fontPath": "fonts/PixelifySans.ttf",
+    "fontSize": 22.0,
+    "layer": 9,
+    "scale": 1.0,
+    "screenSpace": false,
+    "text": "Su (akan kırılma)"
+   },
+   "Transform": {
+    "position": [
+     280.0,
+     -290.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   }
+  },
+  {
+   "ShaderMaterial": {
+    "params": {
+     "guc": 0.05999999865889549,
+     "ilerleme": 0.6200000047683716
+    },
+    "shader": "shaders/sok_dalgasi.shader"
+   },
+   "Sprite": {
+    "color": [
+     1.0,
+     1.0,
+     1.0,
+     1.0
+    ],
+    "flipX": false,
+    "flipY": false,
+    "layer": 8,
+    "size": [
+     300.0,
+     300.0
+    ],
+    "texturePath": "",
+    "uvOffset": [
+     0.0,
+     0.0
+    ],
+    "uvSize": [
+     1.0,
+     1.0
+    ]
+   },
+   "Tag": {
+    "name": "Sok Dalgasi"
+   },
+   "Transform": {
+    "position": [
+     160.0,
+     140.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   }
+  },
+  {
+   "ShaderMaterial": {
+    "shader": "shaders/buzlu_cam.shader"
+   },
+   "Sprite": {
+    "color": [
+     1.0,
+     1.0,
+     1.0,
+     1.0
+    ],
+    "flipX": false,
+    "flipY": false,
+    "layer": 8,
+    "size": [
+     170.0,
+     160.0
+    ],
+    "texturePath": "",
+    "uvOffset": [
+     0.0,
+     0.0
+    ],
+    "uvSize": [
+     1.0,
+     1.0
+    ]
+   },
+   "Tag": {
+    "name": "Buzlu Cam"
+   },
+   "Transform": {
+    "position": [
+     400.0,
+     -150.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   }
+  },
+  {
+   "ShaderMaterial": {
+    "params": {
+     "siddet": 0.012000000104308128
+    },
+    "shader": "shaders/isi_titremesi.shader",
+    "textures": {
+     "gurultu": "shaders/gurultu.png"
+    }
+   },
+   "Sprite": {
+    "color": [
+     1.0,
+     1.0,
+     1.0,
+     1.0
+    ],
+    "flipX": false,
+    "flipY": false,
+    "layer": 8,
+    "size": [
+     210.0,
+     230.0
+    ],
+    "texturePath": "",
+    "uvOffset": [
+     0.0,
+     0.0
+    ],
+    "uvSize": [
+     1.0,
+     1.0
+    ]
+   },
+   "Tag": {
+    "name": "Isi Titremesi"
+   },
+   "Transform": {
+    "position": [
+     -430.0,
+     -150.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   }
+  },
+  {
+   "Tag": {
+    "name": "Ekran Okuma Yazi"
+   },
+   "Text": {
+    "anchor": [
+     0.0,
+     1.0
+    ],
+    "centered": true,
+    "color": [
+     0.75,
+     0.8500000238418579,
+     1.0,
+     1.0
+    ],
+    "fontPath": "fonts/PixelifySans.ttf",
+    "fontSize": 20.0,
+    "layer": 9,
+    "scale": 1.0,
+    "screenSpace": false,
+    "text": "Ekranı okuyanlar: şok dalgası (konturun üstünde), buzlu cam (suyun sağında), ısı titremesi (sepyanın üstünde)"
+   },
+   "Transform": {
+    "position": [
+     0.0,
+     -330.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   }
+  }
+ ],
+ "name": "Shader Vitrini",
+ "settings": {
+  "gravity": [
+   0.0,
+   -800.0
+  ],
+  "music": "",
+  "musicVolume": 0.5
+ }
+}

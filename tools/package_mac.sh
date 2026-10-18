@@ -57,7 +57,7 @@ python3 tools/make_script_sdk.py --sdk "$BUILD/Release/script_sdk.txt" --out "$E
 
 # Örnek proje şablonu hazır derlenmiş script'lerle gelir (evrensel, Release):
 # Xcode araçları olmayan kullanıcı örneği yine de açıp oynayabilir/dışa aktarabilir.
-TPL="$ENGINE/templates/platformer"
+TPL="$ENGINE/templates/sonfener"
 "$APP/Contents/MacOS/MyEngine" --build-scripts "$TPL" --release \
     --out "$TPL/.myengine/build/debug/GameScripts.dylib" > /dev/null
 rm -rf "$TPL/.myengine/build/release"
@@ -101,7 +101,7 @@ if [[ -z "${SKIP_SMOKE:-}" ]]; then
         || { tail -20 "$WORK/editor.log"; exit 1; }
     [[ -s "$WORK/editor.png" ]] || { print "editör ekran görüntüsü yok"; exit 1; }
     # Şablondan proje → komut satırından dışa aktarma (script'ler SDK ile derlenir).
-    ditto "$ENGINE/templates/platformer" "$WORK/Proje"
+    ditto "$ENGINE/templates/sonfener" "$WORK/Proje"
     rm -f "$WORK/Proje/template.json"
     "$EXE" --export "$WORK/Proje" --out "$WORK/Cikti" --name "Deneme" --no-zip > "$WORK/export.log" 2>&1 \
         || { tail -30 "$WORK/export.log"; exit 1; }

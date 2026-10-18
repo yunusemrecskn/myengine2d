@@ -19,7 +19,7 @@
 namespace ProjectTemplates {
 
 struct Template {
-    std::string id;            // klasör adı ("platformer")
+    std::string id;            // klasör adı (templates/<id>)
     std::string name;          // "Platform oyunu"
     std::string description;
     std::string icon;          // "play", "box" ...

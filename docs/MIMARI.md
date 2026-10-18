@@ -124,8 +124,8 @@ Oyun = proje klasörü: sahne dosyaları + script'ler (`Scripts/`) +
 `project.json` (ad, biçim sürümü, başlangıç sahnesi, oyun ayarları). Projeler
 kullanıcının klasörlerindedir; motor verileri (şablonlar, fontlar, oyun
 çalıştırıcısı, script SDK'sı) uygulamanın içinde salt okunurdur
-(`PlatformPaths::engineDataDirectory`). Örnek oyun `templates/platformer`
-şablonudur. Motor, editör ve oyun çalıştırıcısı (`GameRuntime`) hiçbir etiket,
+(`PlatformPaths::engineDataDirectory`). Örnek oyun `templates/sonfener`
+şablonudur (Son Fener). Motor, editör ve oyun çalıştırıcısı (`GameRuntime`) hiçbir etiket,
 kural, skor ya da sahne adı varsaymaz. Sahneler arası geçiş `SceneManager`'ın
 dosya tabanlı API'sidir (`loadScene` / `pushSceneFile` / `pop` / `reloadScene`,
 isteğe bağlı kararma efekti); sahneler arası veri `GameData` anahtar-değer

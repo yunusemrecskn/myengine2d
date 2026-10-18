@@ -744,7 +744,7 @@ int main(int argc, char** argv) {
             static_cast<unsigned char>(220 - i * 5), static_cast<unsigned char>(40 + i * 8)));
     tex.tileset = makeTilesetTexture();
     Font font;
-    if (font.loadFromFile("templates/platformer/fonts/Inter.ttf", 32.f) ||
+    if (font.loadFromFile("Assets/fonts/Inter.ttf", 32.f) ||
         font.loadFromFile("fonts/Inter.ttf", 32.f)) tex.font = &font;
     else std::fprintf(stderr, "font (fonts/Inter.ttf) yuklenemedi (proje kokunden calistirin); "
                               "'text' senaryosu atlanacak\n");

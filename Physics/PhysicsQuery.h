@@ -14,7 +14,7 @@ class Scene;
 //  dolaşmak zorunda kalır (yavaş, hatalı, tekrar eden kod). Box2D'nin uzamsal
 //  ağacını kullanmak hem doğru hem çok daha hızlıdır.
 //
-//      // Zemin var mı? (platformer'ın en sık ihtiyacı)
+//      // Zemin var mı? (platform oyununun en sık ihtiyacı)
 //      if (Physics::isOnFloor(scene, self)) zipla();
 //
 //      // Görüş hattı: oyuncuyu duvar arkasından görme

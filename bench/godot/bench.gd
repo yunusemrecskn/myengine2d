@@ -334,7 +334,7 @@ func build_scenario() -> Rect2:
 
 		"text":
 			font = FontFile.new()
-			font.load_dynamic_font(ProjectSettings.globalize_path("res://") + "../../templates/platformer/fonts/Inter.ttf")
+			font.load_dynamic_font(ProjectSettings.globalize_path("res://") + "../../Assets/fonts/Inter.ttf")
 			const COUNT := 400
 			var side := grid_side(COUNT)
 			var spacing := 260.0

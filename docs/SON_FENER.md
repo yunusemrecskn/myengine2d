@@ -112,18 +112,20 @@ Sonra öncelik sırasına konup motora (Faz C) iş olarak aktarılır.
 | G3 Üç bölüm + menü/ayarlar/HUD/duraklatma/sonuç/son | ✅ |
 | G4 Ses (20 efekt) ve müzik (5 döngü) | ✅ |
 | G5 Uçtan uca test (`ctest sonfener`, 52 denetim), ekran görüntüleri, editörde erişim taraması | ✅ |
-| G6 Eski platform örneğinin kaldırılması | ⏳ SIRADAKİ (aşağıda) |
+| G6 Eski platform örneğinin kaldırılması | ✅ |
 
-### G6 — sıradaki iş (kod yazılmadı)
-Eski `templates/platformer` şu yerlere bağlı; hepsi Son Fener'e çevrilip sonra klasör silinir:
-- CMake: `MYENGINE_DEMO_PROJECT_DIR` (demo_game testi, Windows paketine gömülen örnek, `MYENGINE_GAME_SCRIPTS`),
-  `demo_game` testi → `sonfener` testiyle değiştirilir (aynı rol).
-- `tests/golden/templates/platformer` (baseline testi şablon sahnelerini altın dosyayla karşılaştırır) →
-  `MYENGINE_UPDATE_GOLDEN=1` ile sonfener sahneleri.
-- `tools/package_mac.sh` (şablonun hazır derlenmiş script'leri), Windows paket betiği, `cmake/THIRD_PARTY.txt`
-  (Inter → Pixelify Sans OFL ekle), README "Örnek oyun" ve "Özel shader'lar" bölümleri (platformer/shaders,
-  ornekler/shader_vitrini.json ve Tiled örneği — gerekiyorsa sonfener'e taşınır), template.json sırası.
-- test_exporter / test_scripts şablon yolları (grep "platformer").
+### G6'da yapılanlar
+- `templates/platformer` ve altın dosyaları silindi. Örnek shader'lar, `ornekler/shader_vitrini.json`
+  (Son Fener görselleriyle) ve Tiled örneği `templates/sonfener/` altına taşındı.
+- Motor kodu hiçbir oyunun adını bilmiyor: proje yöneticisi `templates/` klasörünü `template.json`
+  "order" sırasıyla listeler, varsayılan seçim ilk şablondur; `main.cpp`'deki örnek oyun yolu yalnız
+  script'leri gömülü (script host'suz) derlemede CMake'in verdiği `MYENGINE_EMBEDDED_GAME` ile.
+- `demo_game` testi kalktı, rolünü `sonfener` aldı (`MYENGINE_DEMO_PROJECT_DIR` → sonfener).
+  Altın dosya testi Son Fener sahnelerini ve prefab'larını denetler (gizli klasörler atlanır).
+- Paketleme: `package_mac.sh`, `MyEngine.ps1`, `windows.yml` Son Fener'i önceden derler ve dışa aktarır.
+  Fontu eski şablondan okuyan testler `Assets/fonts/Inter.ttf`'e geçti. `THIRD_PARTY.txt`'e Pixelify Sans.
+- Proje yöneticisi kartı uzun açıklamada büyür (Son Fener açıklaması taşıyordu).
+- Doğrulama: ctest 9/9, proje yöneticisi + shader vitrini ekran görüntüsü, `--export` → oyun açıldı.
 
 ## Değerlendirme özeti (kullanıcı sorusu: "bir kullanıcı bu oyunu yapabilir miydi, editör özellikleri rahat sunuyor mu?")
 

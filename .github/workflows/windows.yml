@@ -99,7 +99,7 @@ jobs:
           if (-not (Test-Path $exe)) { throw 'kurulan MyEngine.exe yok' }
           $work = Join-Path $env:RUNNER_TEMP 'kurulum_deneme'
           New-Item -ItemType Directory -Force -Path $work | Out-Null
-          Copy-Item -Recurse (Join-Path $dir 'engine\templates\platformer') (Join-Path $work 'Örnek Proje')
+          Copy-Item -Recurse (Join-Path $dir 'engine\templates\sonfener') (Join-Path $work 'Örnek Proje')
           Remove-Item (Join-Path $work 'Örnek Proje\template.json')
           $p = Start-Process $exe -Wait -PassThru -NoNewWindow -RedirectStandardOutput export.log `
             -ArgumentList @('--export', "`"$work\Örnek Proje`"", '--out', "`"$work\Çıktı`"", '--name', 'Deneme')

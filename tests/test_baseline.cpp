@@ -181,14 +181,21 @@ int main() {
     const fs::path startDir = fs::current_path();
     {
         // Şablonların sahneleri, proje kökünden açılır (prefab ve doku yolları göreli).
-        for (const char* tmpl : { "platformer", "empty" }) {
+        for (const char* tmpl : { "sonfener", "empty" }) {
             const fs::path root = kSource / "templates" / tmpl;
             std::error_code ec;
             fs::current_path(root, ec);
-            for (const auto& entry : fs::recursive_directory_iterator(root, ec)) {
+            for (auto it = fs::recursive_directory_iterator(root, ec);
+                 !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
+                const fs::directory_entry& entry = *it;
+                // Gizli klasörler (.myengine: derleme, kayıtlar) şablonun parçası değil.
+                if (entry.path().filename().string().rfind('.', 0) == 0) {
+                    if (entry.is_directory()) it.disable_recursion_pending();
+                    continue;
+                }
                 if (!entry.is_regular_file() || entry.path().extension() != ".json") continue;
                 const std::string file = entry.path().filename().string();
-                if (file == "project.json" || file == "template.json") continue;
+                if (file == "project.json" || file == "template.json" || file == "input.json") continue;
                 const std::string rel = entry.path().lexically_relative(root).generic_string();
                 checkFile(std::string("templates/") + tmpl + "/" + rel, entry.path());
             }
@@ -198,7 +205,7 @@ int main() {
         // Editörün yeni sahne şablonları ve nesne şablonları. Metin şablonları
         // çalışma klasöründeki fontu yazar: sabit bir proje kökünde kurulur.
         std::error_code cwdEc;
-        fs::current_path(kSource / "templates" / "platformer", cwdEc);
+        fs::current_path(kSource / "templates" / "empty", cwdEc);
         const char* sceneNames[] = { "empty", "platformer", "topdown", "menu" };
         for (int k = 0; k < static_cast<int>(EntityTemplates::SceneKind::COUNT); ++k) {
             Scene scene("Sablon");
