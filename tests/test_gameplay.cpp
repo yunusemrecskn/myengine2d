@@ -229,6 +229,12 @@ int main() {
         InputMap::setupDefaults();
         CHECK(InputMap::hasAction("jump") && InputMap::hasAction("move_left"),
               "setupDefaults makul eylemleri kurar");
+        bool wJumps = false, wMovesUp = false;
+        for (const InputMap::Binding& b : *InputMap::bindingsOf("jump"))
+            wJumps = wJumps || (b.kind == InputMap::Binding::Kind::Key && b.code == SDLK_w);
+        for (const InputMap::Binding& b : *InputMap::bindingsOf("move_up"))
+            wMovesUp = wMovesUp || (b.kind == InputMap::Binding::Kind::Key && b.code == SDLK_w);
+        CHECK(!wJumps && wMovesUp, "varsayilanda W yalniz yukari: ziplamayla cakismaz (C0-12)");
     }
 
     // ── 4) Sinyaller ve olay veriyolu ───────────────────────────────────

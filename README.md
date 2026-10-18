@@ -81,7 +81,7 @@ Editör son açılan projeyle başlar; başka bir projeye geçmek için **Dosya 
 
 - **Genel**: proje adı, oyun başlığı, sürüm, paket kimliği, simge, başlangıç sahnesi, oyun dili.
 - **Görüntü**: oyun penceresinin boyutu, tam ekran ve oyunun **çizim arka ucu** (Otomatik, Metal, OpenGL, Vulkan). Dışa aktarılan oyun ve "Ayrı pencerede oyna" bunu kullanır; oyuncunun bilgisayarında açılamazsa oyun kendiliğinden diğerini dener.
-- **Girdi**: eylemler (`jump`, `fire`, `move_left`...) ve bağlantıları. "+" ile tuşa ya da oyun kolu düğmesine basarak atanır; fare ve çubuk yönleri listeden seçilir. Projenin `input.json` dosyasına yazılır.
+- **Girdi**: eylemler (`jump`, `fire`, `move_left`...) ve bağlantıları. "+" ile tuşa ya da oyun kolu düğmesine basarak atanır; fare ve çubuk yönleri listeden seçilir. Projenin `input.json` dosyasına yazılır. Varsayılan haritada zıplama Boşluk ve kolun A düğmesidir. W ve yukarı ok `move_up`'tadır; yukarı nişan alan ya da tırmanan oyunda W zıplatmaz. W ile zıplamak isteyen oyun bunu buradan ekler.
 - **Fizik katmanları**: 16 çarpışma katmanının adı (Inspector'daki katman seçimi bu adları gösterir) ve script hız birimi.
 - **Editör > Çizim**: editörün kendi arka ucu; seçimden sonra "Şimdi yeniden başlat".
 

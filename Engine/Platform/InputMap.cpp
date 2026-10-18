@@ -243,8 +243,11 @@ void setupDefaults() {
         bindKey(a, SDLK_s); bindKey(a, SDLK_DOWN);
         bindPadAxis(a, SDL_CONTROLLER_AXIS_LEFTY, 1.f);
     });
+    // W yalnız move_up'tadır: yukarı nişan alan ya da tırmanan oyunda W'ye
+    // basmak zıplatmasın (C0-12). Zıplamayı W'ye de isteyen oyun input.json'da
+    // ya da Ayarlar > Girdi'de ekler.
     define("jump", [](const std::string& a) {
-        bindKey(a, SDLK_SPACE); bindKey(a, SDLK_w);
+        bindKey(a, SDLK_SPACE);
         bindPadButton(a, SDL_CONTROLLER_BUTTON_A);
     });
     define("fire", [](const std::string& a) {

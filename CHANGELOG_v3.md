@@ -48,6 +48,10 @@
 - Editör derlerken `.myengine/compile_commands.json` yazar ve kökte `.clangd` önerir:
   VS Code (clangd) ve CLion'da tamamlama ve hata işaretleri gerçek derlemeyle aynı.
 
+## Girdi
+- Varsayılan girdi haritasında W artık yalnız `move_up`: zıplama Boşluk ve kol A
+  (yukarı nişan alan oyunlarda W zıplatmaz; istenirse Ayarlar > Girdi'den eklenir).
+
 ## Kamera
 - Takipte öne bakma (hedefin hızına göre) ve ölü bölge (küçük hareketlerde kamera durur);
   editörde ölü bölge kamera çerçevesinin içinde görünür.
