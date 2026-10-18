@@ -1,4 +1,5 @@
 #include "Editor/Panels/InspectorPanel.h"
+#include "Editor/ImGuiBackend/ImGuiBackend.h"
 #include "Editor/Content/EntityTemplates.h"
 #include "Editor/UI/ComponentIcons.h"
 #include "Scene/Reflection/ComponentRegistry.h"
@@ -18,6 +19,7 @@
 #include <imgui.h>
 #include <algorithm>
 #include <cstdint>
+#include <cstdlib>
 #include <cmath>
 #include <cstring>
 #include <filesystem>
@@ -236,6 +238,157 @@ void componentCard(entt::registry& reg, entt::entity e, const char* id, bool rem
 // ════════════════════════════════════════════════════════════════════════════
 
 namespace {
+// ── Sprite klipleri (C0-2): adlı kare dizileri ve ızgara üstünden kare seçici ──
+// Karenin palet görselindeki UV'si: dokular dikey çevrik yüklenir, widget'ın
+// üstünde görselin üstü görünsün diye v ters verilir (tilemap paleti gibi).
+void frameImageUV(const SpriteAnimationComponent& an, int frame, ImVec2& uv0, ImVec2& uv1) {
+    glm::vec2 offset, size;
+    an.frameUV(frame, offset, size);
+    uv0 = ImVec2(offset.x, offset.y + size.y);
+    uv1 = ImVec2(offset.x + size.x, offset.y);
+}
+
+std::string uniqueClipName(const SpriteAnimationComponent& an) {
+    for (int i = 1;; ++i) {
+        const std::string name = i == 1 ? "klip" : "klip" + std::to_string(i);
+        if (!an.findClip(name)) return name;
+    }
+}
+
+// Kartın altında: klip çipleri, seçili klibin ayarları, önizleme ve kare ızgarası.
+// Tık kareyi ekler/çıkarır, Shift+tık son kareden tıklanana kadar aralık ekler.
+void spriteClipsEditor(entt::registry& reg, entt::entity e, SpriteAnimationComponent& an) {
+    static entt::entity s_entity = entt::null;
+    static int s_selected = -1;
+    if (s_entity != e) { s_entity = e; s_selected = an.clips.empty() ? -1 : 0; }
+    if (s_selected >= static_cast<int>(an.clips.size())) s_selected = static_cast<int>(an.clips.size()) - 1;
+
+    ImGui::Spacing();
+    ImGui::TextDisabled("Klipler");
+    for (int i = 0; i < static_cast<int>(an.clips.size()); ++i) {
+        ImGui::PushID(i);
+        bool on = i == s_selected;
+        const std::string label = an.clips[i].name.empty() ? "(adsız)" : an.clips[i].name;
+        if (i > 0) ImGui::SameLine(0.f, 4.f);
+        if (EditorUI::ToggleChip(label.c_str(), &on, ImGui::CalcTextSize(label.c_str()).x + 24.f))
+            s_selected = on ? i : -1;
+        ImGui::PopID();
+    }
+    if (!an.clips.empty()) ImGui::SameLine(0.f, 4.f);
+    if (ImGui::Button("+ Klip")) {
+        SpriteClip clip;
+        clip.name = uniqueClipName(an);
+        clip.fps = an.fps;
+        an.clips.push_back(clip);
+        if (an.clip.empty()) an.clip = clip.name;   // ilk klip başlangıç klibi olur
+        s_selected = static_cast<int>(an.clips.size()) - 1;
+    }
+    if (an.clips.empty()) {
+        ImGui::TextWrapped("Bekleme, koşu, zıplama gibi kare dizilerine ad verin; script'ten "
+                           "playFrames(\"kos\") ile oynatılır.");
+        return;
+    }
+    if (s_selected < 0) return;
+
+    SpriteClip& clip = an.clips[static_cast<std::size_t>(s_selected)];
+    bool removeClip = false;
+    if (EditorUI::BeginProperties("##clipprops")) {
+        EditorUI::Property("Ad");
+        char name[64];
+        std::snprintf(name, sizeof(name), "%s", clip.name.c_str());
+        if (ImGui::InputText("##clipname", name, sizeof(name)) && name[0] && !an.findClip(name)) {
+            if (an.clip == clip.name) an.clip = name;
+            clip.name = name;
+        }
+        EditorUI::Property("Hız");
+        ImGui::DragFloat("##clipfps", &clip.fps, 0.5f, 0.f, 120.f, "%.0f kare/sn");
+        EditorUI::Property("Döngü");
+        ImGui::Checkbox("##cliploop", &clip.loop);
+        EditorUI::Property("Kareler", "Aşağıdaki ızgarada tık: ekle/çıkar, Shift+tık: aralık ekle.");
+        std::string list;
+        for (std::size_t i = 0; i < clip.frames.size() && i < 12; ++i)
+            list += (i ? ", " : "") + std::to_string(clip.frames[i]);
+        if (clip.frames.size() > 12) list += ", …";
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted(clip.frames.empty() ? "yok" : list.c_str());
+        // Önizleme: klip editörde kendi hızıyla döner.
+        const SpriteComponent* sprite = reg.try_get<SpriteComponent>(e);
+        if (sprite && sprite->textureID && !clip.frames.empty()) {
+            EditorUI::Property("Önizleme");
+            const std::size_t n = clip.frames.size();
+            std::size_t i = clip.fps > 0.f ? static_cast<std::size_t>(ImGui::GetTime() * clip.fps) : 0;
+            i = clip.loop ? i % n : std::min(i % (n + 6), n - 1);   // döngüsüzde sonda bekler
+            ImVec2 uv0, uv1;
+            frameImageUV(an, clip.frames[i], uv0, uv1);
+            ImGui::Image((ImTextureID)ImGuiBackend::textureId(sprite->textureID), ImVec2(56.f, 56.f), uv0, uv1);
+        }
+        EditorUI::Property("");
+        if (ImGui::Button("Kareleri temizle")) clip.frames.clear();
+        ImGui::SameLine();
+        if (ImGui::Button("Klibi sil")) removeClip = true;
+        EditorUI::EndProperties();
+    }
+    if (removeClip) {
+        if (an.clip == clip.name) an.clip.clear();
+        an.clips.erase(an.clips.begin() + s_selected);
+        s_selected = an.clips.empty() ? -1 : 0;
+        if (an.clip.empty() && !an.clips.empty()) an.clip = an.clips.front().name;
+        return;
+    }
+
+    // ── Kare ızgarası ──
+    const SpriteComponent* sprite = reg.try_get<SpriteComponent>(e);
+    if (!sprite || !sprite->textureID) {
+        ImGui::TextDisabled("Kare seçmek için Sprite'a sayfa görseli verin.");
+        return;
+    }
+    const int cols = std::max(1, an.columns), total = std::min(256, cols * std::max(1, an.rows));
+    const float gap = ImGui::GetStyle().ItemSpacing.x * 0.5f;
+    const float avail = ImGui::GetContentRegionAvail().x;
+    // Sayfanın sütunları sığıyorsa sayfa düzeni korunur, sığmıyorsa satır kayar.
+    const float cell = std::clamp((avail - gap * (cols - 1)) / cols, 32.f, 72.f);
+    const int perRow = std::max(1, std::min(cols, static_cast<int>((avail + gap) / (cell + gap))));
+    const ImTextureID tex = (ImTextureID)ImGuiBackend::textureId(sprite->textureID);
+    const auto& pal = EditorTheme::pal();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(gap, gap));
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(1.f, 1.f));
+    for (int f = 0; f < total; ++f) {
+        if (f % perRow) ImGui::SameLine();
+        ImGui::PushID(f);
+        ImVec2 uv0, uv1;
+        frameImageUV(an, f, uv0, uv1);
+        const auto at = std::find(clip.frames.begin(), clip.frames.end(), f);
+        const bool used = at != clip.frames.end();
+        if (ImGui::ImageButton("##frame", tex, ImVec2(cell, cell), uv0, uv1)) {
+            if (ImGui::GetIO().KeyShift && !clip.frames.empty()) {
+                const int from = clip.frames.back();
+                for (int k = from; k != f;) {
+                    k += f > from ? 1 : -1;
+                    clip.frames.push_back(k);
+                }
+            } else if (used) {
+                clip.frames.erase(std::remove(clip.frames.begin(), clip.frames.end(), f), clip.frames.end());
+            } else {
+                clip.frames.push_back(f);
+            }
+        }
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Kare %d", f);
+        if (used) {
+            // Sıra numarası (ilk geçtiği yer) ve vurgulu çerçeve.
+            const ImVec2 mn = ImGui::GetItemRectMin(), mx = ImGui::GetItemRectMax();
+            dl->AddRect(mn, mx, EditorTheme::U32(pal.accent), 3.f, 0, 2.f);
+            char order[8];
+            std::snprintf(order, sizeof(order), "%d", static_cast<int>(at - clip.frames.begin()) + 1);
+            const ImVec2 ts = ImGui::CalcTextSize(order);
+            dl->AddRectFilled(mn, ImVec2(mn.x + ts.x + 6.f, mn.y + ts.y + 2.f), EditorTheme::U32(pal.accent), 3.f);
+            dl->AddText(ImVec2(mn.x + 3.f, mn.y + 1.f), EditorTheme::U32(pal.bg0), order);
+        }
+        ImGui::PopID();
+    }
+    ImGui::PopStyleVar(2);
+}
+
 // ── Malzeme alanları (Sprite, Parçacık, Tilemap ortak) ─────────────────────
 void BlendField(const char* id, BlendMode& mode) {
     static const char* const kNames[] = { "Normal", "Toplama (ışık, ateş)", "Çıkarma (karartma)",
@@ -1341,17 +1494,29 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
             Property("Sütun × satır", "Sprite sayfasındaki kare ızgarası.");
             int grid[2] = { an.columns, an.rows };
             if (ImGui::DragInt2("##grid", grid, 1, 1, 64)) { an.columns = grid[0]; an.rows = grid[1]; }
-            Property("Kare sayısı"); ImGui::DragInt("##frames", &an.frameCount, 1, 1, 256);
-            if (an.frameCount > 1) {
-                Property("Gösterilen kare", "Başlangıç karesi; Oynat kapalıysa nesne bu kareyi gösterir.");
-                const int last = std::max(0, std::min(an.frameCount, an.columns * an.rows) - 1);
-                an.currentFrame = std::clamp(an.currentFrame, 0, last);
-                EditorUI::SliderInt("##curframe", &an.currentFrame, 0, last);
+            if (!an.clips.empty()) {
+                Property("Başlangıç klibi", "Sahne açılınca oynayan klip. Klipsiz: 0'dan kare sayısına kadar.");
+                if (EditorUI::BeginCombo("##startclip", an.clip.empty() ? "(klipsiz: tüm kareler)" : an.clip.c_str())) {
+                    if (ImGui::Selectable("(klipsiz: tüm kareler)", an.clip.empty())) an.clip.clear();
+                    for (const SpriteClip& c : an.clips)
+                        if (ImGui::Selectable(c.name.c_str(), c.name == an.clip)) an.clip = c.name;
+                    ImGui::EndCombo();
+                }
             }
-            Property("Hız");         ImGui::DragFloat("##fps", &an.fps, 0.5f, 0.f, 120.f, "%.0f kare/sn");
-            Property("Döngü");       ImGui::Checkbox("##loop", &an.loop);
+            if (!an.activeClip()) {
+                Property("Kare sayısı"); ImGui::DragInt("##frames", &an.frameCount, 1, 1, 256);
+                if (an.frameCount > 1) {
+                    Property("Gösterilen kare", "Başlangıç karesi; Oynat kapalıysa nesne bu kareyi gösterir.");
+                    const int last = std::max(0, std::min(an.frameCount, an.columns * an.rows) - 1);
+                    an.currentFrame = std::clamp(an.currentFrame, 0, last);
+                    EditorUI::SliderInt("##curframe", &an.currentFrame, 0, last);
+                }
+                Property("Hız");         ImGui::DragFloat("##fps", &an.fps, 0.5f, 0.f, 120.f, "%.0f kare/sn");
+                Property("Döngü");       ImGui::Checkbox("##loop", &an.loop);
+            }
             Property("Oynat");       ImGui::Checkbox("##playing", &an.playing);
-        });
+        },
+        [&](SpriteAnimationComponent& an) { spriteClipsEditor(reg, e, an); });
 
     // ── Ses kaynağı ─────────────────────────────────────────────────────
     componentCard<AudioSourceComponent>(reg, e, "audio", true,
@@ -1577,6 +1742,12 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
     }
     ImGui::Spacing();
     drawAddComponent(*scene, e);
+    // Görsel doğrulama (_FOCUS=inspector-end): son kartlar görünsün diye en alta kayar.
+    static const bool scrollToEnd = [] {
+        const char* focus = std::getenv("MYENGINE_EDITOR_FOCUS");
+        return focus && std::string(focus) == "inspector-end";
+    }();
+    if (scrollToEnd) ImGui::SetScrollY(ImGui::GetScrollMaxY());
     ImGui::End();
 }
 

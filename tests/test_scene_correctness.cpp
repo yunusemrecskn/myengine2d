@@ -1775,6 +1775,52 @@ int main() {
         fs::remove_all(dir);
     }
 
+    std::printf("\n[C0-2] Named sprite frames\n");
+    {
+        Scene scene("Kareler");
+        Entity e = scene.createEntity("Bekci");
+        auto& sprite = e.addComponent<SpriteComponent>();
+        auto& anim = e.addComponent<SpriteAnimationComponent>();
+        anim.columns = 4; anim.rows = 2;   // 8 kare: üst satır 0-3, alt satır 4-7
+        anim.clips = { { "bekle", { 0, 1 }, 2.f, true },
+                       { "kos", { 4, 5, 6, 7 }, 10.f, true },
+                       { "vurus", { 2, 3 }, 10.f, false } };
+        anim.clip = "bekle";
+        scene.onUpdate(0.f);
+        CHECK(anim.currentFrame == 0 && sprite.uvOffset.y == 0.5f, "the start clip shows its first frame (top row)");
+        CHECK(anim.play("kos") && anim.currentFrame == 4, "playFrames switches to the clip's first frame");
+        scene.onUpdate(0.25f);   // 10 kare/sn: 2,5 kare
+        CHECK(anim.currentFrame == 6 && sprite.uvOffset.y == 0.f, "a clip runs at its own speed (bottom row)");
+        CHECK(anim.play("kos") && anim.currentFrame == 6, "playing the same clip again does not restart it");
+        CHECK(!anim.play("yok") && anim.clip == "kos", "an unknown clip is refused and nothing changes");
+        anim.play("vurus");
+        scene.onUpdate(0.5f);
+        CHECK(anim.currentFrame == 3 && anim.finished() && !anim.playing,
+              "a non-looping clip stops on its last frame and reports finished");
+        CHECK(anim.play("vurus") && anim.currentFrame == 2 && anim.playing, "a finished clip restarts when played");
+
+        std::string text;
+        SceneSerializer::serializeToString(scene, text);
+        Scene back("Geri");
+        CHECK(SceneSerializer::deserializeFromString(back, text), "a scene with clips reloads");
+        const SpriteAnimationComponent* loaded = nullptr;
+        back.getRegistry().view<SpriteAnimationComponent>().each(
+            [&](const SpriteAnimationComponent& a) { loaded = &a; });
+        CHECK(loaded && loaded->clips.size() == 3 && loaded->clip == "vurus" && loaded->clips[1].frames.size() == 4 &&
+              loaded->clips[1].fps == 10.f && !loaded->clips[2].loop,
+              "clips and the start clip round-trip through the scene file");
+        CHECK(text.find("\"clips\"") != std::string::npos, "clips are written");
+        Scene plain("Klipsiz");
+        Entity p = plain.createEntity("Duz");
+        p.addComponent<SpriteAnimationComponent>();
+        std::string plainText;
+        SceneSerializer::serializeToString(plain, plainText);
+        CHECK(plainText.find("clip") == std::string::npos, "a clip-less animation writes no clip keys");
+        const std::string bad = R"({"entities":[{"Tag":{"name":"x"},"SpriteAnimation":{"clips":[{"name":"a","frames":"1"}]}}]})";
+        Scene broken("Bozuk");
+        CHECK(!SceneSerializer::deserializeFromString(broken, bad), "malformed clip frames are rejected");
+    }
+
     std::printf("\n[A7] Editor\n");
     {   // B10c: sahne görünümünde seçim (saf işlev).
         Scene scene("Secim");

@@ -434,6 +434,23 @@ restartParticles();       // tek seferlik patlamayı yeniden oynat
 
 ## Animasyon (AnimationPlayer ve zaman çizelgesi)
 
+### Sprite kareleri (adlı klipler)
+
+Karakter animasyonu için en kısa yol **Bileşen ekle → Animasyon**'dur (Godot'taki AnimatedSprite2D). Sprite'ın görseli bir kare sayfasıdır. Inspector'da **Sütun × satır** girildikten sonra **+ Klip** ile adlı kare dizileri oluşturulur: "bekle", "kos", "zipla".
+
+- **Kareler:** kartın altındaki ızgaradan seçilir. Tık kareyi ekler ya da çıkarır; **Shift**+tık son kareden tıklanana kadar aralık ekler. Kareler sol üstten başlayarak soldan sağa, satır satır numaralanır; seçilenlerin üstünde oynatma sırası yazar.
+- Her klibin kendi hızı ve döngüsü vardır. **Önizleme** klibi Inspector'da oynatır.
+- **Başlangıç klibi** sahne açılınca oynar; editörde sahnede onun ilk karesi görünür.
+- Klip yoksa bileşen eskisi gibi 0'dan **Kare sayısı**'na kadar oynar.
+
+```cpp
+playFrames("kos");                       // aynı klip oynuyorsa baştan almaz; playFrames("kos", true) alır
+playFrames(gorsel, "zipla");             // başka nesnenin (ör. çocuk) klibi
+if (currentFrames() == "vurus" && framesFinished()) playFrames("bekle");   // döngüsüz klip bitti
+```
+
+### Zaman çizelgesi
+
 Bir nesneye **Bileşen ekle → Animasyon Oynatıcı** eklenince **Animasyon** paneli (Görünüm menüsünde de) zaman çizelgesini açar. Bir nesnede birden çok animasyon olabilir ("yuru", "zipla", "kapi_acil"); her birinin süresi ve döngüsü (yok, döngü, ileri-geri) vardır.
 
 - **İz:** bir özelliği zamanla değiştirir. Hedef nesnenin kendisi ya da altındaki bir çocuktur (ör. `Kol/El`). Konum, açı, ölçek, sprite rengi/karesi/çevirme, metin, ışık, çokgen/çizgi, arayüz (konum, boyut, görünürlük, renk, değer), shader parametreleri, ses düzeyi ve kamera yakınlığı canlandırılabilir.

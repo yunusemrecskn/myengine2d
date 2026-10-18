@@ -14,6 +14,11 @@
   `TilemapComponent::cellAt` (dünya → hücre) ve `TilemapRenderer::rebuildColliders`
   (oyun sırasında değişen haritanın çarpışması).
 
+## Sprite kareleri
+- Animasyon bileşenine adlı klipler (Godot SpriteFrames gibi): "bekle", "kos", "zipla";
+  her klibin kendi kareleri, hızı ve döngüsü. Kareler Inspector'da sayfanın ızgarasından
+  seçilir, klip Inspector'da önizlenir. Script'ten `playFrames("kos")`, `framesFinished()`.
+
 ## Düzeltmeler
 - Windows: derleme (`std::max` ile `windows.h` makrosu) ve 400 seviye iç içe bozuk
   sahne dosyasında yığın taşması (derinlik artık inmeden ölçülür; sınır 128).

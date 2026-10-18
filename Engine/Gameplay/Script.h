@@ -399,6 +399,29 @@ struct Script : NativeScriptComponent::ScriptBase {
         if (auto* g = registry ? registry->try_get<GPUParticlesComponent>(entity) : nullptr) g->restart();
     }
 
+    // ── Sprite kareleri (SpriteAnimation klipleri) ──────────────────────
+    // Sprite sayfasının adlı klibini oynatır ("bekle", "kos"...; Godot'taki
+    // AnimatedSprite2D.play). Aynı klip oynuyorsa baştan almaz (restart = true
+    // ile alır). Klip ya da SpriteAnimation yoksa false.
+    bool playFrames(const std::string& clip, bool restart = false) {
+        auto* a = registry ? registry->try_get<SpriteAnimationComponent>(entity) : nullptr;
+        return a && a->play(clip, restart);
+    }
+    bool playFrames(Entity other, const std::string& clip, bool restart = false) {
+        auto* a = registry && other ? registry->try_get<SpriteAnimationComponent>(other.getHandle()) : nullptr;
+        return a && a->play(clip, restart);
+    }
+    // Oynayan klibin adı (klipsiz: boş).
+    std::string currentFrames() const {
+        const auto* a = registry ? registry->try_get<SpriteAnimationComponent>(entity) : nullptr;
+        return a && a->activeClip() ? a->clip : std::string();
+    }
+    // Döngüsüz klip (ör. "vurus") son karesine varıp durdu mu.
+    bool framesFinished() const {
+        const auto* a = registry ? registry->try_get<SpriteAnimationComponent>(entity) : nullptr;
+        return a && a->finished();
+    }
+
     // ── Animasyon (AnimationPlayer) ─────────────────────────────────────
     // Bu nesnenin oynatıcısında animasyon başlatır; zaten çalıyorsa baştan
     // almaz (restart = true ile alır). Yoksa false.

@@ -1152,10 +1152,9 @@ void EditorApp::onRender() {
             auto& reg = m_editScene->getRegistry();
             reg.view<SpriteAnimationComponent, SpriteComponent>().each(
                 [](auto& anim, auto& sprite) {
-                    if (anim.frameCount <= 1 || anim.columns < 1 || anim.rows < 1) return;
-                    int frame = anim.currentFrame;
-                    if (frame < 0 || frame >= anim.frameCount) frame = 0;
-                    anim.frameUV(frame, sprite.uvOffset, sprite.uvSize);
+                    if (anim.columns < 1 || anim.rows < 1) return;
+                    if (!anim.activeClip() && anim.frameCount <= 1) return;
+                    anim.frameUV(anim.displayFrame(), sprite.uvOffset, sprite.uvSize);
                 });
         }
 

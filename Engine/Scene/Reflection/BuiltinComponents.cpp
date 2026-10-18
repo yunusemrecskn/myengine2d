@@ -742,10 +742,36 @@ std::vector<ComponentInfo> builtins() {
             MYENGINE_FIELD(SpriteAnimationComponent, playing, "playing"),
             MYENGINE_FIELD(SpriteAnimationComponent, columns, "columns").clampOnLoad(1.f),
             MYENGINE_FIELD(SpriteAnimationComponent, rows, "rows").clampOnLoad(1.f),
+            MYENGINE_FIELD(SpriteAnimationComponent, clip, "clip").ifNotDefault(),
         });
-        info.afterRead = [](Scene&, Entity, void* c, const json&) {
+        // Adlı klipler (C0-2): klipsiz bileşende anahtar yazılmaz.
+        info.afterWrite = [](const void* c, json& out) {
+            const auto& a = *static_cast<const SpriteAnimationComponent*>(c);
+            if (a.clips.empty()) return;
+            json clips = json::array();
+            for (const SpriteClip& clip : a.clips)
+                clips.push_back({ {"name", clip.name}, {"frames", clip.frames},
+                                  {"fps", clip.fps}, {"loop", clip.loop} });
+            out["clips"] = std::move(clips);
+        };
+        info.afterRead = [](Scene&, Entity, void* c, const json& object) {
             auto& a = *static_cast<SpriteAnimationComponent*>(c);
             a.currentFrame = std::clamp(a.currentFrame, 0, a.frameCount - 1);
+            a.clips.clear();
+            const auto it = object.find("clips");
+            if (it == object.end()) return;
+            if (!it->is_array()) schemaError("entity.SpriteAnimation.clips", "expected an array");
+            for (const json& jc : *it) {
+                const std::string ctx = "entity.SpriteAnimation.clips";
+                requireObject(jc, ctx);
+                SpriteClip clip;
+                clip.name = readString(jc, "name", clip.name, ctx);
+                clip.frames = readIntArray(jc, "frames", ctx);
+                for (int& f : clip.frames) f = std::max(0, f);
+                clip.fps = std::max(0.f, readFloat(jc, "fps", clip.fps, ctx));
+                clip.loop = readBool(jc, "loop", clip.loop, ctx);
+                a.clips.push_back(std::move(clip));
+            }
         };
         info.menu("Görünüm", "Animasyon", "play", "animation sprite sheet kare");
         out.push_back(std::move(info));

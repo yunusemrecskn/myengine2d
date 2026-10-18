@@ -122,6 +122,12 @@ struct KitchenSink : Script {
         (void)Autotile::tilesetFor("yok.png").find("Kaya");
         (void)TilemapRenderer::rebuildColliders(world(), entity);
 
+        // Sprite kareleri (klipsiz nesne: false)
+        (void)playFrames("kos");
+        (void)playFrames(self(), "kos", true);
+        (void)currentFrames();
+        (void)framesFinished();
+
         // Sahne yöneticisi (istek kuyruğa girer; test sonra temizler)
         (void)SceneManager::getStackSize();
         (void)SceneManager::currentScenePath();
