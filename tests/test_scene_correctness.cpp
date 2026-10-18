@@ -1198,10 +1198,14 @@ int main() {
             setProviders({});
         }
 
-        // Oyunun başlığı klasör adı olur: geçersiz karakterler temizlenir.
+        // Oyunun başlığı klasör adı olur: geçersiz karakterler temizlenir
+        // (Windows'ta .../MyEngine/<ad>/Cache, diğerlerinde .../<ad>).
         const fs::path cache = PlatformPaths::cacheDirectory("Tarama:Test/1?");
-        CHECK(!cache.empty() && cache.filename() == "Tarama_Test_1_", "game title is sanitized for folders");
-        if (!cache.empty()) fs::remove_all(cache, ec);
+        fs::path appDir;
+        for (fs::path p = cache; p.has_filename() && p != p.parent_path(); p = p.parent_path())
+            if (p.filename() == "Tarama_Test_1_") { appDir = p; break; }
+        CHECK(!appDir.empty(), "game title is sanitized for folders");
+        if (!appDir.empty()) fs::remove_all(appDir, ec);
         fs::remove_all(dir, ec);
     }
 
