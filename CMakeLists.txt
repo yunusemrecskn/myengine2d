@@ -469,9 +469,13 @@ if(MYENGINE_SCRIPT_HOST)
         list(APPEND MYENGINE_HOST_EXTRA_SOURCES "${CMAKE_SOURCE_DIR}/cmake/AppIcon.icns")
     endif()
 
-    add_executable(MyEngine main.cpp ${MYENGINE_HOST_EXTRA_SOURCES})
-    add_executable(MyEnginePlayer main.cpp ${MYENGINE_HOST_EXTRA_SOURCES})
-    target_compile_definitions(MyEnginePlayer PRIVATE EDITOR_BUILD=0)
+    # Giriş noktaları (B10d): editör ve oyun çalıştırıcısı; ortak oyun yolu Runtime/GameLauncher.
+    if(MYENGINE_BUILD_EDITOR)
+        add_executable(MyEngine Apps/Editor/main.cpp ${MYENGINE_HOST_EXTRA_SOURCES})
+    else()
+        add_executable(MyEngine Apps/Player/main.cpp ${MYENGINE_HOST_EXTRA_SOURCES})
+    endif()
+    add_executable(MyEnginePlayer Apps/Player/main.cpp ${MYENGINE_HOST_EXTRA_SOURCES})
 
     if(APPLE)
         # Script'ler Box2D ve SDL fonksiyonlarını doğrudan çağırabilir. Bu
@@ -561,7 +565,11 @@ ${_sdk_platform}
     endif()
 else()
     message(STATUS "Gömülü oyun: ${MYENGINE_EMBEDDED_GAME_DIR}")
-    add_executable(MyEngine main.cpp ${MYENGINE_EMBEDDED_GAME_SCRIPTS})
+    if(MYENGINE_BUILD_EDITOR)
+        add_executable(MyEngine Apps/Editor/main.cpp ${MYENGINE_EMBEDDED_GAME_SCRIPTS})
+    else()
+        add_executable(MyEngine Apps/Player/main.cpp ${MYENGINE_EMBEDDED_GAME_SCRIPTS})
+    endif()
     target_include_directories(MyEngine PRIVATE "${MYENGINE_EMBEDDED_GAME_DIR}/Scripts")
     get_filename_component(_embedded_game "${MYENGINE_EMBEDDED_GAME_DIR}" NAME)
     target_compile_definitions(MyEngine PRIVATE MYENGINE_EMBEDDED_GAME="${_embedded_game}")
@@ -570,10 +578,7 @@ endif()
 if(MYENGINE_BUILD_EDITOR)
     target_link_libraries(MyEngine PRIVATE myengine_editor)
 endif()
-target_compile_definitions(MyEngine PRIVATE
-    EDITOR_BUILD=$<IF:$<BOOL:${MYENGINE_BUILD_EDITOR}>,1,0>
-    MYENGINE_SOURCE_DIR="${CMAKE_SOURCE_DIR}"
-)
+target_compile_definitions(MyEngine PRIVATE MYENGINE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 if(MYENGINE_IPO_SUPPORTED)
     set_property(TARGET MyEngine PROPERTY INTERPROCEDURAL_OPTIMIZATION_RELEASE TRUE)
 endif()

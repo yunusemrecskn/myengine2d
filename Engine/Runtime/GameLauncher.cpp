@@ -1,60 +1,39 @@
-// ╔══════════════════════════════════════════════════════════════════════════╗
-// ║  Giriş Noktası — Oyun çalıştırıcısı (GameRuntime) VEYA Editör            ║
-// ║                                                                          ║
-// ║  EDITOR_BUILD = 1 → Dear ImGui editörü açılır.                           ║
-// ║  EDITOR_BUILD = 0 → projenin başlangıç sahnesi doğrudan oynatılır.       ║
-// ║  game_boot.json   → dışa aktarılmış oyun: o dosyadaki sahneyle başlar.   ║
-// ║                                                                          ║
-// ║  Motor hiçbir oyunu tanımaz: oyunun davranışı sahne dosyalarındaki       ║
-// ║  script'lerden (Scripts/) gelir, sahneler arası geçişi script'ler yapar. ║
-// ╚══════════════════════════════════════════════════════════════════════════╝
-
-#ifndef SDL_MAIN_HANDLED   // CMake de tanımlar
-  #define SDL_MAIN_HANDLED
-#endif
-#ifndef EDITOR_BUILD
-  #define EDITOR_BUILD 1   // CMake verilmediyse geliştirme varsayılanı
-#endif
-
-#include <Engine.h>
-#include <SDL2/SDL.h>
-#include <algorithm>
-#include <cstdlib>
-#include <cstdio>
-#include <filesystem>
-#include <fstream>
-#include <optional>
-#include <vector>
-#include "nlohmann/json.hpp"
+#include "Runtime/GameLauncher.h"
+#include "Runtime/Application.h"
+#include "Runtime/SceneManager.h"
+#include "Gameplay/ScriptModule.h"
+#include "Gameplay/ScriptRegistry.h"
+#include "Physics/PhysicsWorld.h"
 #include "Platform/PlatformPaths.h"
 #include "Platform/Process.h"
-#include "Physics/PhysicsWorld.h"
 #include "RHI/GraphicsDevice.h"
-#include "Core/VirtualFS.h"
-#include "Core/Localization.h"
-#include "Systems/UISystem.h"
-
-// ── Scriptler ────────────────────────────────────────────────────────────
-// Buraya script include'u EKLENMEZ. Scripts/ altındaki her .cpp otomatik
-// derlenir ve kendini MYENGINE_REGISTER_SCRIPT ile kaydeder.
-
 #include "Scene/GameData.h"
 #include "Scene/ProjectSettings.h"
-#include "Gameplay/ScriptModule.h"
-
-#if EDITOR_BUILD
-#include "Editor/App/EditorApp.h"
-#include "Editor/Tools/GameExporter.h"
-#include "Editor/Tools/ScriptBuilder.h"
-#endif
+#include "Systems/UISystem.h"
+#include "Core/Localization.h"
+#include "Core/Log.h"
+#include "Core/VirtualFS.h"
+#include "nlohmann/json.hpp"
+#include <SDL2/SDL.h>
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <vector>
 
 namespace fs = std::filesystem;
+
+namespace GameLauncher {
+namespace {
+
+// Paket bağlandı mı (runIfGame): paketi olup kimliği olmayan oyun bozuktur.
+bool s_packed = false;
 
 // Finder/Explorer bir uygulamayı proje klasörü dışında bir çalışma diziniyle
 // başlatabilir. Varlık yollarını değiştirmeden önce güvenilir bir içerik kökü
 // seçiyoruz: dışa aktarılmış oyunun klasörü, geliştirme kaynak ağacı, ardından
 // macOS .app/Contents/Resources.
-static void selectContentRoot() {
+void selectContentRoot(const std::string& embeddedTemplate) {
     std::error_code ec;
     const fs::path initial = fs::current_path(ec);
 
@@ -74,12 +53,11 @@ static void selectContentRoot() {
     if (!bundledResources.empty() &&
         fs::exists(bundledResources / "game_boot.json", ec))
         candidates.push_back(bundledResources);
-#ifdef MYENGINE_EMBEDDED_GAME
     // Script'leri uygulamaya gömülü derleme (script host'suz Windows): proje
     // seçilmemişse gömülü oyunun şablonu. Adını CMake verir; motor kodu oyunu tanımaz.
-    if (const fs::path engineData = PlatformPaths::engineDataDirectory(); !engineData.empty())
-        candidates.push_back(engineData / "templates" / MYENGINE_EMBEDDED_GAME);
-#endif
+    if (!embeddedTemplate.empty())
+        if (const fs::path engineData = PlatformPaths::engineDataDirectory(); !engineData.empty())
+            candidates.push_back(engineData / "templates" / embeddedTemplate);
     candidates.push_back(bundledResources);
     candidates.push_back(PlatformPaths::executableDirectory());
 
@@ -95,12 +73,6 @@ static void selectContentRoot() {
 
     LOG_WARN("No content root found; keeping working directory: "
              << initial.string());
-}
-
-// Script'ler Scripts/ klasöründen kendilerini kaydeder; burada yalnız sonucu
-// günlüğe yazıyoruz. (Oyuna özgü kayıt YOKTUR — motor oyunu tanımaz.)
-static void registerContent() {
-    ScriptRegistry::logRegistered();
 }
 
 // ══════════════════════════════════════════════════════════════════════════
@@ -132,7 +104,7 @@ public:
                 return;
             }
         }
-        registerContent();
+        ScriptRegistry::logRegistered();   // oyuna özgü kayıt yok: motor oyunu tanımaz
         // Çeviri tabloları (translations.csv, translations/*.csv) sahneden önce.
         if (Localization::loadProject() > 0) {
             Localization::setLanguage(language);
@@ -164,17 +136,6 @@ private:
     }
 };
 
-#if EDITOR_BUILD
-// ══════════════════════════════════════════════════════════════════════════
-//  EDİTÖR — içeriği kaydeden ince host
-// ══════════════════════════════════════════════════════════════════════════
-class EditorHost : public EditorApp {
-public:
-    using EditorApp::EditorApp;
-    void onRegisterContent() override { registerContent(); }
-};
-#endif
-
 // ══════════════════════════════════════════════════════════════════════════
 //  game_boot.json — DIŞA AKTARILMIŞ OYUN kimliği
 //  Exe'nin yanında bu dosya varsa aynı binary editör değil OYUN olarak açılır
@@ -192,13 +153,13 @@ struct GameBoot {
 };
 
 // "auto" ya da tanınmayan ad → platformun varsayılanı (boş optional).
-static std::optional<RenderBackend> rendererFromSetting(const std::string& name) {
+std::optional<RenderBackend> rendererFromSettingImpl(const std::string& name) {
     RenderBackend backend{};
     if (name.empty() || name == "auto" || !RHI::parseBackend(name, backend)) return std::nullopt;
     return backend;
 }
 
-static bool loadGameBoot(GameBoot& out) {
+bool loadGameBoot(GameBoot& out) {
     std::string text;
     if (!VirtualFS::readFile("game_boot.json", text)) return false;
     try {
@@ -221,7 +182,7 @@ static bool loadGameBoot(GameBoot& out) {
 // Dışa aktarılan oyunun paketi: macOS .app'te Resources/game.pak, Windows'ta
 // .exe'nin yanında ya da sonuna eklenmiş. Bulunursa çalışma dizini paketin
 // klasörü olur (paketten okunmayan göreli yollar da oraya göre çözülür).
-static bool mountGamePack() {
+bool mountGamePack() {
     std::vector<fs::path> candidates;
     if (const char* pak = std::getenv("MYENGINE_GAME_PAK"); pak && pak[0]) candidates.emplace_back(pak);
     candidates.push_back(PlatformPaths::resourceDirectory() / "game.pak");
@@ -239,7 +200,7 @@ static bool mountGamePack() {
 }
 
 // Dışa aktarılan oyunun script modülü (uygulamanın içinde).
-static fs::path bundledScriptModule() {
+fs::path bundledScriptModule() {
     const fs::path exeDir = PlatformPaths::executableDirectory();
     std::error_code ec;
     for (const fs::path& candidate : { exeDir / ".." / "Frameworks" / ScriptModule::defaultFileName(),
@@ -248,81 +209,20 @@ static fs::path bundledScriptModule() {
     return {};
 }
 
-#if EDITOR_BUILD
-// Komut satırından dışa aktarma (pencere açılmaz):
-//   MyEngine --export <proje> [--out <klasör>] [--name <ad>] [--no-zip]
-// Ayarlar projenin project.json dosyasından (game bölümü) gelir.
-static int exportFromCommandLine(int argc, char** argv) {
-    std::string project, outDir = "export", name;
-    bool zip = true;
-    for (int i = 1; i < argc; ++i) {
-        const std::string a = argv[i];
-        if (a == "--export" && i + 1 < argc) project = argv[++i];
-        else if (a == "--out" && i + 1 < argc) outDir = argv[++i];
-        else if (a == "--name" && i + 1 < argc) name = argv[++i];
-        else if (a == "--no-zip") zip = false;
-    }
-    if (project.empty() || !ProjectSettings::isProject(project)) {
-        std::fprintf(stderr, "Proje bulunamadı (project.json yok): %s\n", project.c_str());
-        return 2;
-    }
-    ProjectInfo info;
-    ProjectSettings::load(project, info);
-    ExportOptions o;
-    o.projectRoot = project;
-    o.outDir = outDir;
-    o.exeName = name.empty() ? info.name : name;
-    o.scene = ProjectSettings::resolveStartScene(project);
-    o.title = info.game.title.empty() ? info.name : info.game.title;
-    o.width = info.game.width;
-    o.height = info.game.height;
-    o.fullscreen = info.game.fullscreen;
-    o.version = info.game.version;
-    o.bundleId = info.game.bundleId;
-    o.icon = info.game.icon;
-    o.language = info.game.language;
-    o.zip = zip;
-    o.onLine = [](const std::string& line) { std::printf("%s\n", line.c_str()); };
-    std::string summary, error;
-    ExportReport report;
-    if (!GameExporter::run(o, summary, error, &report)) {
-        std::fprintf(stderr, "Dışa aktarma başarısız: %s\n", error.c_str());
-        return 1;
-    }
-    std::printf("Hazır: %s\n", report.app.string().c_str());
-    if (!report.zip.empty()) std::printf("Paylaşım: %s\n", report.zip.string().c_str());
+// Oyunu verilen pencere ayarlarıyla oynatır.
+int play(const AppConfig& cfg, const std::string& startScene, const std::string& language,
+         const fs::path& scriptModule) {
+    GameRuntime game(cfg);
+    game.startScene = startScene;
+    game.language = language;
+    game.scriptModule = scriptModule;
+    game.run();
     return 0;
 }
-#endif
 
-#if EDITOR_BUILD
-// Komut satırından script derleme (paketleme şablonun hazır modülünü böyle üretir):
-//   MyEngine --build-scripts <proje> [--release] [--out <modül dosyası>]
-static int buildScriptsFromCommandLine(int argc, char** argv) {
-    ScriptBuilder::Request request;
-    for (int i = 1; i < argc; ++i) {
-        const std::string a = argv[i];
-        if (a == "--build-scripts" && i + 1 < argc) request.projectRoot = fs::u8path(argv[++i]);
-        else if (a == "--release") request.config = ScriptBuilder::Config::Release;
-        else if (a == "--out" && i + 1 < argc) request.output = fs::u8path(argv[++i]);
-    }
-    if (request.projectRoot.empty()) {
-        std::fprintf(stderr, "Proje klasörü verilmedi.\n");
-        return 2;
-    }
-    const ScriptBuilder::Result result = ScriptBuilder::build(
-        request, [](const std::string& line) { std::printf("%s\n", line.c_str()); });
-    if (!result.ok) {
-        std::fprintf(stderr, "Script derlemesi başarısız: %s\n", result.error.c_str());
-        return 1;
-    }
-    std::printf("%s\n", result.noScripts ? "Projede script yok." : result.module.string().c_str());
-    return 0;
-}
-#endif
+} // namespace
 
-// ══════════════════════════════════════════════════════════════════════════
-int main(int argc, char** argv) {
+void prepareProcess() {
     // Günlük bir dosyaya yönlendirildiğinde (MyEngine.command motoru böyle
     // başlatır) stdout blok tamponlu olur ve satırlar ancak tampon dolunca
     // görünürdü; `tail -f` ile canlı izlemek imkânsız olurdu. Satır tamponu
@@ -334,26 +234,11 @@ int main(int argc, char** argv) {
 #else
     std::setvbuf(stdout, nullptr, _IOLBF, 0);
 #endif
-
     Process::hardenSearchPaths();
     SDL_SetMainReady();
-#if EDITOR_BUILD
-    for (int i = 1; i < argc; ++i) {
-        if (std::string(argv[i]) == "--export") return exportFromCommandLine(argc, argv);
-        if (std::string(argv[i]) == "--build-scripts") return buildScriptsFromCommandLine(argc, argv);
-    }
-#endif
+}
 
-    // --project <klasör>: oyunu proje klasöründen, editörsüz çalıştır (editörün
-    // "Ayrı pencerede oyna" komutu; dışa aktarmadan son halini denemek için).
-    std::string projectArg;
-    for (int i = 1; i + 1 < argc; ++i)
-        if (std::string(argv[i]) == "--project") projectArg = argv[i + 1];
-
-    const bool packed = projectArg.empty() && mountGamePack();
-    if (!packed && projectArg.empty()) selectContentRoot();
-
-
+AppConfig windowDefaults() {
     AppConfig cfg;
     cfg.width = 1280;
     cfg.height = 720;
@@ -370,6 +255,24 @@ int main(int argc, char** argv) {
         const std::string value(requestedVsync);
         cfg.vsync = !(value == "0" || value == "false" || value == "off");
     }
+    return cfg;
+}
+
+std::optional<RenderBackend> rendererFromSetting(const std::string& name) {
+    return rendererFromSettingImpl(name);
+}
+
+bool runIfGame(int argc, char** argv, int& exitCode, const Options& options) {
+    // --project <klasör>: oyunu proje klasöründen, editörsüz çalıştır (editörün
+    // "Ayrı pencerede oyna" komutu; dışa aktarmadan son halini denemek için).
+    std::string projectArg;
+    for (int i = 1; i + 1 < argc; ++i)
+        if (std::string(argv[i]) == "--project") projectArg = argv[i + 1];
+
+    s_packed = projectArg.empty() && mountGamePack();
+    if (!s_packed && projectArg.empty()) selectContentRoot(options.embeddedTemplate);
+
+    AppConfig cfg = windowDefaults();
 
     // ── Proje klasöründen oyun (editörün "Ayrı pencerede oyna") ──────────
     if (!projectArg.empty()) {
@@ -386,18 +289,16 @@ int main(int argc, char** argv) {
         PhysicsWorld::setScriptPixelUnits(info.layers.scriptUnits == "pixels");
         Log::openFile((PlatformPaths::logDirectory() / "play.log").string());
         GameData::setSaveDirectory(root / ".myengine" / "saves");
-        GameRuntime game(cfg);
-        game.language = info.game.language;
         // Otomasyon: başlangıç sahnesi yerine verilen sahne (görsel doğrulama).
-        if (const char* start = std::getenv("MYENGINE_START_SCENE"); start && start[0])
-            game.startScene = start;
-        const fs::path module = root / ".myengine" / "build" / "debug" / ScriptModule::defaultFileName();
-        if (fs::is_regular_file(module, ec)) game.scriptModule = module;
-        game.run();
-        return 0;
+        std::string start;
+        if (const char* scene = std::getenv("MYENGINE_START_SCENE"); scene && scene[0]) start = scene;
+        fs::path module = root / ".myengine" / "build" / "debug" / ScriptModule::defaultFileName();
+        if (!fs::is_regular_file(module, ec)) module.clear();
+        exitCode = play(cfg, start, info.game.language, module);
+        return true;
     }
 
-    // ── Dışa aktarılmış oyun modu? ──────────────────────────────────────
+    // ── Dışa aktarılmış oyun ─────────────────────────────────────────────
     GameBoot boot;
     if (loadGameBoot(boot)) {
         cfg.title      = boot.title;
@@ -412,50 +313,27 @@ int main(int argc, char** argv) {
         // Oyun kayıtları oyuncunun kullanıcı klasöründe (günlüklerin yanında).
         if (const fs::path data = PlatformPaths::userDataDirectory(boot.title); !data.empty())
             GameData::setSaveDirectory(data / "saves");
-        GameRuntime game(cfg);
-        game.startScene = boot.scene;
-        game.language = boot.language;
-        game.scriptModule = bundledScriptModule();
-        game.run();
-        return 0;
+        exitCode = play(cfg, boot.scene, boot.language, bundledScriptModule());
+        return true;
     }
-#if !EDITOR_BUILD
-    if (packed || !ProjectSettings::isProject(".")) {
+    return false;
+}
+
+int runWorkingDirectoryProject() {
+    if (s_packed || !ProjectSettings::isProject(".")) {
         SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "MyEngine 2D",
             "Oyun verisi bulunamadı (game.pak). Oyunu yeniden indirin ya da "
             "editörde yeniden dışa aktarın.", nullptr);
         return 1;
     }
-#endif
-
-#if EDITOR_BUILD
-    if (const fs::path logs = PlatformPaths::logDirectory(); !logs.empty())
-        Log::openFile((logs / "editor.log").string());
-    cfg.title = "MyEngine 2D";
-    // Editörün çizim arka ucu: Ayarlar > Editör > Çizim (MYENGINE_RHI ezer).
-    cfg.backend = rendererFromSetting(EditorApp::savedRenderer());
-    // Ana araç çubuğu, dock başlıkları ve modal düğmeleri üst üste binmesin.
-    cfg.minWidth = 900;
-    cfg.minHeight = 600;
-    EditorHost app(cfg);
-    app.run();
-    // Ayarlar > Çizim > "Şimdi yeniden başlat": yeni arka uçla yeniden açılır.
-    if (EditorApp::restartRequested()) {
-        std::string error;
-        if (!Process::launchDetached({ PlatformPaths::executablePath().u8string() }, &error))
-            LOG_ERROR("Editör yeniden açılamadı: " << error);
-    }
-    return 0;
-#else
+    AppConfig cfg = windowDefaults();
     cfg.title = "MyEngine 2D — Oyun";
     GameData::setSaveDirectory(fs::current_path() / ".myengine" / "saves");
-    ProjectInfo localInfo;
-    ProjectSettings::load(".", localInfo);
-    cfg.backend = rendererFromSetting(localInfo.game.renderer);
-    PhysicsWorld::setScriptPixelUnits(localInfo.layers.scriptUnits == "pixels");
-    GameRuntime app(cfg);
-    app.language = localInfo.game.language;
-#endif
-    app.run();
-    return 0;
+    ProjectInfo info;
+    ProjectSettings::load(".", info);
+    cfg.backend = rendererFromSetting(info.game.renderer);
+    PhysicsWorld::setScriptPixelUnits(info.layers.scriptUnits == "pixels");
+    return play(cfg, {}, info.game.language, {});
 }
+
+} // namespace GameLauncher

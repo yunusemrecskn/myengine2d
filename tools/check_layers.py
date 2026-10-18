@@ -16,7 +16,7 @@ altındadır: cihazlar SDL penceresini doğrudan alır, Platform'u bilmez; pence
 ImGui yalnız Editor/Apps'te, SDL Core'da kullanılmaz.
 
 Klasör = katman: Engine/<Katman>/ (B5). Cephe başlıkları (Engine.h, Script.h)
-Api katmanıdır; Editor/ ve main.cpp (Apps) motorun üstündedir. Eski yollardaki
+Api katmanıdır; Editor/ ve Apps/ (giriş noktaları) motorun üstündedir. Eski yollardaki
 yönlendirici başlıklar (COMPAT) denetlenmez, motor ve editör kodu onları
 include edemez.
 
@@ -62,7 +62,7 @@ def layer_of(rel):
     if rel in API_FILES:
         return "Api"
     parts = rel.split("/")
-    if rel == "main.cpp":
+    if parts[0] == "Apps":
         return "Apps"
     if parts[0] == "Editor":
         return "Editor"
@@ -95,13 +95,11 @@ def third_party_violation(layer, target):
 
 def collect():
     files = []
-    for d in ("Engine", "Editor"):
+    for d in ("Engine", "Editor", "Apps"):
         for base, _, names in os.walk(os.path.join(ROOT, d)):
             for n in names:
                 if n.endswith(EXTENSIONS):
                     files.append(os.path.relpath(os.path.join(base, n), ROOT).replace(os.sep, "/"))
-    if os.path.exists(os.path.join(ROOT, "main.cpp")):
-        files.append("main.cpp")
     return sorted(files)
 
 
