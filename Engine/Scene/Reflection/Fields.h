@@ -17,7 +17,8 @@
 //
 //      MYENGINE_FIELD(Light2DComponent, energy, "energy").clampOnLoad(0.f)
 // ══════════════════════════════════════════════════════════════════════════════
-enum class FieldType : std::uint8_t { Bool, Int, Float, Vec2, Vec3, Vec4, String, Enum, Points };
+// UInt16: bit maskesi (çarpışma katmanı); dosyada tam sayı.
+enum class FieldType : std::uint8_t { Bool, Int, UInt16, Float, Vec2, Vec3, Vec4, String, Enum, Points };
 // Always: her zaman yazılır. IfNotDefault: bileşenin varsayılanından farklıysa
 // (eski sahne dosyaları kaydedilince değişmesin diye sonradan eklenen alanlar).
 enum class FieldWrite : std::uint8_t { Always, IfNotDefault };
@@ -82,6 +83,7 @@ template <auto Member> void* access(void* component) {
 template <typename T> constexpr FieldType typeOf() {
     if constexpr (std::is_same_v<T, bool>) return FieldType::Bool;
     else if constexpr (std::is_same_v<T, int>) return FieldType::Int;
+    else if constexpr (std::is_same_v<T, std::uint16_t>) return FieldType::UInt16;
     else if constexpr (std::is_same_v<T, float>) return FieldType::Float;
     else if constexpr (std::is_same_v<T, glm::vec2>) return FieldType::Vec2;
     else if constexpr (std::is_same_v<T, glm::vec3>) return FieldType::Vec3;

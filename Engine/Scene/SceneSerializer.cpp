@@ -1103,298 +1103,6 @@ void readUIContainer([[maybe_unused]] Scene& scene, Entity e, const json& ej) {
     }
 }
 
-// AudioSource
-void writeAudioSource([[maybe_unused]] entt::registry& reg, entt::entity e, json& ej) {
-    // AudioSource — çalışma zamanı sesi (runtime) yalnızca AudioEngine'e aittir, yazılmaz.
-    if (reg.all_of<AudioSourceComponent>(e)) {
-        auto& audio = reg.get<AudioSourceComponent>(e);
-        ej["AudioSource"] = {
-            {"filePath",    audio.filePath},
-            {"volume",      audio.volume},
-            {"loop",        audio.loop},
-            {"playOnStart", audio.playOnStart},
-        };
-    }
-}
-void readAudioSource([[maybe_unused]] Scene& scene, Entity e, const json& ej) {
-    [[maybe_unused]] auto& reg = scene.getRegistry();
-    // AudioSource
-    if (const auto* ja = optionalObject(ej, "AudioSource", "entity")) {
-        auto& audio = e.addComponent<AudioSourceComponent>();
-        audio.filePath = readString(*ja, "filePath", audio.filePath,
-                                    "entity.AudioSource");
-        audio.volume = readFloat(*ja, "volume", audio.volume,
-                                 "entity.AudioSource");
-        audio.loop = readBool(*ja, "loop", audio.loop, "entity.AudioSource");
-        audio.playOnStart = readBool(*ja, "playOnStart", audio.playOnStart,
-                                     "entity.AudioSource");
-    }
-}
-
-// RigidBody
-void writeRigidBody([[maybe_unused]] entt::registry& reg, entt::entity e, json& ej) {
-    // RigidBody
-    if (reg.all_of<RigidBodyComponent>(e)) {
-        auto& rb = reg.get<RigidBodyComponent>(e);
-        const char* typeStr = "Dynamic";
-        switch (rb.type) {
-        case RigidBodyComponent::BodyType::Static:    typeStr = "Static";    break;
-        case RigidBodyComponent::BodyType::Dynamic:   typeStr = "Dynamic";   break;
-        case RigidBodyComponent::BodyType::Kinematic: typeStr = "Kinematic"; break;
-        }
-        ej["RigidBody"] = {
-            {"type",          typeStr},
-            {"gravityScale",  rb.gravityScale},
-            {"fixedRotation", rb.fixedRotation},
-            {"linearDamping", rb.linearDamping},
-            {"angularDamping",rb.angularDamping},
-            {"bullet",        rb.bullet},
-            {"canSleep",      rb.canSleep},
-        };
-    }
-}
-void readRigidBody([[maybe_unused]] Scene& scene, Entity e, const json& ej) {
-    [[maybe_unused]] auto& reg = scene.getRegistry();
-    // RigidBody
-    if (const auto* jr = optionalObject(ej, "RigidBody", "entity")) {
-        auto& rb = e.addComponent<RigidBodyComponent>();
-        const std::string ts = readString(*jr, "type", "Dynamic",
-                                          "entity.RigidBody");
-        if (sameName(ts, "Static"))         rb.type = RigidBodyComponent::BodyType::Static;
-        else if (sameName(ts, "Kinematic")) rb.type = RigidBodyComponent::BodyType::Kinematic;
-        else if (sameName(ts, "Dynamic"))   rb.type = RigidBodyComponent::BodyType::Dynamic;
-        else schemaError("entity.RigidBody.type", "unknown body type '" + ts + "'");
-        rb.gravityScale = readFloat(*jr, "gravityScale", rb.gravityScale,
-                                    "entity.RigidBody");
-        rb.fixedRotation = readBool(*jr, "fixedRotation", rb.fixedRotation,
-                                    "entity.RigidBody");
-        rb.linearDamping = readFloat(*jr, "linearDamping", rb.linearDamping,
-                                     "entity.RigidBody");
-        rb.angularDamping = readFloat(*jr, "angularDamping", rb.angularDamping,
-                                      "entity.RigidBody");
-        rb.bullet = readBool(*jr, "bullet", rb.bullet, "entity.RigidBody");
-        rb.canSleep = readBool(*jr, "canSleep", rb.canSleep, "entity.RigidBody");
-    }
-}
-
-// BoxCollider
-void writeBoxCollider([[maybe_unused]] entt::registry& reg, entt::entity e, json& ej) {
-    // BoxCollider
-    if (reg.all_of<BoxColliderComponent>(e)) {
-        auto& bc = reg.get<BoxColliderComponent>(e);
-        ej["BoxCollider"] = {
-            {"offset",     vec2ToJson(bc.offset)},
-            {"size",       vec2ToJson(bc.size)},
-            {"density",    bc.density},
-            {"friction",   bc.friction},
-            {"restitution",bc.restitution},
-            {"isSensor",   bc.isSensor},
-            {"category",   static_cast<int>(bc.categoryBits)},
-            {"mask",       static_cast<int>(bc.maskBits)},
-        };
-        if (bc.oneWay) ej["BoxCollider"]["oneWay"] = true;
-    }
-}
-void readBoxCollider([[maybe_unused]] Scene& scene, Entity e, const json& ej) {
-    [[maybe_unused]] auto& reg = scene.getRegistry();
-    // BoxCollider
-    if (const auto* jb = optionalObject(ej, "BoxCollider", "entity")) {
-        auto& bc = e.addComponent<BoxColliderComponent>();
-        bc.offset = readOptionalVector<2>(*jb, "offset", bc.offset,
-                                          "entity.BoxCollider");
-        bc.size = readOptionalVector<2>(*jb, "size", bc.size,
-                                        "entity.BoxCollider");
-        bc.density = readFloat(*jb, "density", bc.density, "entity.BoxCollider");
-        bc.friction = readFloat(*jb, "friction", bc.friction,
-                                "entity.BoxCollider");
-        bc.restitution = readFloat(*jb, "restitution", bc.restitution,
-                                   "entity.BoxCollider");
-        bc.isSensor = readBool(*jb, "isSensor", bc.isSensor,
-                               "entity.BoxCollider");
-        bc.categoryBits = static_cast<std::uint16_t>(
-            readInt(*jb, "category", bc.categoryBits, "entity.BoxCollider"));
-        bc.maskBits = static_cast<std::uint16_t>(
-            readInt(*jb, "mask", bc.maskBits, "entity.BoxCollider"));
-        bc.oneWay = readBool(*jb, "oneWay", bc.oneWay, "entity.BoxCollider");
-    }
-}
-
-// CircleCollider
-void writeCircleCollider([[maybe_unused]] entt::registry& reg, entt::entity e, json& ej) {
-    // CircleCollider
-    if (reg.all_of<CircleColliderComponent>(e)) {
-        auto& cc = reg.get<CircleColliderComponent>(e);
-        ej["CircleCollider"] = {
-            {"offset",     vec2ToJson(cc.offset)},
-            {"radius",     cc.radius},
-            {"density",    cc.density},
-            {"friction",   cc.friction},
-            {"restitution",cc.restitution},
-            {"isSensor",   cc.isSensor},
-            {"category",   static_cast<int>(cc.categoryBits)},
-            {"mask",       static_cast<int>(cc.maskBits)},
-        };
-    }
-}
-void readCircleCollider([[maybe_unused]] Scene& scene, Entity e, const json& ej) {
-    [[maybe_unused]] auto& reg = scene.getRegistry();
-    // CircleCollider
-    if (const auto* jc = optionalObject(ej, "CircleCollider", "entity")) {
-        auto& cc = e.addComponent<CircleColliderComponent>();
-        cc.offset = readOptionalVector<2>(*jc, "offset", cc.offset,
-                                          "entity.CircleCollider");
-        cc.radius = readFloat(*jc, "radius", cc.radius, "entity.CircleCollider");
-        cc.density = readFloat(*jc, "density", cc.density,
-                               "entity.CircleCollider");
-        cc.friction = readFloat(*jc, "friction", cc.friction,
-                                "entity.CircleCollider");
-        cc.restitution = readFloat(*jc, "restitution", cc.restitution,
-                                   "entity.CircleCollider");
-        cc.isSensor = readBool(*jc, "isSensor", cc.isSensor,
-                               "entity.CircleCollider");
-        cc.categoryBits = static_cast<std::uint16_t>(
-            readInt(*jc, "category", cc.categoryBits, "entity.CircleCollider"));
-        cc.maskBits = static_cast<std::uint16_t>(
-            readInt(*jc, "mask", cc.maskBits, "entity.CircleCollider"));
-    }
-}
-
-// CapsuleCollider
-void writeCapsuleCollider([[maybe_unused]] entt::registry& reg, entt::entity e, json& ej) {
-    // CapsuleCollider
-    if (const auto* c = reg.try_get<CapsuleColliderComponent>(e)) {
-        ej["CapsuleCollider"] = {
-            {"offset", vec2ToJson(c->offset)}, {"radius", c->radius}, {"height", c->height},
-            {"horizontal", c->horizontal}, {"density", c->density}, {"friction", c->friction},
-            {"restitution", c->restitution}, {"isSensor", c->isSensor},
-            {"category", static_cast<int>(c->categoryBits)}, {"mask", static_cast<int>(c->maskBits)},
-        };
-    }
-}
-void readCapsuleCollider([[maybe_unused]] Scene& scene, Entity e, const json& ej) {
-    [[maybe_unused]] auto& reg = scene.getRegistry();
-    // CapsuleCollider
-    if (const auto* jc = optionalObject(ej, "CapsuleCollider", "entity")) {
-        auto& c = e.addComponent<CapsuleColliderComponent>();
-        const std::string ctx = "entity.CapsuleCollider";
-        c.offset = readOptionalVector<2>(*jc, "offset", c.offset, ctx);
-        c.radius = readFloat(*jc, "radius", c.radius, ctx);
-        c.height = readFloat(*jc, "height", c.height, ctx);
-        c.horizontal = readBool(*jc, "horizontal", c.horizontal, ctx);
-        c.density = readFloat(*jc, "density", c.density, ctx);
-        c.friction = readFloat(*jc, "friction", c.friction, ctx);
-        c.restitution = readFloat(*jc, "restitution", c.restitution, ctx);
-        c.isSensor = readBool(*jc, "isSensor", c.isSensor, ctx);
-        c.categoryBits = static_cast<std::uint16_t>(readInt(*jc, "category", c.categoryBits, ctx));
-        c.maskBits = static_cast<std::uint16_t>(readInt(*jc, "mask", c.maskBits, ctx));
-    }
-}
-
-// PolygonCollider
-void writePolygonCollider([[maybe_unused]] entt::registry& reg, entt::entity e, json& ej) {
-    // PolygonCollider
-    if (const auto* c = reg.try_get<PolygonColliderComponent>(e)) {
-        ej["PolygonCollider"] = {
-            {"points", pointsToJson(c->points)}, {"density", c->density},
-            {"friction", c->friction}, {"restitution", c->restitution},
-            {"isSensor", c->isSensor}, {"oneWay", c->oneWay},
-            {"category", static_cast<int>(c->categoryBits)}, {"mask", static_cast<int>(c->maskBits)},
-        };
-    }
-}
-void readPolygonCollider([[maybe_unused]] Scene& scene, Entity e, const json& ej) {
-    [[maybe_unused]] auto& reg = scene.getRegistry();
-    // PolygonCollider
-    if (const auto* jp = optionalObject(ej, "PolygonCollider", "entity")) {
-        auto& c = e.addComponent<PolygonColliderComponent>();
-        const std::string ctx = "entity.PolygonCollider";
-        readPoints(*jp, "points", c.points, ctx);
-        c.density = readFloat(*jp, "density", c.density, ctx);
-        c.friction = readFloat(*jp, "friction", c.friction, ctx);
-        c.restitution = readFloat(*jp, "restitution", c.restitution, ctx);
-        c.isSensor = readBool(*jp, "isSensor", c.isSensor, ctx);
-        c.oneWay = readBool(*jp, "oneWay", c.oneWay, ctx);
-        c.categoryBits = static_cast<std::uint16_t>(readInt(*jp, "category", c.categoryBits, ctx));
-        c.maskBits = static_cast<std::uint16_t>(readInt(*jp, "mask", c.maskBits, ctx));
-    }
-}
-
-// ChainCollider
-void writeChainCollider([[maybe_unused]] entt::registry& reg, entt::entity e, json& ej) {
-    // ChainCollider
-    if (const auto* c = reg.try_get<ChainColliderComponent>(e)) {
-        ej["ChainCollider"] = {
-            {"points", pointsToJson(c->points)}, {"closed", c->closed},
-            {"friction", c->friction}, {"restitution", c->restitution}, {"oneWay", c->oneWay},
-            {"category", static_cast<int>(c->categoryBits)}, {"mask", static_cast<int>(c->maskBits)},
-        };
-    }
-}
-void readChainCollider([[maybe_unused]] Scene& scene, Entity e, const json& ej) {
-    [[maybe_unused]] auto& reg = scene.getRegistry();
-    // ChainCollider
-    if (const auto* jp = optionalObject(ej, "ChainCollider", "entity")) {
-        auto& c = e.addComponent<ChainColliderComponent>();
-        const std::string ctx = "entity.ChainCollider";
-        readPoints(*jp, "points", c.points, ctx);
-        c.closed = readBool(*jp, "closed", c.closed, ctx);
-        c.friction = readFloat(*jp, "friction", c.friction, ctx);
-        c.restitution = readFloat(*jp, "restitution", c.restitution, ctx);
-        c.oneWay = readBool(*jp, "oneWay", c.oneWay, ctx);
-        c.categoryBits = static_cast<std::uint16_t>(readInt(*jp, "category", c.categoryBits, ctx));
-        c.maskBits = static_cast<std::uint16_t>(readInt(*jp, "mask", c.maskBits, ctx));
-    }
-}
-
-// NavigationAgent
-void writeNavigationAgent([[maybe_unused]] entt::registry& reg, entt::entity e, json& ej) {
-    // NavigationAgent
-    if (const auto* a = reg.try_get<NavigationAgentComponent>(e)) {
-        ej["NavigationAgent"] = {
-            {"speed", a->speed}, {"arriveDistance", a->arriveDistance},
-            {"repathInterval", a->repathInterval}, {"autoMove", a->autoMove},
-            {"followTarget", a->followTarget},
-        };
-    }
-}
-void readNavigationAgent([[maybe_unused]] Scene& scene, Entity e, const json& ej) {
-    [[maybe_unused]] auto& reg = scene.getRegistry();
-    // NavigationAgent
-    if (const auto* ja = optionalObject(ej, "NavigationAgent", "entity")) {
-        auto& a = e.addComponent<NavigationAgentComponent>();
-        const std::string ctx = "entity.NavigationAgent";
-        a.speed = readFloat(*ja, "speed", a.speed, ctx);
-        a.arriveDistance = readFloat(*ja, "arriveDistance", a.arriveDistance, ctx);
-        a.repathInterval = readFloat(*ja, "repathInterval", a.repathInterval, ctx);
-        a.autoMove = readBool(*ja, "autoMove", a.autoMove, ctx);
-        a.followTarget = readString(*ja, "followTarget", a.followTarget, ctx);
-    }
-}
-
-// CharacterBody
-void writeCharacterBody([[maybe_unused]] entt::registry& reg, entt::entity e, json& ej) {
-    // CharacterBody
-    if (const auto* c = reg.try_get<CharacterBodyComponent>(e)) {
-        ej["CharacterBody"] = {
-            {"gravityScale", c->gravityScale}, {"floorMaxAngle", c->floorMaxAngle},
-            {"floorSnap", c->floorSnap}, {"stopOnSlope", c->stopOnSlope}, {"pushForce", c->pushForce},
-        };
-    }
-}
-void readCharacterBody([[maybe_unused]] Scene& scene, Entity e, const json& ej) {
-    [[maybe_unused]] auto& reg = scene.getRegistry();
-    // CharacterBody
-    if (const auto* jc = optionalObject(ej, "CharacterBody", "entity")) {
-        auto& c = e.addComponent<CharacterBodyComponent>();
-        const std::string ctx = "entity.CharacterBody";
-        c.gravityScale = readFloat(*jc, "gravityScale", c.gravityScale, ctx);
-        c.floorMaxAngle = readFloat(*jc, "floorMaxAngle", c.floorMaxAngle, ctx);
-        c.floorSnap = readFloat(*jc, "floorSnap", c.floorSnap, ctx);
-        c.stopOnSlope = readBool(*jc, "stopOnSlope", c.stopOnSlope, ctx);
-        c.pushForce = readFloat(*jc, "pushForce", c.pushForce, ctx);
-    }
-}
-
 // Joint
 void writeJoint([[maybe_unused]] entt::registry& reg, entt::entity e, json& ej) {
     // Joint
@@ -1431,47 +1139,6 @@ void readJoint([[maybe_unused]] Scene& scene, Entity e, const json& ej) {
         j.stiffness = readFloat(*jj, "stiffness", j.stiffness, ctx);
         j.damping = readFloat(*jj, "damping", j.damping, ctx);
         j.axis = readOptionalVector<2>(*jj, "axis", j.axis, ctx);
-    }
-}
-
-// SpriteAnimation
-void writeSpriteAnimation([[maybe_unused]] entt::registry& reg, entt::entity e, json& ej) {
-    // SpriteAnimation
-    if (reg.all_of<SpriteAnimationComponent>(e)) {
-        auto& a = reg.get<SpriteAnimationComponent>(e);
-        ej["SpriteAnimation"] = {
-            {"frameCount",   a.frameCount},
-            {"currentFrame", a.currentFrame},
-            {"fps",          a.fps},
-            {"loop",         a.loop},
-            {"playing",      a.playing},
-            {"columns",      a.columns},
-            {"rows",         a.rows},
-        };
-    }
-}
-void readSpriteAnimation([[maybe_unused]] Scene& scene, Entity e, const json& ej) {
-    [[maybe_unused]] auto& reg = scene.getRegistry();
-    // SpriteAnimation
-    if (const auto* ja = optionalObject(ej, "SpriteAnimation", "entity")) {
-        auto& a = e.addComponent<SpriteAnimationComponent>();
-        a.frameCount = readInt(*ja, "frameCount", a.frameCount,
-                               "entity.SpriteAnimation");
-        a.currentFrame = readInt(*ja, "currentFrame", a.currentFrame,
-                                 "entity.SpriteAnimation");
-        a.fps = readFloat(*ja, "fps", a.fps, "entity.SpriteAnimation");
-        a.loop = readBool(*ja, "loop", a.loop, "entity.SpriteAnimation");
-        a.playing = readBool(*ja, "playing", a.playing,
-                             "entity.SpriteAnimation");
-        a.columns = readInt(*ja, "columns", a.columns,
-                            "entity.SpriteAnimation");
-        a.rows = readInt(*ja, "rows", a.rows, "entity.SpriteAnimation");
-        // Aralık dışı değerler düzeltilir: tek bir alan bütün sahneyi açılmaz yapmasın.
-        a.frameCount = std::max(1, a.frameCount);
-        a.columns = std::max(1, a.columns);
-        a.rows = std::max(1, a.rows);
-        a.currentFrame = std::clamp(a.currentFrame, 0, a.frameCount - 1);
-        a.fps = std::max(0.f, a.fps);
     }
 }
 
@@ -1603,85 +1270,6 @@ void readTilemap([[maybe_unused]] Scene& scene, Entity e, const json& ej) {
     }
 }
 
-// ParticleEmitter
-void writeParticleEmitter([[maybe_unused]] entt::registry& reg, entt::entity e, json& ej) {
-    // ParticleEmitter (v3) — runtime havuzu YAZILMAZ
-    if (reg.all_of<ParticleEmitterComponent>(e)) {
-        auto& p = reg.get<ParticleEmitterComponent>(e);
-        ej["ParticleEmitter"] = {
-            {"emitting",     p.emitting},
-            {"emissionRate", p.emissionRate},
-            {"maxParticles", p.maxParticles},
-            {"spawnRadius",  p.spawnRadius},
-            {"lifeMin",      p.lifeMin},
-            {"lifeMax",      p.lifeMax},
-            {"velMin",       vec2ToJson(p.velMin)},
-            {"velMax",       vec2ToJson(p.velMax)},
-            {"gravity",      p.gravity},
-            {"sizeStart",    p.sizeStart},
-            {"sizeEnd",      p.sizeEnd},
-            {"colorStart",   vec4ToJson(p.colorStart)},
-            {"colorEnd",     vec4ToJson(p.colorEnd)},
-            {"texturePath",  p.texturePath},
-            {"layer",        p.layer},
-            {"preview",      p.preview},
-            {"autoDestroy",  p.autoDestroy},
-        };
-        if (p.blend != BlendMode::Mix)
-            ej["ParticleEmitter"]["blend"] = blendName(p.blend);
-        if (p.unshaded)
-            ej["ParticleEmitter"]["unshaded"] = true;
-    }
-}
-void readParticleEmitter([[maybe_unused]] Scene& scene, Entity e, const json& ej) {
-    [[maybe_unused]] auto& reg = scene.getRegistry();
-    // ParticleEmitter (v3)
-    if (const auto* jp = optionalObject(ej, "ParticleEmitter", "entity")) {
-        auto& p = e.addComponent<ParticleEmitterComponent>();
-        p.emitting = readBool(*jp, "emitting", p.emitting,
-                              "entity.ParticleEmitter");
-        p.emissionRate = readFloat(*jp, "emissionRate", p.emissionRate,
-                                   "entity.ParticleEmitter");
-        p.maxParticles = readInt(*jp, "maxParticles", p.maxParticles,
-                                 "entity.ParticleEmitter");
-        p.spawnRadius = readFloat(*jp, "spawnRadius", p.spawnRadius,
-                                  "entity.ParticleEmitter");
-        p.lifeMin = readFloat(*jp, "lifeMin", p.lifeMin,
-                              "entity.ParticleEmitter");
-        p.lifeMax = readFloat(*jp, "lifeMax", p.lifeMax,
-                              "entity.ParticleEmitter");
-        p.velMin = readOptionalVector<2>(*jp, "velMin", p.velMin,
-                                         "entity.ParticleEmitter");
-        p.velMax = readOptionalVector<2>(*jp, "velMax", p.velMax,
-                                         "entity.ParticleEmitter");
-        p.gravity = readFloat(*jp, "gravity", p.gravity,
-                              "entity.ParticleEmitter");
-        p.sizeStart = readFloat(*jp, "sizeStart", p.sizeStart,
-                                "entity.ParticleEmitter");
-        p.sizeEnd = readFloat(*jp, "sizeEnd", p.sizeEnd,
-                              "entity.ParticleEmitter");
-        p.colorStart = readOptionalVector<4>(*jp, "colorStart", p.colorStart,
-                                             "entity.ParticleEmitter");
-        p.colorEnd = readOptionalVector<4>(*jp, "colorEnd", p.colorEnd,
-                                           "entity.ParticleEmitter");
-        p.texturePath = readString(*jp, "texturePath", p.texturePath,
-                                   "entity.ParticleEmitter");
-        p.layer = readInt(*jp, "layer", p.layer, "entity.ParticleEmitter");
-        p.preview = readBool(*jp, "preview", p.preview,
-                             "entity.ParticleEmitter");
-        p.autoDestroy = readBool(*jp, "autoDestroy", p.autoDestroy,
-                                 "entity.ParticleEmitter");
-        p.blend = readBlend(*jp, "blend", p.blend, "entity.ParticleEmitter");
-        p.unshaded = readBool(*jp, "unshaded", p.unshaded, "entity.ParticleEmitter");
-        p.maxParticles = std::clamp(p.maxParticles, 0, 1000000);
-        p.lifeMin = std::max(0.f, p.lifeMin);
-        p.lifeMax = std::max(p.lifeMin, p.lifeMax);
-        p.emissionRate = std::max(0.f, p.emissionRate);
-        if (!p.texturePath.empty())
-            p.textureID = AssetManager::loadTexture(p.texturePath);
-    }
-}
-
 // ── Genel alan kaydı/yüklemesi (Faz B8b) ─────────────────────────────────────
 // describe<T> ile tanımlanan bileşenler: her alan türüne göre yazılır/okunur.
 // Okuma, elle yazılmış bloklarla aynı denetimleri yapar (aynı hata iletileri).
@@ -1690,6 +1278,7 @@ json fieldToJson(const FieldInfo& f, const void* component) {
     switch (f.type) {
     case FieldType::Bool:   return *static_cast<const bool*>(p);
     case FieldType::Int:    return *static_cast<const int*>(p);
+    case FieldType::UInt16: return static_cast<int>(*static_cast<const std::uint16_t*>(p));
     case FieldType::Float:  return *static_cast<const float*>(p);
     case FieldType::Vec2:   return vec2ToJson(*static_cast<const glm::vec2*>(p));
     case FieldType::Vec3:   return vec3ToJson(*static_cast<const glm::vec3*>(p));
@@ -1712,6 +1301,7 @@ bool fieldEquals(const FieldInfo& f, const void* a, const void* b) {
     switch (f.type) {
     case FieldType::Bool:   return *static_cast<const bool*>(pa) == *static_cast<const bool*>(pb);
     case FieldType::Int:    return *static_cast<const int*>(pa) == *static_cast<const int*>(pb);
+    case FieldType::UInt16: return *static_cast<const std::uint16_t*>(pa) == *static_cast<const std::uint16_t*>(pb);
     case FieldType::Float:  return *static_cast<const float*>(pa) == *static_cast<const float*>(pb);
     case FieldType::Vec2:   return *static_cast<const glm::vec2*>(pa) == *static_cast<const glm::vec2*>(pb);
     case FieldType::Vec3:   return *static_cast<const glm::vec3*>(pa) == *static_cast<const glm::vec3*>(pb);
@@ -1742,6 +1332,11 @@ void readField(const FieldInfo& f, const json& object, void* component, const st
         v = readInt(object, f.key, v, ctx);
         if (std::isfinite(f.loadMin)) v = std::max(v, static_cast<int>(f.loadMin));
         if (std::isfinite(f.loadMax)) v = std::min(v, static_cast<int>(f.loadMax));
+        break;
+    }
+    case FieldType::UInt16: {
+        auto& v = *static_cast<std::uint16_t*>(p);
+        v = static_cast<std::uint16_t>(readInt(object, f.key, v, ctx));
         break;
     }
     case FieldType::Float: {
@@ -1812,6 +1407,12 @@ void readFields(const ComponentInfo& info, Scene& scene, Entity e, const json& e
     if (info.afterRead) info.afterRead(scene, e, component);
 }
 
+// Sahne dosyasındaki ad tabloları (genel alanların enum'ları).
+std::vector<EnumName> blendNames() {
+    return { { int(BlendMode::Mix), "mix" }, { int(BlendMode::Add), "add" },
+             { int(BlendMode::Subtract), "subtract" }, { int(BlendMode::Multiply), "multiply" } };
+}
+
 void registerBuiltinComponents() {
     // Sıra yükleme sırasıdır: fizik gövdesi çarpıştırıcılardan önce kurulur,
     // script en sona yakın bağlanır. Yazılan JSON'da anahtarlar sıralıdır.
@@ -1863,20 +1464,139 @@ void registerBuiltinComponents() {
     ComponentRegistry::add({ "GPUParticles", order += 10, &writeGPUParticles, &readGPUParticles });
     ComponentRegistry::add({ "AnimationPlayer", order += 10, &writeAnimationPlayer, &readAnimationPlayer });
     ComponentRegistry::add({ "UIContainer", order += 10, &writeUIContainer, &readUIContainer });
-    ComponentRegistry::add({ "AudioSource", order += 10, &writeAudioSource, &readAudioSource });
-    ComponentRegistry::add({ "RigidBody", order += 10, &writeRigidBody, &readRigidBody });
-    ComponentRegistry::add({ "BoxCollider", order += 10, &writeBoxCollider, &readBoxCollider });
-    ComponentRegistry::add({ "CircleCollider", order += 10, &writeCircleCollider, &readCircleCollider });
-    ComponentRegistry::add({ "CapsuleCollider", order += 10, &writeCapsuleCollider, &readCapsuleCollider });
-    ComponentRegistry::add({ "PolygonCollider", order += 10, &writePolygonCollider, &readPolygonCollider });
-    ComponentRegistry::add({ "ChainCollider", order += 10, &writeChainCollider, &readChainCollider });
-    ComponentRegistry::add({ "NavigationAgent", order += 10, &writeNavigationAgent, &readNavigationAgent });
-    ComponentRegistry::add({ "CharacterBody", order += 10, &writeCharacterBody, &readCharacterBody });
+    ComponentRegistry::add(describe<AudioSourceComponent>("AudioSource", order += 10, {
+        MYENGINE_FIELD(AudioSourceComponent, filePath, "filePath"),
+        MYENGINE_FIELD(AudioSourceComponent, volume, "volume"),
+        MYENGINE_FIELD(AudioSourceComponent, loop, "loop"),
+        MYENGINE_FIELD(AudioSourceComponent, playOnStart, "playOnStart"),
+    }));
+    ComponentRegistry::add(describe<RigidBodyComponent>("RigidBody", order += 10, {
+        MYENGINE_FIELD(RigidBodyComponent, type, "type").names({
+            { int(RigidBodyComponent::BodyType::Static), "Static" },
+            { int(RigidBodyComponent::BodyType::Dynamic), "Dynamic" },
+            { int(RigidBodyComponent::BodyType::Kinematic), "Kinematic" } }, "body type"),
+        MYENGINE_FIELD(RigidBodyComponent, gravityScale, "gravityScale"),
+        MYENGINE_FIELD(RigidBodyComponent, fixedRotation, "fixedRotation"),
+        MYENGINE_FIELD(RigidBodyComponent, linearDamping, "linearDamping"),
+        MYENGINE_FIELD(RigidBodyComponent, angularDamping, "angularDamping"),
+        MYENGINE_FIELD(RigidBodyComponent, bullet, "bullet"),
+        MYENGINE_FIELD(RigidBodyComponent, canSleep, "canSleep"),
+    }));
+    ComponentRegistry::add(describe<BoxColliderComponent>("BoxCollider", order += 10, {
+        MYENGINE_FIELD(BoxColliderComponent, offset, "offset"),
+        MYENGINE_FIELD(BoxColliderComponent, size, "size"),
+        MYENGINE_FIELD(BoxColliderComponent, density, "density"),
+        MYENGINE_FIELD(BoxColliderComponent, friction, "friction"),
+        MYENGINE_FIELD(BoxColliderComponent, restitution, "restitution"),
+        MYENGINE_FIELD(BoxColliderComponent, isSensor, "isSensor"),
+        MYENGINE_FIELD(BoxColliderComponent, categoryBits, "category"),
+        MYENGINE_FIELD(BoxColliderComponent, maskBits, "mask"),
+        MYENGINE_FIELD(BoxColliderComponent, oneWay, "oneWay").ifNotDefault(),
+    }));
+    ComponentRegistry::add(describe<CircleColliderComponent>("CircleCollider", order += 10, {
+        MYENGINE_FIELD(CircleColliderComponent, offset, "offset"),
+        MYENGINE_FIELD(CircleColliderComponent, radius, "radius"),
+        MYENGINE_FIELD(CircleColliderComponent, density, "density"),
+        MYENGINE_FIELD(CircleColliderComponent, friction, "friction"),
+        MYENGINE_FIELD(CircleColliderComponent, restitution, "restitution"),
+        MYENGINE_FIELD(CircleColliderComponent, isSensor, "isSensor"),
+        MYENGINE_FIELD(CircleColliderComponent, categoryBits, "category"),
+        MYENGINE_FIELD(CircleColliderComponent, maskBits, "mask"),
+    }));
+    ComponentRegistry::add(describe<CapsuleColliderComponent>("CapsuleCollider", order += 10, {
+        MYENGINE_FIELD(CapsuleColliderComponent, offset, "offset"),
+        MYENGINE_FIELD(CapsuleColliderComponent, radius, "radius"),
+        MYENGINE_FIELD(CapsuleColliderComponent, height, "height"),
+        MYENGINE_FIELD(CapsuleColliderComponent, horizontal, "horizontal"),
+        MYENGINE_FIELD(CapsuleColliderComponent, density, "density"),
+        MYENGINE_FIELD(CapsuleColliderComponent, friction, "friction"),
+        MYENGINE_FIELD(CapsuleColliderComponent, restitution, "restitution"),
+        MYENGINE_FIELD(CapsuleColliderComponent, isSensor, "isSensor"),
+        MYENGINE_FIELD(CapsuleColliderComponent, categoryBits, "category"),
+        MYENGINE_FIELD(CapsuleColliderComponent, maskBits, "mask"),
+    }));
+    ComponentRegistry::add(describe<PolygonColliderComponent>("PolygonCollider", order += 10, {
+        MYENGINE_FIELD(PolygonColliderComponent, points, "points"),
+        MYENGINE_FIELD(PolygonColliderComponent, density, "density"),
+        MYENGINE_FIELD(PolygonColliderComponent, friction, "friction"),
+        MYENGINE_FIELD(PolygonColliderComponent, restitution, "restitution"),
+        MYENGINE_FIELD(PolygonColliderComponent, isSensor, "isSensor"),
+        MYENGINE_FIELD(PolygonColliderComponent, oneWay, "oneWay"),
+        MYENGINE_FIELD(PolygonColliderComponent, categoryBits, "category"),
+        MYENGINE_FIELD(PolygonColliderComponent, maskBits, "mask"),
+    }));
+    ComponentRegistry::add(describe<ChainColliderComponent>("ChainCollider", order += 10, {
+        MYENGINE_FIELD(ChainColliderComponent, points, "points"),
+        MYENGINE_FIELD(ChainColliderComponent, closed, "closed"),
+        MYENGINE_FIELD(ChainColliderComponent, friction, "friction"),
+        MYENGINE_FIELD(ChainColliderComponent, restitution, "restitution"),
+        MYENGINE_FIELD(ChainColliderComponent, oneWay, "oneWay"),
+        MYENGINE_FIELD(ChainColliderComponent, categoryBits, "category"),
+        MYENGINE_FIELD(ChainColliderComponent, maskBits, "mask"),
+    }));
+    ComponentRegistry::add(describe<NavigationAgentComponent>("NavigationAgent", order += 10, {
+        MYENGINE_FIELD(NavigationAgentComponent, speed, "speed"),
+        MYENGINE_FIELD(NavigationAgentComponent, arriveDistance, "arriveDistance"),
+        MYENGINE_FIELD(NavigationAgentComponent, repathInterval, "repathInterval"),
+        MYENGINE_FIELD(NavigationAgentComponent, autoMove, "autoMove"),
+        MYENGINE_FIELD(NavigationAgentComponent, followTarget, "followTarget"),
+    }));
+    ComponentRegistry::add(describe<CharacterBodyComponent>("CharacterBody", order += 10, {
+        MYENGINE_FIELD(CharacterBodyComponent, gravityScale, "gravityScale"),
+        MYENGINE_FIELD(CharacterBodyComponent, floorMaxAngle, "floorMaxAngle"),
+        MYENGINE_FIELD(CharacterBodyComponent, floorSnap, "floorSnap"),
+        MYENGINE_FIELD(CharacterBodyComponent, stopOnSlope, "stopOnSlope"),
+        MYENGINE_FIELD(CharacterBodyComponent, pushForce, "pushForce"),
+    }));
     ComponentRegistry::add({ "Joint", order += 10, &writeJoint, &readJoint });
-    ComponentRegistry::add({ "SpriteAnimation", order += 10, &writeSpriteAnimation, &readSpriteAnimation });
+    {
+        // Aralık dışı değerler düzeltilir: tek bir alan bütün sahneyi açılmaz yapmasın.
+        ComponentInfo info = describe<SpriteAnimationComponent>("SpriteAnimation", order += 10, {
+            MYENGINE_FIELD(SpriteAnimationComponent, frameCount, "frameCount").clampOnLoad(1.f),
+            MYENGINE_FIELD(SpriteAnimationComponent, currentFrame, "currentFrame"),
+            MYENGINE_FIELD(SpriteAnimationComponent, fps, "fps").clampOnLoad(0.f),
+            MYENGINE_FIELD(SpriteAnimationComponent, loop, "loop"),
+            MYENGINE_FIELD(SpriteAnimationComponent, playing, "playing"),
+            MYENGINE_FIELD(SpriteAnimationComponent, columns, "columns").clampOnLoad(1.f),
+            MYENGINE_FIELD(SpriteAnimationComponent, rows, "rows").clampOnLoad(1.f),
+        });
+        info.afterRead = [](Scene&, Entity, void* c) {
+            auto& a = *static_cast<SpriteAnimationComponent*>(c);
+            a.currentFrame = std::clamp(a.currentFrame, 0, a.frameCount - 1);
+        };
+        ComponentRegistry::add(std::move(info));
+    }
     ComponentRegistry::add({ "Script", order += 10, &writeScript, &readScript });
     ComponentRegistry::add({ "Tilemap", order += 10, &writeTilemap, &readTilemap });
-    ComponentRegistry::add({ "ParticleEmitter", order += 10, &writeParticleEmitter, &readParticleEmitter });
+    {
+        ComponentInfo info = describe<ParticleEmitterComponent>("ParticleEmitter", order += 10, {
+            MYENGINE_FIELD(ParticleEmitterComponent, emitting, "emitting"),
+            MYENGINE_FIELD(ParticleEmitterComponent, emissionRate, "emissionRate").clampOnLoad(0.f),
+            MYENGINE_FIELD(ParticleEmitterComponent, maxParticles, "maxParticles").clampOnLoad(0.f, 1000000.f),
+            MYENGINE_FIELD(ParticleEmitterComponent, spawnRadius, "spawnRadius"),
+            MYENGINE_FIELD(ParticleEmitterComponent, lifeMin, "lifeMin").clampOnLoad(0.f),
+            MYENGINE_FIELD(ParticleEmitterComponent, lifeMax, "lifeMax"),
+            MYENGINE_FIELD(ParticleEmitterComponent, velMin, "velMin"),
+            MYENGINE_FIELD(ParticleEmitterComponent, velMax, "velMax"),
+            MYENGINE_FIELD(ParticleEmitterComponent, gravity, "gravity"),
+            MYENGINE_FIELD(ParticleEmitterComponent, sizeStart, "sizeStart"),
+            MYENGINE_FIELD(ParticleEmitterComponent, sizeEnd, "sizeEnd"),
+            MYENGINE_FIELD(ParticleEmitterComponent, colorStart, "colorStart"),
+            MYENGINE_FIELD(ParticleEmitterComponent, colorEnd, "colorEnd"),
+            MYENGINE_FIELD(ParticleEmitterComponent, texturePath, "texturePath"),
+            MYENGINE_FIELD(ParticleEmitterComponent, layer, "layer"),
+            MYENGINE_FIELD(ParticleEmitterComponent, preview, "preview"),
+            MYENGINE_FIELD(ParticleEmitterComponent, autoDestroy, "autoDestroy"),
+            MYENGINE_FIELD(ParticleEmitterComponent, blend, "blend").names(blendNames(), "blend mode").ifNotDefault(),
+            MYENGINE_FIELD(ParticleEmitterComponent, unshaded, "unshaded").ifNotDefault(),
+        });
+        info.afterRead = [](Scene&, Entity, void* c) {
+            auto& p = *static_cast<ParticleEmitterComponent*>(c);
+            p.lifeMax = std::max(p.lifeMin, p.lifeMax);
+            if (!p.texturePath.empty()) p.textureID = AssetManager::loadTexture(p.texturePath);
+        };
+        ComponentRegistry::add(std::move(info));
+    }
 }
 
 // Kayıt ilk kullanımda bir kez kurulur.
