@@ -52,9 +52,12 @@ ComponentInfo describe(std::string key, int order, std::vector<FieldInfo> fields
 }
 
 namespace ComponentRegistry {
-// Aynı anahtar zaten kayıtlıysa yerine geçer.
+// Aynı anahtar zaten kayıtlıysa (yerleşikler dahil) yerine geçer.
 void add(ComponentInfo info);
 // order'a göre sıralı.
 const std::vector<ComponentInfo>& all();
 const ComponentInfo* find(const std::string& key);
+// Motorun kendi bileşenleri (Scene/Reflection/BuiltinComponents.cpp); kayıt
+// ilk kullanımda bunları kendisi ekler.
+std::vector<ComponentInfo> builtins();
 }
