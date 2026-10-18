@@ -2150,6 +2150,49 @@ int main() {
         fs::remove_all(other, ec);
     }
 
+    std::printf("\n[C0-10] Burst style\n");
+    {
+        Scene scene("Patlama");
+        BurstStyle style;
+        style.blend = BlendMode::Add;
+        style.unshaded = true;
+        style.gravity = 0.f;
+        style.layer = 12;
+        style.radial = true;
+        const entt::entity fx = ParticleSystem::spawnBurst(scene, { 10.f, 20.f }, 30, glm::vec4(1.f), glm::vec4(0.f), style);
+        const auto* em = scene.getRegistry().try_get<ParticleEmitterComponent>(fx);
+        CHECK(em && em->blend == BlendMode::Add && em->unshaded && em->gravity == 0.f && em->layer == 12 &&
+              em->velMin.y < 0.f && em->pool.size() == 30 && em->autoDestroy,
+              "a styled burst uses the given blend, lighting, gravity, layer and spread");
+        const entt::entity plain = ParticleSystem::spawnBurst(scene, { 0.f, 0.f }, 5, glm::vec4(1.f), glm::vec4(0.f));
+        const auto* pe = scene.getRegistry().try_get<ParticleEmitterComponent>(plain);
+        CHECK(pe && pe->blend == BlendMode::Mix && pe->gravity == -520.f && pe->layer == 9 && pe->velMin.y > 0.f,
+              "the old spawnBurst looks the same as before");
+
+        namespace fs = std::filesystem;
+        std::error_code ec;
+        const fs::path startDir = fs::current_path();
+        const fs::path dir = fs::temp_directory_path() / "myengine_burst_prefab";
+        fs::create_directories(dir);
+        fs::current_path(dir, ec);
+        Scene author("Yazar");
+        Entity sparks = author.createEntity("Kivilcim");
+        auto& design = sparks.addComponent<ParticleEmitterComponent>();
+        design.blend = BlendMode::Add;
+        design.maxParticles = 40;
+        design.colorStart = { 1.f, 0.5f, 0.2f, 1.f };
+        SceneSerializer::saveEntityAsPrefab(author, sparks.getHandle(), "kivilcim.prefab.json");
+        const entt::entity burst = ParticleSystem::spawnBurstPrefab(scene, "kivilcim.prefab.json", { 50.f, 60.f });
+        const auto* be = burst == entt::null ? nullptr : scene.getRegistry().try_get<ParticleEmitterComponent>(burst);
+        CHECK(be && be->blend == BlendMode::Add && be->pool.size() == 40 && !be->emitting && be->autoDestroy &&
+              Hierarchy::world(scene.getRegistry(), burst).position == glm::vec2(50.f, 60.f),
+              "a burst from an emitter prefab fires once at the given place");
+        for (int i = 0; i < 120; ++i) scene.onUpdate(1.f / 30.f);
+        CHECK(!scene.getRegistry().valid(burst) && !scene.getRegistry().valid(fx), "bursts remove themselves when done");
+        fs::current_path(startDir, ec);
+        fs::remove_all(dir, ec);
+    }
+
     std::printf("\n[A7] Editor\n");
     {   // B10c: sahne görünümünde seçim (saf işlev).
         Scene scene("Secim");

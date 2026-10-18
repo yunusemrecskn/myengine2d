@@ -152,13 +152,16 @@ inline std::string formatTime(float seconds) {
 // Parçacık patlaması: toplamalı, ışıktan etkilenmeyen kıvılcımlar.
 inline void burst(Scene& scene, glm::vec2 at, int count, glm::vec4 c0, glm::vec4 c1,
                   float speed = 160.f, float life = 0.6f, float size = 5.f, float gravity = -120.f) {
-    const entt::entity fx = ParticleSystem::spawnBurst(scene, at, count, c0, c1, speed, life, size);
-    if (auto* em = scene.getRegistry().try_get<ParticleEmitterComponent>(fx)) {
-        em->blend = BlendMode::Add;
-        em->unshaded = true;
-        em->layer = 14;
-        em->gravity = gravity;
-    }
+    // Karanlık mağarada görünsün: toplamalı karışım, ışıktan etkilenmez.
+    BurstStyle style;
+    style.speed = speed;
+    style.life = life;
+    style.size = size;
+    style.gravity = gravity;
+    style.blend = BlendMode::Add;
+    style.unshaded = true;
+    style.layer = 14;
+    ParticleSystem::spawnBurst(scene, at, count, c0, c1, style);
 }
 
 // Etiketin rengini değiştirir (arayüz yazısını belirip kaybolur yapmak için).

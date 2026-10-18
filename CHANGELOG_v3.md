@@ -40,6 +40,10 @@
 - `Settings::set/get`: oyuncu ayarları kayıttan ayrı ve kendiliğinden kalıcı (kayıt yüklemek
   ses düzeyini sıfırlamaz). Son Fener'in ayarları buraya taşındı.
 
+## Parçacıklar
+- `spawnBurst` görünüm alır (`BurstStyle`: karışım, ışıksız, yerçekimi, katman, her yöne,
+  görsel) ve editörde tasarlanmış yayıcı prefab'ından patlama kurulabilir.
+
 ## Kamera
 - Takipte öne bakma (hedefin hızına göre) ve ölü bölge (küçük hareketlerde kamera durur);
   editörde ölü bölge kamera çerçevesinin içinde görünür.

@@ -129,6 +129,13 @@ struct KitchenSink : Script {
         (void)currentFrames();
         (void)framesFinished();
 
+        // Patlama görünümü ve oyuncu ayarları
+        BurstStyle kivilcim;
+        kivilcim.blend = BlendMode::Add;
+        kivilcim.unshaded = true;
+        (void)spawnBurst(globalPosition(), 4, glm::vec4(1.f, 0.6f, 0.2f, 1.f), kivilcim);
+        (void)Settings::getFloat("kitchen_volume", 1.f);
+
         // Sahne yöneticisi (istek kuyruğa girer; test sonra temizler)
         (void)SceneManager::getStackSize();
         (void)SceneManager::currentScenePath();

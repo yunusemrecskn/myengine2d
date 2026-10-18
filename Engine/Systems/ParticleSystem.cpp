@@ -2,6 +2,9 @@
 #include "Systems/GPUParticles.h"
 #include "Scene/Scene.h"
 #include "Scene/Hierarchy.h"
+#include "Scene/SceneSerializer.h"
+#include "Assets/AssetManager.h"
+#include "Core/Log.h"
 #include "Scene/Components/Components.h"
 #include "Renderer/Renderer2D.h"
 #include <random>
@@ -148,6 +151,16 @@ entt::entity ParticleSystem::spawnBurst(Scene& scene, const glm::vec2& pos,
                                         const glm::vec4& colorStart,
                                         const glm::vec4& colorEnd,
                                         float speed, float life, float size) {
+    BurstStyle style;
+    style.speed = speed;
+    style.life = life;
+    style.size = size;
+    return spawnBurst(scene, pos, count, colorStart, colorEnd, style);
+}
+
+entt::entity ParticleSystem::spawnBurst(Scene& scene, const glm::vec2& pos, int count,
+                                        const glm::vec4& colorStart, const glm::vec4& colorEnd,
+                                        const BurstStyle& style) {
     Entity e = scene.createEntity("FX_Burst");
     auto& t = e.getComponent<TransformComponent>();
     t.position = { pos.x, pos.y, 0.f };
@@ -159,18 +172,48 @@ entt::entity ParticleSystem::spawnBurst(Scene& scene, const glm::vec2& pos,
     em.maxParticles = std::max(count, 8);
     em.colorStart = colorStart;
     em.colorEnd   = colorEnd;
-    em.sizeStart  = size;
-    em.sizeEnd    = 0.f;
-    em.lifeMin = life * 0.6f;
-    em.lifeMax = life;
-    em.velMin = { -speed,  speed * 0.15f };   // yukarı doğru fıskiye
-    em.velMax = {  speed,  speed };
-    em.gravity = -520.f;
+    em.sizeStart  = style.size;
+    em.sizeEnd    = style.sizeEnd;
+    em.lifeMin = style.life * 0.6f;
+    em.lifeMax = style.life;
+    if (style.radial) {
+        em.velMin = { -style.speed, -style.speed };   // her yöne
+        em.velMax = {  style.speed,  style.speed };
+    } else {
+        em.velMin = { -style.speed,  style.speed * 0.15f };   // yukarı doğru fıskiye
+        em.velMax = {  style.speed,  style.speed };
+    }
+    em.gravity = style.gravity;
     em.spawnRadius = 3.f;
-    em.layer = 9;                       // çoğu sprite'ın üstünde
+    em.layer = style.layer;
+    em.blend = style.blend;
+    em.unshaded = style.unshaded;
+    if (!style.texture.empty()) {
+        em.texturePath = style.texture;
+        em.textureID = AssetManager::loadTexture(style.texture);
+    }
 
     burstInto(em, pos, count);
     return e.getHandle();
+}
+
+entt::entity ParticleSystem::spawnBurstPrefab(Scene& scene, const std::string& prefab,
+                                              const glm::vec2& pos, int count) {
+    const entt::entity e = SceneSerializer::instantiatePrefab(scene, prefab, /*announce=*/false);
+    if (e == entt::null) return entt::null;
+    auto& reg = scene.getRegistry();
+    auto* em = reg.try_get<ParticleEmitterComponent>(e);
+    if (!em) {
+        LOG_WARN("spawnBurstPrefab: prefab'ın kökünde Parçacık Yayıcı yok: " << prefab);
+        scene.destroyEntity(Entity{ e, &scene });
+        return entt::null;
+    }
+    Hierarchy::setWorldPosition(reg, e, pos);
+    em->emitting = false;
+    em->autoDestroy = true;
+    em->preview = false;
+    burstInto(*em, pos, count < 0 ? em->maxParticles : count);
+    return e;
 }
 
 // ════════════════════════════════════════════════════════════════════════════

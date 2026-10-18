@@ -194,6 +194,7 @@ Sık kullanılanlar:
 - **Ayarlar (`properties`)**: bildirilen değişkenler Inspector'daki Script kartında kaydırıcı, onay kutusu, renk ya da yazı olarak görünür. Değer nesneye özel kaydedilir ve `onCreate`'ten önce konur; oynarken kart canlı değeri gösterir, değişiklik hemen uygulanır.
 - **Çarpışma**: `onCollision(fn)` / `onCollisionEnd(fn)` bu nesnenin fizik gövdesi bir şeye çarpınca ya da bir Tetik alanına girince çağrılır. İki **kinematik** gövde (ör. CharacterBody'li oyuncu ve kinematik düşman) birbirine çarpmaz ve temas olayı üretmez (Box2D kuralı); böyle bir temas için birinde tetik (sensör) çarpıştırıcı kullanın ya da `overlaps(diger)` ile sınayın.
 - **Nesne üretme**: `spawn("prefabs/mermi.prefab.json", konum)` prefab'dan nesne kurar; fizik gövdesi hemen hazırdır (`setVelocityOf(mermi, {600, 0})`).
+- **Patlama**: `spawnBurst(konum, 24, renk, stil)` tek seferlik parçacık patlaması kurar, bitince kendini siler. `BurstStyle` karışımı (`BlendMode::Add`: karanlıkta parlayan kıvılcım), ışıktan etkilenmemeyi, yerçekimini, katmanı, her yöne saçılmayı (`radial`) ve parçacık görselini belirler. Editörde tasarlanmış bir yayıcı da patlatılabilir: `spawnBurst("prefabs/kivilcim.prefab.json", konum)`.
 - **Silme**: `destroy()` ve `destroy(diger)` nesneyi kare sonunda siler; çağrıdan sonraki satırlar güvenlidir.
 - **Tween**: `tween().moveBy({0, 40}, 0.3f)`, `scaleTo`, `rotateTo`, `colorTo`, `fadeTo`, `shake` ve her canlandırılabilir özellik için `propertyTo`. Özellik adları AnimationPlayer'ın **İz ekle** listesindekilerle aynıdır:
   ```cpp

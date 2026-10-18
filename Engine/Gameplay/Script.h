@@ -17,6 +17,7 @@
 #include "Systems/Navigation.h"
 #include "Systems/UISystem.h"
 #include "Systems/AnimationSystem.h"
+#include "Systems/ParticleSystem.h"
 #include "Platform/Input.h"
 #include "Core/Localization.h"
 #include "Core/MathUtils.h"
@@ -416,6 +417,21 @@ struct Script : NativeScriptComponent::ScriptBase {
     // GPU yayıcısını baştan başlatır (tek seferlik patlamayı yeniden oynatır).
     void restartParticles() {
         if (auto* g = registry ? registry->try_get<GPUParticlesComponent>(entity) : nullptr) g->restart();
+    }
+    // Tek seferlik patlama (bitince kendini siler). Renk sonunda saydamlaşır;
+    // görünüm BurstStyle ile:
+    //     BurstStyle kivilcim; kivilcim.blend = BlendMode::Add; kivilcim.unshaded = true;
+    //     spawnBurst(konum, 24, { 1.f, 0.7f, 0.3f, 1.f }, kivilcim);
+    Entity spawnBurst(const glm::vec2& at, int count, const glm::vec4& color, const BurstStyle& style = {}) {
+        if (!scene) return {};
+        const glm::vec4 end{ color.r, color.g, color.b, 0.f };
+        return Entity{ ParticleSystem::spawnBurst(*scene, at, count, color, end, style), scene };
+    }
+    // Editörde tasarlanmış yayıcı prefab'ından patlama (count < 0: yayıcının en çoğu).
+    Entity spawnBurst(const std::string& prefab, const glm::vec2& at, int count = -1) {
+        if (!scene) return {};
+        const entt::entity e = ParticleSystem::spawnBurstPrefab(*scene, prefab, at, count);
+        return e == entt::null ? Entity{} : Entity{ e, scene };
     }
 
     // ── Sprite kareleri (SpriteAnimation klipleri) ──────────────────────
