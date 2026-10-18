@@ -2,6 +2,7 @@
 #include "Assets/AssetManager.h"
 #include "Systems/Navigation.h"
 #include "Core/Localization.h"
+#include "Core/Log.h"
 #include "Renderer/UIRenderer.h"
 #include "Systems/GPUParticles.h"
 #include "Renderer/Renderer2D.h"
@@ -24,9 +25,24 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <unordered_set>
 #include <vector>
 
 namespace {
+
+// Çizim katmanı 0–15 (sprite, çokgen, çizgi, tilemap, yazı). Aralık dışı değer
+// (koddan `layer = -1` gibi) sıkıştırılır ama sessizce değil: değer başına bir
+// kez uyarı; yoksa arka plan öndekilerle karışır ve nedeni görünmez.
+int drawLayer(int layer) {
+    constexpr int kLayers = 16;
+    if (layer >= 0 && layer < kLayers) return layer;
+    static std::unordered_set<int> warned;
+    const int clamped = std::clamp(layer, 0, kLayers - 1);
+    if (warned.insert(layer).second)
+        LOG_WARN("Katman " << layer << " çizim aralığının (0-15) dışında; " << clamped
+                 << " olarak çiziliyor");
+    return clamped;
+}
 
 // FNV-1a: çokgen/çizgi önbelleğinin içerik anahtarı.
 struct Hasher {
@@ -287,7 +303,7 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
                                      std::abs(s.size.y * t.scale.y) * 0.5f };
                 Parallax::offsets(*px, { t.position.x, t.position.y }, camCenter, camAABB, ext,
                                   s_offsets);
-                const int layer = std::clamp(s.layer, 0, MAX_LAYERS - 1);
+                const int layer = drawLayer(s.layer);
                 for (const glm::vec2& off : s_offsets) {
                     Hierarchy::World w = Hierarchy::local(t);
                     w.position += off;
@@ -302,7 +318,7 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
             const float hx = std::abs(s.size.x * t.scale.x) * 0.5f;
             const float hy = std::abs(s.size.y * t.scale.y) * 0.5f;
             if (culled({ t.position.x, t.position.y }, std::max(hx, hy) * 1.4143f)) return;
-            const int layer = std::clamp(s.layer, 0, MAX_LAYERS - 1);
+            const int layer = drawLayer(s.layer);
             layerBuckets[layer].push_back({ &t, &s, -1, rootKey(e), ItemKind::Sprite, nullptr,
                                             materialOf(e) });
         });
@@ -312,7 +328,7 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
                          int layerValue) {
         const float scale = std::max(std::abs(t.scale.x), std::abs(t.scale.y));
         const float radius = shapeRadius(points, pad) * scale;
-        const int layer = std::clamp(layerValue, 0, MAX_LAYERS - 1);
+        const int layer = drawLayer(layerValue);
         if (const ParallaxComponent* px = parallaxOf(e)) {
             Parallax::offsets(*px, { t.position.x, t.position.y }, camCenter, camAABB,
                               glm::vec2(radius), s_offsets);
@@ -402,7 +418,7 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
                     const float rad = 0.5f * (glm::length(w.axisX) * std::abs(sp->size.x) +
                                               glm::length(w.axisY) * std::abs(sp->size.y));
                     if (!culled(w.position, rad)) {
-                        const int layer = std::clamp(sp->layer, 0, MAX_LAYERS - 1);
+                        const int layer = drawLayer(sp->layer);
                         layerBuckets[layer].push_back({ nt, sp, worldSlot(), key | preorder,
                                                         ItemKind::Sprite, nullptr,
                                                         materialOf(item.e) });
@@ -410,7 +426,7 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
                 }
                 if (const auto* pg = reg.try_get<Polygon2DComponent>(item.e)) {
                     if (!culled(w.position, shapeRadius(pg->points, 0.f) * axisScale)) {
-                        const int layer = std::clamp(pg->layer, 0, MAX_LAYERS - 1);
+                        const int layer = drawLayer(pg->layer);
                         layerBuckets[layer].push_back({ nt, nullptr, worldSlot(), key | preorder,
                                                         ItemKind::Polygon, pg,
                                                         materialOf(item.e) });
@@ -418,7 +434,7 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
                 }
                 if (const auto* ln = reg.try_get<Line2DComponent>(item.e)) {
                     if (!culled(w.position, shapeRadius(ln->points, ln->width) * axisScale)) {
-                        const int layer = std::clamp(ln->layer, 0, MAX_LAYERS - 1);
+                        const int layer = drawLayer(ln->layer);
                         layerBuckets[layer].push_back({ nt, nullptr, worldSlot(), key | preorder,
                                                         ItemKind::Line, ln,
                                                         materialOf(item.e) });
@@ -487,7 +503,7 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
         const TransformComponent* placed =
             pm.world >= 0 ? &s_worldTilemaps[static_cast<std::size_t>(pm.world)] : pm.t;
         // Aralık dışı katman sprite'lardaki gibi sıkıştırılır (eskiden hiç çizilmezdi).
-        const int layer = std::clamp(pm.tm->layer, 0, MAX_LAYERS - 1);
+        const int layer = drawLayer(pm.tm->layer);
         tilemapBuckets[layer].push_back({ placed, pm.tm, pm.material });
     }
 
@@ -541,7 +557,7 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
         }
         if (!txt.font) return;
         if (txt.screenSpace) { hasScreenText = true; return; }
-        const int layer = std::clamp(txt.layer, 0, MAX_LAYERS - 1);
+        const int layer = drawLayer(txt.layer);
         if (isChild(e)) {   // ebeveynin konumu ve ölçeği uygulanır (dönüş değil)
             const Hierarchy::World w = Hierarchy::world(reg, e);
             textBuckets[layer].push_back({ &txt, w.position, std::abs(w.scale().x) });

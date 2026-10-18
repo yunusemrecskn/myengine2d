@@ -360,10 +360,7 @@ void Scene::onUpdate(float dt) {
 
             // UV'yi HER ZAMAN currentFrame'den hesapla → ilk kare (frame 0) de
             // doğru görünür (eskiden ilk kare değişene kadar tüm sheet görünüyordu).
-            int col = anim.currentFrame % anim.columns;
-            int row = anim.currentFrame / anim.columns;
-            sprite.uvOffset = { col / (float)anim.columns, row / (float)anim.rows };
-            sprite.uvSize = { 1.f / anim.columns,        1.f / anim.rows };
+            anim.frameUV(anim.currentFrame, sprite.uvOffset, sprite.uvSize);
         }
     );
 

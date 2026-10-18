@@ -51,6 +51,12 @@ public:
     // efektini de iptal eder (editör Durdur'da oyundan hiçbir şey sızmasın).
     static void clear();
 
+    // Oyun "çık" dedi (script'ten quitGame()). Kararı uygulama verir
+    // (Application::onQuitRequested): oyun çalıştırıcısı kapanır, editör
+    // yalnız oynatmayı durdurur. İstek kare sonunda bir kez tüketilir.
+    static void requestQuit();
+    static bool consumeQuitRequest();
+
     // ── Sahne dosyaları ──────────────────────────────────────────────────
     // Yığındaki her şeyi kapatıp dosyadaki sahneyi açar. fadeSeconds > 0 ise
     // ekran kararır, sahne değişir, ekran açılır (toplam süre). Dosya

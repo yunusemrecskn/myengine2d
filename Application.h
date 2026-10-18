@@ -42,6 +42,10 @@ public:
     // olay iletmek ve UI odaklıyken oyunun girdi almasını engellemek için kullanır.
     virtual bool onEvent(const SDL_Event& e) { (void)e; return false; }
 
+    // Oyun kodu quitGame() çağırdı. Varsayılan: uygulama kapanır. Editör
+    // ezer ve yalnız oynatmayı durdurur (oyunun "Çıkış" düğmesi editörü kapatmasın).
+    virtual void onQuitRequested() { quit(); }
+
     static Application* get() { return s_instance; }
     Window&           getWindow()  { return m_window; }
     const AppConfig&  getConfig() const { return m_config; }

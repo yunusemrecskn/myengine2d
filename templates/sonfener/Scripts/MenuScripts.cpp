@@ -11,12 +11,6 @@ void setDisabled(Script& s, const std::string& name, bool disabled) {
     if (Entity e = s.find(name))
         if (auto* b = s.reg().try_get<UIButtonComponent>(e.getHandle())) b->disabled = disabled;
 }
-// Dışa aktarılan oyunda çıkış uygulamayı kapatır; editörde oynarken
-// editörü kapatmasın diye düğme gizlenir (geliştirme derlemesi F1/F12 açık).
-bool canQuit() {
-    Application* app = Application::get();
-    return app && !app->getConfig().debugKeys;
-}
 }
 
 struct MenuScript : Script {
@@ -31,7 +25,6 @@ struct MenuScript : Script {
 
         const bool canContinue = hasSave() && !GameData::getString(sf::key::level).empty();
         setDisabled(*this, "BtnDevam", !canContinue);
-        if (!canQuit()) hideUI("BtnCikis");
         hideUI("AyarPanel");
         focusUI(canContinue ? "BtnDevam" : "BtnYeni");
 
@@ -49,7 +42,8 @@ struct MenuScript : Script {
             loadScene(GameData::getString(sf::key::level, "Level1.json"), 1.0f);
         });
         onClick("BtnAyarlar", [this] { accept(); openSettings(); });
-        onClick("BtnCikis", [] { if (Application* app = Application::get()) app->quit(); });
+        // Dışa aktarılan oyunda uygulamayı kapatır, editörde yalnız oynatmayı durdurur.
+        onClick("BtnCikis", [this] { quitGame(); });
         onClick("BtnGeri", [this] { accept(); closeSettings(); });
         onClick("BtnDil", [this] {
             accept();

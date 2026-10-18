@@ -22,8 +22,8 @@
 | B2 Editör kütüphanesi ayrılır | ✅ Bitti (player'da 0 ImGui sembolü; Windows test işi push bekliyor) | 3994b78 |
 | B4 ImGui'siz oyun (denetimler + boyut ölçümü + belgeler) | ✅ Bitti (ctest `game_purity`) | (bu commit) |
 | (ara iş) Son Fener örnek oyunu — kullanıcı isteği, `docs/SON_FENER.md` | ✅ G0–G6 (eski platform örneği kaldırıldı, motor kodu oyun adı bilmiyor) | 0321453…(son) |
-| A9 Son Fener'den çıkan hatalar (B5'ten önce; plan sırası "önce hatalar") | ⏳ SIRADAKİ | — |
-| B5 Tek taşıma commit'i | ⬜ A9'dan sonra | — |
+| A9 Son Fener'den çıkan hatalar (B5'ten önce; plan sırası "önce hatalar") | ✅ Bitti, 7 test | (bu commit) |
+| B5 Tek taşıma commit'i | ⏳ SIRADAKİ | — |
 | Faz B (B6–B11), Faz C | ⬜ | — |
 
 **Test temposu (kullanıcı kararı, 2026-10-17):** adım içinde yalnız ana hatalar için az sayıda
@@ -90,6 +90,17 @@ bütün ctest grupları (`ctest --test-dir build/mac-debug`, 6 grup), çizim de�
   10 MB / zip 5,4 MB (B0: 12 MB / 6,1 MB). README "Oyunu dışa aktarma" ve CHANGELOG v5.0 notu.
 - Proje klasörü temizliği (kullanıcı isteği): eski ASan ağaçları, build/tmp, B2 sonrası bayat editör
   nesneleri ve .DS_Store silindi (3,2 GB → 1,6 GB).
+
+### A9'da yapılanlar
+- A9.1 `SpriteAnimationComponent::frameUV` (Components.h): satır üstten; Scene.cpp, AnimationSystem.cpp
+  (`sprite.frame` izi) ve EditorApp önizlemesi bunu kullanır.
+- A9.2 SceneSerializer `sameName` (44 karşılaştırma + eğri adı), `SceneSerializer::lastError()`;
+  editör "Açılamadı / yüklenemedi / okunamadı" mesajlarına nedeni ekler.
+- A9.3 `Script::boundsOf`: daire/kapsül/çokgen sınır kutusu.
+- A9.4 `SceneManager::requestQuit/consumeQuitRequest`, `Application::onQuitRequested` (varsayılan quit;
+  EditorApp oynatmayı durdurur), `Script::quitGame()`. Son Fener menüsündeki Çıkış artık editörde de görünür.
+- A9.5 SceneRenderer `drawLayer`: aralık dışı katman değeri başına bir uyarı.
+- A9.6 Ölçüldü: kinematik↔kinematik katı temas 0, tetik 1 → Script.h ve README'ye not, test.
 
 ### B5 — SIRADAKİ İŞ
 - Plan metnindeki B5 maddesi (aşağıda "Faz B" bölümünde). Yalnız `git mv` + betikle include düzeltme,

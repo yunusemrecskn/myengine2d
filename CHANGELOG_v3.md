@@ -16,8 +16,34 @@ Plan ve ilerleme: `docs/BUYUK_PLAN.md`.
   bulunmayan bir kütüphaneye dayanıyordu; oyun içi arayüz için UI
   bileşenleri (`UIButtonComponent`, `UILabelComponent`…) kullanılır.
 
+## Örnek oyun: Son Fener
+- Eski platform örneğinin yerine üç bölümlük aksiyon-platform oyunu
+  (`templates/sonfener`): fener hem ışık hem can, ışıktan kaçan Gölgeler,
+  sandık-plaka-kapı bulmacası, hareketli platformlar, ip köprü, yükselen lav,
+  menü, ayarlar (ses, sarsıntı, dil), duraklatma ve son ekranı. Örnek
+  shader'lar, shader vitrini ve Tiled örneği bu şablondadır.
+- Proje yöneticisi şablonları `template.json` sırasıyla listeler; motor kodu
+  hiçbir örnek oyunun adını bilmez.
+
+## Yeni
+- `quitGame()`: dışa aktarılan oyunda uygulamayı kapatır, editörde yalnız
+  oynatmayı durdurur (`Application::get()->quit()` editörü de kapatıyordu).
+- Dünya yazısına "Işıktan etkilenmez" seçeneği (`TextComponent::unshaded`).
+- Sahne açılamazsa nedeni editörün durum çubuğunda görünür.
+
 ## Düzeltmeler
 - macOS: uygulama her açılışta "pencereleri yeniden aç" diye sormaz.
+- Tilemap 2D ışıktan etkilenir (harita (0,0) dışındayken ışık kaymış yere düşüyordu).
+- Kinematik gövde script'ten ışınlanabilir (büyük konum değişikliği sessizce kesiliyordu).
+- Çok satırlı sprite sayfası doğru sırayla oynar: kare 0 görselin sol üstü
+  (satırlar alttan sayılıyordu). **Uyumluluk notu:** çok satırlı sayfayı bu
+  hataya göre ters dizmiş bir proje satır sırasını düzeltmelidir.
+- Sahne dosyasındaki adlar (geçiş eğrisi, karışım, gövde türü…) büyük/küçük
+  harfe duyarsız okunur; `"In"` bütün sahneyi açılmaz yapmaz.
+- `overlaps()` daire, kapsül ve çokgen çarpıştırıcının sınır kutusunu kullanır
+  (kutu çarpıştırıcı yoksa sprite boyutuna düşüyordu).
+- 0–15 dışındaki çizim katmanı için uyarı (sessizce sıkıştırılıyordu).
+- Belge: iki kinematik gövde temas üretmez; tetik çarpıştırıcı ya da `overlaps()`.
 
 ---
 

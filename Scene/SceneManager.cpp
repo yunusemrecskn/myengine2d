@@ -94,6 +94,16 @@ void SceneManager::replace(const std::string& name) {
     s_pending.push_back(makeAction(ActionType::Replace, name));
 }
 
+static bool s_quitRequested = false;
+
+void SceneManager::requestQuit() { s_quitRequested = true; }
+
+bool SceneManager::consumeQuitRequest() {
+    const bool requested = s_quitRequested;
+    s_quitRequested = false;
+    return requested;
+}
+
 void SceneManager::clear() {
     // Temizleme kendinden önce kuyruğa girmiş geçişleri geçersiz kılar:
     // aksi halde Durdur'dan hemen sonra bekleyen bir loadScene yeni bir

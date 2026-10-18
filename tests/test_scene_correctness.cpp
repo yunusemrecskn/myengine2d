@@ -1250,6 +1250,25 @@ int main() {
             CHECK(g_bulletHits >= 1, "a bullet spawned touching an enemy gets its own onCollision");
             fs::remove_all(dir);
         }
+        {   // A9.6: kinematik ↔ kinematik. Katı temas Box2D'de üretilmez; tetik (sensör) üretilir.
+            auto hitsFor = [&](bool sensor, RigidBodyComponent::BodyType otherType) {
+                Scene scene("Kinematik");
+                box(scene, "Dusman", { 0.f, 0.f }, otherType, sensor);
+                Entity player = box(scene, "Oyuncu", { 4.f, 0.f }, RigidBodyComponent::BodyType::Kinematic, false);
+                ScriptRegistry::bindTo(scene.getRegistry(), player.getHandle(), "A2TriggerWatcher");
+                scene.enablePhysics({ 0.f, 0.f });
+                g_triggerHits = 0;
+                for (int i = 0; i < 3; ++i) scene.onUpdate(1.f / 60.f);
+                return g_triggerHits;
+            };
+            const int solid = hitsFor(false, RigidBodyComponent::BodyType::Kinematic);
+            const int sensorKin = hitsFor(true, RigidBodyComponent::BodyType::Kinematic);
+            const int sensorStatic = hitsFor(true, RigidBodyComponent::BodyType::Static);
+            std::printf("    kinematik temas: kati=%d, kinematik tetik=%d, statik tetik=%d\n",
+                        solid, sensorKin, sensorStatic);
+            CHECK(solid == 0, "two kinematic solids produce no contact (Box2D rule, documented)");
+            CHECK(sensorKin >= 1 && sensorStatic >= 1, "a kinematic body entering a trigger gets onCollision");
+        }
         {   // onCreate'i istisna atan script her kare yeniden kurulmaz.
             Scene scene("Bozuk");
             Entity e = scene.createEntity("Bozuk");
@@ -1589,6 +1608,52 @@ int main() {
         CHECK(!AssetPanel::isSceneFile((dir / "veri.json").string()) &&
               AssetPanel::isSceneFile((dir / "bolum.json").string()),
               "only JSON with an entities array counts as a scene");
+        fs::remove_all(dir);
+    }
+
+    std::puts("\n[A9] Son Fener'den çıkan hatalar");
+    {
+        // A9.1: çok satırlı sayfada kare 0 görselin sol üstü (doku dikey çevrik yüklenir).
+        Scene scene("Sayfa");
+        Entity e = scene.createEntity("Kahraman");
+        auto& sprite = e.addComponent<SpriteComponent>();
+        auto& anim = e.addComponent<SpriteAnimationComponent>();
+        anim.columns = 2; anim.rows = 2; anim.frameCount = 4; anim.playing = false;
+        anim.currentFrame = 1;
+        scene.onUpdate(1.f / 60.f);
+        CHECK(std::abs(sprite.uvOffset.x - 0.5f) < 1e-5f && std::abs(sprite.uvOffset.y - 0.5f) < 1e-5f &&
+              std::abs(sprite.uvSize.y - 0.5f) < 1e-5f,
+              "sprite sheet frame 1 is the top-right cell");
+        glm::vec2 off, size;
+        anim.frameUV(2, off, size);
+        CHECK(std::abs(off.x) < 1e-5f && std::abs(off.y) < 1e-5f, "frame 2 is the bottom-left cell");
+    }
+    {
+        // A9.2: dosyadaki adlar harf duyarsız; bilinmeyen ad hâlâ hata ve nedeni okunabilir.
+        namespace fs = std::filesystem;
+        const fs::path dir = fs::temp_directory_path() / "myengine_a9";
+        fs::create_directories(dir);
+        std::ofstream(dir / "harfler.json") << R"({"entities":[{"Tag":{"name":"A"},
+            "RigidBody":{"type":"kinematic"},"Sprite":{"blend":"ADD"},
+            "AnimationPlayer":{"animations":[{"name":"x","length":1.0,"loop":"PingPong",
+              "tracks":[{"target":"A","property":"sprite.color",
+                         "keys":[{"t":0.0,"v":[1,1,1,1],"ease":"In"},{"t":1.0,"v":[1,1,1,0]}]}]}]}}]})";
+        std::ofstream(dir / "bilinmeyen.json") << R"({"entities":[{"Tag":{"name":"A"},
+            "Sprite":{"blend":"parlak"}}]})";
+        Scene mixed("Harfler");
+        const bool okMixed = SceneSerializer::deserialize(mixed, (dir / "harfler.json").string());
+        bool kinematic = false, add = false;
+        mixed.getRegistry().view<RigidBodyComponent, SpriteComponent>().each(
+            [&](auto& rb, auto& sp) {
+                kinematic = rb.type == RigidBodyComponent::BodyType::Kinematic;
+                add = sp.blend == BlendMode::Add;
+            });
+        CHECK(okMixed && kinematic && add && SceneSerializer::lastError().empty(),
+              "enum names in scene files are case-insensitive");
+        Scene bad("Bilinmeyen");
+        CHECK(!SceneSerializer::deserialize(bad, (dir / "bilinmeyen.json").string()) &&
+              SceneSerializer::lastError().find("blend") != std::string::npos,
+              "an unknown name still fails and the reason is kept for the editor");
         fs::remove_all(dir);
     }
 

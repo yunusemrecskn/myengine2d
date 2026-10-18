@@ -646,7 +646,7 @@ void EditorApp::onInit() {
         m_openNewScenePopup = true;
         m_status = "Projede sahne yok — ilk sahneni oluştur";
     } else {
-        m_status = "Boş sahne (yüklenemedi: " + m_scenePath + ")";
+        m_status = "Boş sahne (yüklenemedi: " + m_scenePath + " — " + SceneSerializer::lastError() + ")";
     }
     // NOT: edit modunda fizik YOK — düzenleme sırasında nesneler düşmesin.
 
@@ -1504,10 +1504,7 @@ void EditorApp::onRender() {
                     if (anim.frameCount <= 1 || anim.columns < 1 || anim.rows < 1) return;
                     int frame = anim.currentFrame;
                     if (frame < 0 || frame >= anim.frameCount) frame = 0;
-                    int col = frame % anim.columns;
-                    int row = frame / anim.columns;
-                    sprite.uvOffset = { col / (float)anim.columns, row / (float)anim.rows };
-                    sprite.uvSize   = { 1.f / anim.columns,        1.f / anim.rows };
+                    anim.frameUV(frame, sprite.uvOffset, sprite.uvSize);
                 });
         }
 
@@ -2818,6 +2815,14 @@ void EditorApp::startPlay() {
     LOG_INFO("Editor: PLAY");
 }
 
+void EditorApp::onQuitRequested() {
+    // Oyunun "Çıkış" düğmesi editörü kapatmaz: oynatma durur, sahne düzenlemeye döner.
+    if (m_playing) {
+        stopPlay();
+        m_status = "Oyun çıkış istedi: oynatma durduruldu";
+    }
+}
+
 void EditorApp::stopPlay() {
     m_paused = false; m_stepOnce = false; m_scenePaused = false;
     if (!m_playing) return;
@@ -3025,7 +3030,7 @@ void EditorApp::requestQuit() {
 void EditorApp::reloadSceneFromDisk() {
     auto sc = std::make_shared<Scene>("Editor");
     if (!SceneSerializer::deserialize(*sc, m_scenePath)) {
-        m_status = "Sahne dosyası okunamadı (Konsol'a bakın): " + m_scenePath;
+        m_status = "Sahne dosyası okunamadı: " + m_scenePath + " — " + SceneSerializer::lastError();
         return;
     }
     m_animation.reset();   // eski sahnenin önizlemesi sahneyle birlikte gider
@@ -3245,7 +3250,7 @@ void EditorApp::openScene(const std::string& path, bool force) {
         persistEditorPreferences();
         checkAutosave();
     } else {
-        m_status = "Açılamadı: " + relativeToProject(path) + " (Konsol'a bakın)";
+        m_status = "Açılamadı: " + relativeToProject(path) + " — " + SceneSerializer::lastError();
     }
 }
 

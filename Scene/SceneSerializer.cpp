@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cctype>
 #include <cmath>
 #include <filesystem>
 #include <unordered_map>
@@ -33,6 +34,19 @@ static json vec3ToJson(const glm::vec3& v) { return json::array({ v.x, v.y, v.z 
 static json vec4ToJson(const glm::vec4& v) { return json::array({ v.x, v.y, v.z, v.w }); }
 
 namespace {
+
+// Dosyadaki ad değerleri ("linear", "Kinematic", "hbox"…) büyük/küçük harfe
+// duyarsız okunur: elle ya da araçla yazılmış "In" bütün sahneyi düşürmesin.
+// Yazarken her zaman kanonik ad kullanılır.
+bool sameName(const std::string& value, const char* name) {
+    std::size_t i = 0;
+    for (; name[i] != '\0'; ++i) {
+        if (i >= value.size()) return false;
+        if (std::tolower(static_cast<unsigned char>(value[i])) !=
+            std::tolower(static_cast<unsigned char>(name[i]))) return false;
+    }
+    return i == value.size();
+}
 
 [[noreturn]] void schemaError(const std::string& context,
                               const std::string& message) {
@@ -159,28 +173,28 @@ BlendMode readBlend(const json& object, const char* key, BlendMode fallback,
                     const std::string& context) {
     const std::string v = readString(object, key, "", context);
     if (v.empty()) return fallback;
-    if (v == "mix")      return BlendMode::Mix;
-    if (v == "add")      return BlendMode::Add;
-    if (v == "subtract") return BlendMode::Subtract;
-    if (v == "multiply") return BlendMode::Multiply;
+    if (sameName(v, "mix"))      return BlendMode::Mix;
+    if (sameName(v, "add"))      return BlendMode::Add;
+    if (sameName(v, "subtract")) return BlendMode::Subtract;
+    if (sameName(v, "multiply")) return BlendMode::Multiply;
     schemaError(context + "." + key, "unknown blend mode '" + v + "'");
 }
 SamplerFilter readFilter(const json& object, const char* key, SamplerFilter fallback,
                          const std::string& context) {
     const std::string v = readString(object, key, "", context);
     if (v.empty()) return fallback;
-    if (v == "default") return SamplerFilter::Default;
-    if (v == "nearest") return SamplerFilter::Nearest;
-    if (v == "linear")  return SamplerFilter::Linear;
+    if (sameName(v, "default")) return SamplerFilter::Default;
+    if (sameName(v, "nearest")) return SamplerFilter::Nearest;
+    if (sameName(v, "linear"))  return SamplerFilter::Linear;
     schemaError(context + "." + key, "unknown texture filter '" + v + "'");
 }
 TextureWrap readWrap(const json& object, const char* key, TextureWrap fallback,
                      const std::string& context) {
     const std::string v = readString(object, key, "", context);
     if (v.empty()) return fallback;
-    if (v == "clamp")  return TextureWrap::Clamp;
-    if (v == "repeat") return TextureWrap::Repeat;
-    if (v == "mirror") return TextureWrap::Mirror;
+    if (sameName(v, "clamp"))  return TextureWrap::Clamp;
+    if (sameName(v, "repeat")) return TextureWrap::Repeat;
+    if (sameName(v, "mirror")) return TextureWrap::Mirror;
     schemaError(context + "." + key, "unknown texture wrap '" + v + "'");
 }
 
@@ -214,12 +228,12 @@ JointComponent::Type readPhysicsJoint(const json& o, const char* key, JointCompo
                                       const std::string& ctx) {
     const std::string v = readString(o, key, "", ctx);
     if (v.empty()) return fallback;
-    if (v == "pin")    return JointComponent::Type::Pin;
-    if (v == "spring") return JointComponent::Type::Spring;
-    if (v == "rope")   return JointComponent::Type::Rope;
-    if (v == "slider") return JointComponent::Type::Slider;
-    if (v == "weld")   return JointComponent::Type::Weld;
-    if (v == "wheel")  return JointComponent::Type::Wheel;
+    if (sameName(v, "pin"))    return JointComponent::Type::Pin;
+    if (sameName(v, "spring")) return JointComponent::Type::Spring;
+    if (sameName(v, "rope"))   return JointComponent::Type::Rope;
+    if (sameName(v, "slider")) return JointComponent::Type::Slider;
+    if (sameName(v, "weld"))   return JointComponent::Type::Weld;
+    if (sameName(v, "wheel"))  return JointComponent::Type::Wheel;
     schemaError(ctx + "." + key, "unknown joint type '" + v + "'");
 }
 
@@ -241,18 +255,18 @@ Line2DComponent::Joint readJoint(const json& o, const char* key, Line2DComponent
                                  const std::string& ctx) {
     const std::string v = readString(o, key, "", ctx);
     if (v.empty()) return fallback;
-    if (v == "sharp") return Line2DComponent::Joint::Sharp;
-    if (v == "bevel") return Line2DComponent::Joint::Bevel;
-    if (v == "round") return Line2DComponent::Joint::Round;
+    if (sameName(v, "sharp")) return Line2DComponent::Joint::Sharp;
+    if (sameName(v, "bevel")) return Line2DComponent::Joint::Bevel;
+    if (sameName(v, "round")) return Line2DComponent::Joint::Round;
     schemaError(ctx + "." + key, "unknown joint '" + v + "'");
 }
 Line2DComponent::Cap readCap(const json& o, const char* key, Line2DComponent::Cap fallback,
                              const std::string& ctx) {
     const std::string v = readString(o, key, "", ctx);
     if (v.empty()) return fallback;
-    if (v == "none")  return Line2DComponent::Cap::None;
-    if (v == "box")   return Line2DComponent::Cap::Box;
-    if (v == "round") return Line2DComponent::Cap::Round;
+    if (sameName(v, "none"))  return Line2DComponent::Cap::None;
+    if (sameName(v, "box"))   return Line2DComponent::Cap::Box;
+    if (sameName(v, "round")) return Line2DComponent::Cap::Round;
     schemaError(ctx + "." + key, "unknown cap '" + v + "'");
 }
 
@@ -373,7 +387,7 @@ AnimEase readEase(const json& object, const std::string& ctx) {
     const std::string v = readString(object, "ease", "linear", ctx);
     for (AnimEase e : { AnimEase::Linear, AnimEase::In, AnimEase::Out, AnimEase::InOut,
                         AnimEase::Step, AnimEase::Back, AnimEase::Bounce })
-        if (v == easeName(e)) return e;
+        if (sameName(v, easeName(e))) return e;
     schemaError(ctx + ".ease", "unknown ease '" + v + "'");
 }
 const char* loopName(AnimLoop l) {
@@ -386,9 +400,9 @@ const char* alignName(UIAlign a) {
 }
 UIAlign readAlign(const json& object, const char* key, UIAlign fallback, const std::string& ctx) {
     const std::string v = readString(object, key, alignName(fallback), ctx);
-    if (v == "begin") return UIAlign::Begin;
-    if (v == "center") return UIAlign::Center;
-    if (v == "end") return UIAlign::End;
+    if (sameName(v, "begin")) return UIAlign::Begin;
+    if (sameName(v, "center")) return UIAlign::Center;
+    if (sameName(v, "end")) return UIAlign::End;
     schemaError(ctx + "." + key, "unknown alignment '" + v + "'");
 }
 const char* mouseFilterName(UIMouseFilter f) {
@@ -397,9 +411,9 @@ const char* mouseFilterName(UIMouseFilter f) {
 UIMouseFilter readMouseFilter(const json& object, const char* key, UIMouseFilter fallback,
                               const std::string& ctx) {
     const std::string v = readString(object, key, mouseFilterName(fallback), ctx);
-    if (v == "stop") return UIMouseFilter::Stop;
-    if (v == "pass") return UIMouseFilter::Pass;
-    if (v == "ignore") return UIMouseFilter::Ignore;
+    if (sameName(v, "stop")) return UIMouseFilter::Stop;
+    if (sameName(v, "pass")) return UIMouseFilter::Pass;
+    if (sameName(v, "ignore")) return UIMouseFilter::Ignore;
     schemaError(ctx + "." + key, "unknown mouse filter '" + v + "'");
 }
 const char* containerName(UIContainerComponent::Type t) {
@@ -1153,8 +1167,8 @@ static Entity entityFromJson(Scene& scene, const json& ej) {
         l.sharpLimit = std::max(1.f, readFloat(*jl, "sharpLimit", l.sharpLimit, ctx));
         l.texturePath = readString(*jl, "texturePath", l.texturePath, ctx);
         const std::string mode = readString(*jl, "textureMode", "stretch", ctx);
-        if (mode == "tile") l.textureMode = Line2DComponent::TextureMode::Tile;
-        else if (mode == "stretch") l.textureMode = Line2DComponent::TextureMode::Stretch;
+        if (sameName(mode, "tile")) l.textureMode = Line2DComponent::TextureMode::Tile;
+        else if (sameName(mode, "stretch")) l.textureMode = Line2DComponent::TextureMode::Stretch;
         else schemaError(ctx + ".textureMode", "unknown texture mode '" + mode + "'");
         l.layer = readInt(*jl, "layer", l.layer, ctx);
         l.blend = readBlend(*jl, "blend", l.blend, ctx);
@@ -1322,9 +1336,9 @@ static Entity entityFromJson(Scene& scene, const json& ej) {
         gp.speedScale = readFloat(*jg, "speedScale", gp.speedScale, ctx);
         gp.seed = readInt(*jg, "seed", gp.seed, ctx);
         const std::string shape = readString(*jg, "shape", "point", ctx);
-        if (shape == "point") gp.shape = GPUParticlesComponent::Shape::Point;
-        else if (shape == "circle") gp.shape = GPUParticlesComponent::Shape::Circle;
-        else if (shape == "box") gp.shape = GPUParticlesComponent::Shape::Box;
+        if (sameName(shape, "point")) gp.shape = GPUParticlesComponent::Shape::Point;
+        else if (sameName(shape, "circle")) gp.shape = GPUParticlesComponent::Shape::Circle;
+        else if (sameName(shape, "box")) gp.shape = GPUParticlesComponent::Shape::Box;
         else schemaError(ctx + ".shape", "unknown shape '" + shape + "'");
         gp.extents = readOptionalVector<2>(*jg, "extents", gp.extents, ctx);
         gp.direction = readFloat(*jg, "direction", gp.direction, ctx);
@@ -1363,9 +1377,9 @@ static Entity entityFromJson(Scene& scene, const json& ej) {
                 clip.name = readString(jclip, "name", clip.name, actx);
                 clip.length = std::max(0.01f, readFloat(jclip, "length", clip.length, actx));
                 const std::string loop = readString(jclip, "loop", "none", actx);
-                if (loop == "loop") clip.loop = AnimLoop::Loop;
-                else if (loop == "pingpong") clip.loop = AnimLoop::PingPong;
-                else if (loop == "none") clip.loop = AnimLoop::None;
+                if (sameName(loop, "loop")) clip.loop = AnimLoop::Loop;
+                else if (sameName(loop, "pingpong")) clip.loop = AnimLoop::PingPong;
+                else if (sameName(loop, "none")) clip.loop = AnimLoop::None;
                 else schemaError(actx + ".loop", "unknown loop mode '" + loop + "'");
                 if (const auto jt = jclip.find("tracks"); jt != jclip.end()) {
                     if (!jt->is_array()) schemaError(actx + ".tracks", "expected an array");
@@ -1402,11 +1416,11 @@ static Entity entityFromJson(Scene& scene, const json& ej) {
         auto& c = e.addComponent<UIContainerComponent>();
         const std::string ctx = "entity.UIContainer";
         const std::string type = readString(*jc, "type", containerName(c.type), ctx);
-        if (type == "vbox") c.type = UIContainerComponent::Type::VBox;
-        else if (type == "hbox") c.type = UIContainerComponent::Type::HBox;
-        else if (type == "grid") c.type = UIContainerComponent::Type::Grid;
-        else if (type == "center") c.type = UIContainerComponent::Type::Center;
-        else if (type == "margin") c.type = UIContainerComponent::Type::Margin;
+        if (sameName(type, "vbox")) c.type = UIContainerComponent::Type::VBox;
+        else if (sameName(type, "hbox")) c.type = UIContainerComponent::Type::HBox;
+        else if (sameName(type, "grid")) c.type = UIContainerComponent::Type::Grid;
+        else if (sameName(type, "center")) c.type = UIContainerComponent::Type::Center;
+        else if (sameName(type, "margin")) c.type = UIContainerComponent::Type::Margin;
         else schemaError(ctx + ".type", "unknown container type '" + type + "'");
         c.spacing = std::max(0.f, readFloat(*jc, "spacing", c.spacing, ctx));
         c.padding = glm::max(readOptionalVector<4>(*jc, "padding", c.padding, ctx), glm::vec4(0.f));
@@ -1431,9 +1445,9 @@ static Entity entityFromJson(Scene& scene, const json& ej) {
         auto& rb = e.addComponent<RigidBodyComponent>();
         const std::string ts = readString(*jr, "type", "Dynamic",
                                           "entity.RigidBody");
-        if (ts == "Static")         rb.type = RigidBodyComponent::BodyType::Static;
-        else if (ts == "Kinematic") rb.type = RigidBodyComponent::BodyType::Kinematic;
-        else if (ts == "Dynamic")   rb.type = RigidBodyComponent::BodyType::Dynamic;
+        if (sameName(ts, "Static"))         rb.type = RigidBodyComponent::BodyType::Static;
+        else if (sameName(ts, "Kinematic")) rb.type = RigidBodyComponent::BodyType::Kinematic;
+        else if (sameName(ts, "Dynamic"))   rb.type = RigidBodyComponent::BodyType::Dynamic;
         else schemaError("entity.RigidBody.type", "unknown body type '" + ts + "'");
         rb.gravityScale = readFloat(*jr, "gravityScale", rb.gravityScale,
                                     "entity.RigidBody");
@@ -2029,6 +2043,11 @@ static Entity instantiateSource(Scene& scene, const std::string& source,
 // Böylece bozuk bir entity, canlı sahneye kendinden önceki entity'leri eklemiş
 // halde bırakamaz. Başarılı commit sırasında beklenmedik bir exception
 // olursa yalnızca bu işlemin eklediği handle'lar geri alınır.
+// Son başarısız sahne okumasının nedeni (editör durum çubuğunda gösterir).
+static std::string s_lastError;
+
+const std::string& SceneSerializer::lastError() { return s_lastError; }
+
 static bool appendSceneTransactional(Scene& scene, const json& input,
                                      const char* operation) {
     json normalized;
@@ -2046,10 +2065,12 @@ static bool appendSceneTransactional(Scene& scene, const json& input,
     }
     catch (const std::exception& ex) {
         LOG_ERROR(operation << ": " << ex.what());
+        s_lastError = ex.what();
         return false;
     }
     catch (...) {
         LOG_ERROR(operation << ": unknown scene conversion error");
+        s_lastError = "unknown scene conversion error";
         return false;
     }
 
@@ -2092,15 +2113,18 @@ bool SceneSerializer::serialize(Scene& scene, const std::string& path) {
 }
 
 bool SceneSerializer::deserialize(Scene& scene, const std::string& path) {
+    s_lastError.clear();
     std::string text;
     if (!VirtualFS::readFile(path, text)) {
         LOG_ERROR("Scene file not found: " << path);
+        s_lastError = "file not found";
         return false;
     }
     json in;
     try { in = json::parse(text); }
     catch (const std::exception& ex) {
         LOG_ERROR("JSON parse error: " << ex.what());
+        s_lastError = ex.what();
         return false;
     }
     if (!appendSceneTransactional(scene, in, "Scene deserialization failed"))

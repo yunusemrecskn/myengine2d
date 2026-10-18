@@ -192,7 +192,7 @@ MYENGINE_REGISTER_SCRIPT(DusmanScript, "Dusman");
 Sık kullanılanlar:
 
 - **Ayarlar (`properties`)**: bildirilen değişkenler Inspector'daki Script kartında kaydırıcı, onay kutusu, renk ya da yazı olarak görünür. Değer nesneye özel kaydedilir ve `onCreate`'ten önce konur; oynarken kart canlı değeri gösterir, değişiklik hemen uygulanır.
-- **Çarpışma**: `onCollision(fn)` / `onCollisionEnd(fn)` bu nesnenin fizik gövdesi bir şeye çarpınca ya da bir Tetik alanına girince çağrılır.
+- **Çarpışma**: `onCollision(fn)` / `onCollisionEnd(fn)` bu nesnenin fizik gövdesi bir şeye çarpınca ya da bir Tetik alanına girince çağrılır. İki **kinematik** gövde (ör. CharacterBody'li oyuncu ve kinematik düşman) birbirine çarpmaz ve temas olayı üretmez (Box2D kuralı); böyle bir temas için birinde tetik (sensör) çarpıştırıcı kullanın ya da `overlaps(diger)` ile sınayın.
 - **Nesne üretme**: `spawn("prefabs/mermi.prefab.json", konum)` prefab'dan nesne kurar; fizik gövdesi hemen hazırdır (`setVelocityOf(mermi, {600, 0})`).
 - **Silme**: `destroy()` ve `destroy(diger)` nesneyi kare sonunda siler; çağrıdan sonraki satırlar güvenlidir.
 - **Fare**: `mouseWorldPosition()` imlecin oyun dünyasındaki yeri.
@@ -514,6 +514,7 @@ loadScene("GameOver.json", 0.8f); // 0.8 sn içinde kararıp açılarak
 pushScene("Pause.json");         // üstüne aç: alttaki sahne donar
 popScene();                      // üstteki kapanır, alttaki kaldığı yerden sürer
 reloadScene();                   // bölümü baştan başlat
+quitGame();                      // oyundan çık (editörde yalnız oynatma durur)
 ```
 
 Sahne değişince sahnedeki her şey silinir; skor, can gibi değerler **GameData** ile taşınır:

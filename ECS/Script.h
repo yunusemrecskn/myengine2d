@@ -18,6 +18,7 @@
 #include "Core/Localization.h"
 #include "Core/MathUtils.h"
 #include "Core/Random.h"
+#include <algorithm>
 
 // ══════════════════════════════════════════════════════════════════════════════
 //  Script — Oyun davranışı yazmanın KISA yolu
@@ -313,7 +314,9 @@ struct Script : NativeScriptComponent::ScriptBase {
     //   onCollision([this](Entity diger) {
     //       if (inGroup(diger, "dusman")) { hasarAl(1); destroy(diger); }
     //   });
-    // Nesnede Fizik Gövdesi ve bir çarpıştırıcı olmalı.
+    // Nesnede Fizik Gövdesi ve bir çarpıştırıcı olmalı. İki KİNEMATİK gövde
+    // (CharacterBody'li oyuncu ↔ kinematik düşman) temas üretmez (Box2D kuralı):
+    // birinde tetik (isSensor) çarpıştırıcı kullanın ya da overlaps() ile sınayın.
     void onCollision(std::function<void(Entity)> fn) { listenCollision(true, std::move(fn)); }
     // Temas bittiğinde (tetik alanından çıkınca).
     void onCollisionEnd(std::function<void(Entity)> fn) { listenCollision(false, std::move(fn)); }
@@ -523,7 +526,8 @@ struct Script : NativeScriptComponent::ScriptBase {
 
     // ── Tetik alanı ─────────────────────────────────────────────────────
     // İki entity'nin kutuları örtüşüyor mu? (Eksen hizalı; dönüş yok sayılır.)
-    // Kutu, varsa BoxCollider'dan, yoksa Sprite'tan (ölçek dahil) gelir.
+    // Kutu çarpıştırıcının sınır kutusudur (kutu, daire, kapsül ya da çokgen;
+    // ofset ve ölçek dahil); çarpıştırıcı yoksa Sprite boyutu.
     // "Oyuncu paraya/ölüm bölgesine/kapıya değdi mi?" gibi tetiklerin en
     // basit ve her Box2D sürümünde güvenilir yolu.
     bool overlaps(Entity other) const {
@@ -534,6 +538,10 @@ struct Script : NativeScriptComponent::ScriptBase {
                aMin.x < bMax.x && bMin.x < aMax.x && aMin.y < bMax.y && bMin.y < aMax.y;
     }
     bool overlaps(const std::string& tag) const { return overlaps(find(tag)); }
+
+    // Oyundan çık: dışa aktarılan oyunda uygulama kapanır, editörde yalnız
+    // oynatma durur. (Application::get()->quit() editörü de kapatır; kullanmayın.)
+    void quitGame() { SceneManager::requestQuit(); }
 
     // ── Sahneler ────────────────────────────────────────────────────────
     // Yollar proje köküne göredir ("level2.json"). Geçiş kare sonunda olur;
@@ -674,6 +682,18 @@ private:
         if (const auto* bc = reg.try_get<BoxColliderComponent>(e)) {
             size = bc->size;
             offset = bc->offset;
+        } else if (const auto* cc = reg.try_get<CircleColliderComponent>(e)) {
+            size = glm::vec2(cc->radius * 2.f);
+            offset = cc->offset;
+        } else if (const auto* kc = reg.try_get<CapsuleColliderComponent>(e)) {
+            const float len = std::max(kc->height, kc->radius * 2.f);
+            size = kc->horizontal ? glm::vec2(len, kc->radius * 2.f) : glm::vec2(kc->radius * 2.f, len);
+            offset = kc->offset;
+        } else if (const auto* pc = reg.try_get<PolygonColliderComponent>(e); pc && !pc->points.empty()) {
+            glm::vec2 lo = pc->points.front(), hi = lo;
+            for (const glm::vec2& p : pc->points) { lo = glm::min(lo, p); hi = glm::max(hi, p); }
+            size = hi - lo;
+            offset = (lo + hi) * 0.5f;
         } else if (const auto* s = reg.try_get<SpriteComponent>(e)) {
             size = s->size;
         } else {

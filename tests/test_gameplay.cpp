@@ -58,6 +58,18 @@ static std::string g_collidedWith;
 
 // Kendini silen, sonra kendi değişkenine dokunan script (eskiden silinmiş
 // belleği okurdu).
+// A9.3: overlaps() çarpıştırıcı şeklinin sınır kutusunu kullanır.
+struct OverlapProbeScript : Script {
+    static bool hit;
+    void onUpdate(float) override { hit = overlaps("Hedef"); }
+};
+bool OverlapProbeScript::hit = false;
+
+// A9.4: quitGame() uygulamayı doğrudan kapatmaz; istek bırakır (editör oynatmayı durdurur).
+struct QuitterScript : Script {
+    void onUpdate(float) override { quitGame(); }
+};
+
 struct SelfDestroyScript : Script {
     int counter = 0;
     void onUpdate(float) override {
@@ -1822,6 +1834,36 @@ int main() {
             CHECK(nav.inside(nav.cellAt({ 750.f, 350.f })) && nav.inside(nav.cellAt({ -750.f, -350.f })),
                   "izgara kamera sinirlarini kapsar");
         }
+    }
+
+    {
+        // A9.3: kapsüllü karakterin temas kutusu sprite değil kapsül kadar.
+        ScriptRegistry::registerScript<OverlapProbeScript>("T_OverlapProbe", false);
+        Scene scene("Ortusme");
+        Entity hero = scene.createEntity("Kahraman");
+        hero.addComponent<SpriteComponent>().size = { 96.f, 96.f };
+        auto& cap = hero.addComponent<CapsuleColliderComponent>();
+        cap.radius = 8.f; cap.height = 36.f;
+        Entity target = scene.createEntity("Hedef");
+        target.getComponent<TransformComponent>().position = { 30.f, 0.f, 0.f };
+        target.addComponent<BoxColliderComponent>().size = { 10.f, 10.f };
+        ScriptRegistry::bindTo(scene.getRegistry(), hero.getHandle(), "T_OverlapProbe");
+        scene.onUpdate(0.016f);
+        const bool farAway = OverlapProbeScript::hit;
+        target.getComponent<TransformComponent>().position = { 12.f, 0.f, 0.f };
+        scene.onUpdate(0.016f);
+        CHECK(!farAway && OverlapProbeScript::hit, "overlaps kapsulun sinir kutusunu kullanir (sprite degil)");
+    }
+    {
+        ScriptRegistry::registerScript<QuitterScript>("T_Quitter", false);
+        Scene scene("Cikis");
+        Entity e = scene.createEntity("Menu");
+        SceneManager::consumeQuitRequest();
+        ScriptRegistry::bindTo(scene.getRegistry(), e.getHandle(), "T_Quitter");
+        scene.onUpdate(0.016f);
+        const bool first = SceneManager::consumeQuitRequest();
+        CHECK(first && !SceneManager::consumeQuitRequest(),
+              "quitGame cikis istegi birakir, istek bir kez tuketilir");
     }
 
     printf("\n=== SONUC: %d PASS / %d FAIL ===\n", g_pass, g_fail);

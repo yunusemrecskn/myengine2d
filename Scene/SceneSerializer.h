@@ -28,6 +28,8 @@ public:
     // Mevcut entity'ler TEMİZLENMEZ. Girdi önce geçici sahnede tamamen
     // doğrulanır; hata halinde canlı sahneye hiçbir entity eklenmez.
     static bool deserialize(Scene& scene, const std::string& path);
+    // Son başarısız deserialize çağrısının nedeni ("entity.AnimationPlayer…: unknown ease"); başarıda boş.
+    static const std::string& lastError();
 
     // ── Bellek tabanlı (editör geçmişi / undo-redo) ─────────────────────
     static bool serializeToString(Scene& scene, std::string& out);

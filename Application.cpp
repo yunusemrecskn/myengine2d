@@ -156,6 +156,7 @@ void Application::run() {
         ++frameCounter;
 
         SceneManager::processPending();
+        if (SceneManager::consumeQuitRequest()) onQuitRequested();
     }
 
     onShutdown();

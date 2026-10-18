@@ -79,6 +79,7 @@ protected:
     void onRender() override;
     void onShutdown() override;
     bool onEvent(const SDL_Event& e) override;
+    void onQuitRequested() override;   // oyunun quitGame(): yalnız oynatma durur
 
 private:
     // ── UI çizimi (parça parça) ─────────────────────────────────────────

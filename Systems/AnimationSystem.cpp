@@ -196,11 +196,7 @@ bool setProperty(entt::registry& reg, entt::entity e, const std::string& id, con
             if (!a) return false;
             a->currentFrame = std::clamp(static_cast<int>(v.x), 0, std::max(0, a->frameCount - 1));
             // UV hemen güncellensin (sprite animasyon adımı bu karede geçti).
-            if (a->columns > 0 && a->rows > 0) {
-                const int col = a->currentFrame % a->columns, row = a->currentFrame / a->columns;
-                s->uvOffset = { col / static_cast<float>(a->columns), row / static_cast<float>(a->rows) };
-                s->uvSize = { 1.f / a->columns, 1.f / a->rows };
-            }
+            if (a->columns > 0 && a->rows > 0) a->frameUV(a->currentFrame, s->uvOffset, s->uvSize);
         } else return false;
         return true;
     }
