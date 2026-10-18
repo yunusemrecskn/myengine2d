@@ -326,6 +326,7 @@ std::vector<ComponentInfo> builtins() {
         MYENGINE_FIELD(ParallaxComponent, scrollScale, "scrollScale"),
         MYENGINE_FIELD(ParallaxComponent, repeatSize, "repeatSize").clampOnLoad(0.f),
         MYENGINE_FIELD(ParallaxComponent, autoScroll, "autoScroll"),
+        MYENGINE_FIELD(ParallaxComponent, relative, "relative").ifNotDefault(),
     }).menu("Görünüm", "Parallax", "move", "parallax arka plan katman derinlik kayma"));
     {
         ComponentInfo info = describe<ShaderMaterialComponent>("ShaderMaterial", order += 10, {

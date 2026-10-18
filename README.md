@@ -583,7 +583,9 @@ Aydınlatma ileri (forward) yöntemle batch shader'ında yapılır: her piksel k
 - **Çokgen** (Ekle → Çokgen): noktalarla çizilen dolu şekil; içbükey olabilir. Doku verilirse doku kaydırma, ölçek ve açıyla döşenir (arazi, platform).
 - **Çizgi** (Ekle → Çizgi): kalınlık, renk geçişi, birleşim (sivri/kesik/yuvarlak), uçlar (yok/kare/yuvarlak), kapalı çizgi, doku germe/döşeme (yol, ip, lazer, kenarlık).
 - **9 dilim** (Sprite → 9 dilim): köşeler boyutunu korur, kenarlar ve orta uzar (panel, çerçeve, buton). Kenar payları doku pikseliyle verilir.
-- **Parallax** (Bileşen ekle → Parallax): kaydırma oranı (0 ekranda sabit, 1 dünyayla birlikte), tekrar aralığı (sonsuz döşeme, alt ağaç dahil) ve kendiliğinden kayma. Düzenleme görünümünde uygulanmaz; Oyun panelinde ve oynarken görünür.
+- **Parallax** (Bileşen ekle → Parallax): kaydırma oranı (0 ekranda sabit, 1 dünyayla birlikte), tekrar aralığı (sonsuz döşeme, alt ağaç dahil) ve kendiliğinden kayma.
+  - **Kayma kökü:** *Kendi konumu* (editörün eklediği yeni katmanlarda varsayılan) kamera nesnenin üstündeyken nesneyi editörde konduğu yerde gösterir. *Dünya kökeni* (eski sahneler) kamera (0,0)'dayken öyle gösterir.
+  - Düzenleme görünümünde kayma uygulanmaz, nesneler yazıldıkları yerde durur. Görünüm ▾ > **Parallax önizlemesi** açılınca oyun kamerası görünümün ortasındaymış gibi kayar. Oyun panelinde ve oynarken her zaman uygulanır.
 
 Çokgen ve çizgiler sprite'larla aynı çizim sırasında, genel üçgen (mesh) yoluyla çizilir. Işıklar, karışım modları ve örnekleme bu şekillerde de çalışır.
 

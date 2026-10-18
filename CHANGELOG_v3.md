@@ -56,6 +56,10 @@
 - Boş proje şablonu dört OFL yazı tipiyle gelir (Inter, Pixelify Sans, PT Serif, Patrick Hand);
   editörde yazı tipi seçici her dosyayı kendi biçimiyle gösterir.
 
+## Parallax
+- Kayma kökü seçeneği: *Kendi konumu* katmanı editörde konduğu yerde gösterir (yeni
+  katmanlarda varsayılan); düzenleme görünümünde isteğe bağlı parallax önizlemesi.
+
 ## Kamera
 - Takipte öne bakma (hedefin hızına göre) ve ölü bölge (küçük hareketlerde kamera durur);
   editörde ölü bölge kamera çerçevesinin içinde görünür.

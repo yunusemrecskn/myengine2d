@@ -249,12 +249,17 @@ void Application::renderVisibleScenes(int width, int height) {
 // Asıl çizim SceneRenderer'dadır; burası uygulama durumunu (F1, culled sayacı) bağlar.
 void Application::renderSceneTo(Scene* scene, int width, int height,
                                 const glm::mat4* overrideViewProj) {
+    // Harici VP = editörün serbest kamerası: parallax uygulanmaz (yerleştirme
+    // sırasında nesneler kaymasın). Oyun ve Oyun paneli ana kamerayı kullanır.
+    renderSceneTo(scene, width, height, overrideViewProj, overrideViewProj == nullptr);
+}
+
+void Application::renderSceneTo(Scene* scene, int width, int height,
+                                const glm::mat4* overrideViewProj, bool applyParallax) {
     if (!scene) return;
     SceneRenderer::Options options;
     options.overrideViewProj = overrideViewProj;
-    // Harici VP = editörün serbest kamerası: parallax uygulanmaz (yerleştirme
-    // sırasında nesneler kaymasın). Oyun ve Oyun paneli ana kamerayı kullanır.
-    options.applyParallax    = overrideViewProj == nullptr;
+    options.applyParallax    = applyParallax;
     options.drawColliders    = s_showColliders;
     options.culledOut        = &s_lastCulled;
     SceneRenderer::render(*scene, width, height, options);

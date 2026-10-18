@@ -573,6 +573,10 @@ void EditorApp::drawViewportOverlay() {
             Application::setShowColliders(show);
         ImGui::MenuItem("Oyun kamerasının çerçevesi", nullptr, &m_showCamPreview);
         ImGui::MenuItem("Parçacık önizleme", nullptr, &m_particlePreview);
+        ImGui::MenuItem("Parallax önizlemesi", nullptr, &m_previewParallax);
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+            ImGui::SetTooltip("Parallax katmanları, oyun kamerası bu görünümün ortasındaymış gibi kayar\n"
+                              "(Oyun panelindeki gibi). Kapalıyken nesneler yazıldıkları yerde durur.");
         ImGui::MenuItem("Degrade arka plan", nullptr, &m_showGradient);
         MenuSection("Yakınlaştırma");
         const float presets[] = { 0.25f, 0.5f, 1.f, 2.f, 4.f };

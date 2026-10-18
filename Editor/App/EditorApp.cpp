@@ -1172,7 +1172,7 @@ void EditorApp::onRender() {
             Renderer2D::endScene();
         }
 
-        renderSceneTo(active, vw, vh, &vp);
+        renderSceneTo(active, vw, vh, &vp, m_previewParallax);
 
         // Overlay: grid + seçim çerçevesi (aynı VP ile)
         Renderer2D::beginScene(vp);

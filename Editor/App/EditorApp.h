@@ -325,6 +325,7 @@ private:
     float m_snapAngle        = 15.f;
     bool  m_particlePreview  = true;    // EDIT modunda parçacık önizleme
     bool  m_showCamPreview   = true;    // primary kameranın çerçevesi
+    bool  m_previewParallax  = false;   // düzenleme görünümünde parallax kayması
     bool  m_showConsole      = true;    // alt çalışma alanının varsayılan sekmesi
     bool  m_showProfiler     = false;   // ikincil paneller gerektiğinde açılır
     bool  m_showAnimation    = false;   // zaman çizelgesi (Animasyon Oynatıcı kartından açılır)

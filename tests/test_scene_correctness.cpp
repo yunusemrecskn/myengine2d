@@ -33,6 +33,7 @@
 #include "Scene/GameData.h"
 #include "Core/FileUtil.h"
 #include "SceneRender/TilemapRenderer.h"
+#include "SceneRender/Parallax.h"
 #include "nlohmann/json.hpp"
 #include "Scene/Components/Components.h"
 #include "Gameplay/Script.h"
@@ -2191,6 +2192,38 @@ int main() {
         CHECK(!scene.getRegistry().valid(burst) && !scene.getRegistry().valid(fx), "bursts remove themselves when done");
         fs::current_path(startDir, ec);
         fs::remove_all(dir, ec);
+    }
+
+    std::printf("\n[C0-14] Parallax origin\n");
+    {
+        ParallaxComponent world;
+        world.scrollScale = { 0.5f, 1.f };
+        ParallaxComponent own = world;
+        own.relative = true;
+        const glm::vec2 base{ 600.f, 0.f };
+        const glm::vec4 view{ -1e9f, -1e9f, 1e9f, 1e9f };
+        std::vector<glm::vec2> out;
+        Parallax::offsets(own, base, base, view, { 10.f, 10.f }, out);
+        CHECK(out.size() == 1 && out[0] == glm::vec2(0.f), "relative: with the camera over the layer it sits where it was placed");
+        Parallax::offsets(own, base, base + glm::vec2(100.f, 0.f), view, { 10.f, 10.f }, out);
+        CHECK(out[0] == glm::vec2(50.f, 0.f), "relative: half-speed layer moves half of the camera's travel from it");
+        Parallax::offsets(world, base, base, view, { 10.f, 10.f }, out);
+        CHECK(out[0] == glm::vec2(300.f, 0.f), "world origin keeps the old formula");
+
+        Scene scene("Parallax");
+        Entity bg = scene.createEntity("Arka");
+        bg.addComponent<ParallaxComponent>().relative = true;
+        Entity old = scene.createEntity("Eski");
+        old.addComponent<ParallaxComponent>();
+        std::string text;
+        SceneSerializer::serializeToString(scene, text);
+        Scene back("Geri");
+        SceneSerializer::deserializeFromString(back, text);
+        int relatives = 0, total = 0;
+        back.getRegistry().view<ParallaxComponent>().each([&](const ParallaxComponent& p) { ++total; relatives += p.relative; });
+        CHECK(total == 2 && relatives == 1 && text.find("\"relative\":true") != std::string::npos &&
+              text.find("\"relative\":false") == std::string::npos,
+              "the origin round-trips and the old default is not written");
     }
 
     std::printf("\n[A7] Editor\n");

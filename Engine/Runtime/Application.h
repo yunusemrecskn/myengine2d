@@ -83,6 +83,9 @@ protected:
     // (editör kamerası). nullptr ise sahnenin primary kamerası aranır.
     void renderSceneTo(Scene* scene, int width, int height,
                        const glm::mat4* overrideViewProj = nullptr);
+    // applyParallax: harici VP'de de parallax uygulanır (editörün parallax önizlemesi).
+    void renderSceneTo(Scene* scene, int width, int height,
+                       const glm::mat4* overrideViewProj, bool applyParallax);
     // Oyunun görünen sahneleri (üst katman sahnenin altındakiler dahil).
     void renderVisibleScenes(int width, int height);
 

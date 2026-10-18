@@ -151,6 +151,10 @@ struct ParallaxComponent {
     glm::vec2 scrollScale = { 0.5f, 0.5f };
     glm::vec2 repeatSize  = { 0.f, 0.f };
     glm::vec2 autoScroll  = { 0.f, 0.f };
+    // Kayma kökü (C0-14): false → dünya kökeni (kamera (0,0)'dayken yerinde);
+    // true → nesnenin kendi konumu: kamera nesnenin üstündeyken editörde
+    // konduğu yerde görünür. Editörün eklediği yeni Parallax'ta açıktır.
+    bool      relative    = false;
     glm::vec2 autoOffset  = { 0.f, 0.f };   // çalışma zamanı (serileştirilmez)
 };
 

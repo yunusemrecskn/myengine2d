@@ -7,7 +7,8 @@ struct ParallaxComponent;
 // ══════════════════════════════════════════════════════════════════════════════
 //  Parallax — çizimde uygulanan konum kaydırması ve tekrar kopyaları
 //
-//  kayma = kamera merkezi · (1 − scrollScale) + autoOffset
+//  kayma = (kamera merkezi − kök) · (1 − scrollScale) + autoOffset
+//  kök: dünya kökeni ya da (relative) nesnenin kaydırmasız konumu
 //  repeatSize > 0 olan eksende kopyalar, görüş dikdörtgenini (extent payıyla)
 //  kaplayacak k·repeatSize aralıklarına yerleştirilir (en çok kMaxCopies).
 // ══════════════════════════════════════════════════════════════════════════════

@@ -1231,9 +1231,14 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
         [](ParallaxComponent& p) {
             Property("Kaydırma oranı", "0 = ekranda sabit (gökyüzü), 1 = dünyayla birlikte,\n"
                                        "0.5 = yarı hızda (uzak dağlar). Alt ağaç da kayar.\n"
-                                       "Düzenleme görünümünde uygulanmaz; Oyun panelinde\n"
-                                       "ve oynarken görünür.");
+                                       "Düzenleme görünümünde Görünüm ▾ > Parallax önizlemesi ile,\n"
+                                       "Oyun panelinde ve oynarken görünür.");
             EditorUI::DragVec2("##pxs", &p.scrollScale.x, 0.01f, -4.f, 4.f, "%.2f");
+            static const char* const kOrigins[] = { "Dünya kökeni", "Kendi konumu" };
+            Property("Kayma kökü", "Kendi konumu: kamera bu nesnenin üstündeyken nesne editörde\n"
+                                   "konduğu yerde görünür (önerilen). Dünya kökeni: kamera (0,0)'dayken.");
+            if (const int k = EditorUI::Segmented("##pxo", kOrigins, 2, p.relative ? 1 : 0); k >= 0)
+                p.relative = k == 1;
             Property("Tekrar aralığı", "0'dan büyük eksende nesne bu aralıkla sonsuz döşenir\n"
                                        "(genellikle görselin genişliği).");
             EditorUI::DragVec2("##pxr", &p.repeatSize.x, 1.f, 0.f, 100000.f, "%.0f");
@@ -2021,6 +2026,7 @@ void InspectorPanel::drawAddComponent(Scene& scene, entt::entity e) {
         { "Parallax",
           [](entt::registry& r, entt::entity x) {
               auto& p = r.emplace<ParallaxComponent>(x);
+              p.relative = true;   // editörde konduğu yerde görünür
               if (const auto* s = r.try_get<SpriteComponent>(x)) p.repeatSize = { std::abs(s->size.x), 0.f };
           } },
         { "Tilemap",
