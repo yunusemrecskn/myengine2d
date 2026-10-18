@@ -292,7 +292,7 @@ const Index& index() {
             if (const size_t at = findLine(tween, "enum class Ease"); at != std::string::npos)
                 for (const std::string& v : enumValues(tween, at))
                     idx.scopes["Tween::Ease"].push_back(makeSymbol(v.c_str(), ("Tween::Ease::" + v).c_str(), "", false));
-            const std::vector<std::string> comps = readLines(root / "Scene" / "Components" / "Components.h");
+            const std::vector<std::string> comps = readLines(root / "Scene" / "Components" / "PhysicsComponents.h");
             if (const size_t ns = findLine(comps, "namespace CollisionLayer"); ns != std::string::npos)
                 if (const size_t at = findLine(comps, "enum", ns); at != std::string::npos)
                     for (const std::string& v : enumValues(comps, at))
@@ -304,9 +304,16 @@ const Index& index() {
                                                    ? Kind::Value : Kind::Function;
         // Bileşenler: alanları ve yöntemleri (transform().position, get<SpriteComponent>().color).
         ScopeOptions fields; fields.fields = true;
-        for (const char* header : { "Scene/Components/Components.h", "Scene/Components/UIComponents.h", "Scene/Components/AnimationComponents.h",
-                                    "Scene/Components/GPUParticlesComponent.h" }) {
-            const std::vector<std::string> lines = readLines(root / header);
+        // Her bileşen alanı kendi başlığında (Scene/Components/*.h); klasör taranır.
+        std::vector<fs::path> componentHeaders;
+        {
+            std::error_code dirEc;
+            for (const auto& entry : fs::directory_iterator(root / "Scene" / "Components", dirEc))
+                if (entry.path().extension() == ".h") componentHeaders.push_back(entry.path());
+            std::sort(componentHeaders.begin(), componentHeaders.end());
+        }
+        for (const fs::path& header : componentHeaders) {
+            const std::vector<std::string> lines = readLines(header);
             for (size_t i = 0; i < lines.size(); ++i) {
                 const std::string t = trim(lines[i]);
                 if (t.rfind("struct ", 0) != 0) continue;

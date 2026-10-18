@@ -1,0 +1,288 @@
+#pragma once
+// Çizim: sprite, shader materyali, ışık, çokgen, çizgi, parallax, yazı, kamera bileşenleri. Toplayıcı: Scene/Components/Components.h
+#include "RHI/RHITypes.h"   // BlendMode, SamplerFilter, TextureWrap
+#include <glm/glm.hpp>
+#include <string>
+#include <vector>
+#include <cstdint>
+#include <glm/gtc/matrix_transform.hpp>
+#include <map>
+#include <memory>
+#include <algorithm>
+
+// ─── Sprite: 2D çizim bileşeni ────────────────────────────────────────────
+struct SpriteComponent {
+    unsigned int textureID = 0;  // OpenGL texture handle
+    std::string  texturePath = "";  // Serialization için — AssetManager path'i
+    glm::vec4    color = { 1.f, 1.f, 1.f, 1.f }; // tint rengi
+    glm::vec2    size = { 1.f, 1.f };             // dünya birimi boyutu
+
+    // UV (spritesheet için)
+    glm::vec2    uvOffset = { 0.f, 0.f };
+    glm::vec2    uvSize = { 1.f, 1.f };
+
+    int          layer = 0;  // çizim sırası
+    bool         flipX = false;
+    bool         flipY = false;
+
+    // ── Malzeme (Godot'taki CanvasItem blend / texture_filter / texture_repeat) ──
+    BlendMode     blend  = BlendMode::Mix;         // toplama: ışık/ateş, çarpma: gölge
+    SamplerFilter filter = SamplerFilter::Default; // keskin (pixel-art) / yumuşak
+    TextureWrap   wrap   = TextureWrap::Clamp;     // tekrarla: döşeme, kayan arka plan
+    // Doku bölgesi sprite üzerinde kaç kez tekrarlanır (uvSize ile çarpılır).
+    // Yalnız wrap = Repeat/Mirror iken uygulanır.
+    glm::vec2     tiling = { 1.f, 1.f };
+
+    SamplerCode samplerCode() const { return makeSamplerCode(filter, wrap); }
+
+    // ── 9 dilim (Godot NinePatchRect) ─────────────────────────────────────
+    // Açıkken doku 3×3 parçaya bölünür: köşeler boyutunu korur, kenarlar tek
+    // yönde, orta iki yönde uzar (panel, çerçeve, buton). Kenar payları doku
+    // pikseli: x = sol, y = sağ, z = alt, w = üst.
+    bool      nineSlice = false;
+    glm::vec4 sliceMargins = { 8.f, 8.f, 8.f, 8.f };
+
+    // ── Aydınlatma (Godot: normal_map, unshaded malzeme) ──────────────────
+    std::string  normalMapPath;        // boş = normal map yok (düz yüzey)
+    unsigned int normalMapID = 0;      // runtime
+    bool         unshaded = false;     // ışık ve ortam ışığından etkilenmez
+};
+
+// ─── Shader materyali (Godot ShaderMaterial) ─────────────────────────────────
+//  Sprite, Polygon2D, Line2D ve Tilemap'in fragment aşamasını kullanıcı
+//  shader'ıyla (.shader, Renderer/ShaderCompiler.h) değiştirir. params yalnız
+//  shader'daki varsayılandan farklı verilen değerleri tutar (float: x, vec2:
+//  xy, ... int/bool: x). Değerler setParam/setTexture ile değiştirilir;
+//  alanlara doğrudan yazmak da çalışır (çizim önbelleği içeriği karşılaştırır).
+struct ShaderMaterialRuntime;   // Renderer/ShaderLibrary.cpp
+// Çalışma zamanı önbelleği: serileştirilmez, kopyalanmaz (TilemapCacheSlot gibi).
+struct ShaderMaterialSlot {
+    std::shared_ptr<ShaderMaterialRuntime> ptr;
+    ShaderMaterialSlot() = default;
+    ShaderMaterialSlot(const ShaderMaterialSlot&) {}
+    ShaderMaterialSlot& operator=(const ShaderMaterialSlot&) { ptr.reset(); return *this; }
+    ShaderMaterialSlot(ShaderMaterialSlot&&) noexcept = default;
+    ShaderMaterialSlot& operator=(ShaderMaterialSlot&&) noexcept = default;
+};
+
+struct ShaderMaterialComponent {
+    std::string                        shaderPath;
+    std::map<std::string, glm::vec4>   params;     // uniform adı → değer
+    std::map<std::string, std::string> textures;   // sampler2D uniform'u → doku dosyası
+    std::uint64_t                      revision = 0;
+
+    void setParam(const std::string& name, const glm::vec4& value) {
+        params[name] = value;
+        ++revision;
+    }
+    void setParam(const std::string& name, float value) {
+        setParam(name, glm::vec4(value, 0.f, 0.f, 0.f));
+    }
+    void setTexture(const std::string& name, const std::string& path) {
+        if (path.empty()) textures.erase(name);
+        else textures[name] = path;
+        ++revision;
+    }
+    // Uniform'u shader'daki varsayılanına döndürür.
+    void resetParam(const std::string& name) {
+        params.erase(name);
+        textures.erase(name);
+        ++revision;
+    }
+    void setShader(const std::string& path) {
+        shaderPath = path;
+        ++revision;
+    }
+
+    mutable ShaderMaterialSlot runtime;
+};
+
+// ─── 2D ışık (Godot PointLight2D) ─────────────────────────────────────────
+//  Çevresini yarıçapı kadar aydınlatır; sahne ayarlarındaki ortam ışığına
+//  eklenir. Gölgeler LightOccluder2D'lerden (ve gölge düşüren tilemap'lerden)
+//  kutupsal bir gölge haritasıyla hesaplanır.
+struct Light2DComponent {
+    glm::vec3 color  = { 1.f, 1.f, 1.f };
+    float     energy = 1.f;
+    float     radius = 256.f;          // px
+    float     falloff = 1.f;           // zayıflama üssü: (1 - uzaklık/yarıçap)^falloff
+    float     height  = 48.f;          // normal map'li yüzeylere göre yükseklik (px)
+    bool      shadows = false;
+    float     shadowSoftness = 2.f;    // gölge kenarı yumuşaklığı (açı adımı)
+    bool      enabled = true;
+};
+
+// Çokgen/çizgi bileşenlerinin çalışma zamanı önbelleği: yerel uzay üçgenleri,
+// içerik (noktalar, renk, doku...) değişmedikçe yeniden üretilmez.
+struct ShapeMeshCache {
+    std::uint64_t              key = 0;
+    std::vector<MeshVertex>    vertices;
+    std::vector<std::uint32_t> indices;
+};
+
+// ─── Çokgen (Godot Polygon2D) ──────────────────────────────────────────────
+//  Yerel uzayda dolu bir çokgen (içbükey olabilir, kendini kesmemeli). Doku
+//  verilirse yerel konumdan UV üretilir: doku pikseli = döndür(nokta) / ölçek
+//  + kaydırma; varsayılan tekrar açıktır (zemin, arazi dolgusu).
+struct Polygon2DComponent {
+    std::vector<glm::vec2> points = { { -48.f, -32.f }, { 48.f, -32.f },
+                                      { 64.f, 24.f },   { 0.f, 48.f }, { -64.f, 24.f } };
+    glm::vec4    color = { 1.f, 1.f, 1.f, 1.f };
+    std::string  texturePath;
+    unsigned int textureID = 0;
+    glm::vec2    textureOffset = { 0.f, 0.f };   // doku pikseli
+    glm::vec2    textureScale  = { 1.f, 1.f };
+    float        textureRotation = 0.f;          // derece
+    int          layer = 0;
+    BlendMode    blend  = BlendMode::Mix;
+    SamplerFilter filter = SamplerFilter::Default;
+    TextureWrap  wrap   = TextureWrap::Repeat;
+    bool         unshaded = false;
+
+    mutable ShapeMeshCache meshCache;   // çalışma zamanı
+};
+
+// ─── Kalın çizgi (Godot Line2D) ────────────────────────────────────────────
+struct Line2DComponent {
+    enum class Joint : std::uint8_t { Sharp = 0, Bevel, Round };
+    enum class Cap   : std::uint8_t { None = 0, Box, Round };
+    enum class TextureMode : std::uint8_t { Stretch = 0, Tile };
+
+    std::vector<glm::vec2> points = { { -64.f, 0.f }, { 0.f, 32.f }, { 64.f, 0.f } };
+    float     width = 8.f;
+    glm::vec4 color = { 1.f, 1.f, 1.f, 1.f };
+    bool      gradient = false;                 // başlangıç → bitiş rengi
+    glm::vec4 endColor = { 1.f, 1.f, 1.f, 1.f };
+    Joint     joint = Joint::Sharp;
+    Cap       beginCap = Cap::None;
+    Cap       endCap   = Cap::None;
+    bool      closed = false;
+    float     sharpLimit = 2.f;                 // sivri köşe en fazla genişlik × bu kadar uzar
+    std::string  texturePath;
+    unsigned int textureID = 0;
+    TextureMode  textureMode = TextureMode::Stretch;
+    int       layer = 0;
+    BlendMode blend = BlendMode::Mix;
+    bool      unshaded = false;
+
+    mutable ShapeMeshCache meshCache;   // çalışma zamanı
+};
+
+// ─── Parallax (Godot Parallax2D) ───────────────────────────────────────────
+//  Nesne (ve alt ağacı) kameraya göre farklı hızda kayar: scrollScale 0 →
+//  ekranda sabit (gökyüzü), 1 → dünyayla birlikte, 0.5 → yarı hızda (uzak
+//  dağlar). repeatSize > 0 olan eksende nesne bu aralıkla sonsuz döşenir.
+//  autoScroll px/sn kendiliğinden kayma (bulutlar). Editörün düzenleme
+//  görünümünde uygulanmaz (nesneler yazıldıkları yerde görünür).
+struct ParallaxComponent {
+    glm::vec2 scrollScale = { 0.5f, 0.5f };
+    glm::vec2 repeatSize  = { 0.f, 0.f };
+    glm::vec2 autoScroll  = { 0.f, 0.f };
+    glm::vec2 autoOffset  = { 0.f, 0.f };   // çalışma zamanı (serileştirilmez)
+};
+
+// ─── Işık engelleyici (Godot LightOccluder2D) ─────────────────────────────
+//  Yerel uzayda bir çokgen; kenarları gölge düşüren ışıkları keser.
+struct LightOccluder2DComponent {
+    std::vector<glm::vec2> points = { { -16.f, -16.f }, { 16.f, -16.f },
+                                      { 16.f, 16.f },   { -16.f, 16.f } };
+    bool closed = true;                // son nokta ilkine bağlanır
+    // Işığa bakan kenarlar gölge düşürmez (Godot cull_mode): nesnenin aydınlık
+    // yüzü görünür, gölge ARKASINDAN başlar (kasa, duvar, sütun). Kapalıyken
+    // çokgenin içi de gölgede kalır. Açık çokgende etkisizdir.
+    bool frontLit = true;
+};
+
+// ─── Text: Dünya içi yazı bileşeni ────────────────────────────────────────
+class Font;
+struct TextComponent {
+    std::string  text = "";
+    Font* font = nullptr;    // Font yaşam süresini sahne/asset yönetir
+    std::string  fontPath = "";       // Serialization için
+    float        fontSize = 28.f;     // Serialization için
+    glm::vec4    color = { 1.f, 1.f, 1.f, 1.f };
+    float        scale = 1.f;
+    int          layer = 5;          // Sprite'ların üstünde
+    bool         centered = false;    // True ise position metnin merkezi olur
+
+    // Ekrana sabit metin (HUD: skor, can, süre). Kamera hareket etse de ekranda
+    // aynı yerde durur. anchor ekranın hangi noktasına tutunduğunu söyler:
+    // (0,0) sol alt, (0.5,0.5) orta, (0,1) sol üst, (1,1) sağ üst. Transform
+    // konumu o noktadan PİKSEL cinsinden kaymadır (y yukarı).
+    bool         screenSpace = false;
+    glm::vec2    anchor = { 0.f, 1.f };
+    // Dünya metni ışıktan ve ortam ışığından etkilenmez (karanlık sahnedeki
+    // başlık, tabela, ipucu). Ekrana sabit metin zaten etkilenmez.
+    bool         unshaded = false;
+
+    // Çalışma zamanı: font hangi yol/puntoyla yüklendi. Çizici, script fontu
+    // ya da puntoyu değiştirince (ya da bileşen koddan eklenince) yeniden yükler.
+    std::string  loadedFontPath;
+    float        loadedFontSize = 0.f;
+};
+
+// ─── Camera: 2D ortografik kamera ────────────────────────────────────────
+struct CameraComponent {
+    float zoom = 1.f;
+    float nearPlane = -1.f;
+    float farPlane = 1.f;
+    bool  primary = true;  // Aktif kamera mı?
+
+    // ── Takip (Godot Camera2D) ───────────────────────────────────────────
+    // Boş değilse: bu ada/gruba sahip entity izlenir. Script yazmadan
+    // "kamera oyuncuyu takip etsin" demenin yolu.
+    std::string followTag;                 // TagComponent adı ya da grup adı
+    glm::vec2   followOffset = { 0.f, 0.f };
+    // Yumuşatma süresi (saniye). 0 = anında yapış. Kare hızından bağımsızdır.
+    float       followSmoothing = 0.15f;
+
+    // ── Sınırlar ─────────────────────────────────────────────────────────
+    // Kameranın GÖRDÜĞÜ alan bu dikdörtgenin dışına taşmaz (minX, minY, maxX,
+    // maxY; Godot Camera2D limit_*): seviyenin sınırları verilir, ekranda
+    // seviyenin dışındaki boşluk görünmez. Seviye ekrandan küçükse ortalanır.
+    bool      useLimits = false;
+    glm::vec4 limits = { -2000.f, -2000.f, 2000.f, 2000.f };
+
+    // Görüntü merkezini sınırlara oturtur. viewW/viewH: görüntünün piksel
+    // boyutu (0 ise yalnız merkez sınırlanır).
+    glm::vec2 clampToLimits(glm::vec2 center, float viewW, float viewH) const {
+        if (!useLimits) return center;
+        const float z = zoom > 0.f ? zoom : 1.f;
+        const float half[2] = { viewW > 0.f ? viewW * 0.5f / z : 0.f,
+                                viewH > 0.f ? viewH * 0.5f / z : 0.f };
+        const float lo[2] = { std::min(limits.x, limits.z), std::min(limits.y, limits.w) };
+        const float hi[2] = { std::max(limits.x, limits.z), std::max(limits.y, limits.w) };
+        for (int axis = 0; axis < 2; ++axis) {
+            if (hi[axis] - lo[axis] <= 2.f * half[axis])
+                center[axis] = (lo[axis] + hi[axis]) * 0.5f;
+            else
+                center[axis] = std::clamp(center[axis], lo[axis] + half[axis], hi[axis] - half[axis]);
+        }
+        return center;
+    }
+
+    // ── Sarsıntı (runtime; serialize edilmez) ────────────────────────────
+    float shakeStrength = 0.f;   // piksel genlik
+    float shakeTimer    = 0.f;   // kalan süre
+    float shakeDuration = 0.f;
+    // Bu karenin sarsıntı sapması: çizimde kameranın konumuna eklenir,
+    // konuma yazılmaz (sarsıntı bitince kamera tam yerindedir).
+    glm::vec2 shakeOffset = { 0.f, 0.f };
+
+    // Kamerayı sarsar (hasar, patlama). Daha güçlü istek devam edeni ezer.
+    void shake(float strength, float duration) {
+        if (strength <= 0.f || duration <= 0.f) return;
+        if (strength >= shakeStrength || shakeTimer <= 0.f) {
+            shakeStrength = strength;
+            shakeDuration = duration;
+            shakeTimer    = duration;
+        }
+    }
+
+    glm::mat4 getProjection(float viewportW, float viewportH) const {
+        const float z = zoom > 0.f ? zoom : 1.f;   // 0 / negatif yakınlaştırma görüntüyü bozmasın
+        float halfW = (viewportW * 0.5f) / z;
+        float halfH = (viewportH * 0.5f) / z;
+        return glm::ortho(-halfW, halfW, -halfH, halfH, nearPlane, farPlane);
+    }
+};

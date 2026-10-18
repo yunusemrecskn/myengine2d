@@ -24,7 +24,8 @@
 | (ara iş) Son Fener örnek oyunu — kullanıcı isteği, `docs/SON_FENER.md` | ✅ G0–G6 (eski platform örneği kaldırıldı, motor kodu oyun adı bilmiyor) | 0321453…(son) |
 | A9 Son Fener'den çıkan hatalar (B5'ten önce; plan sırası "önce hatalar") | ✅ Bitti, 7 test | (bu commit) |
 | B5 Tek taşıma commit'i (Engine/ altına, klasör = katman) | ✅ Bitti | (bu commit) |
-| B5b Components.h alanlara bölünür | ⏳ SIRADAKİ | — |
+| B5b Components.h alanlara bölünür | ✅ Bitti | (bu commit) |
+| B6 SystemPipeline | ⏳ SIRADAKİ | — |
 | Faz B (B6–B11), Faz C | ⬜ | — |
 
 **Test temposu (kullanıcı kararı, 2026-10-17):** adım içinde yalnız ana hatalar için az sayıda
@@ -122,9 +123,19 @@ bütün ctest grupları (`ctest --test-dir build/mac-debug`, 6 grup), çizim de�
 - Not: geliştirme makinesinde Homebrew başlıkları sembolik bağ olduğundan `sdk_check` bağımlılık başlıklarını
   (glm) kopyalamıyor; dağıtım derlemesi (build/deps-mac) gerçek dosya kullanır. B5'ten önce de böyleydi.
 
-### B5b — SIRADAKİ İŞ
-- `Engine/Scene/Components/Components.h` mekanik olarak alanlara bölünür (Core, Render, Physics, Audio,
-  Animation, Tilemap, Particles, Navigation, Script); `Components.h` toplayıcı kalır. Sonra B6 (SystemPipeline).
+### B5b'de yapılanlar
+- `Engine/Scene/Components/Components.h` toplayıcı oldu; alan başlıkları: `CoreComponents.h` (Tag, Group,
+  Transform, Relationship, Prefab), `RenderComponents.h` (Sprite, ShaderMaterial, Light2D, Polygon2D, Line2D,
+  Parallax, LightOccluder2D, Text, Camera), `PhysicsComponents.h` (RigidBody, CollisionLayer, çarpıştırıcılar,
+  CharacterBody, Joint), `NavigationComponents.h`, `AudioComponents.h`, `SpriteAnimationComponent.h`,
+  `ScriptComponents.h`, `TilemapComponents.h`, `ParticleComponents.h` (+ var olan UI, Animation, GPUParticles).
+  Satırlar aynen taşındı (betikle; tanım listesi önce/sonra aynı), her başlık tek başına derlenir.
+- Kod tamamlama `Scene/Components/*.h`'yi tarar (yeni bileşen başlığı kendiliğinden görünür); 2 test.
+
+### B6 — SIRADAKİ İŞ
+- Plan metnindeki B6 maddesi: `Scene::onUpdate`'in sabit sırası kayıtlı sistemlerden oluşan boru hattına
+  (B0'daki sıra testi değişmemeli), script güncellemesi Gameplay'in kaydettiği `ScriptSystem`, serializer'ın
+  `ScriptRegistry::bindTo` çağrısı yükleme kancasına; sistem süreleri profiler'a.
 
 ### B3'te yapılanlar (sıra değişti: B3, B2'den önce)
 - `GraphicsDevice`: imgui* sanal fonksiyonları kalktı. Yerine `nativeInfo()` (`NativeDeviceInfo`:

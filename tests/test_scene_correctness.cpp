@@ -1176,6 +1176,13 @@ int main() {
             code = "transform().pos";
             CHECK(suggest(code, code.size(), false, start, items) && labels(items).find("position,") != std::string::npos,
                   "component fields after transform().");
+            // Bileşenler alan başlıklarına bölündü (B5b): her başlık taranır.
+            code = "get<Light2DComponent>().ene";
+            CHECK(suggest(code, code.size(), false, start, items) && labels(items).find("energy,") != std::string::npos,
+                  "component fields come from every Scene/Components header");
+            code = "CollisionLayer::Pl";
+            CHECK(suggest(code, code.size(), false, start, items) && labels(items).find("Player,") != std::string::npos,
+                  "collision layer values are read from PhysicsComponents.h");
             code = "// setVel";
             CHECK(!suggest(code, code.size(), true, start, items), "no suggestions inside comments");
             code = "a";
