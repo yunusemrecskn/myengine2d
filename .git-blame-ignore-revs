@@ -2,3 +2,5 @@
 #   git config blame.ignoreRevsFile .git-blame-ignore-revs
 # B5: motor Engine/ altına taşındı (git mv + include yolları)
 6f5bdce8dd2ab2e39bf4db2662802eadbb43877d
+# B10b: editör dosyaları alan klasörlerine taşındı (git mv + include yolları)
+794720acfc24367ec624357b708daaf73a941fca
