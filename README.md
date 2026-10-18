@@ -624,6 +624,8 @@ reloadScene();                   // bölümü baştan başlat
 quitGame();                      // oyundan çık (editörde yalnız oynatma durur)
 ```
 
+Üste açılan sahne normalde alttakini örter. Yarı saydam bir duraklatma menüsü ya da envanter için o sahnenin ayarlarında (**Görüntü > Üst katman**) işaret konur. Böylece alttaki sahne donuk olarak görünmeye devam eder. Üst katman sahnenin arka planı ve ekran efektleri çizilmez, ekranı alttaki sahne temizler. Yarı saydam bir arayüz paneli karartma olarak kullanılır. Son Fener'in duraklatma ekranı (`Pause.json`) böyledir.
+
 Sahne değişince sahnedeki her şey silinir; skor, can gibi değerler **GameData** ile taşınır:
 
 ```cpp

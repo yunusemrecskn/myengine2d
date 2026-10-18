@@ -480,6 +480,7 @@ static json settingsToJson(const SceneSettings& s) {
         out["navigation"] = { {"cellSize", s.navigation.cellSize},
                               {"agentRadius", s.navigation.agentRadius},
                               {"diagonal", s.navigation.diagonal} };
+    if (s.overlay) out["overlay"] = true;
     return out;
 }
 
@@ -498,6 +499,7 @@ static SceneSettings settingsFromJson(const json& in) {
         s.navigation.agentRadius = std::max(0.f, readFloat(*jn, "agentRadius", s.navigation.agentRadius, ctx));
         s.navigation.diagonal = readBool(*jn, "diagonal", s.navigation.diagonal, ctx);
     }
+    s.overlay = readBool(in, "overlay", s.overlay, "scene.settings");
     return s;
 }
 

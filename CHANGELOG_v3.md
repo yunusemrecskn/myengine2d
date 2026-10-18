@@ -32,6 +32,10 @@
 - Tween her canlandırılabilir özelliğe uygulanır: `tween(fener).propertyTo("light.energy", 0.f, 1.f)`
   (arayüz rengi/konumu/boyutu, ışık, kamera yakınlığı ve kayması, ses düzeyi, shader parametreleri).
 
+## Sahneler
+- Üst katman sahne (Görüntü > Üst katman): üstüne açıldığı sahne donuk olarak görünmeye
+  devam eder; yarı saydam duraklatma menüsü, envanter. Son Fener'in duraklatması böyle.
+
 ## Düzeltmeler
 - Windows: derleme (`std::max` ile `windows.h` makrosu) ve 400 seviye iç içe bozuk
   sahne dosyasında yığın taşması (derinlik artık inmeden ölçülür; sınır 128).

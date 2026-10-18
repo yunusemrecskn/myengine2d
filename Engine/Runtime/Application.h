@@ -83,6 +83,8 @@ protected:
     // (editör kamerası). nullptr ise sahnenin primary kamerası aranır.
     void renderSceneTo(Scene* scene, int width, int height,
                        const glm::mat4* overrideViewProj = nullptr);
+    // Oyunun görünen sahneleri (üst katman sahnenin altındakiler dahil).
+    void renderVisibleScenes(int width, int height);
 
 private:
     void processEvents();

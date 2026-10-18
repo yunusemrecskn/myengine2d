@@ -30,6 +30,10 @@ public:
         // Açıksa ve sahnede efekt varsa sahne arka plan rengiyle temizlenmiş
         // HDR bir ara hedefe çizilir; sonuç bağlı hedefin TAMAMINI örter.
         bool postProcess = true;
+        // Üst katman sahne (SceneSettings::overlay): alttaki sahnenin üstüne
+        // çizilir; ekranı silen ara hedef (ekran efektleri, ekran okuyan
+        // materyal) kullanılmaz.
+        bool overlay = false;
         // Parallax kaydırması uygulansın mı (editörün düzenleme görünümünde
         // kapalı: nesneler yazıldıkları yerde görünür).
         bool applyParallax = true;

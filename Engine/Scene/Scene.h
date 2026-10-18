@@ -49,10 +49,14 @@ struct SceneSettings {
     float       musicVolume = 0.5f;        // 0..1
     EnvironmentSettings environment;
     NavigationSettings  navigation;
+    // Üst katman: yığına üstüne açılınca altındaki sahne de (donuk) görünür;
+    // duraklatma menüsü, envanter. Arka planı ve ekran efektleri çizilmez,
+    // ekranı alttaki sahne temizler.
+    bool overlay = false;
 
     bool operator==(const SceneSettings& o) const {
         return gravity == o.gravity && music == o.music && musicVolume == o.musicVolume &&
-               environment == o.environment && navigation == o.navigation;
+               environment == o.environment && navigation == o.navigation && overlay == o.overlay;
     }
 };
 

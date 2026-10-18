@@ -39,7 +39,7 @@ struct FactoryEntry {
 
 // Durum yalnız bu dosyada (B9a).
 std::unordered_map<std::string, FactoryEntry> s_factories;
-std::stack<std::shared_ptr<Scene>>            s_stack;
+std::vector<std::shared_ptr<Scene>>           s_stack;   // alttan üste
 std::vector<PendingAction>                    s_pending;
 Transition                                    s_transition;
 int                                           s_teardownDepth = 0;
@@ -63,25 +63,25 @@ void SceneManager::popAndDestroy(bool reveal) {
     if (s_stack.empty()) return;
     // Sahneyi yığından alıp koruma altında bırakıyoruz: yıkıcısı (script
     // onDestroy'ları) burada, istekler reddedilirken çalışır.
-    std::shared_ptr<Scene> leaving = std::move(s_stack.top());
-    s_stack.pop();
+    std::shared_ptr<Scene> leaving = std::move(s_stack.back());
+    s_stack.pop_back();
     {
         TeardownScope guard;
         leaving.reset();
     }
     // Ortaya çıkan sahnenin bekleyen sesleri sürer. Bütün yığın kapanırken
     // (reveal=false) sürdürülmez: hemen ardından o sahne de kapanacak.
-    if (reveal && !s_stack.empty()) s_stack.top()->setCovered(false);
+    if (reveal && !s_stack.empty()) s_stack.back()->setCovered(false);
 }
 
 void SceneManager::pushOnTop(std::shared_ptr<Scene> scene) {
-    if (!s_stack.empty()) s_stack.top()->setCovered(true);
-    s_stack.push(std::move(scene));
+    if (!s_stack.empty()) s_stack.back()->setCovered(true);
+    s_stack.push_back(std::move(scene));
 }
 
 void SceneManager::activateTop() {
     if (s_stack.empty()) return;
-    if (auto* runtime = dynamic_cast<RuntimeScene*>(s_stack.top().get())) runtime->activate();
+    if (auto* runtime = dynamic_cast<RuntimeScene*>(s_stack.back().get())) runtime->activate();
 }
 
 void SceneManager::registerScene(const std::string& name, SceneFactory factory) {
@@ -150,7 +150,7 @@ void SceneManager::clear() {
 
 SessionScope SceneManager::beginSession() {
     struct Saved {
-        std::stack<std::shared_ptr<Scene>> stack;
+        std::vector<std::shared_ptr<Scene>> stack;
         std::vector<PendingAction>         pending;
         Transition                         transition;
         bool                               quitRequested;
@@ -209,7 +209,7 @@ void SceneManager::reloadScene(float fadeSeconds) {
 
 std::string SceneManager::currentScenePath() {
     if (s_stack.empty()) return {};
-    if (auto* runtime = dynamic_cast<RuntimeScene*>(s_stack.top().get()))
+    if (auto* runtime = dynamic_cast<RuntimeScene*>(s_stack.back().get()))
         return runtime->sourcePath();
     return {};
 }
@@ -242,11 +242,22 @@ bool SceneManager::isTransitioning() {
 
 Scene* SceneManager::getCurrent() {
     if (s_stack.empty()) return nullptr;
-    return s_stack.top().get();
+    return s_stack.back().get();
 }
 
 size_t SceneManager::getStackSize() {
     return s_stack.size();
+}
+
+std::vector<Scene*> SceneManager::visibleScenes() {
+    std::size_t first = s_stack.size();
+    while (first > 0) {
+        --first;
+        if (!s_stack[first]->settings().overlay) break;
+    }
+    std::vector<Scene*> out;
+    for (std::size_t i = first; i < s_stack.size(); ++i) out.push_back(s_stack[i].get());
+    return out;
 }
 
 void SceneManager::processPending() {
@@ -313,7 +324,7 @@ void SceneManager::processPending() {
             auto scene = std::make_shared<RuntimeScene>(action.sceneName);
             if (!scene->isLoaded()) break;
             while (!s_stack.empty()) popAndDestroy(/*reveal=*/false);
-            s_stack.push(std::move(scene));
+            s_stack.push_back(std::move(scene));
             activateTop();
             LOG_INFO("Sahne açıldı: " << action.sceneName);
             break;

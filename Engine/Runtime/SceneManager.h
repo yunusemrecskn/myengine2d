@@ -1,7 +1,7 @@
 #pragma once
 #include "Core/Export.h"
 #include <memory>
-#include <stack>
+#include <vector>
 #include <string>
 #include <unordered_map>
 #include <functional>
@@ -88,6 +88,10 @@ public:
     // ── Güncel sahne erişimi ─────────────────────────────────────────────
     static Scene* getCurrent();
     static size_t getStackSize();
+    // Ekranda görünen sahneler, alttan üste: en üstteki ve "üst katman"
+    // (SceneSettings::overlay) olduğu sürece altındakiler. Yalnız en üstteki
+    // güncellenir; alttakiler donuk çizilir (yarı saydam duraklatma menüsü).
+    static std::vector<Scene*> visibleScenes();
 
     // Application tarafından çağrılır, pending işlemleri uygular
     static void processPending();

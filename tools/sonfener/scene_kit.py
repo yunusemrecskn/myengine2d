@@ -280,13 +280,15 @@ def ui(name, rect_, children=None, **components):
 
 
 def scene(name, entities, gravity=(0, -1800), music="", music_volume=0.5, environment=None,
-          navigation=None):
+          navigation=None, overlay=False):
     s = {"gravity": [float(gravity[0]), float(gravity[1])], "music": music,
          "musicVolume": float(music_volume)}
     if environment:
         s["environment"] = environment
     if navigation:
         s["navigation"] = navigation
+    if overlay:   # üst katman: altındaki sahne donuk görünür (Scene.h SceneSettings::overlay)
+        s["overlay"] = True
     return {"name": name, "entities": entities, "settings": s}
 
 

@@ -1994,6 +1994,36 @@ int main() {
         CHECK(!scene.tweens().isActive(bad), "an unknown property ends the tween instead of hanging");
     }
 
+    std::printf("\n[C0-6] Overlay scenes\n");
+    {
+        SceneManager::clear();
+        SceneManager::processPending();
+        auto level = std::make_shared<Scene>("Bolum");
+        auto pause = std::make_shared<Scene>("Duraklat");
+        auto inventory = std::make_shared<Scene>("Envanter");
+        SceneManager::pushScene(level);
+        SceneManager::pushScene(pause);
+        SceneManager::processPending();
+        CHECK(SceneManager::visibleScenes() == std::vector<Scene*>({ pause.get() }),
+              "a normal pushed scene hides the one below");
+        pause->settings().overlay = true;
+        CHECK(SceneManager::visibleScenes() == std::vector<Scene*>({ level.get(), pause.get() }),
+              "an overlay scene shows the scene below, bottom first");
+        inventory->settings().overlay = true;
+        SceneManager::pushScene(inventory);
+        SceneManager::processPending();
+        CHECK(SceneManager::visibleScenes().size() == 3, "overlays stack down to the first opaque scene");
+        std::string text;
+        SceneSerializer::serializeToString(*pause, text);
+        Scene back("Geri");
+        CHECK(SceneSerializer::deserializeFromString(back, text) && back.settings().overlay,
+              "the overlay setting round-trips");
+        SceneSerializer::serializeToString(*level, text);
+        CHECK(text.find("overlay") == std::string::npos, "a normal scene writes no overlay key");
+        SceneManager::clear();
+        SceneManager::processPending();
+    }
+
     std::printf("\n[A7] Editor\n");
     {   // B10c: sahne görünümünde seçim (saf işlev).
         Scene scene("Secim");

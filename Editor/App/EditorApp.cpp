@@ -1130,16 +1130,18 @@ void EditorApp::onRender() {
     m_fbo.resize(pixels(vw), pixels(vh));
 
     m_fbo.bind();
-    // Oynarken oyunun gerçek arka planı; düzenlerken editörün zemini.
-    if (m_playing && active) {
-        const glm::vec4 bg = active->settings().environment.background;
+    // Oynarken oyunun gerçek arka planı (üst katmanda alttaki sahnenin);
+    // düzenlerken editörün zemini.
+    const std::vector<Scene*> visible = m_playing ? SceneManager::visibleScenes() : std::vector<Scene*>{};
+    if (!visible.empty()) {
+        const glm::vec4 bg = visible.front()->settings().environment.background;
         Renderer2D::clear(bg.r, bg.g, bg.b, bg.a);
     } else {
         Renderer2D::clear(0.10f, 0.11f, 0.14f, 1.f);
     }
 
     if (m_playing) {
-        renderSceneTo(active, vw, vh, nullptr);
+        renderVisibleScenes(vw, vh);
         SceneRenderer::drawFadeOverlay(SceneManager::transitionAlpha());
     } else if (active) {
         // ── Edit modu: animasyonlu sprite'ların ÖNİZLEME karesini ayarla ──

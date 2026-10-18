@@ -137,12 +137,10 @@ def menu():
 
 
 def pause():
-    ents = [camera()] + bg("cave", scroll=False)
-    ents.append(keeper("Bekci", 0, -150))
-    ents.append(ground_strip("Zemin", -672, -174, 42, 6))
-    ents.append(dust(3, 60))
+    # Üst katman: bölüm arkada donuk görünür; yalnız karartma ve menü çizilir.
+    ents = [camera()]
     ents.append(ui("Karartma", full_rect(mouse="ignore"),
-                   UIPanel={"style": style((0.0, 0.0, 0.02, 0.35), (0, 0, 0, 0), 0, 0)}))
+                   UIPanel={"style": style((0.0, 0.0, 0.02, 0.55), (0, 0, 0, 0), 0, 0)}))
     items = [
         ui("DuraklatBaslik", rect(min_size=(380, 60)), UILabel=label("DURAKLATILDI", 40, (1.0, 0.85, 0.5, 1))),
         ui("BtnDevam", rect(min_size=(320, 54), autofocus=True), UIButton=button("DURAK_DEVAM")),
@@ -153,9 +151,7 @@ def pause():
         ui("DuraklatKutu", full_rect(26), children=items, UIContainer=container("vbox", 12))
     ], UIPanel={"style": style()}))
     ents.append(entity("DuraklatYonetici", Script=script("Pause")))
-    env = dict(THEME_ENV["cave"])
-    env["ambientLight"] = [0.08, 0.09, 0.14]
-    return scene("Pause", ents, environment=env)
+    return scene("Pause", ents, overlay=True)
 
 
 def ending():

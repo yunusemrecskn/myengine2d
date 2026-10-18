@@ -45,6 +45,9 @@ int failures = 0;
 const fs::path kSource = MYENGINE_TEST_SOURCE_DIR;
 const fs::path kGolden = kSource / "tests" / "golden";
 const bool kUpdate = std::getenv("MYENGINE_UPDATE_GOLDEN") != nullptr;
+// Farklı çıktının yazıldığı yer, açılıştaki dizin (derleme klasörü): testler
+// şablon klasörüne geçtiğinde oraya yazılıp sonraki koşuda sahne sanılmasın.
+const fs::path kActualRoot = fs::current_path() / "golden_actual";
 int g_updated = 0;
 
 // Altın dosyayla karşılaştırır (güncelleme kipinde yazar). Dosyalar okunur
@@ -70,7 +73,7 @@ bool matchesGolden(const std::string& name, const std::string& actual) {
         return true;
     }
     if (exists && expected == actual) return true;
-    const fs::path out = fs::current_path() / "golden_actual" / name;
+    const fs::path out = kActualRoot / name;
     std::error_code ec;
     fs::create_directories(out.parent_path(), ec);
     FileUtil::writeFileAtomically(out, pretty);

@@ -123,10 +123,11 @@ void Application::run() {
         }
 
         // Ekran sahnenin arka plan rengiyle temizlenir (Sahne ayarları → Görüntü).
+        // Üst katman sahnede alttaki görünen sahnenin rengi.
         {
-            const Scene* current = SceneManager::getCurrent();
-            const glm::vec4 bg = current ? current->settings().environment.background
-                                         : EnvironmentSettings{}.background;
+            const std::vector<Scene*> visible = SceneManager::visibleScenes();
+            const glm::vec4 bg = visible.empty() ? EnvironmentSettings{}.background
+                                                 : visible.front()->settings().environment.background;
             Renderer2D::clear(bg.r, bg.g, bg.b, bg.a);
         }
         if (m_useDefaultSceneRender)
@@ -220,9 +221,22 @@ void Application::processEvents() {
 }
 
 void Application::renderScene() {
-    renderSceneTo(SceneManager::getCurrent(),
-                  m_window.getWidth(), m_window.getHeight(), nullptr);
+    renderVisibleScenes(m_window.getWidth(), m_window.getHeight());
     SceneRenderer::drawFadeOverlay(SceneManager::transitionAlpha());
+}
+
+// Oyunun görünen sahneleri alttan üste (SceneManager::visibleScenes): üst
+// katman sahne alttakinin üstüne, ekranı silmeden ve ekran efektsiz çizilir.
+void Application::renderVisibleScenes(int width, int height) {
+    const std::vector<Scene*> visible = SceneManager::visibleScenes();
+    for (std::size_t i = 0; i < visible.size(); ++i) {
+        SceneRenderer::Options options;
+        options.applyParallax = true;
+        options.drawColliders = s_showColliders && i + 1 == visible.size();
+        options.culledOut     = &s_lastCulled;
+        options.overlay       = i > 0;
+        SceneRenderer::render(*visible[i], width, height, options);
+    }
 }
 
 // ── Sahneyi verilen boyuttaki hedefe çiz ─────────────────────────────────────

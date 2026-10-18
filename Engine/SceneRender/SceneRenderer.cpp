@@ -188,7 +188,7 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
         readsScreen = r && r->screenTexture >= 0;
     });
     const bool effects = options.postProcess && env.postEnabled();
-    const bool post = (effects || readsScreen) && PostProcess::begin(env.background);
+    const bool post = !options.overlay && (effects || readsScreen) && PostProcess::begin(env.background);
     GraphicsDevice* dev = RHI::device();
     const double waitBefore = dev ? dev->drawableWaitMs() : 0.0;
 

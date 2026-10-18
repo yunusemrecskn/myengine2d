@@ -2150,6 +2150,10 @@ void InspectorPanel::drawScene(Scene& scene, const SceneInspectorInfo* info) {
     if (EditorUI::ComponentHeader("scene_env", Icon::Monitor, "Görüntü") &&
         EditorUI::BeginProperties("##senv")) {
         EnvironmentSettings& env = st.environment;
+        Property("Üst katman", "Bu sahne başka bir sahnenin üstüne açılınca (pushScene) alttaki\n"
+                               "sahne donuk olarak görünmeye devam eder: yarı saydam duraklatma\n"
+                               "menüsü, envanter. Arka plan ve ekran efektleri alttakinden gelir.");
+        ImGui::Checkbox("##overlay", &st.overlay);
         Property("Arka plan", "Ekranın temizlendiği renk (oyunda ve Oyun panelinde).");
         if (EditorUI::ColorField("##bg", &env.background.x)) env.background.a = 1.f;
         Property("Ortam ışığı", "Işıksız yerlerin rengi (Godot CanvasModulate).\n"
