@@ -4,6 +4,7 @@
 #include <glm/glm.hpp>
 #include <cstdint>
 #include <functional>
+#include <string>
 #include <vector>
 
 // ══════════════════════════════════════════════════════════════════════════════
@@ -15,6 +16,7 @@
 //      scene.tween(coin).ease(Tween::Ease::OutBack).moveBy({0, 40}, 0.35f);
 //      scene.tween(kapi).delay(0.2f).onComplete([&]{ ac(); }).fadeTo(0.f, 0.5f);
 //      scene.tween(oyuncu).shake(6.f, 0.25f);      // hasar geri bildirimi
+//      scene.tween(fener).propertyTo("light.energy", 0.f, 1.f);   // herhangi bir özellik
 //
 //  Tween'ler sahneye aittir: oyun duraklayınca donar, sahne değişince silinir,
 //  hedef entity yok edilirse kendiliğinden iptal olur.
@@ -32,7 +34,14 @@ public:
         RotationZ,     // TransformComponent::rotation.z (derece)
         SpriteColor,   // SpriteComponent::color (rgba)
         Shake,         // pozisyona geçici sarsıntı, bitince eski yerine döner
+        Property,      // adıyla bir özellik (AnimationPlayer izleriyle aynı adlar)
     };
+
+    // Adıyla özellik okuma/yazma: alt katman özellikleri bilmez, Runtime kurar
+    // (Animation::getProperty/setProperty). Değer vec4'tedir: sayı x, vec2 xy, renk xyzw.
+    using PropertyGetter = bool (*)(const entt::registry&, entt::entity, const std::string&, glm::vec4&);
+    using PropertySetter = bool (*)(entt::registry&, entt::entity, const std::string&, const glm::vec4&);
+    static void setPropertyAccess(PropertyGetter get, PropertySetter set);
 
     // Akıcı kurulum: scene.tween(e).ease(...).delay(...).moveTo(...)
     class Builder {
@@ -64,10 +73,19 @@ public:
         // Sarsıntı: `strength` piksel genlik, süre sonunda tam olarak eski
         // konuma döner (kalıcı kayma bırakmaz).
         TweenHandle shake(float strength, float duration);
+        // Herhangi bir canlandırılabilir özellik; adlar AnimationPlayer'ın "İz
+        // ekle" listesindekilerle aynıdır: "light.energy", "light.color",
+        // "ui.color", "ui.position", "camera.zoom", "audio.volume",
+        // "shader:parlaklik"... Nesnede özellik yoksa tween hiçbir şey yapmadan biter.
+        TweenHandle propertyTo(const std::string& property, float value, float duration);
+        TweenHandle propertyTo(const std::string& property, const glm::vec2& value, float duration);
+        TweenHandle propertyTo(const std::string& property, const glm::vec3& color, float duration);
+        TweenHandle propertyTo(const std::string& property, const glm::vec4& value, float duration);
 
     private:
         TweenHandle build(Target target, const glm::vec4& to, float duration,
-                          bool relative = false, bool useAlphaOnly = false);
+                          bool relative = false, bool useAlphaOnly = false,
+                          std::string property = {});
 
         TweenManager* m_owner;
         entt::entity  m_entity;
@@ -107,6 +125,7 @@ private:
         bool  alphaOnly = false;   // yalnız rengin alfa bileşenini oynat
         bool  started   = false;   // gecikme bitti, `from` yakalandı
         bool  alive     = true;
+        std::string property;      // Target::Property
         std::function<void()> onComplete;
     };
 

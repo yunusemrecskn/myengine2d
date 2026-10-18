@@ -195,6 +195,14 @@ Sık kullanılanlar:
 - **Çarpışma**: `onCollision(fn)` / `onCollisionEnd(fn)` bu nesnenin fizik gövdesi bir şeye çarpınca ya da bir Tetik alanına girince çağrılır. İki **kinematik** gövde (ör. CharacterBody'li oyuncu ve kinematik düşman) birbirine çarpmaz ve temas olayı üretmez (Box2D kuralı); böyle bir temas için birinde tetik (sensör) çarpıştırıcı kullanın ya da `overlaps(diger)` ile sınayın.
 - **Nesne üretme**: `spawn("prefabs/mermi.prefab.json", konum)` prefab'dan nesne kurar; fizik gövdesi hemen hazırdır (`setVelocityOf(mermi, {600, 0})`).
 - **Silme**: `destroy()` ve `destroy(diger)` nesneyi kare sonunda siler; çağrıdan sonraki satırlar güvenlidir.
+- **Tween**: `tween().moveBy({0, 40}, 0.3f)`, `scaleTo`, `rotateTo`, `colorTo`, `fadeTo`, `shake` ve her canlandırılabilir özellik için `propertyTo`. Özellik adları AnimationPlayer'ın **İz ekle** listesindekilerle aynıdır:
+  ```cpp
+  tween(fener).propertyTo("light.energy", 0.f, 1.5f);                 // ışık söner
+  tween(yazi).ease(Tween::Ease::OutQuad).propertyTo("ui.color", glm::vec4(1, 1, 1, 0), 0.4f);
+  tween(kamera).propertyTo("camera.zoom", 1.6f, 0.8f);                // ayrıca camera.followOffset
+  tween(muzik).delay(2.f).propertyTo("audio.volume", 0.f, 3.f);
+  ```
+  Diğer adlar: `ui.position`, `ui.size`, `ui.value`, `light.color`, `light.radius`, `sprite.color`, `text.color`, `line.width`, `shader:<uniform>`... Nesnede özellik yoksa tween uyarıyla biter.
 - **Başka nesnenin script'i**: `scriptOf<OyuncuScript>(diger)` ya da `scriptOf<KapiScript>("Kapi2")` o nesnenin script'ini verir; değişkenleri ve işlevleri doğrudan kullanılır (`if (auto* o = scriptOf<OyuncuScript>(diger)) o->hasarAl(1);`). Script henüz başlamadıysa (sahnenin ilk karesi) o anda başlatılır. Tür uymuyorsa ya da nesne yoksa `nullptr` döner. İşaretçiyi saklamak yerine her seferinde sorun: nesne silinince ve hot reload'da geçersiz olur. Gevşek bağlantı için olaylar (`emit`/`on<Olay>`) da kullanılabilir.
 - **Fare**: `mouseWorldPosition()` imlecin oyun dünyasındaki yeri.
 - Script'in kurduğu dinleyiciler (`onClick`, `onCollision`, `on<Olay>`) ve zamanlayıcılar (`after`, `every`) script silinince kendiliğinden kalkar.

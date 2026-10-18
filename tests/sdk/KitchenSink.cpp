@@ -67,6 +67,7 @@ struct KitchenSink : Script {
         after(0.01f, [this] { ++timerFired; });
         every(0.02f, [this] { ++timerFired; });
         tween().ease(Tween::Ease::InOutSine).moveBy({ 0.f, 4.f }, 0.1f);
+        tween().propertyTo("sprite.color", glm::vec4(1.f, 1.f, 1.f, 0.9f), 0.1f);
         on<KitchenSinkEvent>([this](const KitchenSinkEvent& e) { eventValue = e.value; });
         emit(KitchenSinkEvent{ 7 });
         onCollision([this](Entity) { ++collisions; });

@@ -2,15 +2,27 @@
 #include "Core/Random.h"
 #include "Core/SafeCall.h"
 #include "Scene/Components/Components.h"
+#include "Core/Log.h"
 #include <algorithm>
+
+namespace {
+TweenManager::PropertyGetter s_getProperty = nullptr;
+TweenManager::PropertySetter s_setProperty = nullptr;
+} // namespace
+
+void TweenManager::setPropertyAccess(PropertyGetter get, PropertySetter set) {
+    s_getProperty = get;
+    s_setProperty = set;
+}
 
 // ═══════════════════════════════════════════════════════════════════════════
 //  Builder — akıcı kurulum
 // ═══════════════════════════════════════════════════════════════════════════
 TweenHandle TweenManager::Builder::build(Target target, const glm::vec4& to,
                                          float duration, bool relative,
-                                         bool useAlphaOnly) {
+                                         bool useAlphaOnly, std::string property) {
     Track t;
+    t.property  = std::move(property);
     t.entity    = m_entity;
     t.target    = target;
     t.to        = to;
@@ -47,6 +59,21 @@ TweenHandle TweenManager::Builder::fadeTo(float alpha, float duration) {
 }
 TweenHandle TweenManager::Builder::shake(float strength, float duration) {
     return build(Target::Shake, {strength, 0.f, 0.f, 0.f}, duration);
+}
+TweenHandle TweenManager::Builder::propertyTo(const std::string& property, float value, float duration) {
+    return build(Target::Property, { value, 0.f, 0.f, 0.f }, duration, false, false, property);
+}
+TweenHandle TweenManager::Builder::propertyTo(const std::string& property, const glm::vec2& value,
+                                              float duration) {
+    return build(Target::Property, { value.x, value.y, 0.f, 0.f }, duration, false, false, property);
+}
+TweenHandle TweenManager::Builder::propertyTo(const std::string& property, const glm::vec3& color,
+                                              float duration) {
+    return build(Target::Property, { color, 1.f }, duration, false, false, property);
+}
+TweenHandle TweenManager::Builder::propertyTo(const std::string& property, const glm::vec4& value,
+                                              float duration) {
+    return build(Target::Property, value, duration, false, false, property);
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -110,6 +137,12 @@ void TweenManager::captureFrom(Track& track, entt::registry& registry) {
             track.from = sp->color;
         break;
     }
+    case Target::Property:
+        if (!s_getProperty || !s_getProperty(registry, track.entity, track.property, track.from)) {
+            LOG_WARN("Tween: nesnede '" << track.property << "' özelliği yok");
+            track.alive = false;
+        }
+        break;
     }
 
     if (track.relative) track.to = track.from + track.to;
@@ -150,6 +183,9 @@ void TweenManager::applyValue(const Track& track, entt::registry& registry, floa
             sp->color = Tween::lerp(track.from, track.to, k);
         break;
     }
+    case Target::Property:
+        if (s_setProperty) s_setProperty(registry, track.entity, track.property, Tween::lerp(track.from, track.to, k));
+        break;
     case Target::Shake: {
         if (auto* tr = registry.try_get<TransformComponent>(track.entity)) {
             // Genlik süre boyunca sönümlenir; bitişte tam olarak 0 olur.
@@ -196,7 +232,10 @@ void TweenManager::update(float dt, entt::registry& registry) {
             step = -track.delay;    // gecikmeden artan süreyi tween'e aktar
             track.delay = 0.f;
         }
-        if (!track.started) captureFrom(track, registry);
+        if (!track.started) {
+            captureFrom(track, registry);
+            if (!track.alive) continue;   // özellik yok
+        }
 
         track.elapsed += step;
         float t = Tween::clamp01(track.elapsed / track.duration);

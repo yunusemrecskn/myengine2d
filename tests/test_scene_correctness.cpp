@@ -1961,6 +1961,39 @@ int main() {
         CHECK(d && d->opened == 1, "the started script is not created twice");
     }
 
+    std::printf("\n[C0-5] Tween any property\n");
+    {
+        Scene scene("Tween");
+        Entity lamp = scene.createEntity("Fener");
+        auto& light = lamp.addComponent<Light2DComponent>();
+        light.energy = 2.f;
+        light.color = { 1.f, 1.f, 1.f };
+        Entity cam = scene.createEntity("Kamera");
+        auto& camera = cam.addComponent<CameraComponent>();
+        Entity label = scene.createEntity("Yazi");
+        label.addComponent<UIRectComponent>();
+        auto& text = label.addComponent<UILabelComponent>();
+        text.color = { 1.f, 1.f, 1.f, 1.f };
+        auto lin = [&](Entity e) { return scene.tween(e.getHandle()).ease(Tween::Ease::Linear); };
+        lin(lamp).propertyTo("light.energy", 0.f, 1.f);
+        lin(lamp).propertyTo("light.color", glm::vec3(1.f, 0.f, 0.f), 1.f);
+        lin(cam).propertyTo("camera.zoom", 3.f, 1.f);
+        lin(cam).propertyTo("camera.followOffset", glm::vec2(100.f, 0.f), 1.f);
+        lin(label).propertyTo("ui.color", glm::vec4(1.f, 1.f, 1.f, 0.f), 1.f);
+        scene.onUpdate(0.5f);
+        CHECK(std::abs(light.energy - 1.f) < 1e-4f && std::abs(light.color.g - 0.5f) < 1e-4f,
+              "light energy and colour tween");
+        CHECK(std::abs(camera.zoom - 2.f) < 1e-4f && std::abs(camera.followOffset.x - 50.f) < 1e-3f,
+              "camera zoom and offset tween");
+        CHECK(std::abs(text.color.a - 0.5f) < 1e-4f, "ui colour tweens (fade a label)");
+        scene.onUpdate(0.6f);
+        CHECK(light.energy == 0.f && camera.zoom == 3.f && text.color.a == 0.f && scene.tweens().activeCount() == 0,
+              "property tweens land exactly on the target");
+        const TweenHandle bad = scene.tween(lamp.getHandle()).propertyTo("yok.alan", 1.f, 1.f);
+        scene.onUpdate(0.1f);
+        CHECK(!scene.tweens().isActive(bad), "an unknown property ends the tween instead of hanging");
+    }
+
     std::printf("\n[A7] Editor\n");
     {   // B10c: sahne görünümünde seçim (saf işlev).
         Scene scene("Secim");

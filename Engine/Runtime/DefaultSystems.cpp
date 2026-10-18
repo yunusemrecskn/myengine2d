@@ -49,6 +49,8 @@ void useDefaultSystems() {
     Scene::setDefaultSystems(&installDefaultSystems);
     // Üstüne sahne itilen sahnenin çalan sesleri bekler.
     Scene::setCoverHandler(&AudioSource::setSceneCovered);
+    // Tween'ler AnimationPlayer'ın özellik adlarını kullanır.
+    TweenManager::setPropertyAccess(&Animation::getProperty, &Animation::setProperty);
 }
 
 } // namespace Runtime

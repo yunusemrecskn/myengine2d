@@ -406,7 +406,7 @@ std::vector<ComponentInfo> builtins() {
         MYENGINE_FIELD(CameraComponent, farPlane, "far"),
         MYENGINE_FIELD(CameraComponent, primary, "primary"),
         MYENGINE_FIELD(CameraComponent, followTag, "followTag"),
-        MYENGINE_FIELD(CameraComponent, followOffset, "followOffset"),
+        MYENGINE_FIELD(CameraComponent, followOffset, "followOffset").animatable("Kamera kayması"),
         MYENGINE_FIELD(CameraComponent, followSmoothing, "followSmoothing"),
         MYENGINE_FIELD(CameraComponent, useLimits, "useLimits"),
         MYENGINE_FIELD(CameraComponent, limits, "limits"),

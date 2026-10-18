@@ -29,6 +29,9 @@
 - `scriptOf<T>(nesne)` / `scriptOf<T>("ad")`: başka nesnenin script'ine doğrudan erişim
   (henüz başlamadıysa o anda başlatılır; tür uymazsa nullptr).
 
+- Tween her canlandırılabilir özelliğe uygulanır: `tween(fener).propertyTo("light.energy", 0.f, 1.f)`
+  (arayüz rengi/konumu/boyutu, ışık, kamera yakınlığı ve kayması, ses düzeyi, shader parametreleri).
+
 ## Düzeltmeler
 - Windows: derleme (`std::max` ile `windows.h` makrosu) ve 400 seviye iç içe bozuk
   sahne dosyasında yığın taşması (derinlik artık inmeden ölçülür; sınır 128).
