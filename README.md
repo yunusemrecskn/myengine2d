@@ -228,7 +228,7 @@ Bir nesneye script bağlamak için Inspector'da **Bileşen ekle > Script** deyip
 
 ### Sahnenin kare sırası ve kendi sistemleriniz
 
-Sahne her karede sistemlerini sırayla çalıştırır: arayüz → script başlatma → fizik → parallax → script güncelleme → yol bulma → sprite animasyonu → parçacıklar → ses kaynakları → zamanlayıcılar → tween'ler → AnimationPlayer → kamera → silme kuyruğu. Oyun bu sıraya kendi sistemini ekleyebilir; her sistemin süresi editörün **Profiler** panelinde (oynarken) görünür:
+Sahne her karede sistemlerini sırayla çalıştırır: arayüz → script başlatma → zincir kurulumu → fizik → zincir çizgileri → parallax → script güncelleme → yol bulma → sprite animasyonu → parçacıklar → ses kaynakları → zamanlayıcılar → tween'ler → AnimationPlayer → kamera → silme kuyruğu. Oyun bu sıraya kendi sistemini ekleyebilir; her sistemin süresi editörün **Profiler** panelinde (oynarken) görünür:
 
 ```cpp
 void onCreate() override {
@@ -377,6 +377,14 @@ Fizik Box2D v3 ile çalışır (1 metre = 32 piksel; editörde ve script'lerde h
 | Tekerlek | Eksen boyunca yaylı süspansiyon ve dönme motoru | Araç tekerleği |
 
 Sınırlar ve motor, bu nesnenin bağlı olduğu gövdeye göre hareketini anlatır: tekerlek araca göre döner, asansör dünyaya göre kayar. Eklemler F1 görünümünde pembe çizgiyle gösterilir.
+
+**Zincir / ip köprü:** **Bileşen ekle > Fizik > Zincir / İp köprü** tek nesneden ip köprü, zincir ya da sarkan ip kurar.
+- Nesnenin konumu başlangıç, **Bitiş** bitiş noktasıdır (nesneye göre).
+- Oyun başlarken halkalar (dinamik gövdeler) nesnenin çocukları olarak kurulur ve menteşe eklemleriyle birbirine bağlanır.
+- **Gevşeklik** sarkmayı verir: 0 gergin, 0,3 belirgin sarkık.
+- Uçlar dünyaya sabitlenir ya da adı yazılan bir nesneye bağlanır; hareketli platformdaki ip onunla gider. Bitiş **Serbest** de olabilir (sallanan ip).
+- Her halkaya **Halka görseli** (ör. tahta) gerilir ya da **Halka prefab'ı** kurulur. **Çizgi** halkalar boyunca ip çizer.
+- Editörde halkalar sahneye yazılmaz; görüntü alanında planlanan halkalar ve uçlar gösterilir.
 
 **Karakter gövdesi (Godot CharacterBody2D):** oyuncu ve düşmanlar gibi kodla yürütülen nesneler için. *Ekle > Karakter* hazır bir karakter (kapsül, kinematik gövde, Karakter Gövdesi) oluşturur. Script hızı ayarlar ve `moveAndSlide(dt)` çağırır; karakter duvarda durur, yokuş çıkar, yokuş inerken zeminden kopmaz, eğimde durunca kaymaz, tavana çarpınca zıplaması kesilir, tek yönlü platformlara alttan zıplayıp üstüne konar, hareketli platformla birlikte gider ve dinamik nesneleri iter. Yerçekimi havadayken kendiliğinden uygulanır (*Yerçekimi çarpanı* 0 ise kuşbakışı oyun).
 

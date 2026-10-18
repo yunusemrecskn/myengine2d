@@ -2024,6 +2024,56 @@ int main() {
         SceneManager::processPending();
     }
 
+    std::printf("\n[C0-7] Joint chain\n");
+    {
+        Scene scene("Kopru");
+        auto& reg = scene.getRegistry();
+        Entity bridge = scene.createEntity("Kopru");
+        auto& chain = bridge.addComponent<JointChainComponent>();
+        chain.end = { 320.f, 0.f };
+        chain.links = 10;
+        chain.slack = 0.1f;
+        Entity rope = scene.createEntity("Ip");
+        rope.getComponent<TransformComponent>().position = { 800.f, 0.f, 0.f };
+        auto& hanging = rope.addComponent<JointChainComponent>();
+        hanging.end = { 200.f, 0.f };
+        hanging.links = 8;
+        hanging.endFree = true;
+        Entity box = scene.createEntity("Kutu");
+        box.getComponent<TransformComponent>().position = { 160.f, 120.f, 0.f };
+        box.addComponent<RigidBodyComponent>();
+        box.addComponent<BoxColliderComponent>().size = { 24.f, 24.f };
+        scene.enablePhysics({ 0.f, -800.f });
+        scene.onUpdate(1.f / 60.f);
+        const auto* line = reg.try_get<Line2DComponent>(bridge.getHandle());
+        CHECK(chain.runtimeLinks.size() == 10 && Hierarchy::children(reg, bridge.getHandle()).size() == 12 &&
+              line && line->points.size() == 11,
+              "a chain builds its links, two end anchors and a line");
+        for (int i = 0; i < 180; ++i) scene.onUpdate(1.f / 60.f);
+        auto jointPoint = [&](const JointChainComponent& c, std::size_t link, float side) {
+            return Hierarchy::world(reg, c.runtimeLinks[link]).apply({ side * c.runtimeHalfLengths[link], 0.f });
+        };
+        const glm::vec2 first = jointPoint(chain, 0, -1.f), last = jointPoint(chain, 9, 1.f);
+        const glm::vec2 middle = jointPoint(chain, 5, -1.f);
+        CHECK(glm::length(first) < 3.f && glm::distance(last, glm::vec2(320.f, 0.f)) < 3.f,
+              "both ends stay pinned");
+        CHECK(middle.y < -20.f, "the middle sags");
+        const glm::vec2 boxAt = Hierarchy::world(reg, box.getHandle()).position;
+        CHECK(boxAt.y > -120.f && boxAt.x > 60.f && boxAt.x < 260.f, "a box dropped on the bridge rests on it");
+        bool linked = true;
+        for (std::size_t i = 1; i < chain.runtimeLinks.size(); ++i)
+            linked = linked && glm::distance(jointPoint(chain, i, -1.f), jointPoint(chain, i - 1, 1.f)) < 3.f;
+        CHECK(linked, "neighbouring links stay joined");
+        // Serbest uç sarkaç gibi salınır: düşmüş, boyu korunmuş, başlangıcı yerinde.
+        const glm::vec2 tip = jointPoint(hanging, 7, 1.f);
+        const glm::vec2 top = jointPoint(hanging, 0, -1.f);
+        CHECK(glm::distance(top, glm::vec2(800.f, 0.f)) < 3.f && tip.y < -40.f &&
+              glm::distance(tip, top) < 200.f * 1.1f + 3.f,
+              "a free-ended chain falls and swings from its fixed start");
+        CHECK(line->points.size() == 11 && glm::distance(line->points[5], middle - glm::vec2(0.f)) < 3.f,
+              "the line follows the links");
+    }
+
     std::printf("\n[A7] Editor\n");
     {   // B10c: sahne görünümünde seçim (saf işlev).
         Scene scene("Secim");
@@ -2110,7 +2160,7 @@ int main() {
     std::puts("\n[B6] SystemPipeline");
     {
         Scene scene("Boru");
-        CHECK(scene.systems().stages().size() == 14 && scene.systems().contains("scripts.update"),
+        CHECK(scene.systems().stages().size() == 16 && scene.systems().contains("scripts.update"),
               "a new scene gets the default systems");
         std::vector<std::string> trace;
         int custom = 0;

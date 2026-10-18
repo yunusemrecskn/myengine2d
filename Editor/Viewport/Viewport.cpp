@@ -317,6 +317,31 @@ void EditorApp::drawViewport() {
             outline(hovered, EditorTheme::U32(EditorTheme::alpha(pal.accent, 0.55f)), 1.5f);
         if (m_selected != entt::null && reg.valid(m_selected))
             outline(m_selected, EditorTheme::U32(pal.accent), 2.f);
+
+        // Zincirler: halkalar oyunda kurulur; burada planlanan halkalar ve uçlar.
+        reg.view<const JointChainComponent>().each([&](entt::entity e, const JointChainComponent& c) {
+            const std::vector<glm::vec2> pts = c.plannedPoints();
+            if (pts.size() < 2) return;
+            const Hierarchy::World w = Hierarchy::world(reg, e);
+            const bool sel = e == m_selected;
+            const ImU32 col = EditorTheme::U32(EditorTheme::alpha(sel ? pal.accent : pal.accent2, sel ? 0.95f : 0.6f));
+            const float half = std::max(1.f, c.thickness) * 0.5f * m_zoom;
+            for (std::size_t i = 0; i + 1 < pts.size(); ++i) {
+                const glm::vec2 a = worldToScreen(w.apply(pts[i])), b = worldToScreen(w.apply(pts[i + 1]));
+                const glm::vec2 n = glm::length(b - a) > 1e-3f ? glm::normalize(glm::vec2(a.y - b.y, b.x - a.x)) * half
+                                                              : glm::vec2(0.f);
+                const ImVec2 quad[4] = { ImVec2(a.x + n.x, a.y + n.y), ImVec2(b.x + n.x, b.y + n.y),
+                                         ImVec2(b.x - n.x, b.y - n.y), ImVec2(a.x - n.x, a.y - n.y) };
+                dl->AddPolyline(quad, 4, col, ImDrawFlags_Closed, 1.2f);
+            }
+            auto endDot = [&](const glm::vec2& local, bool fixed) {
+                const glm::vec2 p = worldToScreen(w.apply(local));
+                if (fixed) dl->AddCircleFilled(ImVec2(p.x, p.y), 4.f, col);
+                else dl->AddCircle(ImVec2(p.x, p.y), 4.f, col, 0, 1.5f);
+            };
+            endDot(pts.front(), true);
+            endDot(pts.back(), !c.endFree);
+        });
         drawTilePreview(dl);
         dl->PopClipRect();
 

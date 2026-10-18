@@ -9,6 +9,7 @@
 #include "Systems/UISystem.h"
 #include "Gameplay/ScriptSystem.h"
 #include "Systems/AudioSources.h"
+#include "Systems/ChainSystem.h"
 
 namespace Runtime {
 
@@ -20,9 +21,12 @@ void installDefaultSystems(Scene& scene) {
     // Yeni script'ler fizikten ÖNCE başlar: onCreate'te kurulan çarpışma
     // dinleyicileri sahnenin (ve yeni nesnenin) ilk temaslarını kaçırmaz.
     systems.add("scripts.start", [](Scene& s, float) { ScriptSystem::startPending(s); });
+    // Zincirlerin halkaları ilk karede, fizik adımından önce kurulur.
+    systems.add("chains.build", [](Scene& s, float) { ChainSystem::build(s); });
     systems.add("physics", [](Scene& s, float dt) {
         if (PhysicsWorld* world = s.getPhysicsWorld()) world->step(dt);
     });
+    systems.add("chains.line", [](Scene& s, float) { ChainSystem::updateLines(s); });
     systems.add("parallax", &ParallaxScroll::update);
     systems.add("scripts.update", &ScriptSystem::update);
     // Yol bulma ajanları script'lerin bu karede verdiği hedeflere yürür.

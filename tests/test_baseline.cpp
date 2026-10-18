@@ -278,7 +278,7 @@ int main() {
         scene.onUpdate(1.f / 60.f);
         scene.setSystemTrace(nullptr);
         const std::vector<std::string> expected = {
-            "ui", "scripts.start", "physics", "parallax", "scripts.update", "navigation",
+            "ui", "scripts.start", "chains.build", "physics", "chains.line", "parallax", "scripts.update", "navigation",
             "sprite_animation", "particles", "audio_sources", "timers", "tweens", "animation",
             "cameras", "destroy_queue",
         };

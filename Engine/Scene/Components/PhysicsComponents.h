@@ -1,6 +1,8 @@
 #pragma once
 // Fizik: gövde, çarpışma katmanları, çarpıştırıcılar, karakter gövdesi, eklem bileşenleri. Toplayıcı: Scene/Components/Components.h
 #include <glm/glm.hpp>
+#include <algorithm>
+#include <cmath>
 #include <string>
 #include <vector>
 #include <cstdint>
@@ -245,4 +247,52 @@ struct JointComponent {
     float         runtimeRestLength = -1.f;   // piksel; ilk kurulumda ölçülen boy
     entt::entity  runtimeConnected = entt::null;
     bool          runtimeConnectedResolved = false;
+};
+
+// ─── Zincir: ip köprü, zincir, sarkan ip (C0-7) ──────────────────────────
+//  Tek nesneden: nesnenin konumu başlangıç, `end` bitiş noktasıdır. Oyun
+//  başlarken halkalar (dinamik gövdeler, zincirin çocukları) kurulur ve pin
+//  eklemleriyle birbirine bağlanır; uçlar dünyaya, bir nesneye (hareketli
+//  platform) bağlanır ya da bitiş serbest kalır. Gevşeklik sarkmayı verir.
+//  Halkaya görsel ya da prefab konur; çizgi halkalar boyunca çizilir (ip).
+//  Editörde halkalar sahneye yazılmaz, görüntü alanında önizlenir.
+struct JointChainComponent {
+    glm::vec2   end = { 256.f, 0.f };   // bitiş noktası, nesneye göre (px)
+    int         links = 12;             // halka sayısı
+    float       slack = 0.1f;           // fazladan boy oranı: 0 gergin, 0,3 belirgin sarkık
+    float       thickness = 8.f;        // halka kalınlığı (çarpışma ve görsel, px)
+    float       density = 1.f;
+    std::string startAttach;            // boş: başlangıç dünyaya sabit; ad: o nesneye bağlı
+    std::string endAttach;              // boş: bitiş dünyaya sabit; ad: o nesneye bağlı
+    bool        endFree = false;        // bitiş serbest (sarkan zincir, sallanan ip)
+    std::string linkTexture;            // halka görseli (tahta, halka); boşsa görünmez
+    std::string linkPrefab;             // ya da halka prefab'ı (gövdesi yoksa eklenir)
+    bool        line = true;            // halkalar boyunca çizgi (ip)
+    float       lineWidth = 4.f;
+    glm::vec4   lineColor = { 0.55f, 0.42f, 0.3f, 1.f };
+    int         layer = 0;              // halka görselleri ve çizginin katmanı
+
+    // Çalışma zamanı (ChainSystem): kurulan halkalar ve yarım boyları.
+    bool                      runtimeBuilt = false;
+    std::vector<entt::entity> runtimeLinks;
+    std::vector<float>        runtimeHalfLengths;
+
+    // Halkaların eklem noktaları (nesneye göre, links + 1 nokta): yay yüksekliği
+    // gevşeklikten bulunur (sığ parabolde yay boyu ≈ d + 8h²/(3d)); yerçekimi
+    // yönünde (aşağı) sarkar.
+    std::vector<glm::vec2> plannedPoints() const {
+        std::vector<glm::vec2> out;
+        const int n = std::max(1, std::min(links, 200));
+        const float d = std::sqrt(end.x * end.x + end.y * end.y);
+        if (d < 1e-3f) return out;
+        const glm::vec2 dir = end / d;
+        glm::vec2 down{ dir.y, -dir.x };
+        if (down.y > 0.f) down = -down;
+        const float h = std::sqrt(3.f * d * d * std::max(0.f, slack) / 8.f);
+        for (int k = 0; k <= n; ++k) {
+            const float t = static_cast<float>(k) / static_cast<float>(n);
+            out.push_back(dir * (t * d) + down * (4.f * h * t * (1.f - t)));
+        }
+        return out;
+    }
 };

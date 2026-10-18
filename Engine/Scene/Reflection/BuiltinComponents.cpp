@@ -732,6 +732,22 @@ std::vector<ComponentInfo> builtins() {
             MYENGINE_FIELD(JointComponent, axis, "axis"),
         }).menu("Fizik", "Eklem", "joint", "joint eklem menteşe yay ip ray tekerlek kaynak"));
     }
+    out.push_back(describe<JointChainComponent>("JointChain", order += 10, {
+        MYENGINE_FIELD(JointChainComponent, end, "end"),
+        MYENGINE_FIELD(JointChainComponent, links, "links").clampOnLoad(1.f, 200.f),
+        MYENGINE_FIELD(JointChainComponent, slack, "slack").clampOnLoad(0.f, 2.f),
+        MYENGINE_FIELD(JointChainComponent, thickness, "thickness").clampOnLoad(1.f),
+        MYENGINE_FIELD(JointChainComponent, density, "density").clampOnLoad(0.f),
+        MYENGINE_FIELD(JointChainComponent, startAttach, "startAttach").ifNotDefault(),
+        MYENGINE_FIELD(JointChainComponent, endAttach, "endAttach").ifNotDefault(),
+        MYENGINE_FIELD(JointChainComponent, endFree, "endFree"),
+        MYENGINE_FIELD(JointChainComponent, linkTexture, "linkTexture").ifNotDefault(),
+        MYENGINE_FIELD(JointChainComponent, linkPrefab, "linkPrefab").ifNotDefault(),
+        MYENGINE_FIELD(JointChainComponent, line, "line"),
+        MYENGINE_FIELD(JointChainComponent, lineWidth, "lineWidth").clampOnLoad(0.f),
+        MYENGINE_FIELD(JointChainComponent, lineColor, "lineColor"),
+        MYENGINE_FIELD(JointChainComponent, layer, "layer"),
+    }).menu("Fizik", "Zincir / İp köprü", "joint", "chain rope bridge zincir ip köprü halka sarkaç"));
     {
         // Aralık dışı değerler düzeltilir: tek bir alan bütün sahneyi açılmaz yapmasın.
         ComponentInfo info = describe<SpriteAnimationComponent>("SpriteAnimation", order += 10, {

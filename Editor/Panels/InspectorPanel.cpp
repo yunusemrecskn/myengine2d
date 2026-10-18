@@ -1520,6 +1520,43 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
             }
         });
 
+    // ── Zincir / ip köprü ───────────────────────────────────────────────
+    componentCard<JointChainComponent>(reg, e, "chain", true,
+        [](JointChainComponent& c) {
+            Property("Bitiş", "Bitiş noktası, bu nesneye göre (px). Nesnenin kendisi başlangıçtır;\n"
+                              "sahnede zincirin önizlemesi görünür, halkalar oyun başlarken kurulur.");
+            EditorUI::DragVec2("##cend", &c.end.x, 1.f);
+            Property("Halka sayısı"); ImGui::DragInt("##clinks", &c.links, 0.2f, 1, 200);
+            Property("Gevşeklik", "Fazladan boy oranı: 0 gergin, 0,3 belirgin sarkık.");
+            EditorUI::SliderFloat("##cslack", &c.slack, 0.f, 1.f, "%.2f");
+            Property("Kalınlık", "Halkanın çarpışma ve görsel kalınlığı.");
+            ImGui::DragFloat("##cthick", &c.thickness, 0.5f, 1.f, 256.f, "%.0f px");
+            Property("Yoğunluk"); ImGui::DragFloat("##cdens", &c.density, 0.05f, 0.f, 100.f, "%.2f");
+            Property("Başlangıç bağlı", "Boş: dünyaya sabit. Bir nesnenin adı ya da grubu: ona bağlı\n"
+                                        "(hareketli platformla birlikte gider).");
+            InputTextStd("##cstart", c.startAttach);
+            static const char* const kEnds[] = { "Sabit", "Serbest" };
+            Property("Bitiş ucu", "Serbest: sarkan zincir, sallanan ip.");
+            if (const int k = EditorUI::Segmented("##cendmode", kEnds, 2, c.endFree ? 1 : 0); k >= 0)
+                c.endFree = k == 1;
+            if (!c.endFree) {
+                Property("Bitiş bağlı", "Boş: dünyaya sabit. Bir nesnenin adı ya da grubu: ona bağlı.");
+                InputTextStd("##cendatt", c.endAttach);
+            }
+            Property("Halka görseli", "Her halkaya gerilir (tahta, halka). Boşsa halkalar görünmez.");
+            EditorUI::AssetField("##ctex", c.linkTexture, EditorUI::AssetKind::Image, "Görünmez");
+            Property("Halka prefab'ı", "Görsel yerine her halka için kurulur (ör. prefabs/tahta.prefab.json).\n"
+                                       "Fizik gövdesi ya da çarpıştırıcısı yoksa eklenir.");
+            InputTextStd("##cprefab", c.linkPrefab);
+            Property("Çizgi", "Halkalar boyunca ip çizgisi.");
+            ImGui::Checkbox("##cline", &c.line);
+            if (c.line) {
+                Property("Çizgi kalınlığı"); ImGui::DragFloat("##clw", &c.lineWidth, 0.2f, 0.f, 64.f, "%.1f px");
+                Property("Çizgi rengi"); EditorUI::ColorField("##clc", &c.lineColor.x);
+            }
+            Property("Katman"); ImGui::DragInt("##clayer", &c.layer, 0.1f, 0, 15);
+        });
+
     // ── Animasyon ───────────────────────────────────────────────────────
     componentCard<SpriteAnimationComponent>(reg, e, "anim", true,
         [](SpriteAnimationComponent& an) {
