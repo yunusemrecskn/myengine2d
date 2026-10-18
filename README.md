@@ -261,16 +261,22 @@ Bir nesneyi (çocuklarıyla birlikte) prefab olarak kaydedip başka sahnelere **
 - **Kaydetmek:** Nesneyi seçin, **Kaydet ▾ > Seçiliyi prefab olarak kaydet** (ya da sahnede sağ tık > Prefab olarak kaydet). Nesne `<ad>.prefab.json` olarak kaydedilir ve kendisi de o prefab'ın örneğine döner.
 - **Sahneye koymak:** Proje panelinden prefab'ı sahneye sürükleyin ya da sağ tık > **Sahneye örnekle**.
 - **Düzenlemek:** Proje panelinde prefab'a çift tıklayın ya da örneğin Inspector kartında **Prefab'ı aç**. Prefab tek köklü bir sahne olarak açılır; kaydedince bütün örnekler güncellenir.
-- **Örnekte değişen ne?** Hiyerarşide örnek tek bir düğümdür; prefab'dan gelen iç nesneler gizlidir, sahnede onlara tıklamak örneğin kökünü seçer. Örneğin adı, dönüşümü ve grupları değişebilir; örneğe sonradan eklenen çocuklar da korunur. Prefab'dan gelen bileşenler Inspector'da salt okunurdur.
+- **Örnekte değişen ne?** Hiyerarşide örnek tek bir düğümdür; prefab'dan gelen iç nesneler gizlidir, sahnede onlara tıklamak örneğin kökünü seçer. Örneğin adı, dönüşümü ve grupları değişebilir; örneğe sonradan eklenen çocuklar da korunur.
+- **Geçersiz kılma:** Örneğin kökündeki bileşenler Inspector'da yalnız o örnek için değiştirilebilir, eklenip kaldırılabilir. Örneğin her plakanın açtığı kapı farklı olabilir. Sahneye prefab'dan yalnız fark yazılır; bileşenin içinde de yalnız değişen alanlar yazılır. Prefab düzenlenince örnekte değiştirilmemiş alanlar yine güncellenir.
+- Inspector'daki prefab kutusu bu örnekte değişen bileşenleri listeler. Çipe tıklamak o bileşeni, **Tümünü prefab'a döndür** hepsini prefab'daki haline döndürür. İç nesneler prefab açılarak düzenlenir.
 - **Bağlantıyı koparmak:** Inspector'da **Bağlantıyı kopar**. Örnek sıradan nesnelere döner ve içi düzenlenebilir hâle gelir, ama prefab'daki değişiklikler artık gelmez. İç içe prefab'lar örnek olarak kalır.
 - Prefab başka prefab'lar içerebilir. Kendini içeren bir prefab sonsuz döngüye girmez; kaynağı silinmiş bir örnek sahneyi bozmaz, yer tutucu olarak referansını korur.
 
 Sahne dosyasında örnek yalnız bir referanstır:
 
 ```json
-{ "Tag": { "name": "Düşman" }, "Prefab": { "source": "dusman.prefab.json" },
-  "Transform": { "position": [120, -120, 0], "rotation": [0, 0, 0], "scale": [1, 1, 1] } }
+{ "Tag": { "name": "Plaka2" }, "Transform": { "position": [120, -120, 0], "rotation": [0, 0, 0], "scale": [1, 1, 1] },
+  "Prefab": { "source": "plaka.prefab.json",
+              "overrides": { "Script": { "properties": { "kapi": "Kapi2" } } },
+              "removed": [ "AudioSource" ] } }
 ```
+
+`overrides` ve `removed` isteğe bağlıdır. Prefab'dan bir bileşen sonradan silinirse ve örnek o bileşenin yalnız bazı alanlarını değiştirmişse, sahne yine açılır; o fark uyarıyla atlanır.
 
 ## Karo haritaları ve otomatik karo
 

@@ -7,6 +7,7 @@
 #include "Editor/UI/EditorTheme.h"
 #include "Scene/Scene.h"
 #include "Scene/Hierarchy.h"
+#include "Scene/SceneSerializer.h"
 #include "Scene/Components/Components.h"
 #include "Gameplay/ScriptRegistry.h"
 #include "Assets/AssetManager.h"
@@ -671,8 +672,9 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
     }
 
     // ── Prefab örneği ───────────────────────────────────────────────────
-    // Örneğin içi prefab dosyasından gelir: burada yalnız ad, dönüşüm ve
-    // gruplar değişir; gerisi prefab açılarak düzenlenir.
+    // Örneğin içi prefab dosyasından gelir. Kökün bileşenleri burada
+    // değiştirilebilir (geçersiz kılma: sahneye yalnız fark yazılır); iç
+    // nesneler prefab açılarak düzenlenir.
     const PrefabInstanceComponent* instance = reg.try_get<PrefabInstanceComponent>(e);
     if (instance) {
         const std::string source = instance->source;
@@ -704,6 +706,36 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
             ImGui::SetTooltip("Örnek sıradan nesnelere döner: içi burada düzenlenebilir,\n"
                               "ama prefab'daki değişiklikler artık gelmez.");
+        // Bu örnekte prefab'dan farklı bileşenler: çipe tık o bileşeni döndürür.
+        const std::vector<std::string> overrides =
+            missing ? std::vector<std::string>{} : SceneSerializer::prefabOverrides(*scene, e);
+        if (overrides.empty()) {
+            ImGui::PushStyleColor(ImGuiCol_Text, pal.textDim);
+            ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + inner);
+            ImGui::TextUnformatted(missing ? "" : "Prefab ile aynı. Aşağıdaki bileşenlerde yapılan "
+                                                  "değişiklik yalnız bu örneğe yazılır.");
+            ImGui::PopTextWrapPos();
+            ImGui::PopStyleColor();
+        } else {
+            ImGui::TextDisabled("Bu örnekte değişen:");
+            std::string revert;
+            for (const std::string& key : overrides) {
+                const ComponentInfo* info = ComponentRegistry::find(key);
+                const std::string label = (info ? info->name : key) + "  ↺";
+                ImGui::SameLine(0.f, 4.f);
+                if (ImGui::GetCursorPosX() + ImGui::CalcTextSize(label.c_str()).x + 16.f > inner + pad) ImGui::NewLine();
+                ImGui::PushID(key.c_str());
+                ImGui::PushStyleColor(ImGuiCol_Button, EditorTheme::alpha(pal.accent2, 0.22f));
+                if (ImGui::SmallButton(label.c_str())) revert = key;
+                ImGui::PopStyleColor();
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Prefab'daki haline döndür");
+                ImGui::PopID();
+            }
+            if (ImGui::Button("Tümünü prefab'a döndür", ImVec2(inner, 0.f)))
+                SceneSerializer::revertPrefabOverride(*scene, e);
+            else if (!revert.empty())
+                SceneSerializer::revertPrefabOverride(*scene, e, revert);
+        }
         ImGui::EndGroup();
         const ImVec2 gmin = ImGui::GetItemRectMin(), gmax = ImGui::GetItemRectMax();
         const ImVec2 cmin(gmin.x - pad, gmin.y - pad), cmax(gmin.x + inner + pad, gmax.y + pad);
@@ -739,8 +771,8 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
             Property("Ölçek");  EditorUI::DragVec2("##scale", &t.scale.x, 0.01f, 0.f, 0.f, "%.2f");
         });
 
-    // Prefab örneğinde kaynaktan gelen bileşenler salt okunurdur.
-    const bool readOnly = instance != nullptr;
+    // Kaynağı bulunamayan örnekte bileşenler salt okunurdur (fark hesaplanamaz).
+    const bool readOnly = instance != nullptr && instance->missing;
     if (readOnly) ImGui::BeginDisabled();
 
     // ── Sprite ──────────────────────────────────────────────────────────

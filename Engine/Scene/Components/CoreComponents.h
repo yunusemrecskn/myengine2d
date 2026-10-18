@@ -74,6 +74,9 @@ struct RelationshipComponent {
 struct PrefabInstanceComponent {
     std::string source;     // proje köküne göreli prefab (ya da sahne) dosyası
     bool missing = false;   // kaynak açılamadı: yer tutucu, referans korunur
+    // Kaynak açılamadıysa dosyadaki geçersiz kılmalar (JSON metni) olduğu gibi
+    // saklanır ve geri yazılır: prefab dönünce kaybolmamış olurlar.
+    std::string keptOverrides;
 };
 
 // Bir örneğin içinden (kaynak dosyadan) gelen nesne. Sahneye yazılmaz;

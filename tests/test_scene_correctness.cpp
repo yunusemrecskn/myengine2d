@@ -30,6 +30,7 @@
 #include "RHI/RHITypes.h"
 #include "Scene/Hierarchy.h"
 #include "SceneRender/TilemapRenderer.h"
+#include "nlohmann/json.hpp"
 #include "Scene/Components/Components.h"
 #include "Gameplay/Script.h"
 #include "Core/Signal.h"
@@ -1819,6 +1820,108 @@ int main() {
         const std::string bad = R"({"entities":[{"Tag":{"name":"x"},"SpriteAnimation":{"clips":[{"name":"a","frames":"1"}]}}]})";
         Scene broken("Bozuk");
         CHECK(!SceneSerializer::deserializeFromString(broken, bad), "malformed clip frames are rejected");
+    }
+
+    std::printf("\n[C0-3] Prefab instance overrides\n");
+    {
+        namespace fs = std::filesystem;
+        std::error_code ec;
+        const fs::path startDir = fs::current_path();
+        const fs::path dir = fs::temp_directory_path() / "myengine_prefab_overrides";
+        fs::remove_all(dir, ec);
+        fs::create_directories(dir);
+        fs::current_path(dir, ec);   // kaynak yolları proje köküne göre
+
+        // Prefab: kapıya bağlanan plaka (script ayarı) + renkli sprite.
+        Scene author("Yazar");
+        Entity plate = author.createEntity("Plaka");
+        auto& sprite = plate.addComponent<SpriteComponent>();
+        sprite.color = { 1.f, 0.f, 0.f, 1.f };
+        auto& ns = plate.addComponent<NativeScriptComponent>();
+        ns.scriptName = "PlakaScript";
+        ScriptValue door;
+        door.kind = ScriptValue::Kind::String;
+        door.text = "Kapi1";
+        ns.propertyValues["kapi"] = door;
+        CHECK(SceneSerializer::saveEntityAsPrefab(author, plate.getHandle(), "plaka.prefab.json"), "prefab is saved");
+
+        Scene scene("Bolum");
+        const entt::entity a = SceneSerializer::instantiatePrefab(scene, "plaka.prefab.json", false);
+        const entt::entity b = SceneSerializer::instantiatePrefab(scene, "plaka.prefab.json", false);
+        auto& reg = scene.getRegistry();
+        CHECK(SceneSerializer::prefabOverrides(scene, a).empty(), "a fresh instance overrides nothing");
+        reg.get<NativeScriptComponent>(b).propertyValues["kapi"].text = "Kapi2";
+        reg.emplace<Light2DComponent>(b);
+        CHECK(SceneSerializer::prefabOverrides(scene, b) == std::vector<std::string>({ "Light2D", "Script" }),
+              "changed script settings and added components are overrides");
+
+        std::string text;
+        SceneSerializer::serializeToString(scene, text);
+        const auto doc = nlohmann::json::parse(text);
+        const auto& prefabA = doc["entities"][0]["Prefab"];
+        const auto& prefabB = doc["entities"][1]["Prefab"];
+        CHECK(!prefabA.contains("overrides") && prefabB["overrides"]["Script"].dump() ==
+              R"({"properties":{"kapi":"Kapi2"}})" && prefabB["overrides"].contains("Light2D") &&
+              !prefabB["overrides"].contains("Sprite"),
+              "only the difference is written (the changed property, the added component)");
+
+        // Prefab değişince değiştirilmemiş alanlar örneklere gelir, geçersiz kılma kalır.
+        author.getRegistry().get<SpriteComponent>(plate.getHandle()).color = { 0.f, 0.f, 1.f, 1.f };
+        author.getRegistry().remove<PrefabInstanceComponent>(plate.getHandle());
+        fs::last_write_time("plaka.prefab.json", fs::file_time_type::clock::now() - std::chrono::hours(1), ec);
+        CHECK(SceneSerializer::saveEntityAsPrefab(author, plate.getHandle(), "plaka.prefab.json"), "prefab is edited");
+        Scene reloaded("Yeniden");
+        CHECK(SceneSerializer::deserializeFromString(reloaded, text), "the scene with overrides reloads");
+        std::vector<entt::entity> roots;
+        reloaded.getRegistry().view<PrefabInstanceComponent>().each([&](entt::entity e, auto&) { roots.push_back(e); });
+        std::sort(roots.begin(), roots.end());
+        auto& rr = reloaded.getRegistry();
+        const bool ok = roots.size() == 2;
+        CHECK(ok && rr.get<NativeScriptComponent>(roots[1]).propertyValues["kapi"].text == "Kapi2" &&
+              rr.get<NativeScriptComponent>(roots[0]).propertyValues["kapi"].text == "Kapi1" &&
+              rr.all_of<Light2DComponent>(roots[1]) && !rr.all_of<Light2DComponent>(roots[0]),
+              "overrides come back on reload, per instance");
+        CHECK(ok && rr.get<SpriteComponent>(roots[1]).color == glm::vec4(0.f, 0.f, 1.f, 1.f),
+              "unchanged fields follow the edited prefab");
+
+        // Bileşen kaldırma ve prefab'a döndürme.
+        if (ok) {
+            rr.remove<SpriteComponent>(roots[0]);
+            CHECK(SceneSerializer::prefabOverrides(reloaded, roots[0]) == std::vector<std::string>({ "Sprite" }),
+                  "a removed component is an override");
+            std::string removedText;
+            SceneSerializer::serializeToString(reloaded, removedText);
+            CHECK(removedText.find(R"("removed":["Sprite"])") != std::string::npos, "removed components are listed");
+            CHECK(SceneSerializer::revertPrefabOverride(reloaded, roots[0], "Sprite") && rr.all_of<SpriteComponent>(roots[0]) &&
+                  SceneSerializer::prefabOverrides(reloaded, roots[0]).empty(),
+                  "reverting brings the prefab's component back");
+            CHECK(SceneSerializer::revertPrefabOverride(reloaded, roots[1]) &&
+                  rr.get<NativeScriptComponent>(roots[1]).propertyValues["kapi"].text == "Kapi1" &&
+                  !rr.all_of<Light2DComponent>(roots[1]),
+                  "reverting everything restores the prefab's settings and drops added components");
+        }
+
+        // Prefab'dan bileşen silinmişse eksik kalan fark sahneyi açılmaz yapmaz.
+        {
+            Scene source("Kaynak");
+            Entity bare = source.createEntity("Plaka");
+            bare.addComponent<SpriteComponent>();
+            fs::last_write_time("plaka.prefab.json", fs::file_time_type::clock::now() - std::chrono::hours(2), ec);
+            SceneSerializer::saveEntityAsPrefab(source, bare.getHandle(), "plaka.prefab.json");
+            Scene partial("Eksik");
+            CHECK(SceneSerializer::deserializeFromString(partial, text), "a partial override of a removed component is skipped");
+        }
+
+        // Kaynağı olmayan örnek geçersiz kılmalarını kaybetmez.
+        fs::remove("plaka.prefab.json", ec);
+        Scene orphan("Yetim");
+        CHECK(SceneSerializer::deserializeFromString(orphan, text), "a scene whose prefab is gone still loads");
+        std::string orphanText;
+        SceneSerializer::serializeToString(orphan, orphanText);
+        CHECK(orphanText.find("Kapi2") != std::string::npos, "overrides of a missing prefab are kept on save");
+
+        fs::current_path(startDir, ec);
+        fs::remove_all(dir, ec);
     }
 
     std::printf("\n[A7] Editor\n");

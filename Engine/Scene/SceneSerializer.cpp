@@ -13,6 +13,7 @@
 #include <chrono>
 #include <cmath>
 #include <filesystem>
+#include <memory>
 #include <unordered_map>
 #include <stdexcept>
 #include <system_error>
@@ -119,6 +120,113 @@ bool writeJsonAtomically(const json& value, const std::string& path,
 //  paylaşır. Yeni bileşen: Reflection/BuiltinComponents.cpp'ye bir describe<T> girdisi.
 // ══════════════════════════════════════════════════════════════════════════════
 static bool prefabRootHasGroups(const std::string& source);
+static const json* prefabRootBase(const std::string& source);
+
+// ── Prefab örneği geçersiz kılmaları (C0-3) ──────────────────────────────────
+// Nesnenin bileşenleri, dosyadaki anahtarlarıyla (Tag/Transform/Groups hariç).
+static json componentsJson(entt::registry& reg, entt::entity e) {
+    json out = json::object();
+    for (const ComponentInfo& component : ComponentRegistry::all())
+        if (component.write) component.write(reg, e, out);
+        else if (component.find) writeFields(component, reg, e, out);
+    return out;
+}
+
+// Sprite sayfası UV'si animasyondan her kare yeniden hesaplanır (editör
+// önizlemesi de yazar): animasyonlu nesnede fark sayılmaz.
+static void dropDerived(json& components) {
+    if (!components.contains("SpriteAnimation")) return;
+    if (const auto it = components.find("Sprite"); it != components.end() && it->is_object()) {
+        it->erase("uvOffset");
+        it->erase("uvSize");
+    }
+}
+
+// base → current farkı (JSON merge patch, RFC 7396): yalnız değişen anahtarlar,
+// iç nesnelerde özyinelemeli; current'ta olmayan anahtar null.
+static json makePatch(const json& base, const json& current) {
+    if (!base.is_object() || !current.is_object()) return current;
+    json patch = json::object();
+    for (auto it = current.begin(); it != current.end(); ++it) {
+        const auto b = base.find(it.key());
+        if (b == base.end()) patch[it.key()] = *it;
+        else if (*b != *it) patch[it.key()] = makePatch(*b, *it);
+    }
+    for (auto it = base.begin(); it != base.end(); ++it)
+        if (!current.contains(it.key())) patch[it.key()] = nullptr;
+    return patch;
+}
+
+static void mergePatch(json& target, const json& patch) {
+    if (!patch.is_object()) { target = patch; return; }
+    if (!target.is_object()) target = json::object();
+    for (auto it = patch.begin(); it != patch.end(); ++it) {
+        if (it->is_null()) target.erase(it.key());
+        else mergePatch(target[it.key()], *it);
+    }
+}
+
+// Örneğin "Prefab" nesnesine farkı yazar: değişen ve eklenen bileşenler
+// "overrides"ta (bileşen içinde yalnız değişen alanlar), kaldırılanlar "removed"da.
+static void writeOverrides(json base, json current, json& prefab) {
+    dropDerived(base);
+    dropDerived(current);
+    json overrides = json::object();
+    json removed = json::array();
+    for (auto it = current.begin(); it != current.end(); ++it) {
+        const auto b = base.find(it.key());
+        if (b == base.end()) overrides[it.key()] = *it;
+        else if (*b != *it) overrides[it.key()] = makePatch(*b, *it);
+    }
+    for (auto it = base.begin(); it != base.end(); ++it)
+        if (!current.contains(it.key())) removed.push_back(it.key());
+    if (!overrides.empty()) prefab["overrides"] = std::move(overrides);
+    if (!removed.empty()) prefab["removed"] = std::move(removed);
+}
+
+// Bileşeni verilen JSON nesnesinden baştan kurar (varsa önce kaldırılır:
+// dosyada olmayan alan varsayılan değerini alsın).
+static void rebuildComponent(const ComponentInfo& info, Scene& scene, Entity e, const json& object) {
+    if (info.remove) info.remove(scene.getRegistry(), e.getHandle());
+    const json holder = { { info.key, object } };
+    if (info.read) info.read(scene, e, holder);
+    else if (info.emplace) readFields(info, scene, e, holder);
+}
+
+// Dosyadaki geçersiz kılmaları kurulmuş örneğin köküne uygular.
+static void applyOverrides(Scene& scene, Entity e, const json& prefab) {
+    auto& reg = scene.getRegistry();
+    if (const auto it = prefab.find("removed"); it != prefab.end()) {
+        if (!it->is_array()) schemaError("entity.Prefab.removed", "expected an array of strings");
+        for (const json& key : *it) {
+            if (!key.is_string()) schemaError("entity.Prefab.removed", "expected an array of strings");
+            const ComponentInfo* info = ComponentRegistry::find(key.get<std::string>());
+            if (info && info->remove) info->remove(reg, e.getHandle());
+        }
+    }
+    const auto it = prefab.find("overrides");
+    if (it == prefab.end()) return;
+    if (!it->is_object()) schemaError("entity.Prefab.overrides", "expected an object");
+    const json current = componentsJson(reg, e.getHandle());
+    // Kayıt sırasıyla: bileşen ekleme sırası normal yüklemeyle aynı kalır.
+    for (const ComponentInfo& info : ComponentRegistry::all()) {
+        const auto patch = it->find(info.key);
+        if (patch == it->end()) continue;
+        const bool had = current.contains(info.key);
+        json merged = had ? current.at(info.key) : json::object();
+        mergePatch(merged, *patch);
+        try {
+            rebuildComponent(info, scene, e, merged);
+        }
+        catch (const std::exception& ex) {
+            // Prefab örneğin altında değişmiş olabilir (ör. bileşeni silinmiş, fark
+            // eksik kalır): sahne yine açılır, bileşen prefab'daki haline döner.
+            LOG_WARN("Prefab örneğinin geçersiz kılması uygulanamadı (" << info.key << "): " << ex.what());
+            if (had) rebuildComponent(info, scene, e, current.at(info.key));
+            else if (info.remove) info.remove(reg, e.getHandle());
+        }
+    }
+}
 
 static json entityToJson(entt::registry& reg, entt::entity e) {
     json ej;
@@ -149,7 +257,15 @@ static json entityToJson(entt::registry& reg, entt::entity e) {
     // Prefab örneği: kaynaktan gelen her şey (bileşenler, alt ağaç) dosyaya
     // YAZILMAZ; yalnız kaynak yolu ve örneğe sonradan eklenen çocuklar.
     if (instance) {
-        ej["Prefab"] = { {"source", instance->source} };
+        json prefab = { {"source", instance->source} };
+        if (instance->missing) {
+            const json kept = json::parse(instance->keptOverrides, nullptr, /*allow_exceptions=*/false);
+            if (kept.is_object())
+                for (auto it = kept.begin(); it != kept.end(); ++it) prefab[it.key()] = *it;
+        } else if (const json* base = prefabRootBase(instance->source)) {
+            writeOverrides(*base, componentsJson(reg, e), prefab);
+        }
+        ej["Prefab"] = std::move(prefab);
         json extra = json::array();
         for (const entt::entity child : Hierarchy::children(reg, e))
             if (reg.valid(child) && !reg.all_of<PrefabPartComponent>(child))
@@ -237,6 +353,15 @@ static Entity entityFromJson(Scene& scene, const json& ej) {
                 if (!item.is_string()) schemaError("entity.Groups", "expected an array of strings");
                 gc.add(item.get<std::string>());
             }
+        }
+        // Kökteki geçersiz kılmalar; kaynak açılamadıysa olduğu gibi saklanır.
+        if (auto* inst = reg.try_get<PrefabInstanceComponent>(e.getHandle()); inst && inst->missing) {
+            json kept = json::object();
+            for (const char* key : { "overrides", "removed" })
+                if (const auto it = jp->find(key); it != jp->end()) kept[key] = *it;
+            if (!kept.empty()) inst->keptOverrides = kept.dump();
+        } else {
+            applyOverrides(scene, e, *jp);
         }
         if (const auto it = ej.find("Children"); it != ej.end()) {
             if (!it->is_array()) schemaError("entity.Children", "expected an array");
@@ -484,17 +609,27 @@ void markInstance(entt::registry& reg, entt::entity root, const std::string& sou
 // Ayrıştırılmış prefab önbellekte: oyunda aynı prefab sık örneklenir
 // (mermi, efekt). Paketli oyunda dosya değişmez; editörde checkStamp ise
 // değişiklik zamanı farklıysa yeniden okunur. Okunamazsa nullptr.
-static const json* prefabSource(const std::string& source, bool checkStamp) {
-    struct CachedSource { json doc; std::filesystem::file_time_type stamp{}; bool stamped = false; };
+// rootBase: örnek farkının tabanı (kökün bileşenleri), gerekince kurulur;
+// dosya yeniden okununca kaydıyla birlikte düşer.
+namespace {
+struct CachedSource {
+    json doc;
+    std::filesystem::file_time_type stamp{};
+    bool stamped = false;
+    std::shared_ptr<const json> rootBase;
+};
+} // namespace
+
+static CachedSource* prefabEntry(const std::string& source, bool checkStamp) {
     static std::unordered_map<std::string, CachedSource> cache;
     auto cached = cache.find(source);
     std::error_code stampEc;
     const bool packed = VirtualFS::mounted();
-    if (cached != cache.end() && (packed || !checkStamp)) return &cached->second.doc;
+    if (cached != cache.end() && (packed || !checkStamp)) return &cached->second;
     const auto stamp = packed ? std::filesystem::file_time_type{}
                               : std::filesystem::last_write_time(std::filesystem::u8path(source), stampEc);
     if (cached != cache.end() && !stampEc && cached->second.stamped && cached->second.stamp == stamp)
-        return &cached->second.doc;
+        return &cached->second;
     std::string text;
     if (!VirtualFS::readFile(source, text)) {
         LOG_WARN("Prefab kaynağı bulunamadı: " << source);
@@ -510,7 +645,36 @@ static const json* prefabSource(const std::string& source, bool checkStamp) {
     }
     entry.stamp = stamp;
     entry.stamped = !packed && !stampEc;
-    return &cache.insert_or_assign(source, std::move(entry)).first->second.doc;
+    return &cache.insert_or_assign(source, std::move(entry)).first->second;
+}
+
+static const json* prefabSource(const std::string& source, bool checkStamp) {
+    const CachedSource* entry = prefabEntry(source, checkStamp);
+    return entry ? &entry->doc : nullptr;
+}
+
+// Prefab'ın taze kurulmuş kökünün bileşenleri (örnek farkının tabanı).
+static const json* prefabRootBase(const std::string& source) {
+    const CachedSource* entry = prefabEntry(source, /*checkStamp=*/true);
+    if (!entry) return nullptr;
+    if (entry->rootBase) return entry->rootBase.get();
+    json base;
+    try {
+        Scene staging("Prefab base");
+        const Entity root = instantiateSource(staging, source, "Entity");
+        const auto* inst = staging.getRegistry().try_get<PrefabInstanceComponent>(root.getHandle());
+        if (!inst || inst->missing) return nullptr;
+        base = componentsJson(staging.getRegistry(), root.getHandle());
+    }
+    catch (const std::exception& ex) {
+        LOG_ERROR("Prefab tabanı kurulamadı: " << source << " (" << ex.what() << ")");
+        return nullptr;
+    }
+    // Kurulum önbelleğe başka kaynaklar eklemiş olabilir: kayıt yeniden bulunur.
+    CachedSource* again = prefabEntry(source, /*checkStamp=*/false);
+    if (!again) return nullptr;
+    again->rootBase = std::make_shared<const json>(std::move(base));
+    return again->rootBase.get();
 }
 
 // Prefab kaynağının kökü grup taşıyor mu (örnekte gruplar silindiyse bunu
@@ -876,4 +1040,52 @@ entt::entity SceneSerializer::outermostInstance(const entt::registry& reg, entt:
         e = part->instanceRoot;
     }
     return e;
+}
+
+std::vector<std::string> SceneSerializer::prefabOverrides(Scene& scene, entt::entity instanceRoot) {
+    auto& reg = scene.getRegistry();
+    const auto* inst = reg.valid(instanceRoot) ? reg.try_get<PrefabInstanceComponent>(instanceRoot) : nullptr;
+    if (!inst || inst->missing) return {};
+    const json* base = prefabRootBase(inst->source);
+    if (!base) return {};
+    json prefab = json::object();
+    writeOverrides(*base, componentsJson(reg, instanceRoot), prefab);
+    std::vector<std::string> keys;
+    for (const char* group : { "overrides", "removed" }) {
+        const auto it = prefab.find(group);
+        if (it == prefab.end()) continue;
+        if (it->is_object())
+            for (auto k = it->begin(); k != it->end(); ++k) keys.push_back(k.key());
+        else
+            for (const json& k : *it) keys.push_back(k.get<std::string>());
+    }
+    std::sort(keys.begin(), keys.end());
+    return keys;
+}
+
+bool SceneSerializer::revertPrefabOverride(Scene& scene, entt::entity instanceRoot,
+                                           const std::string& componentKey) {
+    auto& reg = scene.getRegistry();
+    const auto* inst = reg.valid(instanceRoot) ? reg.try_get<PrefabInstanceComponent>(instanceRoot) : nullptr;
+    if (!inst || inst->missing) return false;
+    const json* base = prefabRootBase(inst->source);
+    if (!base) return false;
+    const json current = componentsJson(reg, instanceRoot);
+    const Entity e{ instanceRoot, &scene };
+    try {
+        for (const ComponentInfo& info : ComponentRegistry::all()) {
+            if (!componentKey.empty() && info.key != componentKey) continue;
+            const auto b = base->find(info.key);
+            if (b == base->end()) {
+                if (current.contains(info.key) && info.remove) info.remove(reg, instanceRoot);
+            } else if (!current.contains(info.key) || current.at(info.key) != *b) {
+                rebuildComponent(info, scene, e, *b);
+            }
+        }
+    }
+    catch (const std::exception& ex) {
+        LOG_ERROR("Prefab'a döndürülemedi: " << ex.what());
+        return false;
+    }
+    return true;
 }

@@ -19,6 +19,12 @@
   her klibin kendi kareleri, hızı ve döngüsü. Kareler Inspector'da sayfanın ızgarasından
   seçilir, klip Inspector'da önizlenir. Script'ten `playFrames("kos")`, `framesFinished()`.
 
+## Prefab'lar
+- Örnek kökünün bileşenleri yalnız o örnek için değiştirilebilir, eklenip kaldırılabilir
+  (ör. her plakanın açtığı kapı). Sahneye yalnız fark yazılır; prefab düzenlenince
+  değiştirilmemiş alanlar örneklere yine gelir. Inspector'da değişen bileşenler ve
+  "Prefab'a döndür".
+
 ## Düzeltmeler
 - Windows: derleme (`std::max` ile `windows.h` makrosu) ve 400 seviye iç içe bozuk
   sahne dosyasında yığın taşması (derinlik artık inmeden ölçülür; sınır 128).

@@ -1,5 +1,6 @@
 #pragma once
 #include <string>
+#include <vector>
 #include "Scene/Scene.h"
 
 // ══════════════════════════════════════════════════════════════════════════════
@@ -61,4 +62,14 @@ public:
 
     // Bir nesnenin ait olduğu en dıştaki örnek kökü (parça değilse kendisi).
     static entt::entity outermostInstance(const entt::registry& reg, entt::entity e);
+
+    // Örnek kökünde geçersiz kılmalar (C0-3): kökün bileşenleri örnekte
+    // değiştirilebilir, eklenip kaldırılabilir; sahneye yalnız prefab'dan farkı
+    // yazılır ("Prefab": { "overrides": {...}, "removed": [...] }). Prefab
+    // düzenlenince değiştirilmemiş alanlar örneklere yine gelir.
+    // Prefab'dan farklı olan bileşenlerin dosya anahtarları ("Script", "Sprite"...).
+    static std::vector<std::string> prefabOverrides(Scene& scene, entt::entity instanceRoot);
+    // Bir bileşeni (boş: hepsini) prefab'daki haline döndürür.
+    static bool revertPrefabOverride(Scene& scene, entt::entity instanceRoot,
+                                     const std::string& componentKey = {});
 };
