@@ -1,0 +1,4 @@
+# git blame bu commit'leri atlar (yalnız dosya taşıma / biçim):
+#   git config blame.ignoreRevsFile .git-blame-ignore-revs
+# B5: motor Engine/ altına taşındı (git mv + include yolları)
+6f5bdce8dd2ab2e39bf4db2662802eadbb43877d
