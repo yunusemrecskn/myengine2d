@@ -27,7 +27,8 @@
 | B5b Components.h alanlara bölünür | ✅ Bitti | (bu commit) |
 | B6 SystemPipeline (+ ScriptSystem, serializer bağlama kancası, profiler) | ✅ Bitti, 5 test | (bu commit) |
 | B7 Döngüleri kır (B7a–e) | ✅ Bitti: 0 ihlal, `check_layers --strict` zorunlu | 3badf4e…(bu commit) |
-| B8 Bileşen yansıması | ⏳ SIRADAKİ | — |
+| B8a ComponentRegistry; bileşen blokları kanca olarak (çıktı bayt bayt aynı) | ✅ Bitti | (bu commit) |
+| B8b Genel alan tanımları | ⏳ SIRADAKİ | — |
 | Faz B (B6–B11), Faz C | ⬜ | — |
 
 **Test temposu (kullanıcı kararı, 2026-10-17):** adım içinde yalnız ana hatalar için az sayıda
