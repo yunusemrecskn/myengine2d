@@ -223,6 +223,8 @@ Editörü kapatmanız gerekmez. Bir script dosyasını kaydettiğinizde, ister e
 
 Derleyici olarak macOS'ta Xcode Komut Satırı Araçları'nın `clang++`'ı, Windows'ta Visual Studio Build Tools'un `cl.exe`'si kullanılır; ikisi de kendiliğinden bulunur. Linux'ta script'ler şimdilik motora gömülüdür.
 
+**Harici IDE (VS Code, CLion):** Editör her derlemede gerçek derleme komutlarını projenin `.myengine/compile_commands.json` dosyasına yazar. Proje kökünde `.clangd` yoksa bu veritabanını gösteren bir tane oluşturur; varsa ona dokunmaz. Böylece VS Code'un clangd eklentisinde ya da CLion'da tamamlama ve hata işaretleri editördeki derlemeyle aynı olur. Komut satırından derlemek için: `MyEngine --build-scripts <proje>`.
+
 Bir nesneye script bağlamak için Inspector'da **Bileşen ekle > Script** deyip listeden adı seçin.
 
 `Script` tabanı hareket, girdi eylemleri, gruplar, zamanlayıcılar, tween'ler, fizik sorguları, tetik alanları (`overlaps`), sahne geçişleri, kamera ve ses için kısayollar sunar; tamamı [Engine/Gameplay/Script.h](Engine/Gameplay/Script.h) başlığında belgelidir.

@@ -571,6 +571,45 @@ std::vector<std::string> compileCommand(const Plan& plan, size_t i) {
 
 fs::path engineStamp(const fs::path& module) { return module.parent_path() / "engine.txt"; }
 
+// Harici IDE'ler (VS Code + clangd, CLion) için derleme veritabanı: editörün
+// gerçek derleme komutları (C0-11). Bağımlılık dosyası bayrakları atılır;
+// dosya yalnız içerik değişince yazılır. Kökte .clangd yoksa veritabanını
+// gösteren bir tane oluşturulur (varsa kullanıcınındır, dokunulmaz).
+void writeCompileDatabase(const Request& req, const Plan& plan) {
+    nlohmann::json entries = nlohmann::json::array();
+    for (size_t i = 0; i < plan.sources.size(); ++i) {
+        std::vector<std::string> argv = compileCommand(plan, i);
+        for (size_t k = 0; k < argv.size();) {
+            if (argv[k] == "-MD") { argv.erase(argv.begin() + static_cast<long>(k)); continue; }
+            if ((argv[k] == "-MF" || argv[k] == "/sourceDependencies") && k + 1 < argv.size()) {
+                argv.erase(argv.begin() + static_cast<long>(k), argv.begin() + static_cast<long>(k) + 2);
+                continue;
+            }
+            ++k;
+        }
+        entries.push_back({ { "directory", req.projectRoot.string() },
+                            { "file", plan.sources[i].string() },
+                            { "arguments", argv } });
+    }
+    const fs::path db = req.projectRoot / ".myengine" / "compile_commands.json";
+    const std::string text = entries.dump(2) + "\n";
+    std::string existing;
+    if (!FileUtil::readFile(db, existing) || existing != text) {
+        std::error_code ec;
+        fs::create_directories(db.parent_path(), ec);
+        FileUtil::writeFileAtomically(db, text);
+    }
+    const fs::path clangd = req.projectRoot / ".clangd";
+    std::error_code ec;
+    if (!fs::exists(clangd, ec))
+        FileUtil::writeFileAtomically(clangd,
+            "# MyEngine: script'lerin derleme komutları .myengine/compile_commands.json'da\n"
+            "# (editör her derlemede yazar). VS Code'da clangd eklentisiyle tamamlama ve\n"
+            "# hata işaretleri editördeki derlemeyle aynı olur.\n"
+            "CompileFlags:\n"
+            "  CompilationDatabase: .myengine\n");
+}
+
 } // namespace
 
 std::string moduleEngineVersion(const fs::path& module) {
@@ -611,6 +650,8 @@ Result build(const Request& req, const LineSink& sink) {
         result.ok = true;
         return result;
     }
+    // Editörün (Debug) komutları; dışa aktarmanın Release derlemesi yazmaz.
+    if (req.config == Config::Debug) writeCompileDatabase(req, plan);
     std::error_code ec;
     const std::string rootPrefix = (req.projectRoot / "").string();   // ayraçla biten kök
     const bool msvc = plan.tool.msvc;

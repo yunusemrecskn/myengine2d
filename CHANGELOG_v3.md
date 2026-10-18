@@ -44,6 +44,10 @@
 - `spawnBurst` görünüm alır (`BurstStyle`: karışım, ışıksız, yerçekimi, katman, her yöne,
   görsel) ve editörde tasarlanmış yayıcı prefab'ından patlama kurulabilir.
 
+## Script'ler (IDE)
+- Editör derlerken `.myengine/compile_commands.json` yazar ve kökte `.clangd` önerir:
+  VS Code (clangd) ve CLion'da tamamlama ve hata işaretleri gerçek derlemeyle aynı.
+
 ## Kamera
 - Takipte öne bakma (hedefin hızına göre) ve ölü bölge (küçük hareketlerde kamera durur);
   editörde ölü bölge kamera çerçevesinin içinde görünür.

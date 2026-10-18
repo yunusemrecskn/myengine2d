@@ -11,6 +11,7 @@
 #include "Scene/GameData.h"
 #include "Scene/ProjectSettings.h"
 #include "Scene/Scene.h"
+#include "nlohmann/json.hpp"
 #include "Runtime/SceneManager.h"
 #include <chrono>
 #include <cstdio>
@@ -174,6 +175,32 @@ int main() {
                   fs::is_regular_file(first.module),
                   "iki script derlenir ve modül bağlanır");
             CHECK(ScriptBuilder::upToDate(request), "değişiklik yokken modül güncel sayılır");
+            {
+                // C0-11: harici IDE için derleme veritabanı ve .clangd.
+                std::string db;
+                FileUtil::readFile(root / ".myengine" / "compile_commands.json", db);
+                const auto entries = nlohmann::json::parse(db, nullptr, false);
+                bool hasOyuncu = false, hasIncludes = false, noDepFlags = true;
+                if (entries.is_array())
+                    for (const auto& entry : entries) {
+                        const std::string file = entry.value("file", "");
+                        if (file.find("Oyuncu.cpp") != std::string::npos) hasOyuncu = true;
+                        for (const auto& arg : entry["arguments"]) {
+                            const std::string a = arg.get<std::string>();
+                            if (a.rfind("-I", 0) == 0 || a.rfind("/I", 0) == 0) hasIncludes = true;
+                            if (a == "-MF" || a == "/sourceDependencies") noDepFlags = false;
+                        }
+                    }
+                CHECK(entries.is_array() && entries.size() >= 2 && hasOyuncu && hasIncludes && noDepFlags,
+                      "derleme veritabanı gerçek komutlarla yazılır (.myengine/compile_commands.json)");
+                std::string clangd;
+                CHECK(FileUtil::readFile(root / ".clangd", clangd) && clangd.find("CompilationDatabase: .myengine") != std::string::npos,
+                      "kökte .clangd veritabanını gösterir");
+                writeFile(root / ".clangd", "# kullanıcının\n");
+                ScriptBuilder::build(request);
+                FileUtil::readFile(root / ".clangd", clangd);
+                CHECK(clangd == "# kullanıcının\n", "kullanıcının .clangd dosyasına dokunulmaz");
+            }
             CHECK(ScriptBuilder::moduleCompatible(first.module) &&
                   ScriptBuilder::moduleEngineVersion(first.module) == ProjectSettings::engineVersion(),
                   "modül derlendiği motor sürümüyle damgalanır");
