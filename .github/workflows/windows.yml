@@ -99,7 +99,11 @@ jobs:
           if (-not (Test-Path $exe)) { throw 'kurulan MyEngine.exe yok' }
           $work = Join-Path $env:RUNNER_TEMP 'kurulum_deneme'
           New-Item -ItemType Directory -Force -Path $work | Out-Null
-          Copy-Item -Recurse (Join-Path $dir 'engine\templates\sonfener') (Join-Path $work 'Örnek Proje')
+          # Script'li ilk şablon (adla değil yapıyla: Scripts\ klasörü olan).
+          $tpl = Get-ChildItem -Directory (Join-Path $dir 'engine\templates') |
+            Where-Object { Test-Path (Join-Path $_.FullName 'Scripts') } | Select-Object -First 1
+          if (-not $tpl) { throw 'kurulumda script''li şablon yok' }
+          Copy-Item -Recurse $tpl.FullName (Join-Path $work 'Örnek Proje')
           Remove-Item (Join-Path $work 'Örnek Proje\template.json')
           $p = Start-Process $exe -Wait -PassThru -NoNewWindow -RedirectStandardOutput export.log `
             -ArgumentList @('--export', "`"$work\Örnek Proje`"", '--out', "`"$work\Çıktı`"", '--name', 'Deneme')

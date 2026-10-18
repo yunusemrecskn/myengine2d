@@ -55,12 +55,17 @@ find "$ENGINE" \( -name ".DS_Store" -o -name ".myengine" -o -name ".editor_play"
 ditto "$BUILD/MyEnginePlayer.app" "$ENGINE/player/MyEnginePlayer.app"
 python3 tools/make_script_sdk.py --sdk "$BUILD/Release/script_sdk.txt" --out "$ENGINE/sdk"
 
-# Örnek proje şablonu hazır derlenmiş script'lerle gelir (evrensel, Release):
+# Script'li her şablon hazır derlenmiş script'lerle gelir (evrensel, Release):
 # Xcode araçları olmayan kullanıcı örneği yine de açıp oynayabilir/dışa aktarabilir.
-TPL="$ENGINE/templates/sonfener"
-"$APP/Contents/MacOS/MyEngine" --build-scripts "$TPL" --release \
-    --out "$TPL/.myengine/build/debug/GameScripts.dylib" > /dev/null
-rm -rf "$TPL/.myengine/build/release"
+# Şablonlar adla değil yapıyla bulunur: Scripts/ klasörü olanlar.
+SCRIPTED_TEMPLATES=()
+for TPL in "$ENGINE"/templates/*(/N); do
+    [[ -d "$TPL/Scripts" ]] || continue
+    "$APP/Contents/MacOS/MyEngine" --build-scripts "$TPL" --release \
+        --out "$TPL/.myengine/build/debug/GameScripts.dylib" > /dev/null
+    rm -rf "$TPL/.myengine/build/release"
+    SCRIPTED_TEMPLATES+=("$TPL")
+done
 
 mkdir -p "$ENGINE/LICENSES"
 cp cmake/THIRD_PARTY.txt "$ENGINE/LICENSES/"
@@ -100,46 +105,52 @@ if [[ -z "${SKIP_SMOKE:-}" ]]; then
         MYENGINE_SCREENSHOT_FRAME=20 MYENGINE_SCREENSHOT_EXIT=1 "$EXE" > "$WORK/editor.log" 2>&1 \
         || { tail -20 "$WORK/editor.log"; exit 1; }
     [[ -s "$WORK/editor.png" ]] || { print "editör ekran görüntüsü yok"; exit 1; }
-    # Şablondan proje → komut satırından dışa aktarma (script'ler SDK ile derlenir).
-    ditto "$ENGINE/templates/sonfener" "$WORK/Proje"
-    rm -f "$WORK/Proje/template.json"
-    "$EXE" --export "$WORK/Proje" --out "$WORK/Cikti" --name "Deneme" --no-zip > "$WORK/export.log" 2>&1 \
-        || { tail -30 "$WORK/export.log"; exit 1; }
-    GAME="$WORK/Cikti/Deneme.app/Contents/MacOS/Deneme"
-    MODULE="$WORK/Cikti/Deneme.app/Contents/Frameworks/GameScripts.dylib"
-    [[ "$(lipo -archs "$MODULE")" == *arm64* && "$(lipo -archs "$MODULE")" == *x86_64* ]] \
-        || { print "script modülü evrensel değil: $(lipo -archs "$MODULE")"; exit 1; }
-    # Modülün dışarıdan beklediği her sembol (sistem kütüphaneleri hariç)
-    # oyun çalıştırıcısında dışa açık olmalı; yoksa oyun açılışta düşer.
-    for ARCH in arm64 x86_64; do
-        nm -gU -arch $ARCH "$GAME" | awk '{print $3}' | sort -u > "$WORK/exported.txt"
-        nm -u -arch $ARCH "$MODULE" | sort -u > "$WORK/needed.txt"
-        MISSING=$(comm -23 "$WORK/needed.txt" "$WORK/exported.txt" \
-            | grep -v -E '^(__Z(N|T)St|__ZdlPv|__Znwm|__ZdaPv|__Znam|___cxa|___gxx|__Unwind|___stack_chk|_objc_|_memcpy|_memset|_memmove|_strlen|_dyld|___stderrp|_abort|_free|_malloc|_sqrt|_sin|_cos|_atan2|_fmod|_floor|_ceil|_pow|_exp|_log|___sincos|_printf|_snprintf|_vsnprintf|_strcmp|_strncmp|_bzero)' \
-            | grep -v -E '^__ZNSt3__1|^__ZNKSt3__1|^__ZTVN10__cxxabiv|^__ZTISt|^__ZTSSt|^___dso_handle|^__ZSt' || true)
-        if [[ -n "$MISSING" ]]; then
-            # Kalanlar libc++/libSystem'den de gelebilir: yalnız MyEngine/Box2D/SDL
-            # adlarını hata say.
-            BAD=$(print -r -- "$MISSING" | grep -E 'b2|SDL|MyEngine|Scene|Script|Renderer|Physics|Audio|Asset|Input|Entity|Log' || true)
-            if [[ -n "$BAD" ]]; then
-                print "Çalıştırıcıda eksik semboller ($ARCH):"; print -r -- "$BAD" | head -20; exit 1
+    # Script'li her şablon: projeye kopyala → komut satırından dışa aktar (script'ler
+    # SDK ile derlenir) → oyun açılır ve şablonun bütün script'leri kayıtlı olmalı.
+    for TPL in "${SCRIPTED_TEMPLATES[@]}"; do
+        SCRIPTS=$(cat "$TPL"/Scripts/*.cpp | grep -o "MYENGINE_REGISTER_SCRIPT(" | wc -l | tr -d ' ')
+        print "   şablon: ${TPL:t} ($SCRIPTS script)"
+        rm -rf "$WORK/Proje" "$WORK/Cikti" "$WORK/Proje2" "$WORK/Cikti2"
+        ditto "$TPL" "$WORK/Proje"
+        rm -f "$WORK/Proje/template.json"
+        "$EXE" --export "$WORK/Proje" --out "$WORK/Cikti" --name "Deneme" --no-zip > "$WORK/export.log" 2>&1 \
+            || { tail -30 "$WORK/export.log"; exit 1; }
+        GAME="$WORK/Cikti/Deneme.app/Contents/MacOS/Deneme"
+        MODULE="$WORK/Cikti/Deneme.app/Contents/Frameworks/GameScripts.dylib"
+        [[ "$(lipo -archs "$MODULE")" == *arm64* && "$(lipo -archs "$MODULE")" == *x86_64* ]] \
+            || { print "script modülü evrensel değil: $(lipo -archs "$MODULE")"; exit 1; }
+        # Modülün dışarıdan beklediği her sembol (sistem kütüphaneleri hariç)
+        # oyun çalıştırıcısında dışa açık olmalı; yoksa oyun açılışta düşer.
+        for ARCH in arm64 x86_64; do
+            nm -gU -arch $ARCH "$GAME" | awk '{print $3}' | sort -u > "$WORK/exported.txt"
+            nm -u -arch $ARCH "$MODULE" | sort -u > "$WORK/needed.txt"
+            MISSING=$(comm -23 "$WORK/needed.txt" "$WORK/exported.txt" \
+                | grep -v -E '^(__Z(N|T)St|__ZdlPv|__Znwm|__ZdaPv|__Znam|___cxa|___gxx|__Unwind|___stack_chk|_objc_|_memcpy|_memset|_memmove|_strlen|_dyld|___stderrp|_abort|_free|_malloc|_sqrt|_sin|_cos|_atan2|_fmod|_floor|_ceil|_pow|_exp|_log|___sincos|_printf|_snprintf|_vsnprintf|_strcmp|_strncmp|_bzero)' \
+                | grep -v -E '^__ZNSt3__1|^__ZNKSt3__1|^__ZTVN10__cxxabiv|^__ZTISt|^__ZTSSt|^___dso_handle|^__ZSt' || true)
+            if [[ -n "$MISSING" ]]; then
+                # Kalanlar libc++/libSystem'den de gelebilir: yalnız MyEngine/Box2D/SDL
+                # adlarını hata say.
+                BAD=$(print -r -- "$MISSING" | grep -E 'b2|SDL|MyEngine|Scene|Script|Renderer|Physics|Audio|Asset|Input|Entity|Log' || true)
+                if [[ -n "$BAD" ]]; then
+                    print "Çalıştırıcıda eksik semboller ($ARCH):"; print -r -- "$BAD" | head -20; exit 1
+                fi
             fi
-        fi
+        done
+        MYENGINE_SCREENSHOT="$WORK/game.png" MYENGINE_SCREENSHOT_FRAME=30 MYENGINE_SCREENSHOT_EXIT=1 \
+            "$GAME" > "$WORK/game.log" 2>&1 || { tail -20 "$WORK/game.log"; exit 1; }
+        grep -q "Kayıtlı scriptler ($SCRIPTS)" "$WORK/game.log" || { tail -20 "$WORK/game.log"; exit 1; }
+        [[ -s "$WORK/game.png" ]] || { print "oyun ekran görüntüsü yok"; exit 1; }
+        # Derleyicisi olmayan kullanıcı: şablonun hazır modülüyle dışa aktarma.
+        ditto "$TPL" "$WORK/Proje2"
+        rm -rf "$WORK/Proje2/template.json"
+        MYENGINE_CXX=/yok/clang++ "$EXE" --export "$WORK/Proje2" --out "$WORK/Cikti2" --name "Deneme2" \
+            --no-zip > "$WORK/export2.log" 2>&1 || { tail -20 "$WORK/export2.log"; exit 1; }
+        MYENGINE_SCREENSHOT="$WORK/game2.png" MYENGINE_SCREENSHOT_FRAME=20 MYENGINE_SCREENSHOT_EXIT=1 \
+            "$WORK/Cikti2/Deneme2.app/Contents/MacOS/Deneme2" > "$WORK/game2.log" 2>&1 \
+            || { tail -20 "$WORK/game2.log"; exit 1; }
+        grep -q "Kayıtlı scriptler ($SCRIPTS)" "$WORK/game2.log" || { tail -20 "$WORK/game2.log"; exit 1; }
     done
-    MYENGINE_SCREENSHOT="$WORK/game.png" MYENGINE_SCREENSHOT_FRAME=30 MYENGINE_SCREENSHOT_EXIT=1 \
-        "$GAME" > "$WORK/game.log" 2>&1 || { tail -20 "$WORK/game.log"; exit 1; }
-    grep -q "Kayıtlı scriptler (11)" "$WORK/game.log" || { tail -20 "$WORK/game.log"; exit 1; }
-    [[ -s "$WORK/game.png" ]] || { print "oyun ekran görüntüsü yok"; exit 1; }
-    # Derleyicisi olmayan kullanıcı: şablonun hazır modülüyle dışa aktarma.
-    ditto "$TPL" "$WORK/Proje2"
-    rm -rf "$WORK/Proje2/template.json"
-    MYENGINE_CXX=/yok/clang++ "$EXE" --export "$WORK/Proje2" --out "$WORK/Cikti2" --name "Deneme2" \
-        --no-zip > "$WORK/export2.log" 2>&1 || { tail -20 "$WORK/export2.log"; exit 1; }
-    MYENGINE_SCREENSHOT="$WORK/game2.png" MYENGINE_SCREENSHOT_FRAME=20 MYENGINE_SCREENSHOT_EXIT=1 \
-        "$WORK/Cikti2/Deneme2.app/Contents/MacOS/Deneme2" > "$WORK/game2.log" 2>&1 \
-        || { tail -20 "$WORK/game2.log"; exit 1; }
-    grep -q "Kayıtlı scriptler (11)" "$WORK/game2.log" || { tail -20 "$WORK/game2.log"; exit 1; }
-    print "   editör açıldı, örnek proje dışa aktarıldı, oyun çalıştı"
+    print "   editör açıldı, ${#SCRIPTED_TEMPLATES} şablon dışa aktarıldı, oyunlar çalıştı"
 fi
 
 step "Disk görüntüsü"

@@ -125,6 +125,10 @@ Sonra öncelik sırasına konup motora (Faz C) iş olarak aktarılır.
 - Paketleme: `package_mac.sh`, `MyEngine.ps1`, `windows.yml` Son Fener'i önceden derler ve dışa aktarır.
   Fontu eski şablondan okuyan testler `Assets/fonts/Inter.ttf`'e geçti. `THIRD_PARTY.txt`'e Pixelify Sans.
 - Proje yöneticisi kartı uzun açıklamada büyür (Son Fener açıklaması taşıyordu).
+- Paketleme betikleri (`package_mac.sh`, `MyEngine.ps1`, `windows.yml`) şablon adı bilmez: `Scripts/` klasörü
+  olan her şablonu hazır derler ve deneme dışa aktarmasından geçirir; beklenen script sayısı şablonun
+  kaynağından sayılır (eski betik platform örneğinin "11 script"ini arıyordu). Script host'suz derlemede
+  gömülecek oyun CMake seçeneği: `MYENGINE_EMBEDDED_GAME_DIR`.
 - Doğrulama: ctest 9/9, proje yöneticisi + shader vitrini ekran görüntüsü, `--export` → oyun açıldı.
 
 ## Değerlendirme özeti (kullanıcı sorusu: "bir kullanıcı bu oyunu yapabilir miydi, editör özellikleri rahat sunuyor mu?")

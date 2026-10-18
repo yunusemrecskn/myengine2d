@@ -440,21 +440,18 @@ if(MYENGINE_IPO_SUPPORTED)
 endif()
 
 # ---- Editor / runtime executable -------------------------------------------
-# ---- Oyun scriptleri --------------------------------------------------------
-# Örnek oyun (templates/sonfener, "Son Fener") motordan ayrı bir projedir; script'leri
-# yalnız Windows derlemesine ve uçtan uca teste gömülür. Kullanıcı projelerinin
-# script'lerini editör kendisi derler (Editor/ScriptBuilder).
-# Scripts/ klasörüne konan her .cpp otomatik derlenir; kullanıcı CMake'e
-# dokunmaz. Bu dosyalar bilerek statik kütüphaneye DEĞİL doğrudan çalıştırılabilir
-# hedefe eklenir: MYENGINE_REGISTER_SCRIPT yalnız bir global nesne yarattığından,
-# statik kütüphanede kalsalardı bağlayıcı "kimse kullanmıyor" deyip obje
-# dosyasını atar ve script hiç kaydolmazdı.
-set(MYENGINE_DEMO_PROJECT_DIR "${CMAKE_SOURCE_DIR}/templates/sonfener")
-file(GLOB MYENGINE_GAME_SCRIPTS CONFIGURE_DEPENDS "${MYENGINE_DEMO_PROJECT_DIR}/Scripts/*.cpp")
-if(MYENGINE_GAME_SCRIPTS)
-    list(LENGTH MYENGINE_GAME_SCRIPTS MYENGINE_GAME_SCRIPT_COUNT)
-    message(STATUS "Örnek oyun scriptleri: ${MYENGINE_GAME_SCRIPT_COUNT} dosya")
-endif()
+# ---- Gömülü oyun (yalnız script host'suz derleme) ------------------------------
+# Motor oyun tanımaz: kullanıcı projelerinin script'lerini editör derler
+# (Editor/ScriptBuilder), oyun çalışırken yükler. Script host'u olmayan
+# platformlarda (macOS/Windows dışı) script'ler uygulamaya gömülmek zorundadır;
+# hangi oyunun gömüleceği bir yapılandırma seçeneğidir.
+# Scripts/ altındaki .cpp'ler bilerek statik kütüphaneye DEĞİL doğrudan
+# çalıştırılabilir hedefe eklenir: MYENGINE_REGISTER_SCRIPT yalnız bir global
+# nesne yarattığından, statik kütüphanede kalsalardı bağlayıcı "kimse
+# kullanmıyor" deyip obje dosyasını atar ve script hiç kaydolmazdı.
+set(MYENGINE_EMBEDDED_GAME_DIR "${CMAKE_SOURCE_DIR}/templates/sonfener" CACHE PATH
+    "Script host'suz derlemede uygulamaya gömülen oyunun proje klasörü")
+file(GLOB MYENGINE_EMBEDDED_GAME_SCRIPTS CONFIGURE_DEPENDS "${MYENGINE_EMBEDDED_GAME_DIR}/Scripts/*.cpp")
 
 # ---- Script'ler: projeye özel modül (C++ hot reload) -------------------------
 if(MYENGINE_SCRIPT_HOST)
@@ -563,9 +560,10 @@ ${_sdk_platform}
             MYENGINE_DEV_SCRIPT_SDK="${MYENGINE_SCRIPT_SDK_FILE}")
     endif()
 else()
-    add_executable(MyEngine main.cpp ${MYENGINE_GAME_SCRIPTS})
-    target_include_directories(MyEngine PRIVATE "${MYENGINE_DEMO_PROJECT_DIR}/Scripts")
-    get_filename_component(_embedded_game "${MYENGINE_DEMO_PROJECT_DIR}" NAME)
+    message(STATUS "Gömülü oyun: ${MYENGINE_EMBEDDED_GAME_DIR}")
+    add_executable(MyEngine main.cpp ${MYENGINE_EMBEDDED_GAME_SCRIPTS})
+    target_include_directories(MyEngine PRIVATE "${MYENGINE_EMBEDDED_GAME_DIR}/Scripts")
+    get_filename_component(_embedded_game "${MYENGINE_EMBEDDED_GAME_DIR}" NAME)
     target_compile_definitions(MyEngine PRIVATE MYENGINE_EMBEDDED_GAME="${_embedded_game}")
     target_link_libraries(MyEngine PRIVATE MyEngineRuntime)
 endif()
@@ -585,7 +583,7 @@ endif()
 # Resources/engine/ altına aynı göreli yollarla girer (PlatformPaths::
 # engineDataDirectory); geliştirmede kaynak ağacından okunur.
 # Örnek oyunun varlıkları (Windows paketi örnek oyunla açılır).
-file(GLOB_RECURSE MYENGINE_CONTENT_FILES CONFIGURE_DEPENDS "${MYENGINE_DEMO_PROJECT_DIR}/*")
+file(GLOB_RECURSE MYENGINE_CONTENT_FILES CONFIGURE_DEPENDS "${MYENGINE_EMBEDDED_GAME_DIR}/*")
 list(FILTER MYENGINE_CONTENT_FILES EXCLUDE REGEX "/\\.[^/]+$")
 list(FILTER MYENGINE_CONTENT_FILES EXCLUDE REGEX "/\\.myengine/")
 list(FILTER MYENGINE_CONTENT_FILES EXCLUDE REGEX "/imgui\\.ini$")
@@ -674,7 +672,7 @@ elseif(WIN32)
         install(DIRECTORY "$<TARGET_FILE_DIR:MyEngine>/" DESTINATION .
                 FILES_MATCHING PATTERN "*.dll")
         foreach(asset IN LISTS MYENGINE_CONTENT_FILES)
-            file(RELATIVE_PATH asset_rel "${MYENGINE_DEMO_PROJECT_DIR}" "${asset}")
+            file(RELATIVE_PATH asset_rel "${MYENGINE_EMBEDDED_GAME_DIR}" "${asset}")
             get_filename_component(asset_dir "${asset_rel}" DIRECTORY)
             if(NOT asset_dir)
                 set(asset_dir ".")
@@ -742,11 +740,13 @@ if(BUILD_TESTING)
     # Örnek oyun (Son Fener) uçtan uca: script'leri teste derlenir, pencere
     # açmadan klavye olaylarıyla oynanır (menü → üç bölüm → son; hareket hissi,
     # kontrol noktası, düşmanlar, bulmacalar, duraklatma).
-    add_executable(MyEngineSonFenerTests tests/test_sonfener.cpp ${MYENGINE_GAME_SCRIPTS})
-    target_include_directories(MyEngineSonFenerTests PRIVATE "${MYENGINE_DEMO_PROJECT_DIR}/Scripts")
+    set(MYENGINE_SONFENER_DIR "${CMAKE_SOURCE_DIR}/templates/sonfener")
+    file(GLOB MYENGINE_SONFENER_SCRIPTS CONFIGURE_DEPENDS "${MYENGINE_SONFENER_DIR}/Scripts/*.cpp")
+    add_executable(MyEngineSonFenerTests tests/test_sonfener.cpp ${MYENGINE_SONFENER_SCRIPTS})
+    target_include_directories(MyEngineSonFenerTests PRIVATE "${MYENGINE_SONFENER_DIR}/Scripts")
     target_link_libraries(MyEngineSonFenerTests PRIVATE MyEngineRuntime)
     add_test(NAME sonfener COMMAND MyEngineSonFenerTests)
-    set_tests_properties(sonfener PROPERTIES WORKING_DIRECTORY "${MYENGINE_DEMO_PROJECT_DIR}"
+    set_tests_properties(sonfener PROPERTIES WORKING_DIRECTORY "${MYENGINE_SONFENER_DIR}"
                          TIMEOUT 120 LABELS "headless")
 
     # Katman kuralı (tools/check_layers.py --strict): hiçbir ihlal kabul edilmez.

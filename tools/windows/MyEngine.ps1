@@ -378,7 +378,7 @@ switch ($Mode) {
                                 'vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll',
                                 'engine\player\MyEnginePlayer.exe', 'engine\player\MyEngineCore.dll',
                                 'engine\player\vcruntime140.dll', 'engine\player\msvcp140.dll',
-                                'engine\templates\sonfener\project.json', 'engine\Assets\fonts\Inter.ttf')) {
+                                'engine\templates', 'engine\Assets\fonts\Inter.ttf')) {
             if (-not (Test-Path (Join-Path $stage $required))) {
                 Stop-WithError "Pakette $required eksik; kurulum kurallarını kontrol edin."
             }
@@ -409,33 +409,39 @@ switch ($Mode) {
             '--sdk', $sdkSource, '--out', (Join-Path $stage 'engine\sdk'))
         Invoke-Native $python[0] $pyArgs 'Script SDK'
 
-        # Örnek proje hazır derlenmiş script'lerle gelir: Build Tools'u olmayan
-        # kullanıcı da örneği açıp oynayabilir ve dışa aktarabilir.
-        Write-Step 'Örnek projenin hazır script modülü'
+        # Script'li her şablon hazır derlenmiş script'lerle gelir: Build Tools'u olmayan
+        # kullanıcı da örneği açıp oynayabilir ve dışa aktarabilir. Şablonlar adla
+        # değil yapıyla bulunur (Scripts\ klasörü olanlar).
         $engineExe = Join-Path $stage 'MyEngine.exe'
-        $tpl = Join-Path $stage 'engine\templates\sonfener'
-        Invoke-Cli $engineExe @('--build-scripts', $tpl, '--release', '--out',
-            (Join-Path $tpl '.myengine\build\debug\GameScripts.dll')) 'Script derleme'
-        Remove-Item -Recurse -Force (Join-Path $tpl '.myengine\build\release') -ErrorAction SilentlyContinue
-
-        Write-Step 'Doğrulama: örnek proje dışa aktarılıyor'
-        $work = Join-Path $env:TEMP 'myengine_package_smoke'
-        if (Test-Path $work) { Remove-Item -Recurse -Force $work }
-        New-Item -ItemType Directory -Path $work | Out-Null
-        Copy-Item -Recurse $tpl (Join-Path $work 'Proje')
-        Remove-Item -Force (Join-Path $work 'Proje\template.json') -ErrorAction SilentlyContinue
-        Invoke-Cli $engineExe @('--export', (Join-Path $work 'Proje'), '--out', (Join-Path $work 'Cikti'),
-            '--name', 'Deneme') 'Dışa aktarma'
-        $exported = @('Deneme\Deneme.exe', 'Deneme\GameScripts.dll', 'Deneme\MyEngineCore.dll',
-                      'Deneme\SDL2.dll', 'Deneme-Windows.zip')
-        if ($vulkanOn) { $exported += 'Deneme\vulkan-1.dll' }
-        foreach ($required in $exported) {
-            if (-not (Test-Path (Join-Path $work "Cikti\$required"))) {
-                Stop-WithError "Dışa aktarılan oyunda $required eksik."
-            }
+        $scriptedTemplates = @(Get-ChildItem -Directory (Join-Path $stage 'engine\templates') |
+            Where-Object { Test-Path (Join-Path $_.FullName 'Scripts') } | ForEach-Object { $_.FullName })
+        foreach ($tpl in $scriptedTemplates) {
+            Write-Step "Şablonun hazır script modülü: $(Split-Path $tpl -Leaf)"
+            Invoke-Cli $engineExe @('--build-scripts', $tpl, '--release', '--out',
+                (Join-Path $tpl '.myengine\build\debug\GameScripts.dll')) 'Script derleme'
+            Remove-Item -Recurse -Force (Join-Path $tpl '.myengine\build\release') -ErrorAction SilentlyContinue
         }
-        Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
-        Write-Host '   örnek proje dışa aktarıldı (oyun, script modülü, DLL''ler, zip)'
+
+        $work = Join-Path $env:TEMP 'myengine_package_smoke'
+        foreach ($tpl in $scriptedTemplates) {
+            Write-Step "Doğrulama: $(Split-Path $tpl -Leaf) şablonu dışa aktarılıyor"
+            if (Test-Path $work) { Remove-Item -Recurse -Force $work }
+            New-Item -ItemType Directory -Path $work | Out-Null
+            Copy-Item -Recurse $tpl (Join-Path $work 'Proje')
+            Remove-Item -Force (Join-Path $work 'Proje\template.json') -ErrorAction SilentlyContinue
+            Invoke-Cli $engineExe @('--export', (Join-Path $work 'Proje'), '--out', (Join-Path $work 'Cikti'),
+                '--name', 'Deneme') 'Dışa aktarma'
+            $exported = @('Deneme\Deneme.exe', 'Deneme\GameScripts.dll', 'Deneme\MyEngineCore.dll',
+                          'Deneme\SDL2.dll', 'Deneme-Windows.zip')
+            if ($vulkanOn) { $exported += 'Deneme\vulkan-1.dll' }
+            foreach ($required in $exported) {
+                if (-not (Test-Path (Join-Path $work "Cikti\$required"))) {
+                    Stop-WithError "Dışa aktarılan oyunda $required eksik."
+                }
+            }
+            Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
+        }
+        Write-Host "   $($scriptedTemplates.Count) şablon dışa aktarıldı (oyun, script modülü, DLL'ler, zip)"
 
         # İsteğe bağlı Authenticode imzası (sertifika varsa): exe/dll'ler ve
         # kurulum programı. Yoksa Windows SmartScreen ilk açılışta uyarır.
