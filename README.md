@@ -529,8 +529,8 @@ GOLD,"{0} altın","{0} gold","{0} Gold"
 ```cpp
 yazi.getComponent<TextComponent>().text = tr("GOLD", { std::to_string(altin) });
 setLanguage("en");                        // ayarlar menüsü: metinler hemen değişir
-GameData::setString("dil", language()); GameData::save("ayarlar");   // seçim saklansın
-if (GameData::load("ayarlar")) setLanguage(GameData::getString("dil", "auto"));   // açılışta
+Settings::setString("dil", language());   // seçim kendiliğinden saklanır
+setLanguage(Settings::getString("dil", "auto"));   // açılışta
 ```
 
 ## Görüntü: malzeme ve ekran efektleri
@@ -661,7 +661,14 @@ deleteSave("yuva2");
 GameData::saveSlots();         // var olan yuvalar; GameData::saveTime(yuva) kaydın zamanı
 ```
 
-Dışa aktarılan oyunda kayıtlar oyuncunun kullanıcı klasöründedir (macOS `~/Library/Application Support/MyEngine/<Oyun>/saves`, Windows `%APPDATA%\MyEngine\<Oyun>\saves`). Editörde oynarken projenin `.myengine/saves` klasörüne yazılır; **Oynat ▾ > Oyun kayıtlarını sil** onları temizler.
+**Oyuncu ayarları:** Ses düzeyi, dil, tam ekran gibi tercihler `Settings`'te tutulur. Bu depo kayıttan ayrıdır: kayıt yüklemek ayarlara dokunmaz. Kendiliğinden kalıcıdır: değiştirmek yeter, oyun sonraki açılışta aynı değerlerle başlar. Değişiklikler kare sonunda toplu yazılır, bu yüzden kaydırıcı sürüklenirken her kare diske yazılmaz.
+
+```cpp
+Settings::setFloat("muzik", deger);                          // ayar menüsünde
+AudioEngine::setMusicVolume(Settings::getFloat("muzik", 0.8f));   // açılışta
+```
+
+Dışa aktarılan oyunda kayıtlar ve ayarlar oyuncunun kullanıcı klasöründedir (macOS `~/Library/Application Support/MyEngine/<Oyun>/saves`, Windows `%APPDATA%\MyEngine\<Oyun>\saves`). Editörde oynarken projenin `.myengine/saves` klasörüne yazılır; **Oynat ▾ > Oyun kayıtlarını ve ayarlarını sil** onları temizler.
 
 Her sahnenin **yerçekimi** ve **müziği** sahne dosyasında saklanır. Hiçbir nesne seçili değilken Inspector sahnenin kendisini gösterir ve bu ayarlar orada düzenlenir. Müziği boş bir sahne açılınca çalan müzik susar; üste açılan sahneler (duraklatma menüsü gibi) müziğe dokunmaz. Skor, can ve süre gibi arayüz yazıları için metin bileşeninde **Ekrana sabit (HUD)** seçilir; metin kamerayla kaymaz, seçilen ekran köşesine tutunur.
 

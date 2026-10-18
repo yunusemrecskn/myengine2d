@@ -36,6 +36,10 @@
 - Üst katman sahne (Görüntü > Üst katman): üstüne açıldığı sahne donuk olarak görünmeye
   devam eder; yarı saydam duraklatma menüsü, envanter. Son Fener'in duraklatması böyle.
 
+## Kayıt ve ayarlar
+- `Settings::set/get`: oyuncu ayarları kayıttan ayrı ve kendiliğinden kalıcı (kayıt yüklemek
+  ses düzeyini sıfırlamaz). Son Fener'in ayarları buraya taşındı.
+
 ## Kamera
 - Takipte öne bakma (hedefin hızına göre) ve ölü bölge (küçük hareketlerde kamera durur);
   editörde ölü bölge kamera çerçevesinin içinde görünür.

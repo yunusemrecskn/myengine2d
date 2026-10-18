@@ -8,6 +8,7 @@
 #include "SceneRender/SceneRenderer.h"
 #include "Renderer/Font.h"
 #include "Scene/Scene.h"
+#include "Scene/Settings.h"
 #include "Runtime/SceneManager.h"
 #include "Assets/AssetManager.h"
 #include "Audio/AudioEngine.h"
@@ -150,9 +151,11 @@ void Application::run() {
 
         SceneManager::processPending();
         if (SceneManager::consumeQuitRequest()) onQuitRequested();
+        Settings::flush();   // bu karede değişen oyuncu ayarları
     }
 
     onShutdown();
+    Settings::flush();
     SceneManager::clear();
     SceneManager::processPending();
     m_engine.stop();

@@ -19,7 +19,7 @@ struct MenuScript : Script {
     void onCreate() override {
         sf::ensureInput();
         if (hasSave()) loadGame();
-        const std::string lang = GameData::getString(sf::key::lang, "auto");
+        const std::string lang = Settings::getString(sf::key::lang, "auto");
         setLanguage(lang);
         sf::applyAudio(world());
 
@@ -49,17 +49,17 @@ struct MenuScript : Script {
             accept();
             const std::string next = language() == "tr" ? "en" : "tr";
             setLanguage(next);
-            GameData::setString(sf::key::lang, next);
+            Settings::setString(sf::key::lang, next);
         });
         on<UIValueChanged>([this](const UIValueChanged& e) {
             const std::string n = nameOf(Entity{ e.control, &world() });
-            if (n == "SliderSes") GameData::setFloat(sf::key::master, e.value / 100.f);
-            if (n == "SliderMuzik") GameData::setFloat(sf::key::music, e.value / 100.f);
+            if (n == "SliderSes") Settings::setFloat(sf::key::master, e.value / 100.f);
+            if (n == "SliderMuzik") Settings::setFloat(sf::key::music, e.value / 100.f);
             sf::applyAudio(world());
         });
         on<UIToggled>([this](const UIToggled& e) {
             if (nameOf(Entity{ e.control, &world() }) == "CheckSarsinti") {
-                GameData::setBool(sf::key::shake, e.on);
+                Settings::setBool(sf::key::shake, e.on);
                 if (e.on) shakeCamera(4.f, 0.25f);
             }
         });
@@ -84,8 +84,7 @@ struct MenuScript : Script {
         setUIValue("CheckSarsinti", sf::shakeEnabled() ? 1.f : 0.f);
         focusUI("SliderSes");
     }
-    void closeSettings() {
-        saveGame();
+    void closeSettings() {   // ayarlar kendiliğinden kalıcı (Settings): kayıt gerekmez
         hideUI("AyarPanel");
         showUI("MenuPanel");
         focusUI("BtnAyarlar");

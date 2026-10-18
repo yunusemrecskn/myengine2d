@@ -1,4 +1,5 @@
 #include "Scene/GameData.h"
+#include "Scene/ValueStore.h"
 #include "Core/SessionScope.h"
 #include "Core/FileUtil.h"
 #include "Core/Log.h"
@@ -12,29 +13,49 @@
 namespace fs = std::filesystem;
 
 namespace {
-using Value = std::variant<int, float, bool, std::string>;
-
-std::unordered_map<std::string, Value>& store() {
-    static std::unordered_map<std::string, Value> values;
+ValueStore& store() {
+    static ValueStore values;
     return values;
-}
-
-const Value* find(const std::string& key) {
-    const auto it = store().find(key);
-    return it == store().end() ? nullptr : &it->second;
 }
 } // namespace
 
-void GameData::setInt(const std::string& key, int value) { store()[key] = value; }
-
-int GameData::getInt(const std::string& key, int fallback) {
-    const Value* v = find(key);
-    if (!v) return fallback;
-    if (const int* i = std::get_if<int>(v)) return *i;
-    if (const float* f = std::get_if<float>(v)) return static_cast<int>(*f);
-    if (const bool* b = std::get_if<bool>(v)) return *b ? 1 : 0;
-    return fallback;
+std::vector<std::string> ValueStore::keys() const {
+    std::vector<std::string> out;
+    out.reserve(values.size());
+    for (const auto& [key, value] : values) out.push_back(key);
+    std::sort(out.begin(), out.end());
+    return out;
 }
+
+nlohmann::json ValueStore::toJson() const {
+    nlohmann::json out = nlohmann::json::object();
+    for (const auto& [key, value] : values) {
+        if (const int* i = std::get_if<int>(&value)) out[key] = { { "i", *i } };
+        else if (const float* f = std::get_if<float>(&value)) out[key] = { { "f", *f } };
+        else if (const bool* b = std::get_if<bool>(&value)) out[key] = { { "b", *b } };
+        else out[key] = { { "s", std::get<std::string>(value) } };
+    }
+    return out;
+}
+
+ValueStore ValueStore::fromJson(const nlohmann::json& in) {
+    ValueStore out;
+    if (!in.is_object()) return out;
+    for (auto entry = in.begin(); entry != in.end(); ++entry) {
+        if (!entry->is_object() || entry->size() != 1) continue;
+        const auto it = entry->begin();          // tek alan: tür etiketi → değer
+        const std::string& type = it.key();
+        const nlohmann::json& v = it.value();
+        if (type == "i" && v.is_number_integer()) out.values[entry.key()] = v.get<int>();
+        else if (type == "f" && v.is_number()) out.values[entry.key()] = v.get<float>();
+        else if (type == "b" && v.is_boolean()) out.values[entry.key()] = v.get<bool>();
+        else if (type == "s" && v.is_string()) out.values[entry.key()] = v.get<std::string>();
+    }
+    return out;
+}
+
+void GameData::setInt(const std::string& key, int value) { store().values[key] = value; }
+int GameData::getInt(const std::string& key, int fallback) { return store().getInt(key, fallback); }
 
 int GameData::addInt(const std::string& key, int delta) {
     const int next = getInt(key, 0) + delta;
@@ -42,47 +63,19 @@ int GameData::addInt(const std::string& key, int delta) {
     return next;
 }
 
-void GameData::setFloat(const std::string& key, float value) { store()[key] = value; }
-
-float GameData::getFloat(const std::string& key, float fallback) {
-    const Value* v = find(key);
-    if (!v) return fallback;
-    if (const float* f = std::get_if<float>(v)) return *f;
-    if (const int* i = std::get_if<int>(v)) return static_cast<float>(*i);
-    return fallback;
-}
-
-void GameData::setBool(const std::string& key, bool value) { store()[key] = value; }
-
-bool GameData::getBool(const std::string& key, bool fallback) {
-    const Value* v = find(key);
-    if (!v) return fallback;
-    if (const bool* b = std::get_if<bool>(v)) return *b;
-    if (const int* i = std::get_if<int>(v)) return *i != 0;
-    return fallback;
-}
-
-void GameData::setString(const std::string& key, const std::string& value) {
-    store()[key] = value;
-}
-
+void GameData::setFloat(const std::string& key, float value) { store().values[key] = value; }
+float GameData::getFloat(const std::string& key, float fallback) { return store().getFloat(key, fallback); }
+void GameData::setBool(const std::string& key, bool value) { store().values[key] = value; }
+bool GameData::getBool(const std::string& key, bool fallback) { return store().getBool(key, fallback); }
+void GameData::setString(const std::string& key, const std::string& value) { store().values[key] = value; }
 std::string GameData::getString(const std::string& key, const std::string& fallback) {
-    const Value* v = find(key);
-    if (const std::string* s = v ? std::get_if<std::string>(v) : nullptr) return *s;
-    return fallback;
+    return store().getString(key, fallback);
 }
 
-bool GameData::has(const std::string& key) { return find(key) != nullptr; }
-void GameData::erase(const std::string& key) { store().erase(key); }
-void GameData::clear() { store().clear(); }
-
-std::vector<std::string> GameData::keys() {
-    std::vector<std::string> out;
-    out.reserve(store().size());
-    for (const auto& [key, value] : store()) out.push_back(key);
-    std::sort(out.begin(), out.end());
-    return out;
-}
+bool GameData::has(const std::string& key) { return store().find(key) != nullptr; }
+void GameData::erase(const std::string& key) { store().values.erase(key); }
+void GameData::clear() { store().values.clear(); }
+std::vector<std::string> GameData::keys() { return store().keys(); }
 
 // ════════════════════════════════════════════════════════════════════════════
 //  Kayıt / yükleme
@@ -129,11 +122,11 @@ const fs::path& GameData::saveDirectory() { return saveDir(); }
 
 SessionScope GameData::beginSession(const fs::path& saveDirectory) {
     struct Saved {
-        std::unordered_map<std::string, Value> values;
+        ValueStore values;
         fs::path dir;
     };
     auto saved = std::make_shared<Saved>(Saved{ std::move(store()), saveDir() });
-    store().clear();
+    store().values.clear();
     if (!saveDirectory.empty()) saveDir() = saveDirectory;
     return SessionScope([saved] {
         store() = std::move(saved->values);
@@ -147,13 +140,7 @@ bool GameData::save(const std::string& slot) {
         LOG_ERROR("Kayıt klasörü ayarlı değil; oyun kaydedilemedi.");
         return false;
     }
-    nlohmann::json values = nlohmann::json::object();
-    for (const auto& [key, value] : store()) {
-        if (const int* i = std::get_if<int>(&value)) values[key] = { { "i", *i } };
-        else if (const float* f = std::get_if<float>(&value)) values[key] = { { "f", *f } };
-        else if (const bool* b = std::get_if<bool>(&value)) values[key] = { { "b", *b } };
-        else values[key] = { { "s", std::get<std::string>(value) } };
-    }
+    const nlohmann::json values = store().toJson();
     const long long now = std::chrono::duration_cast<std::chrono::seconds>(
         std::chrono::system_clock::now().time_since_epoch()).count();
     const nlohmann::json doc = { { "format", 1 }, { "savedAt", now }, { "values", values } };
@@ -169,18 +156,7 @@ bool GameData::save(const std::string& slot) {
 bool GameData::load(const std::string& slot) {
     nlohmann::json doc;
     if (!readSave(slot, doc)) return false;
-    std::unordered_map<std::string, Value> loaded;
-    for (const auto& [key, entry] : doc["values"].items()) {
-        if (!entry.is_object() || entry.size() != 1) continue;
-        const auto it = entry.begin();          // tek alan: tür etiketi → değer
-        const std::string& type = it.key();
-        const nlohmann::json& v = it.value();
-        if (type == "i" && v.is_number_integer()) loaded[key] = v.get<int>();
-        else if (type == "f" && v.is_number()) loaded[key] = v.get<float>();
-        else if (type == "b" && v.is_boolean()) loaded[key] = v.get<bool>();
-        else if (type == "s" && v.is_string()) loaded[key] = v.get<std::string>();
-    }
-    store() = std::move(loaded);
+    store() = ValueStore::fromJson(doc["values"]);
     return true;
 }
 

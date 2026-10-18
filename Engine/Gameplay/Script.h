@@ -3,6 +3,7 @@
 #include "Scene/Hierarchy.h"
 #include "Runtime/SceneManager.h"
 #include "Scene/GameData.h"
+#include "Scene/Settings.h"
 #include "Scene/SceneSerializer.h"
 #include "Gameplay/ScriptRegistry.h"
 #include "Gameplay/ScriptSystem.h"

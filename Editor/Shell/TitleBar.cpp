@@ -329,10 +329,10 @@ void EditorApp::drawToolbar() {
                 std::error_code ec;
                 const bool anySave = m_hasProject && std::filesystem::is_directory(saves, ec) &&
                                      !std::filesystem::is_empty(saves, ec);
-                if (ImGui::MenuItem("Oyun kayıtlarını sil", nullptr, false, edit && anySave)) {
+                if (ImGui::MenuItem("Oyun kayıtlarını ve ayarlarını sil", nullptr, false, edit && anySave)) {
                     std::filesystem::remove_all(saves, ec);
                     m_status = ec ? "Oyun kayıtları silinemedi: " + ec.message()
-                                  : "Oyun kayıtları silindi; oyun sıfırdan başlar.";
+                                  : "Oyun kayıtları ve oyuncu ayarları silindi; oyun ilk kez açılıyormuş gibi başlar.";
                 }
             }
             drawLanguageMenu();

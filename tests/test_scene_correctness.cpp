@@ -29,6 +29,9 @@
 #include "Physics/PhysicsWorld.h"
 #include "RHI/RHITypes.h"
 #include "Scene/Hierarchy.h"
+#include "Scene/Settings.h"
+#include "Scene/GameData.h"
+#include "Core/FileUtil.h"
 #include "SceneRender/TilemapRenderer.h"
 #include "nlohmann/json.hpp"
 #include "Scene/Components/Components.h"
@@ -2106,6 +2109,45 @@ int main() {
         scene.onUpdate(1.f / 60.f);
         CHECK(std::abs(camEntity.getComponent<TransformComponent>().position.x - (start + 30.f)) < 0.01f,
               "leaving the dead zone drags the camera by the overshoot");
+    }
+
+    std::printf("\n[C0-9] Settings store\n");
+    {
+        namespace fs = std::filesystem;
+        std::error_code ec;
+        const fs::path dir = fs::temp_directory_path() / "myengine_settings_test";
+        const fs::path other = fs::temp_directory_path() / "myengine_settings_other";
+        fs::remove_all(dir, ec);
+        fs::remove_all(other, ec);
+        const fs::path previous = GameData::saveDirectory();
+        GameData::setSaveDirectory(dir);
+        Settings::setFloat("muzik", 0.25f);
+        Settings::setBool("tamEkran", true);
+        Settings::flush();
+        CHECK(fs::exists(Settings::file()) && Settings::file().parent_path() == dir,
+              "settings are written to their own file in the save folder");
+
+        GameData::setInt("can", 3);
+        GameData::save("yuva");
+        Settings::setFloat("muzik", 0.75f);
+        GameData::load("yuva");
+        CHECK(Settings::getFloat("muzik") == 0.75f, "loading a save does not touch the settings");
+        Settings::flush();
+        CHECK(GameData::saveSlots() == std::vector<std::string>({ "yuva" }), "the settings file is not a save slot");
+
+        GameData::setSaveDirectory(other);   // başka klasör: o klasörün ayarları (boş)
+        CHECK(!Settings::has("muzik"), "another save folder has its own settings");
+        GameData::setSaveDirectory(dir);     // geri: değişiklik yazılmıştı, dosyadan okunur
+        CHECK(Settings::getFloat("muzik") == 0.75f && Settings::getBool("tamEkran"),
+              "settings come back from disk (as on the next launch)");
+
+        FileUtil::writeFileAtomically(other / "player.settings.json", "{bozuk");
+        GameData::setSaveDirectory(other);
+        CHECK(Settings::getInt("x", 7) == 7, "a corrupt settings file starts from defaults");
+
+        GameData::setSaveDirectory(previous);
+        fs::remove_all(dir, ec);
+        fs::remove_all(other, ec);
     }
 
     std::printf("\n[A7] Editor\n");

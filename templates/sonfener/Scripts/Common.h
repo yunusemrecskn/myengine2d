@@ -102,10 +102,10 @@ inline void resetLevelProgress(const std::string& levelFile) {
     GameData::setInt(key::sparks, 0);
 }
 
-// ── Ayarlar ─────────────────────────────────────────────────────────────────
-inline float masterVolume() { return GameData::getFloat(key::master, 0.8f); }
-inline float musicVolume()  { return GameData::getFloat(key::music, 0.7f); }
-inline bool  shakeEnabled() { return GameData::getBool(key::shake, true); }
+// ── Ayarlar: kayıttan ayrı, kendiliğinden kalıcı (Settings) ─────────────────
+inline float masterVolume() { return Settings::getFloat(key::master, 0.8f); }
+inline float musicVolume()  { return Settings::getFloat(key::music, 0.7f); }
+inline bool  shakeEnabled() { return Settings::getBool(key::shake, true); }
 
 // Sahnenin müziği sahne ayarındaki düzeyle başlar; oyuncunun müzik ayarı
 // onun üstüne çarpılır.
