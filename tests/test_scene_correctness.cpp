@@ -15,6 +15,7 @@
 #include "Editor/ProjectManager.h"
 #include "Editor/UpdateChecker.h"
 #include "Audio/AudioEngine.h"
+#include "Systems/AudioSources.h"
 #include "Core/FileUtil.h"
 #include "Platform/InputMap.h"
 #include "Platform/PlatformPaths.h"

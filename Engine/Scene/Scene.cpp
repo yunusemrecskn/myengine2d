@@ -1,6 +1,5 @@
 #include "Scene/Scene.h"
 #include "Scene/Hierarchy.h"
-#include "Audio/AudioEngine.h"
 #include "Physics/PhysicsWorld.h"
 #include <cmath>
 #include "Systems/Navigation.h"
@@ -16,6 +15,7 @@ namespace {
 
 Scene::SystemInstaller         s_defaultSystems = nullptr;
 Scene::ScriptInstanceDestroyer s_destroyScript = nullptr;
+Scene::CoverHandler            s_coverHandler = nullptr;
 
 // Script örneğini yıkar (onDestroy). Örneği yalnız Gameplay kurar ve ilk
 // kurulumdan önce yıkıcıyı takar; örnek varsa yıkıcı da vardır.
@@ -35,6 +35,7 @@ void onNativeScriptRemoved(entt::registry& registry, entt::entity entity) {
 
 void Scene::setDefaultSystems(SystemInstaller installer) { s_defaultSystems = installer; }
 void Scene::setScriptInstanceDestroyer(ScriptInstanceDestroyer destroyer) { s_destroyScript = destroyer; }
+void Scene::setCoverHandler(CoverHandler handler) { s_coverHandler = handler; }
 
 Scene::Scene(std::string name) : m_name(std::move(name)) {
     // EnTT bir nesneyi silerken bileşen havuzlarını oluşturulma sırasının
@@ -272,21 +273,7 @@ bool Scene::isQueuedForDestroy(entt::entity e) const {
 void Scene::setCovered(bool covered) {
     if (covered == m_covered) return;
     m_covered = covered;
-    if (covered) {
-        // Yalnız o an çalanlar bekletilir: zaten susmuş ya da script'in kendi
-        // duraklattığı ses, sahne açılınca kendiliğinden başlamaz.
-        m_coverPaused.clear();
-        m_registry.view<AudioSourceComponent>().each([&](entt::entity e, AudioSourceComponent& a) {
-            if (!AudioSource::isPlaying(a)) return;
-            AudioSource::pause(a);
-            if (AudioSource::isPaused(a)) m_coverPaused.push_back(e);
-        });
-        return;
-    }
-    for (entt::entity e : m_coverPaused)
-        if (auto* a = m_registry.valid(e) ? m_registry.try_get<AudioSourceComponent>(e) : nullptr)
-            AudioSource::resume(*a);
-    m_coverPaused.clear();
+    if (s_coverHandler) s_coverHandler(*this, covered);   // ör. sesleri beklet / sürdür
 }
 
 void Scene::flushDestroyQueue() {

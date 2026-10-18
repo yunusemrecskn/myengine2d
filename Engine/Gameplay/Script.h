@@ -12,6 +12,7 @@
 #include "Physics/PhysicsHelpers.h"
 #include "Physics/PhysicsQuery.h"
 #include "Audio/AudioEngine.h"
+#include "Systems/AudioSources.h"
 #include "Systems/Navigation.h"
 #include "Systems/UISystem.h"
 #include "Systems/AnimationSystem.h"

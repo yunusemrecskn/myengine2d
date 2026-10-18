@@ -8,7 +8,7 @@
 #include "Systems/SpriteAnimationSystem.h"
 #include "Systems/UISystem.h"
 #include "Gameplay/ScriptSystem.h"
-#include "Audio/AudioEngine.h"
+#include "Systems/AudioSources.h"
 
 namespace Runtime {
 
@@ -47,6 +47,8 @@ void installDefaultSystems(Scene& scene) {
 
 void useDefaultSystems() {
     Scene::setDefaultSystems(&installDefaultSystems);
+    // Üstüne sahne itilen sahnenin çalan sesleri bekler.
+    Scene::setCoverHandler(&AudioSource::setSceneCovered);
 }
 
 } // namespace Runtime

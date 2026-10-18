@@ -58,21 +58,23 @@ public:
     static float duration(const std::string& path);
 };
 
-// ── Ses kaynağı bileşeni (AudioSourceComponent) ──────────────────────────────
-// Scene::onUpdate her kare update çağırır: playOnStart'ı başlatır, ses düzeyini
-// uygular. Script'ler Script::playAudio / stopAudio kullanır.
-struct AudioSourceComponent;
-namespace AudioSource {
-// Baştan çalar (dosya değiştiyse yeniden açar). Açılamazsa false.
-bool play(AudioSourceComponent& source);
-void stop(AudioSourceComponent& source);
-// Çalıyorsa durdurur; resume kaldığı yerden sürdürür (üstüne sahne itilince
-// alttaki sahnenin sesleri böyle bekler). Çalmayan kaynakta pause bir şey yapmaz.
-void pause(AudioSourceComponent& source);
-void resume(AudioSourceComponent& source);
-bool isPaused(const AudioSourceComponent& source);
+// ── Ses kanalı (bir nesnenin akışlı, döngüye alınabilir sesi) ───────────────
+// Ses katmanı bileşen bilmez: AudioSourceComponent'i Systems/AudioSources bu
+// kanallarla çalar. Son sahibi bırakınca ses durur; motor kapanırken hâlâ
+// yaşayanlar kapatılır. AudioEngine::setPaused kanalları da bekletir.
+struct AudioSourceRuntime;
+namespace AudioVoice {
+// Dosyayı akış olarak açar (uzun ortam sesleri belleğe tümüyle açılmaz).
+// Motor kapalıysa ya da dosya açılamazsa nullptr.
+std::shared_ptr<AudioSourceRuntime> open(const std::string& path);
+const std::string& path(const AudioSourceRuntime& voice);
+void play(AudioSourceRuntime& voice, bool loop, float volume);   // baştan
+void stop(AudioSourceRuntime& voice);
+// Çalıyorsa durdurur; resume kaldığı yerden sürdürür. Çalmayan kanalda pause bir şey yapmaz.
+void pause(AudioSourceRuntime& voice);
+void resume(AudioSourceRuntime& voice);
+bool isPaused(const AudioSourceRuntime& voice);
 // Duraklatılmış motorda donmuş ses de çalıyor sayılır; pause ile bekleyen sayılmaz.
-bool isPlaying(const AudioSourceComponent& source);
-// Kare başına: playOnStart ve ses düzeyi.
-void update(AudioSourceComponent& source);
+bool isPlaying(const AudioSourceRuntime& voice);
+void setParams(AudioSourceRuntime& voice, bool loop, float volume);
 }

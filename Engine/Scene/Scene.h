@@ -115,8 +115,11 @@ public:
     // ── Yığında örtülme ────────────────────────────────────────────────
     // SceneManager üstüne sahne itilince true, üstteki kalkınca false verir.
     // Örtülen sahne güncellenmez; o an çalan AudioSource'ları da bekler ve
-    // sahne yeniden açılınca kaldıkları yerden sürer. Müzik globaldir, değişmez.
+    // sahne yeniden açılınca kaldıkları yerden sürer (kanca: setCoverHandler,
+    // Runtime kurar). Müzik globaldir, değişmez.
     void setCovered(bool covered);
+    using CoverHandler = void (*)(Scene&, bool covered);
+    static void setCoverHandler(CoverHandler handler);
     bool isCovered() const { return m_covered; }
 
     // Testler için: onUpdate her sistem adımının adını (çağrı sırasıyla) bu
@@ -246,7 +249,6 @@ protected:
     std::vector<std::string>* m_systemTrace = nullptr;
     SystemPipeline m_systems;
     bool m_systemsInstalled = false;
-    std::vector<entt::entity> m_coverPaused;    // setCovered(true)'nun beklettiği sesler
 
     // Nesne başına çarpışma dinleyicileri (listenCollisions).
     struct CollisionListener {

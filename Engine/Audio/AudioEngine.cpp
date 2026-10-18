@@ -26,7 +26,6 @@
 #endif
 
 #include "Core/VirtualFS.h"
-#include "Scene/Components/Components.h"
 #include <string>
 #include <algorithm>
 #include <cmath>
@@ -162,14 +161,14 @@ static void reapOneShots() {
     }
 }
 
-// Ses kaynağı bileşeninin sesi. Bileşen (ya da nesnesi) silinince son
+// Ses kanalı (AudioVoice). Sahibi (ses kaynağı bileşeni) silinince son
 // sahibi bırakır ve ses durur. Motor kapanırken hâlâ yaşayanlar kapatılır.
 struct AudioSourceRuntime {
     ma_sound    sound{};
     bool        initialized = false;
     std::string path;
     bool        pausedBySystem = false;   // setPaused(true) durdurdu, sürdürülecek
-    bool        paused = false;           // AudioSource::pause durdurdu
+    bool        paused = false;           // AudioVoice::pause durdurdu
     ~AudioSourceRuntime();
 };
 static std::unordered_set<AudioSourceRuntime*> s_sources;
@@ -316,84 +315,74 @@ int AudioEngine::activeOneShots() {
     return static_cast<int>(s_oneShots.size());
 }
 
-// ── Ses kaynakları ───────────────────────────────────────────────────────────
-namespace AudioSource {
+// ── Ses kanalları ────────────────────────────────────────────────────────────
+namespace AudioVoice {
 
-bool play(AudioSourceComponent& a) {
-    if (!s_initialized || a.filePath.empty()) return false;
-    auto& rt = a.runtime.ptr;
-    if (!rt || !rt->initialized || rt->path != a.filePath) {
-        rt.reset();
-        auto fresh = std::make_shared<AudioSourceRuntime>();
-        // Akış: uzun ortam sesleri belleğe tümüyle açılmaz.
-        const ma_result r = ma_sound_init_from_file(&s_engine, a.filePath.c_str(),
-                                                    MA_SOUND_FLAG_STREAM | MA_SOUND_FLAG_NO_SPATIALIZATION,
-                                                    nullptr, nullptr, &fresh->sound);
-        if (r != MA_SUCCESS) {
-            LOG_WARN("Ses kaynağı açılamadı: " << a.filePath << " (error " << r << ")");
-            return false;
-        }
-        fresh->initialized = true;
-        fresh->path = a.filePath;
-        s_sources.insert(fresh.get());
-        rt = std::move(fresh);
+std::shared_ptr<AudioSourceRuntime> open(const std::string& path) {
+    if (!s_initialized || path.empty()) return nullptr;
+    auto fresh = std::make_shared<AudioSourceRuntime>();
+    const ma_result r = ma_sound_init_from_file(&s_engine, path.c_str(),
+                                                MA_SOUND_FLAG_STREAM | MA_SOUND_FLAG_NO_SPATIALIZATION,
+                                                nullptr, nullptr, &fresh->sound);
+    if (r != MA_SUCCESS) {
+        LOG_WARN("Ses kaynağı açılamadı: " << path << " (error " << r << ")");
+        return nullptr;
     }
-    ma_sound_set_looping(&rt->sound, a.loop ? MA_TRUE : MA_FALSE);
-    ma_sound_set_volume(&rt->sound, std::max(0.f, a.volume));
-    ma_sound_seek_to_pcm_frame(&rt->sound, 0);
-    rt->paused = false;
-    rt->pausedBySystem = false;
-    ma_sound_start(&rt->sound);
-    return true;
+    fresh->initialized = true;
+    fresh->path = path;
+    s_sources.insert(fresh.get());
+    return fresh;
 }
 
-void stop(AudioSourceComponent& a) {
-    if (!a.runtime.ptr || !a.runtime.ptr->initialized) return;
-    ma_sound_stop(&a.runtime.ptr->sound);
-    a.runtime.ptr->paused = false;
-    a.runtime.ptr->pausedBySystem = false;
+const std::string& path(const AudioSourceRuntime& voice) { return voice.path; }
+
+void play(AudioSourceRuntime& rt, bool loop, float volume) {
+    if (!rt.initialized) return;
+    ma_sound_set_looping(&rt.sound, loop ? MA_TRUE : MA_FALSE);
+    ma_sound_set_volume(&rt.sound, std::max(0.f, volume));
+    ma_sound_seek_to_pcm_frame(&rt.sound, 0);
+    rt.paused = false;
+    rt.pausedBySystem = false;
+    ma_sound_start(&rt.sound);
 }
 
-void pause(AudioSourceComponent& a) {
-    AudioSourceRuntime* rt = a.runtime.ptr.get();
-    if (!rt || !rt->initialized || rt->paused) return;
-    if (!rt->pausedBySystem && !ma_sound_is_playing(&rt->sound)) return;   // çalmıyor
-    ma_sound_stop(&rt->sound);
-    rt->pausedBySystem = false;
-    rt->paused = true;
+void stop(AudioSourceRuntime& rt) {
+    if (!rt.initialized) return;
+    ma_sound_stop(&rt.sound);
+    rt.paused = false;
+    rt.pausedBySystem = false;
 }
 
-void resume(AudioSourceComponent& a) {
-    AudioSourceRuntime* rt = a.runtime.ptr.get();
-    if (!rt || !rt->initialized || !rt->paused) return;
-    rt->paused = false;
-    ma_sound_start(&rt->sound);
+void pause(AudioSourceRuntime& rt) {
+    if (!rt.initialized || rt.paused) return;
+    if (!rt.pausedBySystem && !ma_sound_is_playing(&rt.sound)) return;   // çalmıyor
+    ma_sound_stop(&rt.sound);
+    rt.pausedBySystem = false;
+    rt.paused = true;
 }
 
-bool isPaused(const AudioSourceComponent& a) {
-    return a.runtime.ptr && a.runtime.ptr->initialized && a.runtime.ptr->paused;
+void resume(AudioSourceRuntime& rt) {
+    if (!rt.initialized || !rt.paused) return;
+    rt.paused = false;
+    ma_sound_start(&rt.sound);
 }
+
+bool isPaused(const AudioSourceRuntime& rt) { return rt.initialized && rt.paused; }
 
 // Motorun duraklatması mantıksal olarak çalmayı sürdürür: duraklatılmış
 // oyunda tek kare ilerletilince "çalmıyorsa başlat" diyen script sesi baştan
 // başlatmasın.
-bool isPlaying(const AudioSourceComponent& a) {
-    const AudioSourceRuntime* rt = a.runtime.ptr.get();
-    return rt && rt->initialized && (rt->pausedBySystem || ma_sound_is_playing(&rt->sound));
+bool isPlaying(const AudioSourceRuntime& rt) {
+    return rt.initialized && (rt.pausedBySystem || ma_sound_is_playing(&rt.sound));
 }
 
-void update(AudioSourceComponent& a) {
-    if (!a.started) {
-        a.started = true;
-        if (a.playOnStart) play(a);
-    }
-    if (a.runtime.ptr && a.runtime.ptr->initialized) {
-        ma_sound_set_volume(&a.runtime.ptr->sound, std::max(0.f, a.volume));
-        ma_sound_set_looping(&a.runtime.ptr->sound, a.loop ? MA_TRUE : MA_FALSE);
-    }
+void setParams(AudioSourceRuntime& rt, bool loop, float volume) {
+    if (!rt.initialized) return;
+    ma_sound_set_volume(&rt.sound, std::max(0.f, volume));
+    ma_sound_set_looping(&rt.sound, loop ? MA_TRUE : MA_FALSE);
 }
 
-} // namespace AudioSource
+} // namespace AudioVoice
 
 // ──────────────────────────────────────────────────────────────────────────────
 void AudioEngine::playMusic(const std::string& path, bool loop, float volume) {

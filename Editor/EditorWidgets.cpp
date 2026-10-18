@@ -4,6 +4,7 @@
 #include "Editor/EditorTheme.h"
 #include "Assets/AssetManager.h"
 #include "Audio/AudioEngine.h"
+#include "Systems/AudioSources.h"
 #include "Platform/PlatformPaths.h"
 #include "Platform/Process.h"
 #include "Scene/Components/Components.h"
