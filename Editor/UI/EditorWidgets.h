@@ -213,6 +213,13 @@ enum class AssetKind { Image, Audio, Font, Shader };
 bool AssetField(const char* id, std::string& path, AssetKind kind,
                 const char* emptyLabel = "Yok");
 
+// Yazı tipi önizlemesi (C0-13): AssetField yazı tipi seçerken dosyayı kendi
+// biçimiyle gösterir. Atlasa kare ortasında yazı tipi eklenemez: ilk
+// soruşta istek bırakılır (nullptr), editör kare başında yükleyip verir.
+ImFont* PreviewFont(const std::string& path);
+std::vector<std::string> TakePendingPreviewFonts();
+void SetPreviewFont(const std::string& path, ImFont* font);   // yüklenemediyse nullptr
+
 // Projedeki bu türden dosyalar (köke göreli, alfabetik). Liste birkaç
 // saniyelik önbellektir; yeni dosyalar kendiliğinden görünür.
 const std::vector<std::string>& ProjectFiles(AssetKind kind);

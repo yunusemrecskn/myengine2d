@@ -54,7 +54,8 @@
 | C0-10 Patlama görünümü | ✅ Bitti: `BurstStyle` (hız, ömür, boy, son boy, yerçekimi, her yöne, karışım, ışıksız, katman, görsel) ile `ParticleSystem::spawnBurst` aşırı yüklemesi (eski imza aynı görünür); `spawnBurstPrefab` editörde tasarlanmış yayıcı prefab'ını bir kez patlatır; Script'te `spawnBurst(konum, sayı, renk, stil)` ve `spawnBurst("prefab", konum)`. Son Fener `sf::burst` sonradan bileşen değiştirmek yerine stil kullanıyor. 4 test, KitchenSink (C++17: belirlenmiş ilklendirici kullanılmaz). | (bu commit) |
 | C0-11 Harici IDE | ✅ Bitti: ScriptBuilder (Debug) her derlemede `.myengine/compile_commands.json` yazar (gerçek komutlar, bağımlılık bayrakları atılır, yalnız değişince); kökte `.clangd` yoksa veritabanını gösteren bir tane oluşturur, varsa dokunmaz. Depo `.gitignore`'u şablonlardaki `.clangd`'yi yok sayar. Son Fener kopyasında `xcrun clangd --check=Scripts/PlayerScript.cpp`: 0 hata. 3 test. | (bu commit) |
 | C0-12 Girdi haritası | ✅ Bitti: düzenleyici zaten vardı (Ayarlar > Girdi: eylemler, tuş/kol/fare/çubuk bağlama, `input.json`); varsayılan haritada W `jump`'tan çıkarıldı (yalnız `move_up`), zıplama Boşluk + kol A. README ve 1 test. | (bu commit) |
-| Faz C (devamı: C0-13…) | ⬜ | — |
+| C0-13 Yazı tipleri ve önizleme | ✅ Bitti: boş şablona OFL lisanslı Pixelify Sans (piksel), PT Serif (serif), Patrick Hand (el yazısı) eklendi (Inter'in yanında; lisans metinleriyle; Türkçe harf kapsamı cmap ile doğrulandı; Google Fonts deposundan statik TTF). Editör: `EditorUI::PreviewFont` (istek → kare başında `loadCachedFont` ile atlasa), yazı tipi alanının küçük resmi seçili yazı tipiyle "Aa", seçici listesinde dosya adları kendi biçimleriyle. Editörde Patrick Hand'li metinle doğrulandı. | (bu commit) |
+| Faz C (devamı: C0-14…) | ⬜ | — |
 
 **Test temposu (kullanıcı kararı, 2026-10-17):** adım içinde yalnız ana hatalar için az sayıda
 test yazılır ve yalnız ilgili test ikilisi derlenip çalıştırılır. TAM KONTROL her faz sonunda:

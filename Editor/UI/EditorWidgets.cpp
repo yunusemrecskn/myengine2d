@@ -1539,6 +1539,15 @@ Icon kindIcon(AssetKind kind) {
 // Dosya önizlemesi: görselse küçük resim, değilse tür ikonu.
 void drawPreview(ImDrawList* dl, AssetKind kind, const std::string& path,
                  ImVec2 mn, ImVec2 mx, ImU32 iconCol) {
+    if (kind == AssetKind::Font && !path.empty()) {
+        if (ImFont* font = PreviewFont(path)) {
+            const float size = (mx.y - mn.y) * 0.62f;
+            const ImVec2 ts = font->CalcTextSizeA(size, FLT_MAX, 0.f, "Aa");
+            dl->AddText(font, size, ImVec2((mn.x + mx.x - ts.x) * 0.5f, (mn.y + mx.y - ts.y) * 0.5f),
+                        EditorTheme::U32(EditorTheme::pal().text), "Aa");
+            return;
+        }
+    }
     if (kind == AssetKind::Image) {
         if (const unsigned long long tid = thumbnailFor(path)) {
             dl->AddImageRounded((ImTextureID)tid, mn, mx, ImVec2(0, 1), ImVec2(1, 0),
@@ -1694,11 +1703,17 @@ bool AssetField(const char* id, std::string& path, AssetKind kind, const char* e
                             ImVec2(rmn.x + 24.f, rmn.y + 24.f), EditorTheme::U32(pal.textDim));
                 const std::filesystem::path fp(f);
                 const std::string name = fp.filename().string();
-                pdl->AddText(ImVec2(rmn.x + 32.f, rmn.y + 5.f), EditorTheme::U32(pal.text),
-                             name.c_str());
+                // Yazı tipi kendi biçimiyle (yüklendiyse): görerek seçilir.
+                ImFont* face = kind == AssetKind::Font ? PreviewFont(f) : nullptr;
+                if (face) pdl->AddText(face, 18.f, ImVec2(rmn.x + 32.f, rmn.y + 3.f), EditorTheme::U32(pal.text),
+                                       name.c_str());
+                else pdl->AddText(ImVec2(rmn.x + 32.f, rmn.y + 5.f), EditorTheme::U32(pal.text),
+                                  name.c_str());
                 const std::string dir = fp.parent_path().generic_string();
                 if (!dir.empty()) {
-                    const float nx = rmn.x + 40.f + ImGui::CalcTextSize(name.c_str()).x;
+                    const float nameW = face ? face->CalcTextSizeA(18.f, FLT_MAX, 0.f, name.c_str()).x
+                                             : ImGui::CalcTextSize(name.c_str()).x;
+                    const float nx = rmn.x + 40.f + nameW;
                     pdl->AddText(ImVec2(nx, rmn.y + 5.f), EditorTheme::U32(pal.textDim),
                                  dir.c_str());
                 }
@@ -1711,6 +1726,30 @@ bool AssetField(const char* id, std::string& path, AssetKind kind, const char* e
     ImGui::PopID();
     return changed;
 }
+
+// ── Yazı tipi önizlemesi ─────────────────────────────────────────────────────
+namespace {
+std::unordered_map<std::string, ImFont*>& previewFonts() {
+    static std::unordered_map<std::string, ImFont*> fonts;   // nullptr: yüklenemedi
+    return fonts;
+}
+std::vector<std::string>& pendingPreviewFonts() {
+    static std::vector<std::string> pending;
+    return pending;
+}
+} // namespace
+
+ImFont* PreviewFont(const std::string& path) {
+    const auto it = previewFonts().find(path);
+    if (it != previewFonts().end()) return it->second;
+    auto& pending = pendingPreviewFonts();
+    if (std::find(pending.begin(), pending.end(), path) == pending.end()) pending.push_back(path);
+    return nullptr;
+}
+
+std::vector<std::string> TakePendingPreviewFonts() { return std::exchange(pendingPreviewFonts(), {}); }
+
+void SetPreviewFont(const std::string& path, ImFont* font) { previewFonts()[path] = font; }
 
 // ── Ses önizlemesi ───────────────────────────────────────────────────────────
 namespace {

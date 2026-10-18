@@ -52,6 +52,10 @@
 - Varsayılan girdi haritasında W artık yalnız `move_up`: zıplama Boşluk ve kol A
   (yukarı nişan alan oyunlarda W zıplatmaz; istenirse Ayarlar > Girdi'den eklenir).
 
+## Yazı tipleri
+- Boş proje şablonu dört OFL yazı tipiyle gelir (Inter, Pixelify Sans, PT Serif, Patrick Hand);
+  editörde yazı tipi seçici her dosyayı kendi biçimiyle gösterir.
+
 ## Kamera
 - Takipte öne bakma (hedefin hızına göre) ve ölü bölge (küçük hareketlerde kamera durur);
   editörde ölü bölge kamera çerçevesinin içinde görünür.

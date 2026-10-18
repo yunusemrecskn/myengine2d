@@ -531,6 +531,9 @@ bool EditorApp::applyCodeFont(int catalogIndex, float size) {
 }
 
 void EditorApp::applyPendingCodeFont() {
+    // Yazı tipi alanlarının önizlemeleri (seçici listesinde kendi biçimleriyle).
+    for (const std::string& path : EditorUI::TakePendingPreviewFonts())
+        EditorUI::SetPreviewFont(path, loadCachedFont(ImGui::GetIO().Fonts, path, 0, 18.f));
     if (m_pendingCodeFont < 0) return;
     const int index = m_pendingCodeFont;
     m_pendingCodeFont = -1;

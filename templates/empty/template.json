@@ -1,6 +1,6 @@
 {
   "name": "Boş proje",
-  "description": "Proje dosyası ve varsayılan font (fonts/Inter.ttf). İlk sahneni hazır bir sahne şablonundan oluşturursun.",
+  "description": "Proje dosyası ve dört yazı tipi: Inter (arayüz), Pixelify Sans (piksel), PT Serif (serif) ve Patrick Hand (el yazısı); hepsi OFL lisanslı. İlk sahneni hazır bir sahne şablonundan oluşturursun.",
   "icon": "plus",
   "order": 2
 }

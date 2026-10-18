@@ -53,6 +53,13 @@ Derleyici yoksa durum çubuğunda **DERLEYİCİ YOK** rozeti görünür; tıklam
 MyEngine açıldığında **Proje Yöneticisi** gelir:
 
 - **Yeni proje:** bir şablon seçin, ad ve konum verin. *Son Fener (örnek oyun)* üç bölümlük, menüsü, ayarları ve sonu olan oynanabilir bir aksiyon-platform oyunudur. Işık, gölge, fizik bulmacaları, düşman yapay zekâsı, shader, ses ve arayüz gibi motorun bütün özelliklerini kullanır; motoru tanımanın en hızlı yolu. *Boş proje* ilk sahneyi hazır bir sahne şablonundan oluşturur.
+- **Yazı tipleri:** boş proje `fonts/` klasöründe dört OFL lisanslı yazı tipiyle gelir. Hepsi Türkçe harfleri kapsar ve lisans metinleri yanlarındadır.
+  - Inter: arayüz.
+  - Pixelify Sans: piksel sanatlı oyunlar.
+  - PT Serif: masal, macera.
+  - Patrick Hand: el yazısı, defter, çocuk oyunları.
+
+  Yazı tipi alanının seçici listesinde her dosya kendi biçimiyle görünür; alanın küçük resmi seçili yazı tipiyle "Aa" gösterir.
 - **Son projeler:** tıklayınca açılır; bulunamayan projeler soluk görünür, listeden kaldırmak dosyalara dokunmaz.
 - **Klasörden aç:** `project.json` içeren bir proje klasörü seçin. Sahneleri olan ama `project.json`'u olmayan eski bir klasör projeye çevrilir.
 
