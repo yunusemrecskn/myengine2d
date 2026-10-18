@@ -26,7 +26,8 @@
 | B5 Tek taşıma commit'i (Engine/ altına, klasör = katman) | ✅ Bitti | (bu commit) |
 | B5b Components.h alanlara bölünür | ✅ Bitti | (bu commit) |
 | B6 SystemPipeline (+ ScriptSystem, serializer bağlama kancası, profiler) | ✅ Bitti, 5 test | (bu commit) |
-| B7 Döngüleri kır | ⏳ SIRADAKİ | — |
+| B7 Döngüleri kır (B7a–e) | ✅ Bitti: 0 ihlal, `check_layers --strict` zorunlu | 3badf4e…(bu commit) |
+| B8 Bileşen yansıması | ⏳ SIRADAKİ | — |
 | Faz B (B6–B11), Faz C | ⬜ | — |
 
 **Test temposu (kullanıcı kararı, 2026-10-17):** adım içinde yalnız ana hatalar için az sayıda
@@ -149,13 +150,34 @@ bütün ctest grupları (`ctest --test-dir build/mac-debug`, 6 grup), çizim de�
 - Ara düzeltmeler (ekran görüntüsünde görüldü): hiyerarşide sağdaki grup/prefab rozeti dar panelde
   ada binmez; oynarken (geçici sahne) "aynı ad" uyarısı çıkmaz (üretilen TilemapCollider'lar).
 
-### B7 — SIRADAKİ İŞ
-- Plan metnindeki B7: Core SDL'siz (Localization sistem dili Platform'a), Renderer Scene/ECS bilmez
-  (PostProcess ayarları, Geometry2D nokta listesi, ShaderLibrary malzeme tanımı, Lighting2D), Physics
-  Renderer bilmez (Geometry2D ayrıştırma Core'a, tilemap çarpıştırıcısı Physics'e), Scene Physics/
-  Navigation'ı servis listesiyle tutar, AudioSource güncellemesi Systems'e, `ScriptProperties.h`
-  Scene katmanına (NativeScriptComponent'in veri türleri), Platform → RHI (AppConfig/Window).
-  Sonunda `check_layers --strict` zorunlu.
+### B7'de yapılanlar (5 commit; ihlal 15 → 0)
+- **B7a** Cephe katmanı `Api` = `Engine/Engine.h` + `Engine/Gameplay/Script.h` (her katmanı görür, motor
+  kodu include etmez; Script.h'ın SceneManager'a erişimi böylece meşru). `ScriptProperties.h` → `Scene/`.
+  Core SDL'siz: sistem dili `Localization::setSystemLanguage` ile Platform/Window'dan.
+  `EnvironmentSettings` → `Renderer/RenderSettings.h`.
+- **B7b** `Core/Geometry` (üçgenleme; fizik + çizim). `Geometry2D` nokta listesi + `PolygonStyle`/`LineStyle`
+  alır, bileşenlerin `style()` yardımcısı verir (Line2D enum'ları Geometry2D'de, eski adlar takma ad).
+  `Lighting2D` çekirdeği ışık listesi alır (`selectLights`, `build`); sahneden toplama `SceneRender/LightGather`.
+- **B7c** `Renderer/ShaderMaterial` (materyal verisi + önbellek); `ShaderMaterialComponent : ShaderMaterial`.
+  Dokular `ShaderLibrary::setTextureLoader` ile (AssetManager::init verir).
+- **B7d** `AudioVoice` (bileşensiz ses kanalı); `Systems/AudioSources` = `AudioSource::` işlevleri.
+  Örtülen sahnenin sesleri `Scene::setCoverHandler` kancası + bileşende `coverPaused`.
+- **B7e** **Plandan sapma:** RHI, Platform'un ALTINA alındı (Core < RHI < Platform). Gerekçe: cihazlar
+  SDL penceresini doğrudan alır, Platform'u hiç bilmez; pencere bayrağı arka uca göre seçilir ve arka uç
+  kurulamazsa pencere yeniden açılır, yani pencere + cihaz tek kurulum birimidir. Cihazı Runtime'a taşımak
+  bu döngüyü yalnız başka yere iterdi. SDL yalnız Core'da yasak.
+  `Scene/SceneService`: sahne tür bilmeden servislerin sahibi (kayıt defterinden önce, ters sırayla kapanır;
+  `onEntityDestroying` kancası). `PhysicsWorld : SceneService`; Scene'in fizik üyeleri
+  (`enablePhysics`, `getPhysicsWorld`, `bindCollisionDispatch`) `Physics/PhysicsWorld.cpp`'de, yol bulma
+  (`navigation`, `builtNavigation`) `Systems/Navigation.cpp`'de tanımlı (var olan 59 çağrı ve script'ler
+  bozulmasın diye bildirimler Scene.h'da). Sahne saati `Scene::time()`.
+- Her çizim değişikliğinde (B7b, B7c) önceki commit ayrı çalışma ağacında derlenip rhi_parity'nin 5 sahnesi
+  piksel piksel karşılaştırıldı: aynı. ctest 9/9; editörde oynatma ekran görüntüsü.
+
+### B8 — SIRADAKİ İŞ
+- Plan metnindeki B8 (bileşen yansıması): `Scene/Reflection/ComponentRegistry`, B8a (bugünkü blokları
+  kanca olarak sar, çıktı bayt bayt aynı) → B8b (basit bileşenler genel alan tanımına, her commit'te altın
+  dosyalar) → B8c (Bileşen ekle menüsü, simgeler, şablonlar kayıttan) → B8d (animasyon özellik listesi).
 
 ### B3'te yapılanlar (sıra değişti: B3, B2'den önce)
 - `GraphicsDevice`: imgui* sanal fonksiyonları kalktı. Yerine `nativeInfo()` (`NativeDeviceInfo`:

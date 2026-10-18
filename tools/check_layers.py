@@ -4,15 +4,16 @@
 Motorun kaynakları katmanlara ayrılır; bir dosya yalnız kendi katmanını ve
 ALTINDAKİLERİ include edebilir:
 
-    Core < Platform < RHI < Renderer, Audio < Assets < Scene < Physics
+    Core < RHI < Platform < Renderer, Audio < Assets < Scene < Physics
          < Systems < SceneRender < Gameplay < Runtime < Api < Editor < Apps
 
 Api = kullanıcı script'lerinin cephesi: Engine/Engine.h ve Engine/Gameplay/Script.h.
 Her katmanı görür (sahne geçişi, fizik, ses…); motor kodu onları include etmez.
 
-Renderer ile Audio aynı seviyededir ama birbirini bilmez. Üçüncü taraf:
-ImGui yalnız Editor/Apps'te, SDL Core'da ve Platform'un altındaki hiçbir
-katmanda kullanılmaz.
+Renderer ile Audio aynı seviyededir ama birbirini bilmez. RHI, Platform'un
+altındadır: cihazlar SDL penceresini doğrudan alır, Platform'u bilmez; pencere
+(Platform/Window) arka uca göre bayrakla açılıp cihazını kurar. Üçüncü taraf:
+ImGui yalnız Editor/Apps'te, SDL Core'da kullanılmaz.
 
 Klasör = katman: Engine/<Katman>/ (B5). Cephe başlıkları (Engine.h, Script.h)
 Api katmanıdır; Editor/ ve main.cpp (Apps) motorun üstündedir. Eski yollardaki
@@ -20,21 +21,18 @@ yönlendirici başlıklar (COMPAT) denetlenmez, motor ve editör kodu onları
 include edemez.
 
 Kipler:
-    check_layers.py             rapor: taban çizgisinde (tools/layers_baseline.txt)
-                                olmayan YENİ ihlal varsa hata (çıkış 1)
-    check_layers.py --update    taban çizgisini bugünkü ihlallerle yazar
-    check_layers.py --strict    her ihlal hatadır (B7'den sonra)
+    check_layers.py --strict    her ihlal hatadır (ctest architecture_layers; B7'den beri)
     check_layers.py --list      bütün ihlalleri yazar
+    check_layers.py             --strict ile aynı (taban çizgisi B7'de boşaldı ve kalktı)
 """
 import os
 import re
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-BASELINE = os.path.join(ROOT, "tools", "layers_baseline.txt")
 
 RANK = {
-    "Core": 0, "Platform": 1, "RHI": 2, "Renderer": 3, "Audio": 3, "Assets": 4,
+    "Core": 0, "RHI": 1, "Platform": 2, "Renderer": 3, "Audio": 3, "Assets": 4,
     "Scene": 5, "Physics": 6, "Systems": 7, "SceneRender": 8, "Gameplay": 9,
     "Runtime": 10, "Api": 11, "Editor": 12, "Apps": 13,
 }
@@ -84,7 +82,7 @@ def third_party_violation(layer, target):
     name = target.replace("\\", "/")
     if "imgui" in name.lower() and layer not in ("Editor", "Apps"):
         return "imgui"
-    if name.startswith("SDL") and RANK[layer] < RANK["Platform"]:
+    if name.startswith("SDL") and layer == "Core":
         return "SDL"
     return None
 
@@ -140,30 +138,10 @@ def main(argv):
             print(v)
         print(f"{len(current)} ihlal")
         return 0
-    if "--update" in argv:
-        with open(BASELINE, "w", encoding="utf-8") as fh:
-            fh.write("# tools/check_layers.py --update ile üretilir: bugünkü katman ihlalleri.\n")
-            fh.write("# Faz B bu listeyi boşaltır; yeni ihlal eklenemez.\n")
-            for v in sorted(current):
-                fh.write(v + "\n")
-        print(f"Taban çizgisi yazıldı: {len(current)} ihlal")
-        return 0
-    if "--strict" in argv:
-        for v in sorted(current):
-            print("İHLAL:", v)
-        return 1 if current else 0
-    baseline = set()
-    if os.path.exists(BASELINE):
-        with open(BASELINE, encoding="utf-8") as fh:
-            baseline = {l.rstrip("\n") for l in fh if l.strip() and not l.startswith("#")}
-    new = sorted(current - baseline)
-    fixed = sorted(baseline - current)
-    for v in new:
-        print("YENİ İHLAL:", v)
-    if fixed:
-        print(f"{len(fixed)} ihlal giderildi; taban çizgisini güncelleyin: tools/check_layers.py --update")
-    print(f"Katman denetimi: {len(current)} ihlal (taban çizgisi {len(baseline)}), {len(new)} yeni")
-    return 1 if new else 0
+    for v in sorted(current):
+        print("İHLAL:", v)
+    print(f"Katman denetimi: {len(current)} ihlal")
+    return 1 if current else 0
 
 
 if __name__ == "__main__":

@@ -1,5 +1,6 @@
 #pragma once
 #include "Core/Export.h"
+#include "Scene/SceneService.h"
 #include <glm/glm.hpp>
 #include <box2d/box2d.h>
 #include <entt/entt.hpp>
@@ -24,7 +25,8 @@ struct CollisionInfo {
     entt::entity b;
 };
 
-class MYENGINE_API PhysicsWorld {
+// Sahnenin servisidir (Scene::enablePhysics kurar, sahne kapanırken kapanır).
+class MYENGINE_API PhysicsWorld : public SceneService {
 public:
     static constexpr float PIXELS_PER_METER = 32.f;
 
@@ -34,7 +36,9 @@ public:
     static inline glm::vec2 toPixelsVec(const b2Vec2& m) { return { m.x * PIXELS_PER_METER, m.y * PIXELS_PER_METER }; }
 
     PhysicsWorld();
-    ~PhysicsWorld();
+    ~PhysicsWorld() override;
+    // Sahne nesneyi yok etmeden hemen önce: gövdesi dünyada "hayalet" kalmasın.
+    void onEntityDestroying(entt::entity e) override { destroyBody(e); }
 
     void bindScene(Scene* scene);
     void step(float dt);

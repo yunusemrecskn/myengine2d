@@ -1,8 +1,6 @@
 #include "Scene/Scene.h"
 #include "Scene/Hierarchy.h"
-#include "Physics/PhysicsWorld.h"
 #include <cmath>
-#include "Systems/Navigation.h"
 #include "Core/Log.h"
 #include "Platform/Input.h"
 #include "Core/MathUtils.h"
@@ -56,31 +54,12 @@ Scene::Scene(std::string name) : m_name(std::move(name)) {
     }
 }
 
-const Navigation::Grid& Scene::navigation() {
-    // Bekleyen gövdeler önce kurulur: ilk karede (script'in onCreate'i fizik
-    // adımından önce çalışır) istenen ızgara da sahnenin engellerini görür.
-    if (m_physicsWorld) m_physicsWorld->createPendingBodies();
-    const std::uint64_t version = m_physicsWorld ? m_physicsWorld->staticGeometryVersion() : 0;
-    // Statik engeller değişince (kapı silindi, duvar taşındı) ızgara
-    // kendiliğinden yenilenir. Sürekli değişen geometri (her kare taşınan
-    // statik gövde) onu her istekte değil, en çok kNavigationAutoRebuild
-    // saniyede bir kurdurur; invalidateNavigation() hemen kurdurur.
-    constexpr float kNavigationAutoRebuild = 0.25f;
-    const bool geometryChanged = version != m_navigationVersion &&
-                                 m_navigationAge >= kNavigationAutoRebuild;
-    if (!m_navigation || m_navigationDirty || geometryChanged) {
-        m_navigation = std::make_unique<Navigation::Grid>(Navigation::buildGrid(*this, m_settings.navigation));
-        m_navigationDirty = false;
-        m_navigationVersion = version;
-        m_navigationAge = 0.f;
-    }
-    return *m_navigation;
-}
-
 Scene::~Scene() {
     // basic_registry destructor'u destruction sinyallerini yayınlamak zorunda
     // değil. Component'leri açıkça temizleyerek onDestroy'u garanti ediyoruz.
     m_registry.clear<NativeScriptComponent>();
+    // Servisler eklenme sırasının tersiyle, kayıt defteri hâlâ yerindeyken.
+    while (!m_services.empty()) m_services.pop_back();
 }
 
 Entity Scene::createEntity(const std::string& name) {
@@ -121,9 +100,9 @@ void Scene::destroyEntity(Entity entity) {
         m_timers.cancelAllOwnedBy(node);
         m_tweens.cancelAllOn(node);
 
-        // Önce fizik tarafını yık — Box2D gövdesi dünyada 'hayalet' kalmasın
-        if (m_physicsWorld)
-            m_physicsWorld->destroyBody(node);
+        // Servisler (fizik: Box2D gövdesi dünyada 'hayalet' kalmasın) haber alır.
+        for (std::size_t i = 0; i < m_services.size(); ++i)
+            m_services[i].service->onEntityDestroying(node);
 
         // registry.destroy, NativeScriptComponent ve RelationshipComponent için
         // yukarıdaki on_destroy callback'lerini çalıştırır.
@@ -146,36 +125,6 @@ entt::entity Scene::findByTag(const std::string& tag) const {
         if (view.get<TagComponent>(e).name == tag) return e;
     }
     return entt::null;
-}
-
-// ──────────────────────────────────────────────────────────────────────────────
-void Scene::enablePhysics(const glm::vec2& gravity) {
-    m_physicsWorld = std::make_unique<PhysicsWorld>();
-    m_physicsWorld->setGravity(gravity);
-    m_physicsWorld->bindScene(this);
-    m_navigationDirty = true;   // engeller artık fizik şekillerinden okunur
-
-    // Kayıtlı collision handler'ları ve olay yayınını physics world'e bağla
-    if (m_onBegin || m_onEnd || m_collisionEvents) bindCollisionDispatch();
-}
-
-// Box2D temasları: önce sahnenin (varsa) eski tip handler'ı, sonra olay
-// yayını. Handler kopyalanarak çağrılır: geri çağrı yeni handler kurarsa
-// çalışmakta olan std::function silinmesin.
-void Scene::bindCollisionDispatch() {
-    if (!m_physicsWorld) return;
-    m_physicsWorld->onCollisionBegin([this](const CollisionInfo& info) {
-        if (CollisionHandler handler = m_onBegin) handler(*this, info);
-        m_events.emit(CollisionStarted{ info.a, info.b });
-        dispatchCollision(info.a, info.b, true);
-        dispatchCollision(info.b, info.a, true);
-    });
-    m_physicsWorld->onCollisionEnd([this](const CollisionInfo& info) {
-        if (CollisionHandler handler = m_onEnd) handler(*this, info);
-        m_events.emit(CollisionEnded{ info.a, info.b });
-        dispatchCollision(info.a, info.b, false);
-        dispatchCollision(info.b, info.a, false);
-    });
 }
 
 std::uint64_t Scene::listenCollisions(entt::entity self, bool began, EntityCollisionFn fn) {
@@ -289,7 +238,7 @@ void Scene::flushDestroyQueue() {
 
 // ──────────────────────────────────────────────────────────────────────────────
 void Scene::onUpdate(float dt) {
-    m_navigationAge += dt;
+    m_time += dt;
     // Kurulumdan önce yaratılmış sahne (sistemler sonradan verildi) ilk karede kurulur.
     if (!m_systemsInstalled) {
         m_systemsInstalled = true;

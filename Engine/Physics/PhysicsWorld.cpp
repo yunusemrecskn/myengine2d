@@ -1374,3 +1374,41 @@ void PhysicsWorld::destroyBody(entt::entity e) {
         j->runtimeJoint = nullptr;
     }
 }
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  Scene'in fizik üyeleri (Faz B7)
+//  Sahne fiziği tanımaz: dünya sahnenin servisidir. Bu üyeler Scene.h'da
+//  bildirilir (var olan çağrılar ve script'ler için) ama burada tanımlıdır.
+// ══════════════════════════════════════════════════════════════════════════════
+void Scene::enablePhysics(const glm::vec2& gravity) {
+    // Eski dünya (varsa) yenisi yerine geçerken kapanır, yenisi sonra bağlanır.
+    PhysicsWorld& world = setService(std::make_unique<PhysicsWorld>());
+    world.setGravity(gravity);
+    world.bindScene(this);
+    m_navigationDirty = true;   // engeller artık fizik şekillerinden okunur
+
+    // Kayıtlı collision handler'ları ve olay yayınını physics world'e bağla
+    if (m_onBegin || m_onEnd || m_collisionEvents) bindCollisionDispatch();
+}
+
+PhysicsWorld* Scene::getPhysicsWorld() const { return findService<PhysicsWorld>(); }
+
+// Box2D temasları: önce sahnenin (varsa) eski tip handler'ı, sonra olay
+// yayını. Handler kopyalanarak çağrılır: geri çağrı yeni handler kurarsa
+// çalışmakta olan std::function silinmesin.
+void Scene::bindCollisionDispatch() {
+    PhysicsWorld* world = getPhysicsWorld();
+    if (!world) return;
+    world->onCollisionBegin([this](const CollisionInfo& info) {
+        if (CollisionHandler handler = m_onBegin) handler(*this, info);
+        m_events.emit(CollisionStarted{ info.a, info.b });
+        dispatchCollision(info.a, info.b, true);
+        dispatchCollision(info.b, info.a, true);
+    });
+    world->onCollisionEnd([this](const CollisionInfo& info) {
+        if (CollisionHandler handler = m_onEnd) handler(*this, info);
+        m_events.emit(CollisionEnded{ info.a, info.b });
+        dispatchCollision(info.a, info.b, false);
+        dispatchCollision(info.b, info.a, false);
+    });
+}

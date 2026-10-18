@@ -32,7 +32,7 @@ taşıdığını gösterir (B2–B4 bunu ayırır).
 - ctest: 8 grup (engine_core, game_exporter, script_builder, gameplay_layer,
   scene_correctness, demo_game, **baseline**, **architecture_layers**).
   B4'ten sonra 9: **game_purity** (player'da editör/ImGui yok, SDK'da başlıkları yok).
-- `tools/check_layers.py`: 32 ihlal (taban çizgisi `tools/layers_baseline.txt`).
+- `tools/check_layers.py`: B0'da 32 ihlal (taban çizgisi dosyası); B7 sonunda 0 ihlal, `--strict` zorunlu ve taban çizgisi dosyası kaldırıldı.
 - Altın dosyalar: `tests/golden/` (19 dosya); güncelleme `MYENGINE_UPDATE_GOLDEN=1`.
 
 ## Render ölçümü — ALINMADI

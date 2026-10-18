@@ -535,3 +535,44 @@ void updateAgents(Scene& scene, float dt) {
 }
 
 } // namespace Navigation
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  Scene'in yol bulma üyeleri (Faz B7): ızgara sahnenin servisidir.
+// ══════════════════════════════════════════════════════════════════════════════
+namespace {
+struct NavigationState : SceneService {
+    std::unique_ptr<Navigation::Grid> grid;
+    std::uint64_t version = 0;   // kurulduğu andaki statik geometri sürümü
+    double        builtAt = 0.0; // kurulduğu andaki sahne saati
+};
+}
+
+const Navigation::Grid& Scene::navigation() {
+    // Bekleyen gövdeler önce kurulur: ilk karede (script'in onCreate'i fizik
+    // adımından önce çalışır) istenen ızgara da sahnenin engellerini görür.
+    PhysicsWorld* world = getPhysicsWorld();
+    if (world) world->createPendingBodies();
+    const std::uint64_t version = world ? world->staticGeometryVersion() : 0;
+    NavigationState* nav = findService<NavigationState>();
+    if (!nav) nav = &setService(std::make_unique<NavigationState>());
+    // Statik engeller değişince (kapı silindi, duvar taşındı) ızgara
+    // kendiliğinden yenilenir. Sürekli değişen geometri (her kare taşınan
+    // statik gövde) onu her istekte değil, en çok kNavigationAutoRebuild
+    // saniyede bir kurdurur; invalidateNavigation() hemen kurdurur.
+    constexpr double kNavigationAutoRebuild = 0.25;
+    const bool geometryChanged = version != nav->version &&
+                                 m_time - nav->builtAt >= kNavigationAutoRebuild;
+    if (!nav->grid || m_navigationDirty || geometryChanged) {
+        nav->grid = std::make_unique<Navigation::Grid>(Navigation::buildGrid(*this, m_settings.navigation));
+        m_navigationDirty = false;
+        nav->version = version;
+        nav->builtAt = m_time;
+    }
+    return *nav->grid;
+}
+
+const Navigation::Grid* Scene::builtNavigation() const {
+    if (m_navigationDirty) return nullptr;
+    const NavigationState* nav = findService<NavigationState>();
+    return nav ? nav->grid.get() : nullptr;
+}

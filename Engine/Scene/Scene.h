@@ -3,6 +3,7 @@
 #include <string>
 #include <memory>
 #include <functional>
+#include <typeindex>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -10,6 +11,7 @@
 #include "Renderer/RenderSettings.h"   // EnvironmentSettings (görüntü ortamı)
 #include "Scene/EventBus.h"
 #include "Scene/SystemPipeline.h"
+#include "Scene/SceneService.h"
 #include "Scene/Timers.h"
 #include "Scene/TweenManager.h"
 
@@ -182,9 +184,33 @@ public:
     // Birincil kamerayı sarsar (hasar/patlama geri bildirimi).
     void shakeCamera(float strength, float duration);
 
+    // ── Servisler (Faz B7) ─────────────────────────────────────────────
+    // Sahnenin sahip olduğu, üst katmanların kurduğu nesneler (fizik dünyası,
+    // yol bulma durumu…); türe göre bir tane. Kayıt defterinden önce, eklenme
+    // sırasının tersiyle kapanır. setService aynı türden eskisinin yerini alır.
+    template <typename T> T* findService() const {
+        for (const ServiceSlot& slot : m_services)
+            if (slot.type == std::type_index(typeid(T))) return static_cast<T*>(slot.service.get());
+        return nullptr;
+    }
+    template <typename T> T& setService(std::unique_ptr<T> service) {
+        T& ref = *service;
+        for (ServiceSlot& slot : m_services)
+            if (slot.type == std::type_index(typeid(T))) {
+                slot.service = std::move(service);   // eskisi burada kapanır
+                return ref;
+            }
+        m_services.push_back({ std::type_index(typeid(T)), std::move(service) });
+        return ref;
+    }
+    // Sahnenin saati: onUpdate'lerde geçen toplam süre (saniye).
+    double time() const { return m_time; }
+
     // ── Fizik ──────────────────────────────────────────────────────────
+    // Fizik dünyası sahnenin servisidir (Physics katmanı kurar; bu üyeler
+    // Physics/PhysicsWorld.cpp'de tanımlıdır, sahne fiziği tanımaz).
     void enablePhysics(const glm::vec2& gravity = { 0.f, -600.f });
-    PhysicsWorld* getPhysicsWorld() { return m_physicsWorld.get(); }
+    PhysicsWorld* getPhysicsWorld() const;
 
     // Yol bulma ızgarası: ilk istekte sahnenin engellerinden kurulur. Statik
     // fizik engelleri değişince (kapı silindi, duvar taşındı) kendiliğinden
@@ -193,10 +219,9 @@ public:
     const Navigation::Grid& navigation();
     void invalidateNavigation() { m_navigationDirty = true; }
     // Kurulmuş ve güncel ızgara (F1 görünümü için; kurmaz). Yoksa nullptr.
-    const Navigation::Grid* builtNavigation() const {
-        return m_navigationDirty ? nullptr : m_navigation.get();
-    }
-    bool hasPhysics() const { return m_physicsWorld != nullptr; }
+    // (Systems/Navigation.cpp'de tanımlı: ızgara sahnenin servisidir.)
+    const Navigation::Grid* builtNavigation() const;
+    bool hasPhysics() const { return getPhysicsWorld() != nullptr; }
 
     // ── Collision handler (rebind edilebilir) ──────────────────────────
     // Bu callback'ler sahne tarafından hatırlanır. enablePhysics'ten sonra
@@ -228,11 +253,15 @@ protected:
 
     std::string    m_name;
     entt::registry m_registry;
-    std::unique_ptr<PhysicsWorld> m_physicsWorld;
-    std::unique_ptr<Navigation::Grid> m_navigation;
-    bool m_navigationDirty = true;
-    std::uint64_t m_navigationVersion = 0;   // kurulduğu andaki statik geometri sürümü
-    float m_navigationAge = 0.f;             // son kurulumdan beri geçen sahne süresi
+    // Servisler m_registry'den SONRA bildirilir: önce onlar kapanır (fizik
+    // dünyası kapanırken kayıt defterinin görünümlerini gezer).
+    struct ServiceSlot {
+        std::type_index               type;
+        std::unique_ptr<SceneService> service;
+    };
+    std::vector<ServiceSlot> m_services;
+    bool   m_navigationDirty = true;   // statik engeller değişti: ızgara yeniden kurulsun
+    double m_time = 0.0;               // sahnenin saati (time())
 
     TimerManager m_timers;
     TweenManager m_tweens;

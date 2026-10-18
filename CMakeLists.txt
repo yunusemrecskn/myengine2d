@@ -749,11 +749,11 @@ if(BUILD_TESTING)
     set_tests_properties(sonfener PROPERTIES WORKING_DIRECTORY "${MYENGINE_DEMO_PROJECT_DIR}"
                          TIMEOUT 120 LABELS "headless")
 
-    # Katman kuralı (tools/check_layers.py): taban çizgisine YENİ ihlal eklenemez.
+    # Katman kuralı (tools/check_layers.py --strict): hiçbir ihlal kabul edilmez.
     find_package(Python3 COMPONENTS Interpreter)
     if(Python3_Interpreter_FOUND)
         add_test(NAME architecture_layers
-                 COMMAND ${Python3_EXECUTABLE} "${CMAKE_SOURCE_DIR}/tools/check_layers.py")
+                 COMMAND ${Python3_EXECUTABLE} "${CMAKE_SOURCE_DIR}/tools/check_layers.py" --strict)
         set_tests_properties(architecture_layers PROPERTIES TIMEOUT 60 LABELS "headless")
         # Oyun çalıştırıcısında editör/ImGui sembolü, script SDK'sında başlığı yok
         # (tools/check_player.py). Windows'ta nm olmadığından yalnız macOS/Linux.
