@@ -39,7 +39,8 @@
 | B10b Editör klasörleri | ✅ Bitti: Editor/{App, Panels, Tools, UI, Content, ImGuiBackend}; 50 dosya `git mv`, include'lar betikle (scratchpad b10b_move.py). | (bu commit) |
 | B10c EditorApp.cpp alanlarına bölündü | ✅ Bitti: 5300 → 1560 satır kabuk (yaşam döngüsü, güncelleme, çizim) + Viewport/ (Viewport, Picking), Shell/ (Shell, TitleBar), Play/, Project/, Document/SceneDocument, Dialogs/ (Export, CommandPalette, About), App/EditorPreferences. Ortak yardımcılar `App/EditorAppInternal.h`. Seçim saf işlev: `Picking::pick` (+5 test). Sapma: EditorApp tek sınıf kalır (üyeler alan dosyalarında); SceneDocument/PlayController ayrı sınıf olarak çıkarılmadı — davranış riski yüksek, kazanç dosya bölmeyle büyük ölçüde alındı. | (bu commit) |
 | B10d main.cpp ikiye: Apps/Editor, Apps/Player + Runtime/GameLauncher | ✅ Bitti: `EDITOR_BUILD` makrosu kalktı; oyun yolu (--project, game.pak, game_boot.json, çalışma dizini) GameLauncher'da, editör girişi yalnız komut satırı + EditorApp. check_layers Apps/'ı tarar. Oyun çalıştırıcısı, editörün oyun modu ve dışa aktarılan .app denendi. | (bu commit) |
-| Faz B (B6–B11), Faz C | ⬜ | — |
+| B11 Belgeler ve sürüm 5.0.0 | ✅ Bitti: docs/MIMARI.md yeniden yazıldı (katmanlar, süreç/oturum, kare döngüsü, bileşen kaydı + "yeni bileşen/sistem nasıl eklenir", script modülü/ABI, editör yapısı, giriş noktaları, tasarım kararları); README (mimari özeti, Oynat oturumu, depo yapısı), CHANGELOG v5.0; sürüm 5.0.0. Kalan: faz sonu tam kontrol (performans karşılaştırması prizde), Windows (push gerekir; kullanıcı kararı). | (bu commit) |
+| Faz C | ⬜ | — |
 
 **Test temposu (kullanıcı kararı, 2026-10-17):** adım içinde yalnız ana hatalar için az sayıda
 test yazılır ve yalnız ilgili test ikilisi derlenip çalıştırılır. TAM KONTROL her faz sonunda:

@@ -1,4 +1,4 @@
-# MyEngine 2D v4.1
+# MyEngine 2D v5.0
 
 C++17 ile geliştirilen, masaüstü odaklı bir 2D oyun motoru ve editörü. Motor; OpenGL, Metal ve Vulkan arka uçlarını ortak bir RHI katmanı üzerinden kullanır. Kullanılabilir arka uçlar derleme seçeneklerine ve işletim sistemine bağlıdır.
 
@@ -66,7 +66,7 @@ Editör son açılan projeyle başlar; başka bir projeye geçmek için **Dosya 
 {
   "name": "Uzay Macerası",
   "formatVersion": 1,
-  "engineVersion": "4.1.0",
+  "engineVersion": "5.0.0",
   "startScene": "Menu.json",
   "game": { "title": "Uzay Macerası", "width": 1280, "height": 720, "fullscreen": false,
             "version": "1.0.0", "bundleId": "com.myengine.uzay-macerasi", "icon": "ikon.png" }
@@ -715,11 +715,11 @@ $env:MYENGINE_RHI="vulkan"
 | Sağ ya da orta tuşla sürükle | Sahne görünümünü kaydır |
 | `F` | Seçili nesneye odaklan |
 
-Komut paleti; sahne, panel, düzen ve çalıştırma eylemlerini adlarıyla aramanızı sağlar. Menüleri tanımadan önce de `Ctrl/⌘+K` ile bir komut yazıp çalıştırabilirsiniz.
+Komut paleti; sahne, panel, düzen ve çalıştırma eylemlerini adlarıyla aramanızı sağlar. Bütün kısayolların listesi **Yardım > Kısayollar ve hakkında**'dadır (menüler, palet, kısayollar ve bu liste aynı eylem kaydından üretilir). Menüleri tanımadan önce de `Ctrl/⌘+K` ile bir komut yazıp çalıştırabilirsiniz.
 
 ### Play modu
 
-`F5` veya başlığın ortasındaki **Oynat** düğmesi açık sahneyi (kaydedilmemiş değişiklikler dahil) dışa aktarılan oyundakiyle aynı şekilde çalıştırır; oynarken aynı düğme **Durdur** olur. Script'lerin yaptığı sahne geçişleri Oynat'ta da çalışır ve her Oynat `GameData`'yı sıfırlar. Yanındaki ▾ listesi oynarken müzik çalma tercihini ve sahne ayarlarını içerir. `ESC` oyuna aittir (ör. duraklatma menüsü); Oynat'tan çıkmak için `F5` ya da **Durdur** kullanılır. Play sırasında yapılan sahne değişiklikleri düzenleme kopyasına yazılmaz; bunu hatırlatmak için sahnenin çevresinde kırmızı bir çerçeve görünür. Stres testi düğmeleri Play sırasında devre dışıdır.
+`F5` veya başlığın ortasındaki **Oynat** düğmesi açık sahneyi (kaydedilmemiş değişiklikler dahil) dışa aktarılan oyundakiyle aynı şekilde çalıştırır; oynarken aynı düğme **Durdur** olur. Script'lerin yaptığı sahne geçişleri Oynat'ta da çalışır. Her Oynat taze bir oyun oturumudur: `GameData` boş başlar, rastgele tohum yenilenir; Durdur'da oyunun değiştirdiği her şey (sahne yığını, GameData, girdi bağlamaları, fare modu, dil, ses düzeyi, çalan sesler) Oynat'tan önceki haline döner. Yanındaki ▾ listesi oynarken müzik çalma tercihini ve sahne ayarlarını içerir. `ESC` oyuna aittir (ör. duraklatma menüsü); Oynat'tan çıkmak için `F5` ya da **Durdur** kullanılır. Play sırasında yapılan sahne değişiklikleri düzenleme kopyasına yazılmaz; bunu hatırlatmak için sahnenin çevresinde kırmızı bir çerçeve görünür. Stres testi düğmeleri Play sırasında devre dışıdır.
 
 ### Arayüz düzeni
 
@@ -847,6 +847,10 @@ MyEngine --build-scripts "<proje klasörü>" [--release]
 - **Otomatik kayıt:** kaydedilmemiş sahne değişiklikleri dakikada bir `.myengine/autosave/` altına yazılır. Editör beklenmedik şekilde kapanırsa sahne yeniden açılınca **Geri yükle** önerilir.
 - **Günlükler:** editör `~/Library/Logs/MyEngine2D/editor.log` (macOS), `%LOCALAPPDATA%\MyEngine\MyEngine2D\Logs\editor.log` (Windows). Önceki oturumun günlüğü `.1` uzantısıyla saklanır.
 - **Ayarlar:** tema, paneller, son projeler `~/Library/Application Support/MyEngine/MyEngine2D` (macOS), `%APPDATA%\MyEngine\MyEngine2D` (Windows).
+
+## Mimari
+
+Motor katmanlara ayrılmıştır (Core → RHI → Platform → Renderer/Audio → Assets → Scene → Physics → Systems → SceneRender → Gameplay → Runtime); bir katman yalnız altındakileri kullanır ve kural testle denetlenir. Süreç düzeyindeki sistemler (pencere, GPU, doku önbelleği, ses aygıtı) `EngineContext`'te, oyunun değiştirdiği durum (sahne yığını, GameData, girdi, dil, sesler) `GameSession`'dadır. Her bileşen tek yerde tanımlıdır; sahne dosyası, editör menüsü ve animasyon izleri bu tanımdan üretilir. Ayrıntılar ve "yeni bileşen/sistem nasıl eklenir": [`docs/MIMARI.md`](docs/MIMARI.md).
 
 ## Depo yapısı
 

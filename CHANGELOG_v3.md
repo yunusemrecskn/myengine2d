@@ -2,10 +2,10 @@
 
 ---
 
-# v5.0 — KATMANLI MİMARİ (Faz B, geliştiriliyor)
+# v5.0 — KATMANLI MİMARİ (Faz B)
 
-Motorun iç yapısı katmanlara ayrılıyor; script API'si (`<Engine.h>`) aynı kalır.
-Plan ve ilerleme: `docs/BUYUK_PLAN.md`.
+Motorun iç yapısı katmanlara ayrıldı; script API'si (`<Engine.h>`) aynı kalır.
+Mimari: `docs/MIMARI.md`; plan ve ilerleme: `docs/BUYUK_PLAN.md`.
 
 ## Katmanlar ve sahne sistemleri
 - Motor kaynakları `Engine/<Katman>/` altında (klasör = katman; `tools/check_layers.py`).
@@ -14,6 +14,37 @@ Plan ve ilerleme: `docs/BUYUK_PLAN.md`.
 - Sahnenin kare sırası bir sistem boru hattıdır (`scene.systems()`): oyun kendi sistemini
   bir sistemin önüne/arkasına ekleyebilir, her sistemin süresi Profiler'da görünür.
 - Projelerin script modülleri yeni sürümle yeniden derlenir (editör bunu kendiliğinden yapar).
+- Motor durumu ikiye ayrıldı: süreç düzeyi (`EngineContext`: pencere, cihaz, doku
+  önbelleği, ses aygıtı) ve oyun oturumu (`GameSession`: sahne yığını, GameData,
+  rastgele tohum, girdi bağlamaları, dil, çalan sesler). Editör her Oynat'ta taze
+  bir oturum kurar; Durdur'da oyunun değiştirdiği hiçbir şey editöre ya da sonraki
+  Oynat'a taşınmaz (önceden GameData değerleri ve oyunun seçtiği dil kalıyordu).
+- Motorun statik verisi başlıklardan çıktı: script modülleri ve DLL motor durumunun
+  ikinci bir kopyasını göremez. Başlıklarda değiştirilebilir statik ctest'te yasak.
+
+## Bileşen kaydı
+- Her yerleşik bileşen tek yerde tanımlı (`Scene/Reflection/BuiltinComponents.cpp`):
+  alanlar, sahne dosyasındaki anahtarlar, yükleme sınırları, editör menü adı ve
+  simgesi, canlandırılabilir alanlar. Sahne dosyası kaydı/yüklemesi, "Bileşen ekle"
+  menüsü, Inspector kart başlıkları, hiyerarşi simgeleri ve animasyon izleri bu
+  kayıttan üretilir. Sahne dosyası biçimi bayt bayt aynı kaldı (altın dosyalar).
+- "Bileşen ekle" menüsü kategorilere göre gruplu (önceden kategoriler karışıktı).
+
+## Script modülü güvenliği
+- Modül yüklenirken ABI kimliği denetlenir: eski başlıklarla derlenmiş modül
+  (motor güncellendi, script'ler derlenmedi) ya da motor kodunun kopyasını
+  içeren modül "script'leri yeniden derleyin" iletisiyle reddedilir
+  (önceden çökebilir ya da sessizce yanlış çalışabilirdi).
+
+## Editör
+- Bütün eylemler tek kayıtta (`EditorActions`): menüler, Hızlı Komut, kısayollar,
+  sağ tık menüsü ve Hakkında'daki kısayol tablosu aynı listeden. Hakkında artık
+  bütün kısayolları gösterir; Hızlı Komut'a sahne açma, araçlar, Tiled içe aktarma,
+  ayrı pencerede oynatma ve Proje Yöneticisi eklendi.
+- Editör kodu alan klasörlerinde (`Editor/App, Viewport, Shell, Document, Play,
+  Project, Dialogs, Panels, Tools, UI, Content`); 5300 satırlık EditorApp.cpp bölündü.
+- Giriş noktaları ikiye ayrıldı: `Apps/Editor/main.cpp` ve `Apps/Player/main.cpp`
+  (ortak oyun başlatıcısı `Runtime/GameLauncher`).
 
 ## Oyun ve editör ayrıldı
 - Dışa aktarılan oyun artık editörü ve Dear ImGui'yi taşımıyor: çalıştırıcı
