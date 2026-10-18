@@ -110,6 +110,18 @@ struct KitchenSink : Script {
         shakeCamera(2.f, 0.1f);
         (void)findPath({ 50.f, 0.f });
 
+        // Karo haritası ve otomatik karo (terrain); kendinde harita yok: 0 collider
+        TilemapComponent harita;
+        harita.width = harita.height = 4;
+        harita.ensureSize();
+        const Autotile::Terrain kaya = Autotile::sidesSequential("Kaya", 1);
+        const glm::ivec2 hucre = harita.cellAt(globalPosition(), globalPosition());
+        Autotile::paintRect(harita, 0, 0, 2, 2, kaya);
+        Autotile::erase(harita, hucre.x, hucre.y, kaya);
+        Autotile::paintCells(harita, Autotile::floodRegion(harita, 3, 3), kaya);
+        (void)Autotile::tilesetFor("yok.png").find("Kaya");
+        (void)TilemapRenderer::rebuildColliders(world(), entity);
+
         // Sahne yöneticisi (istek kuyruğa girer; test sonra temizler)
         (void)SceneManager::getStackSize();
         (void)SceneManager::currentScenePath();

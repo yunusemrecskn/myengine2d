@@ -654,11 +654,13 @@ def tileset(theme, seed):
 
 def write_terrain(name):
     """Kenar 16 terrain'i: maske m (K=1 D=2 G=4 B=8) → karo m+1; dolu karonun
-    8 çeşidi 17-24 (level_kit.tilemap_solid ile aynı kural). Scene/Autotile.h."""
+    8 çeşidi 17-24 (level_kit.tilemap_solid ile aynı kural). Derindeki koyu iç
+    dolgu (33-48) elle konan dolu karodur: komşuda kaya sayılır. Scene/Autotile.h."""
     import json
     tiles = {str(m): [m + 1] for m in range(15)}
     tiles["15"] = list(range(17, 25))
-    doc = {"format": 1, "terrains": [{"name": "Kaya", "mode": "sides", "tiles": tiles}]}
+    doc = {"format": 1, "terrains": [{"name": "Kaya", "mode": "sides", "tiles": tiles,
+                                      "extraFull": list(range(33, 49))}]}
     with open(os.path.join(OUT, name), "w", encoding="utf-8") as fh:
         json.dump(doc, fh, ensure_ascii=False, indent=2)
         fh.write("\n")

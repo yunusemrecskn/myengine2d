@@ -39,4 +39,8 @@ public:
     // Play kopyasında, Scene::enablePhysics'ten ÖNCE çağrılmalıdır.
     // Dönen değer: üretilen collider sayısı.
     static int generateColliders(Scene& scene);
+    // Tek haritanın collider'larını yeniden üretir: oyun sırasında karo
+    // değiştiren script'ler içindir (kazılan zemin, kırılan duvar). Eskiler
+    // kare sonunda silinir, yeniler hemen eklenir.
+    static int rebuildColliders(Scene& scene, entt::entity map);
 };

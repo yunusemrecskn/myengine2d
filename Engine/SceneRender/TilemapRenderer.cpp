@@ -2,6 +2,7 @@
 #include "Renderer/Renderer2D.h"
 #include "RHI/GraphicsDevice.h"
 #include "Scene/Scene.h"
+#include "Scene/Hierarchy.h"
 #include "Scene/Components/Components.h"
 #include "Core/Log.h"
 #include <glm/gtc/matrix_transform.hpp>
@@ -232,6 +233,64 @@ void TilemapRenderer::renderMap(const TransformComponent& t, const TilemapCompon
 // ════════════════════════════════════════════════════════════════════════════
 //  COLLIDER ÜRETİMİ — greedy rectangle meshing
 // ════════════════════════════════════════════════════════════════════════════
+namespace {
+// Haritanın dolu hücrelerinden birleşik statik collider'lar (haritanın çocukları).
+int buildColliders(Scene& scene, entt::entity mapEnt) {
+    auto& reg = scene.getRegistry();
+    int made = 0;
+    // Üretilen collider'lara TilemapComponent eklenmediğinden bu storage
+    // değişmez; büyük tile dizisini gereksiz yere kopyalamaya gerek yok.
+    const TilemapComponent& tm = reg.get<TilemapComponent>(mapEnt);
+    const float cell = std::max(1.f, tm.cellSize);
+    const int W = tm.width, H = tm.height;
+
+    std::vector<uint8_t> used((size_t)W * H, 0);
+    auto solid = [&](int c, int r) { return tm.at(c, r) > 0; };
+    auto taken = [&](int c, int r) { return used[(size_t)r * W + c] != 0; };
+
+    for (int r = 0; r < H; r++) {
+        for (int c = 0; c < W; c++) {
+            if (!solid(c, r) || taken(c, r)) continue;
+
+            // 1) Satırda sağa doğru uzat
+            int rw = 1;
+            while (c + rw < W && solid(c + rw, r) && !taken(c + rw, r)) rw++;
+
+            // 2) Aşağı doğru, tüm şerit doluysa uzat
+            int rh = 1;
+            bool grow = true;
+            while (grow && r + rh < H) {
+                for (int cc = c; cc < c + rw; cc++)
+                    if (!solid(cc, r + rh) || taken(cc, r + rh)) { grow = false; break; }
+                if (grow) rh++;
+            }
+
+            // 3) İşaretle + collider entity üret
+            for (int rr = r; rr < r + rh; rr++)
+                for (int cc = c; cc < c + rw; cc++)
+                    used[(size_t)rr * W + cc] = 1;
+
+            // Collider haritanın ÇOCUĞUDUR ve yerel koordinattadır: harita
+            // (ya da haritanın bağlı olduğu nesne) hareket ederse çarpışma
+            // alanları da onunla gider.
+            // Ad sabittir (script'ler buna bakabilir); "tilemap" grubu da
+            // verilir: inGroup(diger, "tilemap") zemine değmeyi ada bakmadan söyler.
+            Entity col = scene.createChild(mapEnt, "TilemapCollider");
+            scene.addToGroup(col.getHandle(), "tilemap");
+            auto& ct = col.getComponent<TransformComponent>();
+            ct.position = { (c + rw * 0.5f) * cell, -(r + rh * 0.5f) * cell, 0.f };
+            auto& rb = col.addComponent<RigidBodyComponent>();
+            rb.type = RigidBodyComponent::BodyType::Static;
+            auto& bc = col.addComponent<BoxColliderComponent>();
+            bc.size     = { rw * cell, rh * cell };
+            bc.friction = 0.6f;
+            made++;
+        }
+    }
+    return made;
+}
+} // namespace
+
 int TilemapRenderer::generateColliders(Scene& scene) {
     auto& reg = scene.getRegistry();
 
@@ -248,59 +307,24 @@ int TilemapRenderer::generateColliders(Scene& scene) {
         });
 
     int made = 0;
-    for (auto mapEnt : maps) {
-        // Üretilen collider'lara TilemapComponent eklenmediğinden bu storage
-        // değişmez; büyük tile dizisini gereksiz yere kopyalamaya gerek yok.
-        const TilemapComponent& tm = reg.get<TilemapComponent>(mapEnt);
-        const float cell = std::max(1.f, tm.cellSize);
-        const int W = tm.width, H = tm.height;
-
-        std::vector<uint8_t> used((size_t)W * H, 0);
-        auto solid = [&](int c, int r) { return tm.at(c, r) > 0; };
-        auto taken = [&](int c, int r) { return used[(size_t)r * W + c] != 0; };
-
-        for (int r = 0; r < H; r++) {
-            for (int c = 0; c < W; c++) {
-                if (!solid(c, r) || taken(c, r)) continue;
-
-                // 1) Satırda sağa doğru uzat
-                int rw = 1;
-                while (c + rw < W && solid(c + rw, r) && !taken(c + rw, r)) rw++;
-
-                // 2) Aşağı doğru, tüm şerit doluysa uzat
-                int rh = 1;
-                bool grow = true;
-                while (grow && r + rh < H) {
-                    for (int cc = c; cc < c + rw; cc++)
-                        if (!solid(cc, r + rh) || taken(cc, r + rh)) { grow = false; break; }
-                    if (grow) rh++;
-                }
-
-                // 3) İşaretle + collider entity üret
-                for (int rr = r; rr < r + rh; rr++)
-                    for (int cc = c; cc < c + rw; cc++)
-                        used[(size_t)rr * W + cc] = 1;
-
-                // Collider haritanın ÇOCUĞUDUR ve yerel koordinattadır: harita
-                // (ya da haritanın bağlı olduğu nesne) hareket ederse çarpışma
-                // alanları da onunla gider.
-                // Ad sabittir (script'ler buna bakabilir); "tilemap" grubu da
-                // verilir: inGroup(diger, "tilemap") zemine değmeyi ada bakmadan söyler.
-                Entity col = scene.createChild(mapEnt, "TilemapCollider");
-                scene.addToGroup(col.getHandle(), "tilemap");
-                auto& ct = col.getComponent<TransformComponent>();
-                ct.position = { (c + rw * 0.5f) * cell, -(r + rh * 0.5f) * cell, 0.f };
-                auto& rb = col.addComponent<RigidBodyComponent>();
-                rb.type = RigidBodyComponent::BodyType::Static;
-                auto& bc = col.addComponent<BoxColliderComponent>();
-                bc.size     = { rw * cell, rh * cell };
-                bc.friction = 0.6f;
-                made++;
-            }
-        }
-    }
-
+    for (auto mapEnt : maps) made += buildColliders(scene, mapEnt);
     if (made > 0)
         LOG_INFO("Tilemap: " << made << " birlesik statik collider uretildi (greedy mesh).");
     return made;
+}
+
+int TilemapRenderer::rebuildColliders(Scene& scene, entt::entity map) {
+    auto& reg = scene.getRegistry();
+    if (!reg.valid(map)) return 0;
+    for (const entt::entity child : Hierarchy::children(reg, map)) {
+        const auto* tag = reg.try_get<TagComponent>(child);
+        const auto* groups = reg.try_get<GroupComponent>(child);
+        if (tag && tag->name == "TilemapCollider" && groups && groups->has("tilemap"))
+            scene.queueDestroy(child);
+    }
+    const auto* tm = reg.try_get<TilemapComponent>(map);
+    if (!tm || !tm->generateColliders || tm->width <= 0 || tm->height <= 0 ||
+        tm->tiles.size() < static_cast<size_t>(tm->width) * static_cast<size_t>(tm->height))
+        return 0;
+    return buildColliders(scene, map);
 }

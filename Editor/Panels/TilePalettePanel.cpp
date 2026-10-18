@@ -220,12 +220,25 @@ bool TilePalettePanel::draw(Scene* scene, entt::entity selected, bool* open) {
     EditorUI::ToggleChip("Boyama modu", &paintMode, ImGui::CalcTextSize("Boyama modu").x + 24.f);
     ImGui::SameLine(0.f, 4.f);
     EditorUI::ToggleChip("Silgi", &eraser, ImGui::CalcTextSize("Silgi").x + 24.f);
-    ImGui::SameLine();
-    ImGui::SetNextItemWidth(120.f);
-    EditorUI::SliderInt("##brush", &brush, 1, 4, "Fırça: %d hücre");
-    if (paintMode)
-        ImGui::TextDisabled(terrain.empty() ? "Sahnede: sol tık = boya, Shift+sol = sil"
-                                            : "Sahnede: sol tık = terrain boya, Shift+sol = terrain'den sil");
+    static const char* const kTools[] = { "Fırça", "Çizgi", "Dikdörtgen", "Dolgu" };
+    if (const int t = EditorUI::Segmented("##tiletool", kTools, 4, static_cast<int>(tool)); t >= 0) {
+        tool = static_cast<Tool>(t);
+        paintMode = true;   // araç seçmek boyamaya niyettir
+    }
+    if (tool == Tool::Brush || tool == Tool::Line) {
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        EditorUI::SliderInt("##brush", &brush, 1, 4, "Kalınlık: %d hücre");
+    }
+    if (paintMode) {
+        static const char* const kHints[] = {
+            "Sahnede: sürükle = boya, Shift = sil",
+            "Sahnede: sürükleyip bırak = çizgi, Shift = sil",
+            "Sahnede: sürükleyip bırak = dikdörtgen, Shift = sil",
+            "Sahnede: tıkla = bitişik aynı karoları doldur, Shift = boşalt",
+        };
+        ImGui::TextDisabled("%s%s", kHints[static_cast<int>(tool)],
+                            terrain.empty() ? "" : "  (terrain: kenarlar kendiliğinden)");
+    }
 
     ImGui::Separator();
 
@@ -242,7 +255,11 @@ bool TilePalettePanel::draw(Scene* scene, entt::entity selected, bool* open) {
         tm->resize(w, h);
         structural = true;
     }
-    ImGui::SameLine();
+    // Dar panelde alt satıra iner.
+    const float clearWidth = ImGui::CalcTextSize("Temizle").x + ImGui::GetStyle().FramePadding.x * 2.f;
+    const float rightEdge = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
+    if (ImGui::GetItemRectMax().x + ImGui::GetStyle().ItemSpacing.x + clearWidth <= rightEdge)
+        ImGui::SameLine();
     if (ImGui::Button("Temizle")) {
         std::fill(tm->tiles.begin(), tm->tiles.end(), 0);
         structural = true;

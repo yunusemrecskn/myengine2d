@@ -127,8 +127,9 @@ void EditorApp::drawViewport() {
     // Sahnede başlayan sürükleme (taşıma, gizmo, boyama, kaydırma) imleç
     // görüntünün dışına çıksa da sürer; tuş bırakılınca biter.
     const bool dragFromView = (ImGui::IsMouseDown(ImGuiMouseButton_Left) &&
-                               (m_leftPressInView || m_gizmo.isDragging() || m_paintedThisDrag)) ||
-                              (ImGui::IsMouseDown(ImGuiMouseButton_Middle) && m_midPressInView);
+                               (m_leftPressInView || m_gizmo.isDragging() || m_tileDrag)) ||
+                              (ImGui::IsMouseDown(ImGuiMouseButton_Middle) && m_midPressInView) ||
+                              (m_tileDrag && ImGui::IsMouseReleased(ImGuiMouseButton_Left));
     if (!m_playing && (m_viewportHovered || dragFromView)) {
         // Tekerlek zoom (imleç altındaki nokta sabit kalacak şekilde)
         if (io.MouseWheel != 0.f && m_viewportHovered) {
@@ -184,14 +185,7 @@ void EditorApp::drawViewport() {
             m_selected != entt::null && reg.valid(m_selected) &&
             reg.all_of<TilemapComponent>(m_selected)) {
             painting = true;                        // boyarken seçim/taşıma kapalı
-            if (ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
-                paintTiles(mouseWorld, m_tiles.eraser || io.KeyShift || m_tiles.gid == 0);
-                m_paintedThisDrag = true;
-            }
-            if (ImGui::IsMouseReleased(ImGuiMouseButton_Left) && m_paintedThisDrag) {
-                m_paintedThisDrag = false;
-                pushHistory();                      // fırça darbesi = tek undo adımı
-            }
+            updateTilePainting(mouseWorld, m_tiles.eraser || io.KeyShift || m_tiles.gid == 0);
         }
 
         // ── 3) SEÇİM + serbest taşıma (gizmo/boyama devrede değilse) ────
@@ -323,6 +317,7 @@ void EditorApp::drawViewport() {
             outline(hovered, EditorTheme::U32(EditorTheme::alpha(pal.accent, 0.55f)), 1.5f);
         if (m_selected != entt::null && reg.valid(m_selected))
             outline(m_selected, EditorTheme::U32(pal.accent), 2.f);
+        drawTilePreview(dl);
         dl->PopClipRect();
 
         drawSceneTools();
@@ -787,28 +782,148 @@ void EditorApp::handleViewportDrop(const std::string& path, const glm::vec2& wor
     m_status = "Bu dosya türü viewport'a bırakılamaz: " + ext;
 }
 
-void EditorApp::paintTiles(const glm::vec2& world, bool erase) {
+// Karo boyama: fırça basılı tuttukça boyar; çizgi ve dikdörtgen bırakınca,
+// dolgu tıklayınca uygulanır. Bir sürükleme tek geri alma adımıdır.
+void EditorApp::updateTilePainting(const glm::vec2& mouseWorld, bool erase) {
     auto& reg = m_editScene->getRegistry();
-    auto* t  = reg.try_get<TransformComponent>(m_selected);
     auto* tm = reg.try_get<TilemapComponent>(m_selected);
-    if (!t || !tm) return;
+    if (!tm) return;
+    m_tileAt = tm->cellAt(Hierarchy::world(reg, m_selected).position, mouseWorld);
 
+    if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && m_viewportHovered) {
+        m_tileDrag = true;
+        m_tileFrom = m_tileAt;
+    }
+    if (!m_tileDrag) return;
+
+    using Tool = TilePalettePanel::Tool;
+    const bool released = !ImGui::IsMouseDown(ImGuiMouseButton_Left);
+    bool apply = released;                                  // çizgi, dikdörtgen
+    if (m_tiles.tool == Tool::Brush) apply = !released;     // basılı tuttukça
+    if (m_tiles.tool == Tool::Fill) apply = !m_paintedThisDrag;   // tıklayınca bir kez
+    if (apply) {
+        const std::vector<Autotile::Cell> cells = tileToolCells(*tm);
+        // Terrain fırçası: kenar ve köşe karoları kendiliğinden seçilir (Scene/Autotile).
+        if (const Autotile::Terrain* terrain = m_tiles.activeTerrain(*tm)) {
+            if (erase) Autotile::eraseCells(*tm, cells, *terrain);
+            else Autotile::paintCells(*tm, cells, *terrain);
+        } else {
+            for (const Autotile::Cell& c : cells) tm->set(c.col, c.row, erase ? 0 : m_tiles.gid);
+        }
+        m_paintedThisDrag = true;
+    }
+    if (released) {
+        m_tileDrag = false;
+        if (m_paintedThisDrag) {
+            m_paintedThisDrag = false;
+            pushHistory();
+        }
+    }
+}
+
+// Aracın şu an etkileyeceği hücreler; önizleme ve uygulama aynı listeyi kullanır.
+// Sürükleme yokken çizgi ve dikdörtgen imlecin hücresidir.
+std::vector<Autotile::Cell> EditorApp::tileToolCells(const TilemapComponent& map) {
+    using Tool = TilePalettePanel::Tool;
+    const glm::ivec2 from = m_tileDrag ? m_tileFrom : m_tileAt;
+    std::vector<Autotile::Cell> cells;
+    const int b = std::max(1, m_tiles.brush), off = b / 2;
+    auto stamp = [&](int c, int r) {
+        for (int dr = 0; dr < b; ++dr)
+            for (int dc = 0; dc < b; ++dc) cells.push_back({ c + dc - off, r + dr - off });
+    };
+    switch (m_tiles.tool) {
+    case Tool::Brush:
+        stamp(m_tileAt.x, m_tileAt.y);
+        break;
+    case Tool::Line:
+        for (const Autotile::Cell& c : Autotile::lineCells(from.x, from.y, m_tileAt.x, m_tileAt.y))
+            stamp(c.col, c.row);
+        break;
+    case Tool::Rect: {
+        // Harita dışı kısmı atılır: dev sürükleme dev liste üretmesin.
+        const int c0 = std::max(0, std::min(from.x, m_tileAt.x));
+        const int c1 = std::min(map.width - 1, std::max(from.x, m_tileAt.x));
+        const int r0 = std::max(0, std::min(from.y, m_tileAt.y));
+        const int r1 = std::min(map.height - 1, std::max(from.y, m_tileAt.y));
+        for (int r = r0; r <= r1; ++r)
+            for (int c = c0; c <= c1; ++c) cells.push_back({ c, r });
+        break;
+    }
+    case Tool::Fill:
+        cells = Autotile::floodRegion(map, m_tileAt.x, m_tileAt.y, m_tiles.activeTerrain(map));
+        break;
+    }
+    return cells;
+}
+
+// Boyama önizlemesi: etkilenecek hücreler (silerken kırmızı). Dikdörtgen tek
+// çerçeve, dolgu yalnız imlecin hücresi olarak gösterilir (bölge büyük olabilir).
+void EditorApp::drawTilePreview(ImDrawList* dl) {
+    if (!m_tiles.paintMode || !(m_viewportHovered || m_tileDrag) || m_selected == entt::null) return;
+    auto& reg = m_editScene->getRegistry();
+    if (!reg.valid(m_selected)) return;
+    const auto* tm = reg.try_get<TilemapComponent>(m_selected);
+    if (!tm) return;
+
+    const glm::vec2 origin = Hierarchy::world(reg, m_selected).position;
     const float cell = std::max(1.f, tm->cellSize);
-    int c = (int)std::floor((world.x - t->position.x) / cell);
-    int r = (int)std::floor((t->position.y - world.y) / cell);
+    const ImGuiIO& io = ImGui::GetIO();
+    const bool erase = m_tiles.eraser || io.KeyShift || m_tiles.gid == 0;
+    const ImVec4 tone = erase ? ImVec4(0.86f, 0.30f, 0.26f, 1.f) : EditorTheme::pal().accent;
+    const ImU32 fill = EditorTheme::U32(EditorTheme::alpha(tone, 0.22f));
+    const ImU32 edge = EditorTheme::U32(EditorTheme::alpha(tone, 0.9f));
+    // Hücre aralığı (uçlar dahil) ekranda.
+    auto cells = [&](int c0, int r0, int c1, int r1, bool filled) {
+        const glm::vec2 a = worldToScreen({ origin.x + c0 * cell, origin.y - r0 * cell });
+        const glm::vec2 b = worldToScreen({ origin.x + (c1 + 1) * cell, origin.y - (r1 + 1) * cell });
+        const ImVec2 mn(std::min(a.x, b.x), std::min(a.y, b.y)), mx(std::max(a.x, b.x), std::max(a.y, b.y));
+        if (filled) dl->AddRectFilled(mn, mx, fill);
+        dl->AddRect(mn, mx, edge, 0.f, 0, 1.5f);
+    };
 
-    int b = std::max(1, m_tiles.brush);
-    int off = b / 2;
-    // Terrain fırçası: kenar ve köşe karoları kendiliğinden seçilir (Scene/Autotile).
-    if (const Autotile::Terrain* terrain = m_tiles.activeTerrain(*tm)) {
-        const int c0 = c - off, r0 = r - off;
-        if (erase) Autotile::eraseRect(*tm, c0, r0, c0 + b - 1, r0 + b - 1, *terrain);
-        else Autotile::paintRect(*tm, c0, r0, c0 + b - 1, r0 + b - 1, *terrain);
+    using Tool = TilePalettePanel::Tool;
+    const glm::ivec2 from = m_tileDrag ? m_tileFrom : m_tileAt;
+    if (m_tiles.tool == Tool::Fill) {
+        cells(m_tileAt.x, m_tileAt.y, m_tileAt.x, m_tileAt.y, true);
+    } else if (m_tiles.tool == Tool::Rect) {
+        cells(std::min(from.x, m_tileAt.x), std::min(from.y, m_tileAt.y),
+              std::max(from.x, m_tileAt.x), std::max(from.y, m_tileAt.y), true);
+    } else {
+        for (const Autotile::Cell& c : tileToolCells(*tm)) cells(c.col, c.row, c.col, c.row, true);
+    }
+}
+
+// Görsel doğrulama (_FOCUS=tiles-paint, _SELECT=<tilemap>): görünümü haritanın
+// sol üst bölgesine alır ve karo setinin ilk terrain'iyle dikdörtgen sürükler.
+// Kare 31'deki görüntü öncesini, 45 sonrasını gösterir.
+void EditorApp::driveTilePaintCheck() {
+    static const bool enabled = [] {
+        const char* focus = std::getenv("MYENGINE_EDITOR_FOCUS");
+        return focus && std::string(focus) == "tiles-paint";
+    }();
+    const int f = ImGui::GetFrameCount();
+    if (!enabled || f < 30 || f > 40 || m_playing || !m_editScene || m_selected == entt::null) return;
+    auto& reg = m_editScene->getRegistry();
+    auto* tm = reg.valid(m_selected) ? reg.try_get<TilemapComponent>(m_selected) : nullptr;
+    if (!tm) return;
+    if (f == 30) {
+        const Autotile::Tileset& set = Autotile::tilesetFor(tm->tilesetPath);
+        m_tiles.terrain = set.terrains.empty() ? std::string() : set.terrains.front().name;
+        m_tiles.paintMode = true;
+        m_tiles.tool = TilePalettePanel::Tool::Rect;
+        const glm::vec2 origin = Hierarchy::world(reg, m_selected).position;
+        m_camPos = origin + glm::vec2(16.f, -10.f) * tm->cellSize;
+        m_zoom = 1.f;
         return;
     }
-    for (int dr = 0; dr < b; dr++)
-        for (int dc = 0; dc < b; dc++)
-            tm->set(c + dc - off, r + dr - off, erase ? 0 : m_tiles.gid);
+    // Görünümün ortasında, sol üstten sağ alta.
+    const float t = std::clamp((f - 32) / 6.f, 0.f, 1.f);
+    ImGuiIO& io = ImGui::GetIO();
+    io.AddMousePosEvent(m_viewportTopLeft.x + m_viewportSize.x * (0.36f + 0.28f * t),
+                        m_viewportTopLeft.y + m_viewportSize.y * (0.38f + 0.22f * t));
+    if (f == 32) io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+    if (f == 40) io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
 }
 
 void EditorApp::drawImportTilemapPopup() {

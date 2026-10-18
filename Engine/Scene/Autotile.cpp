@@ -5,6 +5,7 @@
 #include "nlohmann/json.hpp"
 #include <algorithm>
 #include <cstdint>
+#include <cstdlib>
 #include <filesystem>
 #include <mutex>
 #include <unordered_map>
@@ -40,8 +41,14 @@ void restoreRegion(TilemapComponent& map, int col0, int row0, int col1, int row1
     for (int r = row0; r <= row1; ++r)
         for (int c = col0; c <= col1; ++c) {
             if (c < 0 || r < 0 || c >= map.width || r >= map.height) continue;
-            if (!terrain.contains(map.at(c, r))) continue;
-            map.set(c, r, terrain.tileFor(maskAt(map, c, r, terrain), c, r));
+            const int gid = map.at(c, r);
+            if (!terrain.contains(gid)) continue;
+            const int mask = maskAt(map, c, r, terrain);
+            // Elle konan dolu karo, dolu kaldıkça yerinde kalır.
+            if (mask == fullMask(terrain.mode) &&
+                std::find(terrain.extraFull.begin(), terrain.extraFull.end(), gid) != terrain.extraFull.end())
+                continue;
+            map.set(c, r, terrain.tileFor(mask, c, r));
         }
 }
 
@@ -57,7 +64,7 @@ bool Terrain::contains(int gid) const {
     if (gid <= 0) return false;
     for (const auto& [mask, gids] : tiles)
         if (std::find(gids.begin(), gids.end(), gid) != gids.end()) return true;
-    return false;
+    return std::find(extraFull.begin(), extraFull.end(), gid) != extraFull.end();
 }
 
 int Terrain::tileFor(int mask, int col, int row) const {
@@ -158,6 +165,80 @@ void refresh(TilemapComponent& map, const Terrain& terrain) {
     restoreRegion(map, 0, 0, map.width - 1, map.height - 1, terrain);
 }
 
+// ── Araç bölgeleri ───────────────────────────────────────────────────────────
+std::vector<Cell> lineCells(int col0, int row0, int col1, int row1) {
+    // Bresenham: her adımda en az bir eksende bir hücre.
+    std::vector<Cell> out;
+    const int dc = std::abs(col1 - col0), dr = -std::abs(row1 - row0);
+    const int sc = col0 < col1 ? 1 : -1, sr = row0 < row1 ? 1 : -1;
+    int err = dc + dr;
+    for (int c = col0, r = row0;;) {
+        out.push_back({ c, r });
+        if (c == col1 && r == row1) break;
+        const int e2 = 2 * err;
+        if (e2 >= dr) { err += dr; c += sc; }
+        if (e2 <= dc) { err += dc; r += sr; }
+    }
+    return out;
+}
+
+std::vector<Cell> floodRegion(const TilemapComponent& map, int col, int row, const Terrain* terrain) {
+    std::vector<Cell> out;
+    if (col < 0 || row < 0 || col >= map.width || row >= map.height) return out;
+    const int seed = map.at(col, row);
+    const bool inTerrain = terrain && terrain->contains(seed);
+    auto same = [&](int gid) { return inTerrain ? terrain->contains(gid) : gid == seed; };
+
+    std::vector<char> seen(static_cast<std::size_t>(map.width) * static_cast<std::size_t>(map.height), 0);
+    auto visit = [&](int c, int r, std::vector<Cell>& stack) {
+        if (c < 0 || r < 0 || c >= map.width || r >= map.height) return;
+        char& s = seen[static_cast<std::size_t>(r) * static_cast<std::size_t>(map.width) + static_cast<std::size_t>(c)];
+        if (s || !same(map.at(c, r))) return;
+        s = 1;
+        stack.push_back({ c, r });
+    };
+    std::vector<Cell> stack;
+    visit(col, row, stack);
+    while (!stack.empty()) {
+        const Cell cell = stack.back();
+        stack.pop_back();
+        out.push_back(cell);
+        visit(cell.col, cell.row - 1, stack);
+        visit(cell.col + 1, cell.row, stack);
+        visit(cell.col, cell.row + 1, stack);
+        visit(cell.col - 1, cell.row, stack);
+    }
+    return out;
+}
+
+namespace {
+// Hücrelerin kapsadığı dikdörtgen, bir hücre payla (yeniden seçilecek çevre).
+void restoreAround(TilemapComponent& map, const std::vector<Cell>& cells, const Terrain& terrain) {
+    int col0 = cells.front().col, row0 = cells.front().row, col1 = col0, row1 = row0;
+    for (const Cell& c : cells) {
+        col0 = std::min(col0, c.col); col1 = std::max(col1, c.col);
+        row0 = std::min(row0, c.row); row1 = std::max(row1, c.row);
+    }
+    restoreRegion(map, col0 - 1, row0 - 1, col1 + 1, row1 + 1, terrain);
+}
+} // namespace
+
+void paintCells(TilemapComponent& map, const std::vector<Cell>& cells, const Terrain& terrain) {
+    const int placeholder = anyTile(terrain);
+    if (!placeholder || cells.empty()) return;
+    map.ensureSize();
+    for (const Cell& c : cells)
+        if (!terrain.contains(map.at(c.col, c.row))) map.set(c.col, c.row, placeholder);
+    restoreAround(map, cells, terrain);
+}
+
+void eraseCells(TilemapComponent& map, const std::vector<Cell>& cells, const Terrain& terrain) {
+    if (cells.empty()) return;
+    map.ensureSize();
+    for (const Cell& c : cells) map.set(c.col, c.row, 0);
+    restoreAround(map, cells, terrain);
+}
+
 // ── Dosya ────────────────────────────────────────────────────────────────────
 std::string sidecarPath(const std::string& tilesetImage) {
     if (tilesetImage.empty()) return {};
@@ -190,6 +271,8 @@ bool load(const std::string& tilesetImage, Tileset& out, std::string* error) {
                     if (g.is_number_integer() && g.get<int>() > 0) gids.push_back(g.get<int>());
                 if (!gids.empty()) t.tiles[mask] = std::move(gids);
             }
+            for (const nlohmann::json& g : jt.value("extraFull", nlohmann::json::array()))
+                if (g.is_number_integer() && g.get<int>() > 0) t.extraFull.push_back(g.get<int>());
             out.terrains.push_back(std::move(t));
         }
         return true;
@@ -223,6 +306,7 @@ bool save(const std::string& tilesetImage, const Tileset& tileset, std::string* 
         for (const auto& [mask, gids] : t.tiles) tiles[std::to_string(mask)] = gids;
         nlohmann::json jt = { {"name", t.name}, {"mode", modeName(t.mode)}, {"tiles", tiles} };
         if (!t.outsideIsTerrain) jt["outsideIsTerrain"] = false;
+        if (!t.extraFull.empty()) jt["extraFull"] = t.extraFull;
         terrains.push_back(std::move(jt));
     }
     const nlohmann::json doc = { {"format", 1}, {"terrains", terrains} };

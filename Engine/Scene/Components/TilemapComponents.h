@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <memory>
 #include <algorithm>
+#include <cmath>
 
 // ─── Tilemap: Izgara tabanlı harita ──────────────────────────────────────
 //  • transform.position = haritanın SOL-ÜST köşesi (Tiled ile aynı köken).
@@ -67,6 +68,12 @@ struct TilemapComponent {
         if (c < 0 || r < 0 || c >= width || r >= height) return;
         ensureSize();
         tiles[(size_t)r * (size_t)width + (size_t)c] = gid;
+    }
+    // Dünya noktasının hücresi (x = sütun, y = satır). topLeft haritanın dünya
+    // konumudur (Hierarchy::world). Harita dışında da döner; at/set dışarıyı yok sayar.
+    glm::ivec2 cellAt(const glm::vec2& topLeft, const glm::vec2& world) const {
+        const float cell = std::max(1.f, cellSize);
+        return { (int)std::floor((world.x - topLeft.x) / cell), (int)std::floor((topLeft.y - world.y) / cell) };
     }
     // Mevcut içeriği koruyarak yeniden boyutlandırır.
     void resize(int w, int h) {

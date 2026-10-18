@@ -1279,6 +1279,7 @@ void EditorApp::onRender() {
     applyPendingCodeFont();
     ImGuiBackend::newFrame();
     ImGui_ImplSDL2_NewFrame();
+    driveTilePaintCheck();   // backend'in fare konumundan sonra: onu ezer
     ImGui::NewFrame();
     // Animasyon durumlarını ilerlet (yumuşak hover/seçim geçişleri).
     EditorAnim::newFrame();

@@ -272,6 +272,68 @@ Sahne dosyasında örnek yalnız bir referanstır:
   "Transform": { "position": [120, -120, 0], "rotation": [0, 0, 0], "scale": [1, 1, 1] } }
 ```
 
+## Karo haritaları ve otomatik karo
+
+Sahnede **+ Ekle > Tilemap** bir karo haritası ekler. Karo seti görselini Inspector'daki **Karo seti** alanına sürükleyin ve sütun × satır sayısını girin. Nesnenin konumu haritanın sol üst köşesidir; satır 0 en üsttedir. **Çarpışma üret** açıkken oyun başlarken dolu hücrelerden az sayıda birleşik statik çarpıştırıcı üretilir. **Gölge düşürür** açıkken dolu karoların dış kenarları ışığı keser.
+
+**Tile Paleti** (sol çubuktaki ızgara simgesi) seçili haritayı boyar:
+
+- **Araçlar:**
+  - **Fırça** sürükledikçe boyar.
+  - **Çizgi** ve **Dikdörtgen** sürükleyip bırakınca uygulanır.
+  - **Dolgu**, tıklanan hücreyle aynı karoyu taşıyan bitişik alanı doldurur.
+- Sahnede imlecin altında etkilenecek hücreler gösterilir. **Shift** ya da **Silgi** siler, önizleme kırmızıya döner. Bir sürükleme tek geri alma adımıdır.
+- Fırça ve çizgi için **Kalınlık** 1–4 hücredir. Harita boyutu içerik korunarak buradan değiştirilir.
+
+### Otomatik karo (terrain)
+
+Bir terrain, komşuluğa göre hangi karonun konacağını bilir. Zemin boyandığında kenar, köşe ve iç karolar kendiliğinden seçilir; silinen hücrenin komşuları da düzelir. Godot'daki terrain set'lerin karşılığıdır.
+
+- **Kenar 16:** dört komşuya bakar ve 16 karo ister. Basit kenar setleri içindir.
+- **Blob 47:** köşeleri de sayar ve 47 karo ister. Bir köşe ancak iki yanındaki kenar da doluysa sayılır.
+- Bir maskeye birden çok karo verilirse çeşit olarak kullanılır. Çeşit hücrenin konumundan seçilir; yeniden boyamada değişmez.
+- Eksik maske en yakın tanımlı karoya düşer: Blob'da önce köşesiz hali, sonra dolu karo.
+
+**Tile Paleti > Terrain > + Terrain** yeni bir terrain oluşturur. Kenar 16 seti sıralıysa (maske *m* → seçili karo + *m*) tek tıkla dolar; değilse yuvalara tek tek karo atanır. Paletteki terrain düğmesi fırçayı o terrain'e çevirir; araçların hepsi terrain ile de çalışır.
+
+Terrain'ler karo görselinin yanındaki dosyada durur ve o görseli kullanan bütün haritalarda geçerlidir (`art/tiles.png` → `art/tiles.tileset.json`):
+
+```json
+{ "format": 1, "terrains": [ { "name": "Kaya", "mode": "sides",
+    "tiles": { "0": [1], "1": [2], "15": [17, 18, 19] },
+    "extraFull": [33, 34] } ] }
+```
+
+Maske bitleri şöyledir: kuzey 1, doğu 2, güney 4, batı 8. Blob'da kuzey 1, kuzeydoğu 2, doğu 4, güneydoğu 8, güney 16, güneybatı 32, batı 64, kuzeybatı 128. `extraFull` isteğe bağlıdır ve elle konan dolu karoları listeler (ör. derinlikte koyu iç dolgu). Bu karolar komşulukta terrain sayılır ve dolu kaldıkça korunur, ama boyama onları seçmez. `outsideIsTerrain: false` harita kenarını boşluk sayar; kenara dayanan zemin de kenar karosu alır.
+
+Script'ten boyamak da aynı işlevlerle yapılır. Çizim değişikliği kendiliğinden görür; çarpıştırıcılar `TilemapRenderer::rebuildColliders` ile yeniden üretilir:
+
+```cpp
+#include <Engine.h>
+
+struct KazmaScript : Script {
+    void onUpdate(float) override {
+        if (!Input::isActionPressed("kaz")) return;
+        Entity zemin = find("Zemin");
+        auto& harita = zemin.getComponent<TilemapComponent>();
+        const glm::vec2 kose = Hierarchy::world(reg(), zemin.getHandle()).position;
+        const glm::ivec2 hucre = harita.cellAt(kose, globalPosition() + glm::vec2(0.f, -40.f));
+        if (const Autotile::Terrain* kaya = Autotile::tilesetFor(harita.tilesetPath).find("Kaya")) {
+            Autotile::erase(harita, hucre.x, hucre.y, *kaya);   // komşular kendiliğinden düzelir
+            TilemapRenderer::rebuildColliders(world(), zemin.getHandle());
+        }
+    }
+};
+MYENGINE_REGISTER_SCRIPT(KazmaScript, "KazmaScript");
+```
+
+Diğer işlevler `Scene/Autotile.h`'tadır:
+- `paint` / `erase`: tek hücre.
+- `paintRect` / `eraseRect`: dikdörtgen.
+- `lineCells`, `floodRegion`: araç bölgeleri.
+- `paintCells` / `eraseCells`: hücre listesi.
+- `refresh`: terrain değiştikten sonra bütün haritayı yeniden seçer.
+
 ## Fizik
 
 Fizik Box2D v3 ile çalışır (1 metre = 32 piksel; editörde ve script'lerde her şey piksel cinsindendir). Bir nesneye **Fizik Gövdesi** (sabit, dinamik ya da kinematik) ve bir ya da daha çok çarpıştırıcı eklenir:

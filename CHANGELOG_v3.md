@@ -2,6 +2,24 @@
 
 ---
 
+# v5.1 (geliştiriliyor) — SON FENER GEREKLİLİKLERİ (Faz C0)
+
+## Karo haritaları
+- Otomatik karo (terrain): boyanan zeminin kenar, köşe ve iç karoları kendiliğinden
+  seçilir (Kenar 16 / Blob 47, çeşitler). Terrain'ler karo görselinin yanındaki
+  `.tileset.json` dosyasında; Tile Paleti'nden oluşturulur ve düzenlenir.
+- Tile Paleti araçları: Fırça, Çizgi, Dikdörtgen, Dolgu (terrain ile de). Sahnede
+  etkilenecek hücreler önizlenir; bir sürükleme tek geri alma adımıdır.
+- Script'ten: `Autotile::paint/erase/paintRect/paintCells/floodRegion...`,
+  `TilemapComponent::cellAt` (dünya → hücre) ve `TilemapRenderer::rebuildColliders`
+  (oyun sırasında değişen haritanın çarpışması).
+
+## Düzeltmeler
+- Windows: derleme (`std::max` ile `windows.h` makrosu) ve 400 seviye iç içe bozuk
+  sahne dosyasında yığın taşması (derinlik artık inmeden ölçülür; sınır 128).
+
+---
+
 # v5.0 — KATMANLI MİMARİ (Faz B)
 
 Motorun iç yapısı katmanlara ayrıldı; script API'si (`<Engine.h>`) aynı kalır.

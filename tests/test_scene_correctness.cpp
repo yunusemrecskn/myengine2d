@@ -29,6 +29,7 @@
 #include "Physics/PhysicsWorld.h"
 #include "RHI/RHITypes.h"
 #include "Scene/Hierarchy.h"
+#include "SceneRender/TilemapRenderer.h"
 #include "Scene/Components/Components.h"
 #include "Gameplay/Script.h"
 #include "Core/Signal.h"
@@ -1694,6 +1695,69 @@ int main() {
               "blob: corners count only with both sides; a plus shape has no corners");
         CHECK(blob.tileFor(1 | 2 | 4 | 16 | 64, 0, 0) == 51,
               "blob: a missing corner variant falls back to its side-only tile");
+
+        // Araç bölgeleri: çizgi, dolgu ve hücre listesiyle terrain boyama.
+        const std::vector<Autotile::Cell> line = Autotile::lineCells(0, 0, 4, 2);
+        CHECK(line.size() == 5 && line.front().col == 0 && line.back().col == 4 && line.back().row == 2,
+              "a line covers both ends with one cell per column");
+        CHECK(Autotile::lineCells(3, 1, 3, 1).size() == 1, "a zero-length line is a single cell");
+        TilemapComponent room;
+        room.width = 6;
+        room.height = 4;
+        room.ensureSize();
+        for (int r = 0; r < 4; ++r) room.set(3, r, 99);   // ortada duvar (terrain dışı): iki oda
+        CHECK(Autotile::floodRegion(room, 0, 0).size() == 12 && Autotile::floodRegion(room, 3, 2).size() == 4 &&
+              Autotile::floodRegion(room, 9, 9).empty(),
+              "flood fill stays inside a region of the same tile");
+        Autotile::paintCells(room, Autotile::floodRegion(room, 0, 0), stone);
+        CHECK(room.at(0, 0) != 0 && room.at(2, 3) != 0 && room.at(4, 0) == 0 && room.at(3, 0) == 99,
+              "filling with a terrain paints only the reached cells");
+        CHECK(Autotile::floodRegion(room, 1, 1, &stone).size() == 12,
+              "with a terrain, all of its edge tiles are one region");
+        Autotile::eraseCells(room, Autotile::floodRegion(room, 1, 1, &stone), stone);
+        CHECK(Autotile::floodRegion(room, 0, 0).size() == 12 && room.at(0, 0) == 0,
+              "erasing the region empties it again");
+
+        // Oyun sırasında kazılan harita: hücre bulma ve collider'ların yeniden üretimi.
+        {
+            Scene scene("Kazi");
+            Entity mapEntity = scene.createEntity("Zemin");
+            mapEntity.getComponent<TransformComponent>().position = { 0.f, 64.f, 0.f };
+            auto& ground = mapEntity.addComponent<TilemapComponent>();
+            ground.width = 4;
+            ground.height = 2;
+            ground.cellSize = 32.f;
+            ground.tiles = { 0, 0, 0, 0, 1, 1, 1, 1 };
+            CHECK(ground.cellAt({ 0.f, 64.f }, { 40.f, 10.f }) == glm::ivec2(1, 1) &&
+                  ground.cellAt({ 0.f, 64.f }, { -1.f, 70.f }) == glm::ivec2(-1, -1),
+                  "world points map to cells (row 0 at the top, outside is negative)");
+            auto colliders = [&] {
+                int n = 0;
+                for (const entt::entity c : Hierarchy::children(scene.getRegistry(), mapEntity.getHandle()))
+                    if (!scene.isQueuedForDestroy(c)) ++n;
+                return n;
+            };
+            CHECK(TilemapRenderer::generateColliders(scene) == 1 && colliders() == 1,
+                  "a full row becomes one collider");
+            ground.set(1, 1, 0);   // ortadan bir hücre kazıldı
+            CHECK(TilemapRenderer::rebuildColliders(scene, mapEntity.getHandle()) == 2 && colliders() == 2,
+                  "rebuilding after digging splits the row and drops the old collider");
+            scene.flushDestroyQueue();
+            CHECK(Hierarchy::children(scene.getRegistry(), mapEntity.getHandle()).size() == 2,
+                  "old colliders are gone after the frame");
+        }
+
+        // Elle konan dolu karo (derin dolgu): komşuda terrain sayılır, dolu kaldıkça korunur.
+        Autotile::Terrain deep = stone;
+        deep.extraFull = { 40 };
+        TilemapComponent rock;
+        rock.width = rock.height = 3;
+        rock.tiles = { 16, 16, 16, 16, 40, 16, 16, 16, 16 };
+        Autotile::refresh(rock, deep);
+        CHECK(rock.at(1, 1) == 40 && Autotile::maskAt(rock, 1, 1, deep) == 15 && rock.at(1, 0) == 15,
+              "extra full tiles count as terrain and stay while full");
+        Autotile::erase(rock, 1, 2, deep);
+        CHECK(rock.at(1, 1) == 12, "an extra full tile is re-picked once a neighbour is gone (E|W|N)");
 
         namespace fs = std::filesystem;
         const fs::path dir = fs::temp_directory_path() / "myengine_autotile_test";

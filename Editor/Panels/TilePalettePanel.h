@@ -31,10 +31,15 @@ public:
     // Boyamada kullanılacak terrain (karo fırçasıysa nullptr).
     const Autotile::Terrain* activeTerrain(const TilemapComponent& map);
 
+    // Boyama aracı: fırça sürükledikçe boyar; çizgi ve dikdörtgen sürüklenip
+    // bırakınca, dolgu tıklayınca bitişik aynı karoları (Godot: kova).
+    enum class Tool { Brush, Line, Rect, Fill };
+
     // Viewport boyama durumu (EditorApp okur)
     bool paintMode = false;
     bool eraser    = false;
-    int  brush     = 1;      // fırça kenarı (hücre)
+    Tool tool      = Tool::Brush;
+    int  brush     = 1;      // fırça kenarı (hücre; fırça ve çizgi)
     int  gid       = 1;      // seçili kare (1 tabanlı; 0 = silgi)
     std::string terrain;     // seçili terrain adı (boş: karo fırçası)
 

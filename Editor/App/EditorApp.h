@@ -211,7 +211,11 @@ private:
     void spawnStressTest(int count);          // Araçlar > stres testi
     void clearStressTest();
     void handleViewportDrop(const std::string& path, const glm::vec2& world);
-    void paintTiles(const glm::vec2& world, bool erase);
+    // Karo boyama (Tile Paleti araçları): araç hücreleri, uygulama, önizleme.
+    void updateTilePainting(const glm::vec2& mouseWorld, bool erase);
+    std::vector<Autotile::Cell> tileToolCells(const TilemapComponent& map);
+    void drawTilePreview(ImDrawList* dl);
+    void driveTilePaintCheck();               // görsel doğrulama (_FOCUS=tiles-paint)
     void savePrefabOfSelected();
 
     // ── Yardımcılar ──────────────────────────────────────────────────────
@@ -313,6 +317,9 @@ private:
     glm::vec2 m_dragGrab{ 0.f, 0.f };   // serbest taşıma: nesne − imleç (dünya)
     bool  m_dragMoved        = false;   // serbest sürükleme oldu → bırakınca push
     bool  m_paintedThisDrag  = false;   // tile boyandı → bırakınca push
+    bool  m_tileDrag         = false;   // boyama sürüklemesi sahnede başladı
+    glm::ivec2 m_tileFrom{ 0 };         // sürüklemenin başladığı hücre
+    glm::ivec2 m_tileAt{ 0 };           // imlecin altındaki hücre
     bool  m_snap             = false;   // ızgaraya yapış (Ctrl geçici tersler)
     float m_snapMove         = 16.f;
     float m_snapAngle        = 15.f;
