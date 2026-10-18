@@ -1,4 +1,5 @@
 #include "Core/Localization.h"
+#include "Core/SessionScope.h"
 #include "Core/Log.h"
 #include "Core/VirtualFS.h"
 #include <algorithm>
@@ -172,6 +173,16 @@ void setLanguage(const std::string& code) {
     std::lock_guard<std::mutex> lock(s.mutex);
     s.requested = code == "auto" || code.empty() ? std::string("auto") : lower(trim(code));
     resolveLocked(s);
+}
+
+SessionScope beginSession() {
+    std::string requested;
+    {
+        State& s = state();
+        std::lock_guard<std::mutex> lock(s.mutex);
+        requested = s.requested;
+    }
+    return SessionScope([requested] { setLanguage(requested); });
 }
 
 std::string language() {

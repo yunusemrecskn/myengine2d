@@ -2818,11 +2818,12 @@ void EditorApp::startPlay() {
     // Dışarıda (çizim programında) değişen resimler oyunda güncel görünsün.
     if (const int changed = AssetManager::reloadChanged())
         LOG_INFO("Değişen " << changed << " doku yeniden yüklendi.");
-    GameData::clear();                         // her Oynat taze bir oyundur
-    // Oyun kayıtları (GameData::save) editörde projenin içinde kalır.
-    GameData::setSaveDirectory(std::filesystem::path(m_projectRoot) / ".myengine" / "saves");
     RuntimeScene::setMusicEnabled(m_playMusic);
-    m_playSession = std::make_unique<PlaySession>();   // sahne kurulmadan önce: tohum, girdi
+    // Her Oynat taze bir oyun oturumudur (sahne kurulmadan önce: tohum, girdi,
+    // boş GameData). Oyun kayıtları editörde projenin içinde kalır.
+    GameSession::Options session;
+    session.saveDirectory = std::filesystem::path(m_projectRoot) / ".myengine" / "saves";
+    m_playSession = std::make_unique<GameSession>(session);
     auto scene = std::make_shared<RuntimeScene>(playFile.string());
     if (!scene->isLoaded()) {
         m_playSession.reset();
@@ -2830,7 +2831,6 @@ void EditorApp::startPlay() {
         m_status = "Oynatılamadı: sahne kurulamadı (Konsol'a bakın)";
         return;
     }
-    SceneManager::clear();
     SceneManager::pushScene(scene);
     m_playing = true;
     m_selected = entt::null;
@@ -2849,15 +2849,14 @@ void EditorApp::onQuitRequested() {
 void EditorApp::stopPlay() {
     m_paused = false; m_stepOnce = false; m_scenePaused = false;
     if (!m_playing) return;
-    SceneManager::clear();         // oyun sahnelerini (ve süren geçişi) at
-    SceneManager::processPending();   // hemen: oyun bir kare daha güncellenmesin
-    m_playSession.reset();         // sesler susar; girdi, fare, ses düzeyi, tohum geri gelir
+    // Oturum biter: oyunun sahneleri hemen kapanır (bir kare daha güncellenmez),
+    // sesler susar; GameData, girdi, fare, dil, ses düzeyi ve tohum geri gelir.
+    m_playSession.reset();
     std::error_code ec;
     std::filesystem::remove_all(std::filesystem::path(m_projectRoot) / kPlayTempDir, ec);
     m_playing = false;
     m_selected = entt::null;
     m_status = "Düzenleme";
-    Localization::setLanguage(m_gameLanguage);   // oyun setLanguage dediyse
     LOG_INFO("Editor: STOP");
 }
 

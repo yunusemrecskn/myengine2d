@@ -29,6 +29,8 @@
 //  .myengine/saves klasörüne yazılır. Yazma tek adımdır: kapanma ya da
 //  elektrik kesintisi yarım kayıt bırakmaz.
 // ══════════════════════════════════════════════════════════════════════════════
+class SessionScope;
+
 class GameData {
 public:
     static void        setInt(const std::string& key, int value);
@@ -66,4 +68,9 @@ public:
     // Kayıt klasörü (motor ayarlar: oyunda kullanıcı klasörü, editörde proje).
     static void setSaveDirectory(const std::filesystem::path& dir);
     static const std::filesystem::path& saveDirectory();
+
+    // Oyun oturumu (Runtime/GameSession): depo boş başlar, kayıtlar verilen
+    // klasöre yazılır (boşsa klasör değişmez). Oturum bitince önceki depo ve
+    // klasör geri gelir: oyunun değerleri editöre ve sonraki Oynat'a taşınmaz.
+    static SessionScope beginSession(const std::filesystem::path& saveDirectory = {});
 };

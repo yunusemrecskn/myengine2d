@@ -19,6 +19,8 @@
 //               setLanguage("en")  ·  language()
 //  Dil "auto" ise sistem dili kullanılır (tablolarda yoksa ilk dil).
 // ══════════════════════════════════════════════════════════════════════════════
+class SessionScope;
+
 namespace Localization {
 
 // CSV metnini tablolara ekler (aynı anahtar ezilir). Hata varsa false.
@@ -33,6 +35,9 @@ std::vector<std::string> languages();             // tablolardaki diller (ilk g�
 // "tr", "en", "pt_BR"... ya da "auto" (sistem dili). Bilinmeyen dil seçilebilir:
 // çevirisi olmayan anahtarlar ilk dile düşer.
 void setLanguage(const std::string& code);
+// Oyun oturumu (Runtime/GameSession): oturum güncel dille başlar; oyun dili
+// değiştirirse oturum bitince önceki seçim geri gelir.
+SessionScope beginSession();
 std::string language();                            // etkin dil ("auto" çözülmüş)
 std::string systemLanguage();                      // "tr", "en_US"... (bilinmiyorsa boş)
 // İşletim sisteminin tercih ettiği dil. Platform katmanı (pencere açılırken) verir;

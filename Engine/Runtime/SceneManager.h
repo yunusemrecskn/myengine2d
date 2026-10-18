@@ -30,6 +30,8 @@
 
 using SceneFactory = std::function<std::shared_ptr<Scene>()>;
 
+class SessionScope;
+
 class MYENGINE_API SceneManager {
 public:
     // Sahne türü kaydı — ismi ve nasıl oluşturulacağı. Hot reload modülünden
@@ -50,6 +52,12 @@ public:
     // Tüm stack'i temizler. Kuyruktaki bekleyen geçişleri ve süren kararma
     // efektini de iptal eder (editör Durdur'da oyundan hiçbir şey sızmasın).
     static void clear();
+
+    // Oyun oturumu (Runtime/GameSession): yığın, bekleyen geçişler ve kararma
+    // boş başlar. Oturum bitince oturumun sahneleri HEMEN (oturum hâlâ
+    // etkinken) kapanır — onDestroy'daki istekler reddedilir — ve önceki
+    // yığın geri gelir. Kayıtlı sahne fabrikaları süreç düzeyindedir.
+    static SessionScope beginSession();
 
     // Oyun "çık" dedi (script'ten quitGame()). Kararı uygulama verir
     // (Application::onQuitRequested): oyun çalıştırıcısı kapanır, editör

@@ -16,6 +16,8 @@
 //      auto dir = Random::direction();          // birim yön vektörü
 //      auto& e  = Random::pick(dusmanListesi);
 // ══════════════════════════════════════════════════════════════════════════════
+class SessionScope;
+
 namespace Random {
 
 namespace detail {
@@ -28,9 +30,12 @@ std::mt19937& engine();
 // Aynı tohum → aynı sayı dizisi. Tekrarlanabilir testler için.
 inline void seed(std::uint32_t value) { detail::engine().seed(value); }
 
-// Yeniden rastgele tohumlar (editör her Oynat'ta ve Durdur'da çağırır:
-// oyunun koyduğu sabit tohum sonraki Oynat'a taşınmaz).
+// Yeniden rastgele tohumlar.
 void reseed();
+// Oyun oturumu (Runtime/GameSession): üreteci saklar ve taze bir tohumla
+// başlatır; oturum bitince saklanan üreteç kaldığı yerden sürer. Oyunun
+// koyduğu sabit tohum editöre ve sonraki Oynat'a taşınmaz.
+SessionScope beginSession();
 
 // [min, max] aralığında tamsayı (her iki uç dahil).
 inline int range(int min, int max) {

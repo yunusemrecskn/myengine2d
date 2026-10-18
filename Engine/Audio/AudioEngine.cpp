@@ -1,5 +1,6 @@
 #include <cstdlib>
 #include "Audio/AudioEngine.h"
+#include "Core/SessionScope.h"
 
 // miniaudio tek header — STB gibi bir TU'da implementation tanımlanır.
 // OGG Vorbis çözücüsü stb_vorbis'tir (ThirdParty/stb, kamu malı): miniaudio
@@ -257,6 +258,18 @@ void AudioEngine::stopAllSounds() {
         source->pausedBySystem = false;
         source->paused = false;
     }
+}
+
+SessionScope AudioEngine::beginSession() {
+    const float volume = s_masterVolume;
+    const bool paused = s_paused;
+    setPaused(false);
+    return SessionScope([volume, paused] {
+        stopAllSounds();
+        setPaused(false);
+        setMasterVolume(volume);
+        setPaused(paused);
+    });
 }
 
 void AudioEngine::setPaused(bool paused) {

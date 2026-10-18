@@ -1,4 +1,5 @@
 #include "Runtime/SceneManager.h"
+#include "Core/SessionScope.h"
 #include "Runtime/RuntimeScene.h"
 #include "Gameplay/ScriptRegistry.h"
 #include "Core/Types.h"
@@ -145,6 +146,32 @@ void SceneManager::clear() {
     s_pending.clear();
     s_transition = {};
     s_pending.push_back(makeAction(ActionType::Clear, {}));
+}
+
+SessionScope SceneManager::beginSession() {
+    struct Saved {
+        std::stack<std::shared_ptr<Scene>> stack;
+        std::vector<PendingAction>         pending;
+        Transition                         transition;
+        bool                               quitRequested;
+    };
+    auto saved = std::make_shared<Saved>(Saved{ std::move(s_stack), std::move(s_pending),
+                                                std::move(s_transition), s_quitRequested });
+    s_stack = {};
+    s_pending.clear();
+    s_transition = {};
+    s_quitRequested = false;
+    return SessionScope([saved] {
+        // Oturumun sahneleri şimdi kapanır; bekleyen geçişleri uygulanmaz.
+        s_pending.clear();
+        s_transition = {};
+        while (!s_stack.empty()) popAndDestroy(/*reveal=*/false);
+        s_pending.clear();   // onDestroy'da kuyruğa girmiş olabilecekler
+        s_stack = std::move(saved->stack);
+        s_pending = std::move(saved->pending);
+        s_transition = std::move(saved->transition);
+        s_quitRequested = saved->quitRequested;
+    });
 }
 
 void SceneManager::loadScene(const std::string& path, float fadeSeconds) {

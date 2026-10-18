@@ -1,4 +1,6 @@
 #include "Platform/Input.h"
+#include "Core/SessionScope.h"
+#include <memory>
 #include "Platform/InputMap.h"
 #include "Core/Log.h"
 
@@ -225,6 +227,21 @@ float     Input::getMouseScrollY()  { return s_scrollY;     }
 
 void Input::captureMouse(bool capture) {
     SDL_SetRelativeMouseMode(capture ? SDL_TRUE : SDL_FALSE);
+}
+
+SessionScope Input::beginSession() {
+    struct Saved {
+        std::unordered_map<std::string, bool> actionPrev;
+        bool captured;
+    };
+    auto saved = std::make_shared<Saved>(Saved{ std::move(s_actionPrev),
+                                                SDL_GetRelativeMouseMode() == SDL_TRUE });
+    s_actionPrev.clear();
+    captureMouse(false);
+    return SessionScope([saved] {
+        s_actionPrev = std::move(saved->actionPrev);
+        captureMouse(saved->captured);
+    });
 }
 
 // ─── Oyun kolu sorguları ────────────────────────────────────────────────────

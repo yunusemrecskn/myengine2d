@@ -23,6 +23,8 @@
 //
 //      Bağlamalar Platform/InputMap.h içinde tanımlanır ve JSON'a kaydedilebilir.
 // ══════════════════════════════════════════════════════════════════════════════
+class SessionScope;
+
 class MYENGINE_API Input {
 public:
     // Her frame başında çağrılır
@@ -54,6 +56,10 @@ public:
 
     // ── Mouse modu ────────────────────────────────────────────────────────
     static void captureMouse(bool capture); // FPS kamerası için
+
+    // Oyun oturumu (Runtime/GameSession): fare serbest ve eylem kenar durumu
+    // boş başlar; oturum bitince önceki fare modu ve eylem durumu geri gelir.
+    static SessionScope beginSession();
 
     // ── Oyun görüntüsü ───────────────────────────────────────────────────
     // Oyunun çizildiği alan (pencere noktası, sol üst köken). Varsayılan

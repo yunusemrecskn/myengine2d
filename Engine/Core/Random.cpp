@@ -1,4 +1,6 @@
 #include "Core/Random.h"
+#include "Core/SessionScope.h"
+#include <memory>
 
 namespace Random {
 
@@ -11,5 +13,11 @@ std::mt19937& engine() {
 }  // namespace detail
 
 void reseed() { detail::engine().seed(std::random_device{}()); }
+
+SessionScope beginSession() {
+    auto saved = std::make_shared<std::mt19937>(detail::engine());
+    reseed();
+    return SessionScope([saved] { detail::engine() = *saved; });
+}
 
 }  // namespace Random

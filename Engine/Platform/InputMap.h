@@ -26,6 +26,8 @@
 //  Motor açılışta makul varsayılanları kurar (setupDefaults), böylece yeni
 //  bir projede hiçbir şey ayarlamadan yön tuşları + zıplama çalışır.
 // ══════════════════════════════════════════════════════════════════════════════
+class SessionScope;
+
 namespace InputMap {
 
 // Bir eylemi tetikleyebilecek tek bir kaynak.
@@ -67,6 +69,9 @@ struct Snapshot {
 };
 Snapshot snapshot();
 void restore(const Snapshot& snapshot);
+// Oyun oturumu (Runtime/GameSession): oturum güncel bağlamalarla (projenin
+// input.json'u) başlar; bitince oturumdan önceki bağlamalar geri gelir.
+SessionScope beginSession();
 
 // ── Varsayılanlar ────────────────────────────────────────────────────────
 // ui_left/right/up/down, ui_accept, ui_cancel, move_left/right/up/down,

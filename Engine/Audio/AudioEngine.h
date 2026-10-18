@@ -19,6 +19,8 @@ struct ma_sound;
 //    AudioEngine::setMasterVolume(0.5f);
 // ══════════════════════════════════════════════════════════════════════════════
 
+class SessionScope;
+
 class AudioEngine {
 public:
     static bool init();
@@ -51,6 +53,11 @@ public:
     // sürerken başlatılan sesler (tek kare ilerletme) normal çalar.
     static void  setPaused(bool paused);
     static bool  isPaused();
+
+    // Oyun oturumu (Runtime/GameSession): oturum duraklatılmamış başlar.
+    // Bitince oyunun başlattığı bütün sesler susar, duraklatma kalkar ve ana
+    // ses düzeyi oturumdan önceki haline döner.
+    static SessionScope beginSession();
 
     // Dosyanın süresi (saniye); okunamıyor ya da çözülemiyorsa -1. Ses
     // cihazı gerekmez (editör dosyayı denetlemek için kullanır). WAV, MP3,

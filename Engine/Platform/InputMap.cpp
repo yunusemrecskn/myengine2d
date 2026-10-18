@@ -1,4 +1,6 @@
 #include "Platform/InputMap.h"
+#include "Core/SessionScope.h"
+#include <memory>
 #include "Core/FileUtil.h"
 #include "Core/VirtualFS.h"
 #include "Core/Log.h"
@@ -139,6 +141,11 @@ Snapshot snapshot() {
 void restore(const Snapshot& snap) {
     clearAll();
     for (const auto& [name, bindings] : snap.actions) ensure(name) = bindings;
+}
+
+SessionScope beginSession() {
+    auto saved = std::make_shared<Snapshot>(snapshot());
+    return SessionScope([saved] { restore(*saved); });
 }
 
 bool hasAction(const std::string& action) { return g_actions.count(action) != 0; }

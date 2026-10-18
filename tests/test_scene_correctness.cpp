@@ -10,7 +10,8 @@
 #include "Editor/AssetTypes.h"
 #include "Editor/CodeCompletion.h"
 #include "Editor/EditorHistory.h"
-#include "Editor/PlaySession.h"
+#include "Runtime/GameSession.h"
+#include "Core/Localization.h"
 #include "Editor/EntityTemplates.h"
 #include "Editor/ProjectManager.h"
 #include "Editor/UpdateChecker.h"
@@ -1424,7 +1425,7 @@ int main() {
             InputMap::clearAll();
             InputMap::bindKey("zipla", SDLK_SPACE);
             {
-                PlaySession session;
+                GameSession session;
                 InputMap::clearAll();
                 InputMap::bindKey("zipla", SDLK_x);
             }
@@ -1442,10 +1443,64 @@ int main() {
             };
             Random::seed(1234);
             const std::vector<int> seeded = draw();
-            { PlaySession session; Random::seed(1234); }
+            { GameSession session; Random::seed(1234); }
             CHECK(draw() != seeded, "a fixed seed set during Play does not leak past Stop");
             Random::seed(1234);
-            { PlaySession session; CHECK(draw() != seeded, "every Play starts with a fresh seed"); }
+            { GameSession session; CHECK(draw() != seeded, "every Play starts with a fresh seed"); }
+        }
+        {   // B9b: oyunun GameData değerleri ve kayıt klasörü oturumla biter.
+            GameData::clear();
+            GameData::setInt("editorDegeri", 1);
+            const auto oldDir = GameData::saveDirectory();
+            {
+                GameSession::Options options;
+                options.saveDirectory = "/tmp/myengine-oturum-kayit";
+                GameSession session;
+                CHECK(!GameData::has("editorDegeri"), "a game session starts with empty GameData");
+                {
+                    GameSession inner(options);
+                    CHECK(GameData::saveDirectory() == options.saveDirectory,
+                          "a game session sets its save directory");
+                    GameData::setInt("oyunDegeri", 5);
+                }
+                CHECK(!GameData::has("oyunDegeri") && GameData::saveDirectory() == oldDir,
+                      "ending a session restores the previous values and save directory");
+            }
+            CHECK(GameData::getInt("editorDegeri") == 1 && !GameData::has("oyunDegeri"),
+                  "GameData set during Play does not leak past Stop");
+            GameData::clear();
+        }
+        {   // B9b: oyunun seçtiği dil Durdur'da geri döner.
+            Localization::setLanguage("tr");
+            {
+                GameSession session;
+                CHECK(Localization::language() == "tr", "a game session starts with the current language");
+                Localization::setLanguage("en");
+            }
+            CHECK(Localization::language() == "tr", "a language chosen during Play is restored on Stop");
+            Localization::setLanguage("auto");
+        }
+        {   // B9b: oturumun sahneleri Durdur'da hemen kapanır; script onDestroy'unun
+            // geçiş isteği editöre sızmaz, önceki yığın geri gelir.
+            auto editorScene = std::make_shared<Scene>("EditorYigini");
+            SceneManager::pushScene(editorScene);
+            SceneManager::processPending();
+            std::weak_ptr<Scene> gameScene;
+            {
+                GameSession session;
+                CHECK(SceneManager::getStackSize() == 0, "a game session starts with an empty scene stack");
+                auto scene = std::make_shared<Scene>("OyunSahnesi");
+                gameScene = scene;
+                SceneManager::pushScene(std::move(scene));
+                SceneManager::processPending();
+                SceneManager::loadScene("olmayan.json");   // bekleyen geçiş: uygulanmamalı
+            }
+            CHECK(gameScene.expired(), "ending a session destroys its scenes immediately");
+            SceneManager::processPending();
+            CHECK(SceneManager::getStackSize() == 1 && SceneManager::getCurrent() == editorScene.get(),
+                  "ending a session restores the previous scene stack without its pending loads");
+            SceneManager::clear();
+            SceneManager::processPending();
         }
         {   // Hot reload modülünün sahne fabrikaları modül kapanırken silinir.
             ScriptRegistry::beginModule(777);
@@ -1505,7 +1560,7 @@ int main() {
 
             AudioEngine::setMasterVolume(0.8f);
             {
-                PlaySession session;
+                GameSession session;
                 AudioEngine::setMasterVolume(0.1f);
                 AudioEngine::playSound(ogg, 0.5f);
                 session.setPaused(true);

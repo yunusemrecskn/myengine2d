@@ -1,4 +1,5 @@
 #include "Scene/GameData.h"
+#include "Core/SessionScope.h"
 #include "Core/FileUtil.h"
 #include "Core/Log.h"
 #include "nlohmann/json.hpp"
@@ -125,6 +126,20 @@ bool readSave(const std::string& slot, nlohmann::json& out) {
 
 void GameData::setSaveDirectory(const fs::path& dir) { saveDir() = dir; }
 const fs::path& GameData::saveDirectory() { return saveDir(); }
+
+SessionScope GameData::beginSession(const fs::path& saveDirectory) {
+    struct Saved {
+        std::unordered_map<std::string, Value> values;
+        fs::path dir;
+    };
+    auto saved = std::make_shared<Saved>(Saved{ std::move(store()), saveDir() });
+    store().clear();
+    if (!saveDirectory.empty()) saveDir() = saveDirectory;
+    return SessionScope([saved] {
+        store() = std::move(saved->values);
+        saveDir() = std::move(saved->dir);
+    });
+}
 
 bool GameData::save(const std::string& slot) {
     const fs::path path = slotPath(slot);
