@@ -1030,7 +1030,8 @@ void EditorApp::onUpdate(float) {
         const char* focus = std::getenv("MYENGINE_EDITOR_FOCUS");
         return focus && std::string(focus) == "add-component";
     }();
-    if (envAddComponent && ImGui::GetFrameCount() == 30) m_inspector.openAddComponentMenu();
+    if (envAddComponent && ImGui::GetFrameCount() == 30)
+        m_inspector.openAddComponentMenu(std::getenv("MYENGINE_EDITOR_ADD_FILTER"));
     // Görsel doğrulama: _SELECT seçimi script'ler derlendikten sonra da yinelenir
     // (açılırken pencereye denk gelen bir tıklama seçimi değiştirmiş olabilir).
     if (const char* pick = std::getenv("MYENGINE_EDITOR_SELECT");

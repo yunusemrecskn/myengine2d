@@ -60,6 +60,9 @@
 - Kayma kökü seçeneği: *Kendi konumu* katmanı editörde konduğu yerde gösterir (yeni
   katmanlarda varsayılan); düzenleme görünümünde isteğe bağlı parallax önizlemesi.
 
+## Editör
+- Script'i olan nesneye ikinci script eklenmek istenince "Bileşen ekle" onu bir çocuk nesneye kurar.
+
 ## Kamera
 - Takipte öne bakma (hedefin hızına göre) ve ölü bölge (küçük hareketlerde kamera durur);
   editörde ölü bölge kamera çerçevesinin içinde görünür.

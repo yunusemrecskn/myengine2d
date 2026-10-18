@@ -47,15 +47,21 @@ public:
     // Projenin çarpışma katmanı adları (Ayarlar > Fizik katmanları).
     void setLayerNames(const PhysicsLayerSettings& layers) { m_layers = layers; }
     // "Bileşen ekle" menüsünü bir sonraki çizimde açar (görsel doğrulama kancası).
-    void openAddComponentMenu() { m_openAddMenu = true; }
+    // filter: menü bu arama metniyle açılır (görsel doğrulama kancası).
+    void openAddComponentMenu(const char* filter = nullptr) {
+        m_openAddMenu = true;
+        m_openAddFilter = filter ? filter : "";
+    }
 
 private:
     void drawScriptProperties(NativeScriptComponent& ns);
     void drawScene(Scene& scene, const SceneInspectorInfo* info);
-    void drawAddComponent(Scene& scene, entt::entity e);
+    // Seçilecek nesneyi döndürür (ikinci script için kurulan çocuk) ya da null.
+    entt::entity drawAddComponent(Scene& scene, entt::entity e);
 
     char m_addFilter[64] = "";
     bool m_openAddMenu = false;
+    std::string m_openAddFilter;
     char m_newGroup[64] = "";
     PhysicsLayerSettings m_layers;
 };

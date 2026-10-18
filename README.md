@@ -211,6 +211,7 @@ Sık kullanılanlar:
   tween(muzik).delay(2.f).propertyTo("audio.volume", 0.f, 3.f);
   ```
   Diğer adlar: `ui.position`, `ui.size`, `ui.value`, `light.color`, `light.radius`, `sprite.color`, `text.color`, `line.width`, `shader:<uniform>`... Nesnede özellik yoksa tween uyarıyla biter.
+- **Nesne başına tek script** (Godot gibi): ikinci bir davranış (ör. yükselme + öldürücü temas) bir çocuk nesneye konur. Script'i olan nesnede **Bileşen ekle > Script (çocuk nesneye)** çocuğu kurar ve seçer. Çocuk ebeveyniyle birlikte hareket eder, script'i `parent()` ile ebeveynine, ebeveyn de `findChild("ad")` ile çocuğuna ulaşır. İki script `scriptOf<T>` ya da olaylarla konuşur.
 - **Başka nesnenin script'i**: `scriptOf<OyuncuScript>(diger)` ya da `scriptOf<KapiScript>("Kapi2")` o nesnenin script'ini verir; değişkenleri ve işlevleri doğrudan kullanılır (`if (auto* o = scriptOf<OyuncuScript>(diger)) o->hasarAl(1);`). Script henüz başlamadıysa (sahnenin ilk karesi) o anda başlatılır. Tür uymuyorsa ya da nesne yoksa `nullptr` döner. İşaretçiyi saklamak yerine her seferinde sorun: nesne silinince ve hot reload'da geçersiz olur. Gevşek bağlantı için olaylar (`emit`/`on<Olay>`) da kullanılabilir.
 - **Fare**: `mouseWorldPosition()` imlecin oyun dünyasındaki yeri.
 - Script'in kurduğu dinleyiciler (`onClick`, `onCollision`, `on<Olay>`) ve zamanlayıcılar (`after`, `every`) script silinince kendiliğinden kalkar.

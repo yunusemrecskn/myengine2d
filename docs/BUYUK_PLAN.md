@@ -56,7 +56,9 @@
 | C0-12 Girdi haritası | ✅ Bitti: düzenleyici zaten vardı (Ayarlar > Girdi: eylemler, tuş/kol/fare/çubuk bağlama, `input.json`); varsayılan haritada W `jump`'tan çıkarıldı (yalnız `move_up`), zıplama Boşluk + kol A. README ve 1 test. | (bu commit) |
 | C0-13 Yazı tipleri ve önizleme | ✅ Bitti: boş şablona OFL lisanslı Pixelify Sans (piksel), PT Serif (serif), Patrick Hand (el yazısı) eklendi (Inter'in yanında; lisans metinleriyle; Türkçe harf kapsamı cmap ile doğrulandı; Google Fonts deposundan statik TTF). Editör: `EditorUI::PreviewFont` (istek → kare başında `loadCachedFont` ile atlasa), yazı tipi alanının küçük resmi seçili yazı tipiyle "Aa", seçici listesinde dosya adları kendi biçimleriyle. Editörde Patrick Hand'li metinle doğrulandı. | (bu commit) |
 | C0-14 Parallax kökü ve önizleme | ✅ Bitti: `ParallaxComponent::relative` (kayma `(kamera − konum) × (1 − oran)`; yalnız true ise yazılır, eski sahneler aynı); editörün eklediği yeni Parallax'ta açık; Inspector'da "Kayma kökü"; Görünüm ▾ > "Parallax önizlemesi" (`Application::renderSceneTo(..., applyParallax)`). 4 test. | (bu commit) |
-| Faz C (devamı: C0-15…) | ⬜ | — |
+| C0-15 Nesne başına tek script | ✅ Bitti: "Bileşen ekle" script'li nesnede Script'i gizlemek yerine "Script (çocuk nesneye)" gösterir (ipucu kuralı anlatır); tıklayınca benzersiz adlı çocuk kurulur, Script eklenir, çocuk seçilir. README'de kalıp (parent/findChild, scriptOf, olaylar). Görsel kanca `MYENGINE_EDITOR_ADD_FILTER`. | (bu commit) |
+| **C0 bitti (2026-10-19)** | ✅ Son Fener sürtünme günlüğünün 15 önceliği: C0-1…C0-15 (her biri ayrı commit; ctest 9/9). Bekleyen: Windows test işi (son itilen d3f67d5; sonraki commit'ler yerel), C1.1 etkin/görünür bayrakları + işleme modu (C0-6'dan kaldı), performans karşılaştırması (prizde). | — |
+| Faz C (devamı: C1…) | ⬜ | — |
 
 **Test temposu (kullanıcı kararı, 2026-10-17):** adım içinde yalnız ana hatalar için az sayıda
 test yazılır ve yalnız ilgili test ikilisi derlenip çalıştırılır. TAM KONTROL her faz sonunda:

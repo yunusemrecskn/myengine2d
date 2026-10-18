@@ -1827,7 +1827,7 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
         return;
     }
     ImGui::Spacing();
-    drawAddComponent(*scene, e);
+    if (const entt::entity next = drawAddComponent(*scene, e); next != entt::null) selected = next;
     // Görsel doğrulama (_FOCUS=inspector-end): son kartlar görünsün diye en alta kayar.
     static const bool scrollToEnd = [] {
         const char* focus = std::getenv("MYENGINE_EDITOR_FOCUS");
@@ -1933,7 +1933,7 @@ void InspectorPanel::drawScriptProperties(NativeScriptComponent& ns) {
 }
 
 // ── Bileşen ekle ────────────────────────────────────────────────────────────
-void InspectorPanel::drawAddComponent(Scene& scene, entt::entity e) {
+entt::entity InspectorPanel::drawAddComponent(Scene& scene, entt::entity e) {
     auto& reg = scene.getRegistry();
     const auto& pal = EditorTheme::pal();
     ImGui::PushStyleColor(ImGuiCol_Button, EditorTheme::alpha(pal.accent, 0.14f));
@@ -1943,13 +1943,14 @@ void InspectorPanel::drawAddComponent(Scene& scene, entt::entity e) {
     const ImVec2 pos = ImGui::GetCursorScreenPos();
     if (ImGui::Button("+  Bileşen ekle", ImVec2(-FLT_MIN, 34.f)) || m_openAddMenu) {
         m_openAddMenu = false;
-        m_addFilter[0] = '\0';
+        std::snprintf(m_addFilter, sizeof(m_addFilter), "%s", m_openAddFilter.c_str());
+        m_openAddFilter.clear();
         ImGui::SetNextWindowPos(ImVec2(pos.x, pos.y + 38.f));
         ImGui::OpenPopup("##addcomp");
     }
     ImGui::PopStyleColor(4);
 
-    if (!ImGui::BeginPopup("##addcomp")) return;
+    if (!ImGui::BeginPopup("##addcomp")) return entt::null;
     if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
     ImGui::SetNextItemWidth(260.f);
     ImGui::InputTextWithHint("##filter", "Bileşen ara...", m_addFilter, sizeof(m_addFilter));
@@ -2086,8 +2087,12 @@ void InspectorPanel::drawAddComponent(Scene& scene, entt::entity e) {
 
     const std::string* lastCategory = nullptr;
     bool any = false;
+    entt::entity select = entt::null;
     for (const ComponentInfo* entry : entries) {
-        if (entry->has(reg, e)) continue;
+        // Nesne başına tek script (Godot gibi): ikinci davranış bir çocuk
+        // nesnede çalışır. Script'i olan nesnede öğe gizlenmez, bunu önerir.
+        const bool secondScript = entry->key == "Script" && entry->has(reg, e);
+        if (entry->has(reg, e) && !secondScript) continue;
         if (!needle.empty()) {
             std::string hay = entry->name + " " + entry->keywords;
             std::transform(hay.begin(), hay.end(), hay.begin(), ::tolower);
@@ -2100,20 +2105,33 @@ void InspectorPanel::drawAddComponent(Scene& scene, entt::entity e) {
         any = true;
         ImGui::PushID(entry->key.c_str());
         if (ImGui::Selectable("##add", false, 0, ImVec2(260.f, 26.f))) {
-            addComponent(*entry);
+            if (secondScript) {
+                const std::string owner = reg.all_of<TagComponent>(e) ? reg.get<TagComponent>(e).name : "Nesne";
+                Entity child = scene.createChild(e, Hierarchy::uniqueName(reg, e, owner + " Davranış"));
+                child.addComponent<NativeScriptComponent>();
+                select = child.getHandle();
+            } else {
+                addComponent(*entry);
+            }
             ImGui::CloseCurrentPopup();
         }
+        if (secondScript && ImGui::IsItemHovered())
+            ImGui::SetTooltip("Bir nesnede tek script olur. İkinci davranış bu nesnenin altına\n"
+                              "kurulan çocuk nesnede çalışır; çocuk ebeveyniyle birlikte hareket eder\n"
+                              "ve script'i parent() ile ebeveyne ulaşır.");
         const ImVec2 mn = ImGui::GetItemRectMin(), mx = ImGui::GetItemRectMax();
         ImDrawList* dl = ImGui::GetWindowDrawList();
         const float cy = (mn.y + mx.y) * 0.5f;
         EditorUI::DrawIcon(dl, ComponentIcons::of(*entry), ImVec2(mn.x + 12.f, cy), 6.5f,
                            EditorTheme::U32(pal.accent), 1.6f);
-        const ImVec2 ts = ImGui::CalcTextSize(entry->name.c_str());
-        dl->AddText(ImVec2(mn.x + 28.f, cy - ts.y * 0.5f), EditorTheme::U32(pal.text), entry->name.c_str());
+        const std::string label = secondScript ? entry->name + " (çocuk nesneye)" : entry->name;
+        const ImVec2 ts = ImGui::CalcTextSize(label.c_str());
+        dl->AddText(ImVec2(mn.x + 28.f, cy - ts.y * 0.5f), EditorTheme::U32(pal.text), label.c_str());
         ImGui::PopID();
     }
     if (!any) ImGui::TextDisabled("Eklenecek bileşen yok.");
     ImGui::EndPopup();
+    return select;
 }
 
 // ── Seçim yokken: sahnenin kendisi ─────────────────────────────────────────
