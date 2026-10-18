@@ -20,6 +20,12 @@ Api katmanıdır; Editor/ ve main.cpp (Apps) motorun üstündedir. Eski yollarda
 yönlendirici başlıklar (COMPAT) denetlenmez, motor ve editör kodu onları
 include edemez.
 
+Satır içi statik yasağı (B9d): motor başlıkları (Engine/ altı; script SDK'sına
+girer) değiştirilebilir statik veri taşımaz — static/inline değişken ya da satır
+içi işlevin yerel statiği. Script modülü ya da DLL başlığı derleyince o verinin
+kendi kopyasını alırdı (Random::seed'in motoru etkilememesi gibi, A3). const ve
+constexpr olanlar değişmediği için serbesttir.
+
 Kipler:
     check_layers.py --strict    her ihlal hatadır (ctest architecture_layers; B7'den beri)
     check_layers.py --list      bütün ihlalleri yazar
@@ -131,8 +137,27 @@ def violations():
     return found
 
 
+# static/inline değişken: const/constexpr değilse ve işlev bildirimi değilse.
+MUTABLE_STATIC = re.compile(
+    r"^\s*(?:static|inline|static\s+inline|inline\s+static|thread_local\s+static|static\s+thread_local)\s+"
+    r"(?!constexpr\b)(?!const\b)(?!inline\b)(?!static\b)[^();]*?\b\w+(?:\[[^\]]*\])?\s*(?:=|\{|;)")
+
+
+def static_violations():
+    found = set()
+    for rel in collect():
+        if not rel.startswith("Engine/") or not rel.endswith((".h", ".hpp", ".inl")) or rel in COMPAT:
+            continue
+        with open(os.path.join(ROOT, rel), encoding="utf-8", errors="replace") as fh:
+            for number, line in enumerate(fh, 1):
+                code = line.split("//", 1)[0]
+                if MUTABLE_STATIC.match(code) and " operator" not in code:
+                    found.add(f"{rel}:{number}: {code.strip()}  [başlıkta değiştirilebilir statik]")
+    return found
+
+
 def main(argv):
-    current = violations()
+    current = violations() | static_violations()
     if "--list" in argv:
         for v in sorted(current):
             print(v)

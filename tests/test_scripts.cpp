@@ -5,6 +5,7 @@
 #include "Runtime/DefaultSystems.h"
 #include "Core/FileUtil.h"
 #include "Scene/Components/Components.h"
+#include "Gameplay/ModuleAbi.h"
 #include "Gameplay/ScriptModule.h"
 #include "Gameplay/ScriptRegistry.h"
 #include "Scene/GameData.h"
@@ -124,6 +125,21 @@ int main() {
               list[0].originLine == 2 && list[1].originFile.empty() &&
               list[1].message.find("candidate function not viable") != std::string::npos,
               "başlıktaki hata #include satırına bağlanır, notlar iletiye eklenir");
+    }
+
+    std::puts("\n[3b] Modül ABI kimliği (B9d)");
+    {
+        std::string why;
+        const MyEngineModuleAbi same = ModuleAbi::current();
+        CHECK(ModuleAbi::compatible(&same, why, true), "aynı motorun kimliği uyuşur");
+        MyEngineModuleAbi stale = same;
+        stale.layout ^= 1;
+        CHECK(!ModuleAbi::compatible(&stale, why, true), "eski başlıklarla derlenmiş modül reddedilir");
+        MyEngineModuleAbi embedded = same;
+        embedded.probe = &why;
+        CHECK(!ModuleAbi::compatible(&embedded, why, true) && ModuleAbi::compatible(&embedded, why, false),
+              "motor kodunun kopyasını içeren modül reddedilir (adres denetimi kapalıyken geçer)");
+        CHECK(!ModuleAbi::compatible(nullptr, why, true), "ABI kimliği olmayan modül reddedilir");
     }
 
     std::puts("\n[4] Derleme");

@@ -373,6 +373,24 @@ struct Plan {
     std::vector<fs::path> sources, objects, depFiles;
 };
 
+// Her modüle eklenen üretilmiş kaynak: motor modülü yüklerken bu kimliği
+// kendi değerleriyle karşılaştırır (Gameplay/ModuleAbi.h, Faz B9d).
+constexpr const char* kModuleAbiFile = "myengine_module_abi.cpp";
+constexpr const char* kModuleAbiSource = R"(// ScriptBuilder üretti: script modülünün ABI kimliği (Gameplay/ModuleAbi.h).
+#include "Gameplay/ModuleAbi.h"
+
+extern "C"
+#if defined(_WIN32)
+__declspec(dllexport)
+#else
+__attribute__((visibility("default")))
+#endif
+const MyEngineModuleAbi* myengine_module_abi() {
+    static const MyEngineModuleAbi abi = ModuleAbi::current();
+    return &abi;
+}
+)";
+
 bool makePlan(const Request& req, Plan& plan, Result& result) {
     plan.sources = findSources(req.projectRoot);
     result.sourceCount = static_cast<int>(plan.sources.size());
@@ -456,6 +474,14 @@ bool makePlan(const Request& req, Plan& plan, Result& result) {
 
     plan.buildDir = buildDirectory(req.projectRoot, req.config);
     plan.objDir = plan.buildDir / "obj";
+    // ABI kaynağı yalnız değişince yazılır: değişmeyen dosya yeniden derlenmez.
+    const fs::path abiSource = plan.buildDir / kModuleAbiFile;
+    std::string existing;
+    std::error_code abiEc;
+    fs::create_directories(plan.buildDir, abiEc);
+    if (!FileUtil::readFile(abiSource, existing) || existing != kModuleAbiSource)
+        FileUtil::writeFileAtomically(abiSource, kModuleAbiSource);
+    plan.sources.push_back(abiSource);
     plan.module = req.output.empty() ? defaultModulePath(req.projectRoot, req.config) : req.output;
     // Motor sürümü de anahtarda: güncellemeden sonra her şey yeniden derlenir.
     std::string keyText = std::string(ProjectSettings::engineVersion()) + "\n" +
@@ -465,7 +491,8 @@ bool makePlan(const Request& req, Plan& plan, Result& result) {
     for (const std::string& s : l) keyText += s + "\n";
     plan.key = fnv1a(keyText);
     for (const fs::path& src : plan.sources) {
-        const fs::path rel = src.lexically_relative(req.projectRoot / "Scripts");
+        const fs::path rel = src == abiSource ? fs::path(kModuleAbiFile)
+                                              : src.lexically_relative(req.projectRoot / "Scripts");
         const fs::path obj = plan.objDir / fs::u8path(rel.generic_string() + (msvc ? ".obj" : ".o"));
         plan.objects.push_back(obj);
         fs::path dep = obj;
@@ -637,14 +664,21 @@ Result build(const Request& req, const LineSink& sink) {
     for (std::thread& t : pool) t.join();
 
     bool failed = false;
+    bool anyCompiled = false;
     for (size_t j = 0; j < todo.size(); ++j) {
         for (const std::string& line : outputs[j]) {
             emit(line);
             if (result.error.empty() && isErrorLine(line)) result.error = clean(line);
         }
-        result.compiledSources.push_back(plan.sources[todo[j]]);
-        if (codes[j] != 0) failed = true;
-        else ++result.compiled;
+        // Üretilmiş ABI kaynağı kullanıcının script'lerinden sayılmaz.
+        const bool generated = plan.sources[todo[j]].filename() == kModuleAbiFile;
+        if (!generated) result.compiledSources.push_back(plan.sources[todo[j]]);
+        if (codes[j] != 0) {
+            failed = true;
+        } else {
+            anyCompiled = true;
+            if (!generated) ++result.compiled;
+        }
     }
     if (failed) {
         if (result.error.empty()) result.error = "Derleme başarısız";
@@ -671,7 +705,7 @@ Result build(const Request& req, const LineSink& sink) {
     const fs::path listFile = plan.buildDir / "objects.txt";
     std::string previousList;
     FileUtil::readFile(listFile, previousList);
-    bool relink = result.compiled > 0 || previousList != objectList ||
+    bool relink = anyCompiled || previousList != objectList ||
                   !fs::is_regular_file(plan.module, ec);
     if (!relink) {
         const auto moduleTime = fs::last_write_time(plan.module, ec);

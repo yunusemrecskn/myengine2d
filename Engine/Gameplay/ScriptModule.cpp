@@ -1,5 +1,6 @@
 #include "Gameplay/ScriptModule.h"
 #include "Gameplay/ScriptRegistry.h"
+#include "Gameplay/ModuleAbi.h"
 #include "Core/Log.h"
 #include <system_error>
 
@@ -69,6 +70,26 @@ void* openLibrary(const fs::path& path, std::string& error) {
 #endif
 }
 
+void* findSymbol(void* handle, const char* name) {
+#if defined(_WIN32)
+    return reinterpret_cast<void*>(GetProcAddress(reinterpret_cast<HMODULE>(handle), name));
+#else
+    return dlsym(handle, name);
+#endif
+}
+
+// Modülün ABI kimliği motorunkiyle uyuşuyor mu (Gameplay/ModuleAbi.h)?
+bool checkAbi(void* handle, std::string& error) {
+    using AbiFn = const MyEngineModuleAbi* (*)();
+    const auto abi = reinterpret_cast<AbiFn>(findSymbol(handle, ModuleAbi::kSymbol));
+#if defined(_WIN32)
+    const bool checkProbe = false;   // içe aktarılan işlevin adresi modülde farklı görünebilir
+#else
+    const bool checkProbe = true;
+#endif
+    return ModuleAbi::compatible(abi ? abi() : nullptr, error, checkProbe);
+}
+
 void closeLibrary(void* handle) {
 #if defined(_WIN32)
     FreeLibrary(reinterpret_cast<HMODULE>(handle));
@@ -125,6 +146,14 @@ bool load(std::string& error) {
     ScriptRegistry::beginModule(moduleId);
     void* handle = openLibrary(copy, error);
     ScriptRegistry::endModule();
+    std::string abiError;
+    if (handle && !checkAbi(handle, abiError)) {
+        // Kayıtlar modülün koduna işaret eder: modül kapanmadan önce silinir.
+        ScriptRegistry::unregisterModule(moduleId);
+        closeLibrary(handle);
+        handle = nullptr;
+        error = abiError;
+    }
     if (!handle) {
         ScriptRegistry::unregisterModule(moduleId);   // yarım kalmış kayıtlar
         std::error_code rm;
