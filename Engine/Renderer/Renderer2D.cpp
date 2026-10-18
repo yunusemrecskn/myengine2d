@@ -17,44 +17,50 @@
 #include <cstring>
 #include <limits>
 
-// ─── Statik üyeler ──────────────────────────────────────────────────────────
-TextureHandle Renderer2D::s_whiteTexture = kInvalidTexture;
-bool          Renderer2D::s_initialized = false;
+// ─── Durum (yalnız bu dosyada; B9a) ─────────────────────────────────────────
+static TextureHandle s_whiteTexture = kInvalidTexture;
+static bool          s_initialized = false;
 
-QuadInstance* Renderer2D::s_instanceBuffer = nullptr;
-QuadInstance* Renderer2D::s_instancePtr = nullptr;
-size_t Renderer2D::s_quadCount = 0;
-bool   Renderer2D::s_meshBatch = false;
-std::vector<MeshVertex>    Renderer2D::s_meshVertices;
-std::vector<std::uint32_t> Renderer2D::s_meshIndices;
+// Batch durumu — instance düzeni RHI ile paylaşılır (RHI/RHITypes.h)
+static QuadInstance* s_instanceBuffer = nullptr;   // CPU buffer, flush'ta GPU'ya yüklenir
+static QuadInstance* s_instancePtr = nullptr;      // yazma imleci
+static size_t s_quadCount = 0;
+// Bekleyen batch'in türü: quad'lar ya da mesh (ikisi aynı anda bekleyemez).
+static bool   s_meshBatch = false;
+static std::vector<MeshVertex>    s_meshVertices;
+static std::vector<std::uint32_t> s_meshIndices;
 
-std::array<TextureHandle, Renderer2D::MAX_TEXTURES> Renderer2D::s_textureSlots{};
-std::array<SamplerCode, Renderer2D::MAX_TEXTURES>   Renderer2D::s_slotSamplers{};
-size_t Renderer2D::s_textureSlotCount = 0;
-TextureHandle Renderer2D::s_lastSlotTexture = kInvalidTexture;
-SamplerCode   Renderer2D::s_lastSlotSampler = 0;
-int           Renderer2D::s_lastSlot = 0;
-BlendMode     Renderer2D::s_blend   = BlendMode::Mix;
-SamplerCode   Renderer2D::s_sampler = 0;
-unsigned int  Renderer2D::s_normalMap = 0;
-bool          Renderer2D::s_unshaded  = false;
-bool          Renderer2D::s_sdf       = false;
-const LightingUniforms* Renderer2D::s_lighting = nullptr;
-std::uint64_t Renderer2D::s_lightingRevision = 0;
-std::uint64_t Renderer2D::s_revisionCounter = 0;
-Renderer2D::ShaderState Renderer2D::s_shader{};
-int           Renderer2D::s_shaderTexSlots[Renderer2D::kMaxShaderTextures] = {};
-float         Renderer2D::s_shaderTime = 0.f;
-glm::vec4     Renderer2D::s_screen{ 0.f };
-LightingUniforms Renderer2D::s_shaderBlock{};
-LightingUniforms Renderer2D::s_lastShaderBlock{};
-std::uint64_t Renderer2D::s_shaderBlockRevision = 0;
-TextureHandle Renderer2D::s_shadowTexture = kInvalidTexture;
+static std::array<TextureHandle, Renderer2D::MAX_TEXTURES> s_textureSlots{};   // 0. = beyaz
+static std::array<SamplerCode, Renderer2D::MAX_TEXTURES>   s_slotSamplers{};
+static size_t s_textureSlotCount = 0;
+// Son istenen doku ve yuvası — art arda aynı doku (tilemap, parçacık,
+// yazı) en yaygın durumdur; doğrusal yuva taramasını atlar.
+static TextureHandle s_lastSlotTexture = kInvalidTexture;
+static SamplerCode   s_lastSlotSampler = 0;
+static int           s_lastSlot = 0;
+static BlendMode     s_blend   = BlendMode::Mix;
+static SamplerCode   s_sampler = 0;
+static unsigned int  s_normalMap = 0;
+static bool          s_unshaded  = false;
+static bool          s_sdf       = false;   // drawText: mesafe alanlı font atlası
+static const LightingUniforms* s_lighting = nullptr;
+static std::uint64_t s_lightingRevision = 0;
+// Bütün uniform blok revizyonları tek sayaçtan: backend önbelleği
+// (revizyon → içerik) ışık ve materyal bloklarını karıştırmaz.
+static std::uint64_t s_revisionCounter = 0;
+static Renderer2D::ShaderState s_shader{};
+static int           s_shaderTexSlots[Renderer2D::kMaxShaderTextures] = {};
+static float         s_shaderTime = 0.f;
+static glm::vec4     s_screen{ 0.f };   // beginScene'deki hedef: boyut, 1/boyut
+static LightingUniforms s_shaderBlock{};
+static LightingUniforms s_lastShaderBlock{};
+static std::uint64_t s_shaderBlockRevision = 0;
+static TextureHandle s_shadowTexture = kInvalidTexture;
 
-glm::mat4         Renderer2D::s_viewProjection = glm::mat4(1.f);
-glm::vec4         Renderer2D::s_viewBounds{};
-bool              Renderer2D::s_hasViewBounds = false;
-Renderer2D::Stats Renderer2D::s_stats{};
+static glm::mat4         s_viewProjection = glm::mat4(1.f);
+static glm::vec4         s_viewBounds{};   // minX, minY, maxX, maxY
+static bool              s_hasViewBounds = false;
+static Renderer2D::Stats s_stats{};
 
 // ═══════════════════════════════════════════════════════════════════════════
 //  INIT / SHUTDOWN
@@ -751,3 +757,16 @@ bool Renderer2D::isQuadVisible(const glm::vec2& center, const glm::vec2& size) {
 
 Renderer2D::Stats Renderer2D::getStats() { return s_stats; }
 void Renderer2D::resetStats() { s_stats = {}; }
+
+// ── Durum erişimcileri (B9a: statik veri yalnız bu dosyada) ──
+BlendMode Renderer2D::getBlendMode() { return s_blend; }
+void Renderer2D::setSampler(SamplerCode code) { s_sampler = code; }
+SamplerCode Renderer2D::getSampler() { return s_sampler; }
+void Renderer2D::setNormalMap(unsigned int textureID) { s_normalMap = textureID; }
+void Renderer2D::setUnshaded(bool unshaded) { s_unshaded = unshaded; }
+ShaderHandle Renderer2D::getShader() { return s_shader.shader; }
+void Renderer2D::setShaderTime(float seconds) { s_shaderTime = seconds; }
+float Renderer2D::getShaderTime() { return s_shaderTime; }
+void Renderer2D::addSceneCpuTime(float ms) { s_stats.sceneCpuMs += ms; }
+unsigned int Renderer2D::getWhiteTextureID() { return s_whiteTexture; }
+bool Renderer2D::isInitialized() { return s_initialized; }

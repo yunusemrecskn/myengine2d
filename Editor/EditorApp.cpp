@@ -1820,7 +1820,7 @@ void EditorApp::onRender() {
     {
         auto st = Renderer2D::getStats();
         m_profiler.push(getFrameTimeMS(), (float)st.drawCalls,
-                        (float)st.quadCount, (float)Application::s_lastCulled,
+                        (float)st.quadCount, (float)Application::lastCulled(),
                         st.sceneCpuMs, st.flushQuadFull, st.flushTextureFull);
         // Oynayan sahnenin sistem süreleri (SystemPipeline).
         std::vector<std::pair<std::string, float>> systems;
@@ -2387,7 +2387,8 @@ void EditorApp::drawViewportOverlay() {
     if (ImGui::BeginPopup("##viewport_view")) {
         MenuSection("Göster");
         ImGui::MenuItem("Izgara", nullptr, &m_showGrid);
-        ImGui::MenuItem("Çarpıştırıcılar", "F1", &Application::s_showColliders);
+        if (bool show = Application::showColliders(); ImGui::MenuItem("Çarpıştırıcılar", "F1", &show))
+            Application::setShowColliders(show);
         ImGui::MenuItem("Oyun kamerasının çerçevesi", nullptr, &m_showCamPreview);
         ImGui::MenuItem("Parçacık önizleme", nullptr, &m_particlePreview);
         ImGui::MenuItem("Degrade arka plan", nullptr, &m_showGradient);

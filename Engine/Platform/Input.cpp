@@ -6,24 +6,26 @@
 #include <cmath>
 
 // ─── Statik üye tanımları ──────────────────────────────────────────────────
-std::unordered_map<SDL_Keycode, bool> Input::s_currentKeys;
-std::unordered_set<SDL_Keycode>       Input::s_pressedKeys;
-std::unordered_set<SDL_Keycode>       Input::s_releasedKeys;
-std::unordered_map<int, bool>         Input::s_currentMouseBtns;
-std::unordered_set<int>               Input::s_pressedMouseBtns;
-std::unordered_set<int>               Input::s_releasedMouseBtns;
-std::unordered_map<int, bool>         Input::s_currentPadBtns;
-std::unordered_set<int>               Input::s_pressedPadBtns;
-std::unordered_set<int>               Input::s_releasedPadBtns;
-std::vector<SDL_GameController*>      Input::s_pads;
-std::unordered_map<std::string, bool> Input::s_actionPrev;
-glm::vec2 Input::s_mousePos   = {0.f, 0.f};
-glm::vec2 Input::s_mouseDelta = {0.f, 0.f};
-float     Input::s_scrollY    = 0.f;
-glm::vec2 Input::s_windowSize   = {0.f, 0.f};
-glm::vec2 Input::s_gameViewMin  = {0.f, 0.f};
-glm::vec2 Input::s_gameViewSize = {0.f, 0.f};
-bool      Input::s_gameViewSet  = false;
+static std::unordered_map<SDL_Keycode, bool> s_currentKeys;
+static std::unordered_set<SDL_Keycode>       s_pressedKeys;
+static std::unordered_set<SDL_Keycode>       s_releasedKeys;
+static std::unordered_map<int, bool>         s_currentMouseBtns;
+static std::unordered_set<int>               s_pressedMouseBtns;
+static std::unordered_set<int>               s_releasedMouseBtns;
+static std::unordered_map<int, bool>         s_currentPadBtns;
+static std::unordered_set<int>               s_pressedPadBtns;
+static std::unordered_set<int>               s_releasedPadBtns;
+static std::vector<SDL_GameController*>      s_pads;
+// Eylemin ÖNCEKİ kare durumu — kenar tespiti bağlama türünden bağımsız
+// çalışsın diye (analog çubuk da "bu kare basıldı" üretebilir).
+static std::unordered_map<std::string, bool> s_actionPrev;
+static glm::vec2 s_mousePos   = {0.f, 0.f};
+static glm::vec2 s_mouseDelta = {0.f, 0.f};
+static float     s_scrollY    = 0.f;
+static glm::vec2 s_windowSize   = {0.f, 0.f};
+static glm::vec2 s_gameViewMin  = {0.f, 0.f};
+static glm::vec2 s_gameViewSize = {0.f, 0.f};
+static bool      s_gameViewSet  = false;
 
 // Kenar olaylarını ayrı kümelerde tutmak, aynı kare içinde basılıp bırakılan
 // bir tuşun hem pressed hem released olarak doğru raporlanmasını sağlar.

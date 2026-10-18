@@ -46,12 +46,13 @@ public:
     // ezer ve yalnız oynatmayı durdurur (oyunun "Çıkış" düğmesi editörü kapatmasın).
     virtual void onQuitRequested() { quit(); }
 
-    static Application* get() { return s_instance; }
+    static Application* get();
     Window&           getWindow()  { return m_window; }
     const AppConfig&  getConfig() const { return m_config; }
 
-    // F1 ile aç/kapanır; editör de doğrudan yazabilir
-    static bool s_showColliders;
+    // Çarpıştırıcı çizimi: F1 ile aç/kapanır; editör de değiştirebilir.
+    static bool showColliders();
+    static void setShowColliders(bool show);
 
     // true → SceneManager'daki aktif sahnenin onUpdate'i ATLANIR (Pause).
     // EditorApp play modunda duraklatma/kare-ilerletme için kullanır.
@@ -59,7 +60,7 @@ public:
 
     // Bu frame'de frustum culling ile ATLANAN sprite + tilemap hücresi sayısı.
     // Her frame başında sıfırlanır; İstatistik/Profiler panelleri okur.
-    static int  s_lastCulled;
+    static int lastCulled();
 
     // ── Performans ölçümleri (her frame güncellenir) ─────────────────────
     float getDeltaTime()   const { return m_lastDt; }
@@ -87,6 +88,4 @@ private:
     bool  m_running   = false;
     float m_lastDt    = 0.f;
     float m_smoothFPS = 0.f;   // exponential moving average
-
-    static Application* s_instance;
 };

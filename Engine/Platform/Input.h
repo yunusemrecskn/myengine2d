@@ -118,29 +118,5 @@ private:
     static bool  anyBindingReleased(const std::string& action);
     static void  openPad(int joystickIndex);
     static void  closePad(SDL_JoystickID instanceId);
-
-    static std::unordered_map<SDL_Keycode, bool> s_currentKeys;
-    static std::unordered_set<SDL_Keycode> s_pressedKeys;
-    static std::unordered_set<SDL_Keycode> s_releasedKeys;
-
-    static std::unordered_map<int, bool> s_currentMouseBtns;
-    static std::unordered_set<int> s_pressedMouseBtns;
-    static std::unordered_set<int> s_releasedMouseBtns;
-
-    static std::unordered_map<int, bool> s_currentPadBtns;
-    static std::unordered_set<int> s_pressedPadBtns;
-    static std::unordered_set<int> s_releasedPadBtns;
-    static std::vector<SDL_GameController*> s_pads;
-
-    // Eylemin ÖNCEKİ kare durumu — kenar tespiti bağlama türünden bağımsız
-    // çalışsın diye (analog çubuk da "bu kare basıldı" üretebilir).
-    static std::unordered_map<std::string, bool> s_actionPrev;
-
-    static glm::vec2 s_mousePos;
-    static glm::vec2 s_mouseDelta;
-    static float     s_scrollY;
-    static glm::vec2 s_windowSize;
-    static glm::vec2 s_gameViewMin;
-    static glm::vec2 s_gameViewSize;
-    static bool      s_gameViewSet;
+    // Girdi durumu Input.cpp'de dosyaya özeldir (B9a).
 };

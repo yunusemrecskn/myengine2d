@@ -80,13 +80,13 @@ public:
     // Script API'sinin hız/itme birimi (Ayarlar > Fizik katmanları > Script hız
     // birimi). true: piksel/sn (editörle aynı, yeni projeler); false: metre/sn
     // (4.1 öncesi projeler; 1 m = 32 px). Karakter Gövdesi her zaman piksel.
-    static void setScriptPixelUnits(bool pixels) { s_scriptPixelUnits = pixels; }
-    static bool scriptPixelUnits() { return s_scriptPixelUnits; }
+    static void setScriptPixelUnits(bool pixels);
+    static bool scriptPixelUnits();
     // Script hızını Box2D'nin birimine çeviren çarpan.
-    static float scriptToMeters() { return s_scriptPixelUnits ? 1.f / PIXELS_PER_METER : 1.f; }
+    static float scriptToMeters();
 
-    static void setParallelBodyThreshold(int bodies) { s_parallelBodyThreshold = bodies; }
-    static int  parallelBodyThreshold() { return s_parallelBodyThreshold; }
+    static void setParallelBodyThreshold(int bodies);
+    static int  parallelBodyThreshold();
 
     // Statik engel geometrisi her değiştiğinde artar: statik gövde kuruldu,
     // silindi, taşındı, türü değişti ya da şekli değişti. Yol bulma ızgarası
@@ -142,8 +142,6 @@ private:
     static void* enqueueTask(void (*task)(int, int, std::uint32_t, void*), int itemCount,
                              int minRange, void* taskContext, void* userContext);
     static void  finishTask(void* userTask, void* userContext);
-    static int s_parallelBodyThreshold;   // varsayılan 128 (PhysicsWorld.cpp)
-    static bool s_scriptPixelUnits;       // varsayılan true
     bool  m_serialStep = true;   // bu adım tek iş parçacığında mı
     float m_lastStepMs = 0.f;
 

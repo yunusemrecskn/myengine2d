@@ -48,11 +48,11 @@ public:
     // Karışım modu değişince bekleyen batch gönderilir (farklı pipeline).
     // Aynı moddaki ardışık çizimler tek batch'te kalır.
     static void      setBlendMode(BlendMode mode);
-    static BlendMode getBlendMode() { return s_blend; }
+    static BlendMode getBlendMode();
     // Sonraki dokulu çizimlerin örnekleme kodu (filtre + kenar davranışı).
     // Batch bölmez: doku yuvası (doku, kod) çiftine göre ayrılır.
-    static void        setSampler(SamplerCode code) { s_sampler = code; }
-    static SamplerCode getSampler() { return s_sampler; }
+    static void        setSampler(SamplerCode code);
+    static SamplerCode getSampler();
 
     // ── 2D aydınlatma ───────────────────────────────────────────────────
     // lighting != nullptr → sonraki çizimler ışıklarla gölgelenir (bkz.
@@ -61,9 +61,9 @@ public:
     // Değişince bekleyen batch gönderilir.
     static void setLighting(const LightingUniforms* lighting, unsigned int shadowTexture);
     // Sonraki dokulu çizimlerin normal map'i (0 = yok). Batch bölmez.
-    static void setNormalMap(unsigned int textureID) { s_normalMap = textureID; }
+    static void setNormalMap(unsigned int textureID);
     // Sonraki çizimler ışıktan etkilenmesin (arayüz, ateş, efekt). Batch bölmez.
-    static void setUnshaded(bool unshaded) { s_unshaded = unshaded; }
+    static void setUnshaded(bool unshaded);
 
     // ── Kullanıcı shader'ı (materyal) ───────────────────────────────────
     // Sonraki çizimlerin fragment aşaması (Renderer/ShaderCompiler.h). params
@@ -82,10 +82,10 @@ public:
     };
     // nullptr → varsayılan shader.
     static void setShader(const ShaderState* state);
-    static ShaderHandle getShader() { return s_shader.shader; }
+    static ShaderHandle getShader();
     // Kullanıcı shader'larının TIME değeri (saniye).
-    static void  setShaderTime(float seconds) { s_shaderTime = seconds; }
-    static float getShaderTime() { return s_shaderTime; }
+    static void  setShaderTime(float seconds);
+    static float getShaderTime();
 
     // ── Çizim komutları (batch'e ekler) ─────────────────────────────────
     static void drawQuad(const glm::vec3& position,
@@ -203,13 +203,13 @@ public:
     };
     static Stats getStats();
     static void  resetStats();
-    static void  addSceneCpuTime(float ms) { s_stats.sceneCpuMs += ms; }
+    static void  addSceneCpuTime(float ms);
 
     // Editör/araçlar: slot-0 beyaz doku (dokusuz renkli quad çizimi için)
-    static unsigned int getWhiteTextureID() { return s_whiteTexture; }
+    static unsigned int getWhiteTextureID();
 
     // Renderer başlatıldı mı? (Headless testler cihazsız çalışır.)
-    static bool isInitialized() { return s_initialized; }
+    static bool isInitialized();
 
 private:
     static void startBatch();
@@ -233,49 +233,6 @@ private:
                              std::uint32_t colorBL, std::uint32_t colorBR,
                              std::uint32_t colorTR, std::uint32_t colorTL,
                              int texSlot);
-
-    static TextureHandle s_whiteTexture;
-    static bool          s_initialized;
-
-    // Batch state — instance düzeni RHI ile paylaşılır (RHI/RHITypes.h)
-    static QuadInstance* s_instanceBuffer;  // CPU buffer, flush'ta GPU'ya yüklenir
-    static QuadInstance* s_instancePtr;     // Yazma cursor'u
-    static size_t      s_quadCount;
-    // Bekleyen batch'in türü: quad'lar ya da mesh (ikisi aynı anda bekleyemez).
-    static bool        s_meshBatch;
-    static std::vector<MeshVertex>    s_meshVertices;
-    static std::vector<std::uint32_t> s_meshIndices;
-
-    static std::array<TextureHandle, MAX_TEXTURES> s_textureSlots; // 0'ıncı = white
-    static std::array<SamplerCode, MAX_TEXTURES>   s_slotSamplers; // yuvanın örnekleme kodu
-    static size_t      s_textureSlotCount;
-    // Son istenen doku ve yuvası — art arda aynı doku (tilemap, parçacık,
-    // yazı) en yaygın durumdur; doğrusal yuva taramasını atlar.
-    static TextureHandle s_lastSlotTexture;
-    static SamplerCode   s_lastSlotSampler;
-    static int           s_lastSlot;
-
-    static BlendMode   s_blend;
-    static SamplerCode s_sampler;
-    static unsigned int s_normalMap;
-    static bool         s_unshaded;
-    static bool         s_sdf;          // drawText: mesafe alanlı font atlası
-    static const LightingUniforms* s_lighting;
-    static std::uint64_t s_lightingRevision;
-    // Bütün uniform blok revizyonları tek sayaçtan: backend önbelleği
-    // (revizyon → içerik) ışık ve materyal bloklarını karıştırmaz.
-    static std::uint64_t s_revisionCounter;
-    static ShaderState   s_shader;
-    static int           s_shaderTexSlots[kMaxShaderTextures];
-    static float         s_shaderTime;
-    static glm::vec4     s_screen;          // beginScene'deki hedef: boyut, 1/boyut
-    static LightingUniforms s_shaderBlock;
-    static LightingUniforms s_lastShaderBlock;
-    static std::uint64_t s_shaderBlockRevision;
-    static TextureHandle s_shadowTexture;
-
-    static glm::mat4 s_viewProjection;
-    static glm::vec4 s_viewBounds; // minX, minY, maxX, maxY
-    static bool      s_hasViewBounds;
-    static Stats     s_stats;
+    // Batch durumu Renderer2D.cpp'de dosyaya özeldir (B9a): script modülleri
+    // ve DLL sınırı statik veriyi görmez.
 };

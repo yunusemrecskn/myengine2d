@@ -44,7 +44,4 @@ public:
 private:
     static std::string makeFontKey(const std::string& path, float size);
 
-    static std::unordered_map<std::string, unsigned int>       s_textures;
-    static std::unordered_map<std::string, long long>          s_textureStamps;   // yüklendiği andaki mtime
-    static std::unordered_map<std::string, std::unique_ptr<Font>> s_fonts;
 };

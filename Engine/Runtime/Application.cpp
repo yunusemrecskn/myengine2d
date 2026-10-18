@@ -19,11 +19,11 @@
 #include <string>
 #include <algorithm>
 
-Application* Application::s_instance = nullptr;
+static Application* s_instance = nullptr;
 
 // Fizik collider debug görselleştirme (F1). Editör de doğrudan yazar.
-bool Application::s_showColliders = false;
-int  Application::s_lastCulled   = 0;
+static bool s_showColliders = false;
+static int  s_lastCulled   = 0;
 
 Application::Application() : Application(AppConfig{}) {}
 
@@ -257,3 +257,9 @@ void Application::renderSceneTo(Scene* scene, int width, int height,
     options.culledOut        = &s_lastCulled;
     SceneRenderer::render(*scene, width, height, options);
 }
+
+// ── Durum erişimcileri (B9a: statik veri yalnız bu dosyada) ──
+Application* Application::get() { return s_instance; }
+bool Application::showColliders() { return s_showColliders; }
+void Application::setShowColliders(bool show) { s_showColliders = show; }
+int Application::lastCulled() { return s_lastCulled; }

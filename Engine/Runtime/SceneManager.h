@@ -85,38 +85,10 @@ public:
     static void processPending();
 
 private:
-    enum class ActionType { Push, PushExisting, Pop, Replace, Clear, LoadFile, PushFile };
-    struct PendingAction {
-        // Varsayilan uye baslaticilari: {type, name} seklindeki kisa
-        // olusturmalarda scenePtr icin uyari uretilmesini onler.
-        ActionType             type      = ActionType::Pop;
-        std::string            sceneName;
-        std::shared_ptr<Scene> scenePtr;   // PushExisting için
-    };
-
-    // Ad tabanli eylemleri kuyruga alan tek nokta: her cagri yerinde butun
-    // alanlari tekrar yazmaya (ve unutmaya) gerek kalmaz.
-    static PendingAction makeAction(ActionType type, std::string name) {
-        PendingAction a;
-        a.type = type;
-        a.sceneName = std::move(name);
-        return a;
-    }
-
-    // Kararma efekti: Out = ekran kararıyor, In = yeni sahne açılıyor.
-    struct Transition {
-        enum class Phase { None, Out, In } phase = Phase::None;
-        float       t = 0.f;
-        float       half = 0.f;
-        std::string target;
-    };
-    static Transition s_transition;
-
     // Sahneler kapanırken (Durdur, sahne değişimi, pop) onların script'leri
     // onDestroy'da yeni geçiş isteyebilir: bu sürede istekler yok sayılır.
     // Yoksa Durdur'dan sonra editörde bir oyun sahnesi açılırdı.
     struct TeardownScope;
-    static int s_teardownDepth;
     static bool rejectDuringTeardown(const char* what);
     // Yığından çıkan sahneyi koruma altında kapatır; reveal ise ortaya çıkan
     // sahnenin örtüsünü kaldırır.
@@ -124,12 +96,4 @@ private:
     // Alttaki sahneyi örter (Scene::setCovered) ve yenisini üste koyar.
     static void pushOnTop(std::shared_ptr<Scene> scene);
     static void activateTop();
-
-    struct FactoryEntry {
-        SceneFactory factory;
-        int          module = 0;   // kaydı yapan script modülü (0 = statik)
-    };
-    static std::unordered_map<std::string, FactoryEntry> s_factories;
-    static std::stack<std::shared_ptr<Scene>>            s_stack;
-    static std::vector<PendingAction>                    s_pending;
 };

@@ -8,8 +8,8 @@
 #include <algorithm>
 #include <chrono>
 
-std::unordered_map<std::string, unsigned int>         AssetManager::s_textures;
-std::unordered_map<std::string, long long>            AssetManager::s_textureStamps;
+static std::unordered_map<std::string, unsigned int>         s_textures;
+static std::unordered_map<std::string, long long>            s_textureStamps;
 
 namespace {
 // Dosyanın değişiklik zamanı (okunamazsa 0). Paketteki dosyalar değişmez.
@@ -20,7 +20,7 @@ long long fileStamp(const std::string& path) {
     return ec ? 0 : static_cast<long long>(t.time_since_epoch().count());
 }
 } // namespace
-std::unordered_map<std::string, std::unique_ptr<Font>> AssetManager::s_fonts;
+static std::unordered_map<std::string, std::unique_ptr<Font>> s_fonts;
 
 void AssetManager::init() {
     // Shader materyallerinin dokuları buradan yüklenir (çizim katmanı varlıkları bilmez).

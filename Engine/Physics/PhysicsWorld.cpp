@@ -77,8 +77,8 @@ bool PhysicsWorld::isOneWayShape(b2ShapeId shape) {
 
 // ──────────────────────────────────────────────────────────────────────────────
 
-int PhysicsWorld::s_parallelBodyThreshold = 128;
-bool PhysicsWorld::s_scriptPixelUnits = true;
+static int  s_parallelBodyThreshold = 128;
+static bool s_scriptPixelUnits = true;   // Script API hız birimi: piksel/sn
 
 PhysicsWorld::PhysicsWorld() {
     b2WorldDef def = b2DefaultWorldDef();
@@ -1412,3 +1412,10 @@ void Scene::bindCollisionDispatch() {
         dispatchCollision(info.b, info.a, false);
     });
 }
+
+// ── Durum erişimcileri (B9a: statik veri yalnız bu dosyada) ──
+void PhysicsWorld::setScriptPixelUnits(bool pixels) { s_scriptPixelUnits = pixels; }
+bool PhysicsWorld::scriptPixelUnits() { return s_scriptPixelUnits; }
+float PhysicsWorld::scriptToMeters() { return s_scriptPixelUnits ? 1.f / PIXELS_PER_METER : 1.f; }
+void PhysicsWorld::setParallelBodyThreshold(int bodies) { s_parallelBodyThreshold = bodies; }
+int PhysicsWorld::parallelBodyThreshold() { return s_parallelBodyThreshold; }

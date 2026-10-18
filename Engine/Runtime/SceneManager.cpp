@@ -4,11 +4,45 @@
 #include "Core/Types.h"
 #include <algorithm>
 
-std::unordered_map<std::string, SceneManager::FactoryEntry> SceneManager::s_factories;
-std::stack<std::shared_ptr<Scene>>            SceneManager::s_stack;
-std::vector<SceneManager::PendingAction>      SceneManager::s_pending;
-SceneManager::Transition                      SceneManager::s_transition;
-int                                           SceneManager::s_teardownDepth = 0;
+namespace {
+enum class ActionType { Push, PushExisting, Pop, Replace, Clear, LoadFile, PushFile };
+struct PendingAction {
+    // Varsayilan uye baslaticilari: {type, name} seklindeki kisa
+    // olusturmalarda scenePtr icin uyari uretilmesini onler.
+    ActionType             type      = ActionType::Pop;
+    std::string            sceneName;
+    std::shared_ptr<Scene> scenePtr;   // PushExisting için
+};
+
+// Ad tabanli eylemleri kuyruga alan tek nokta: her cagri yerinde butun
+// alanlari tekrar yazmaya (ve unutmaya) gerek kalmaz.
+PendingAction makeAction(ActionType type, std::string name) {
+    PendingAction a;
+    a.type = type;
+    a.sceneName = std::move(name);
+    return a;
+}
+
+// Kararma efekti: Out = ekran kararıyor, In = yeni sahne açılıyor.
+struct Transition {
+    enum class Phase { None, Out, In } phase = Phase::None;
+    float       t = 0.f;
+    float       half = 0.f;
+    std::string target;
+};
+
+struct FactoryEntry {
+    SceneFactory factory;
+    int          module = 0;   // kaydı yapan script modülü (0 = statik)
+};
+
+// Durum yalnız bu dosyada (B9a).
+std::unordered_map<std::string, FactoryEntry> s_factories;
+std::stack<std::shared_ptr<Scene>>            s_stack;
+std::vector<PendingAction>                    s_pending;
+Transition                                    s_transition;
+int                                           s_teardownDepth = 0;
+} // namespace
 
 struct SceneManager::TeardownScope {
     TeardownScope() { ++s_teardownDepth; }
