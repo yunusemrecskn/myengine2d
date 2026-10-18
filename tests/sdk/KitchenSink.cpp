@@ -1,4 +1,9 @@
 #include <Engine.h>
+// v5.0 yönlendiricileri: eski yolları include eden kullanıcı script'leri derlenmeli.
+#include "ECS/Script.h"
+#include "ECS/Components.h"
+#include "Core/Input.h"
+#include "Scene/SceneManager.h"
 
 // ══════════════════════════════════════════════════════════════════════════════
 //  KitchenSink — script SDK'sının geniş kesiti (Faz B0 güvenlik ağı)

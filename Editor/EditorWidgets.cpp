@@ -4,11 +4,11 @@
 #include "Editor/EditorTheme.h"
 #include "Assets/AssetManager.h"
 #include "Audio/AudioEngine.h"
-#include "Core/PlatformPaths.h"
-#include "Core/Process.h"
-#include "ECS/Components.h"
+#include "Platform/PlatformPaths.h"
+#include "Platform/Process.h"
+#include "Scene/Components/Components.h"
 #include "Editor/AssetTypes.h"
-#include "Renderer/RHI/GraphicsDevice.h"
+#include "RHI/GraphicsDevice.h"
 #include <imgui_internal.h>
 #include <cfloat>
 #include <chrono>

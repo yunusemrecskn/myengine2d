@@ -1,5 +1,5 @@
 #pragma once
-#include "Renderer/RHI/RHITypes.h"
+#include "RHI/RHITypes.h"
 #include <cstdint>
 
 class GraphicsDevice;

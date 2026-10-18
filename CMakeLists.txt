@@ -216,38 +216,27 @@ if(MYENGINE_ENABLE_VULKAN)
 endif()
 
 # ---- Engine library ---------------------------------------------------------
-file(GLOB_RECURSE MYENGINE_ALL_CPP CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/*.cpp")
-list(FILTER MYENGINE_ALL_CPP EXCLUDE REGEX "/ThirdParty/")
-list(FILTER MYENGINE_ALL_CPP EXCLUDE REGEX "/Scripts/")
-# templates/: proje şablonları (örnek oyunun script'leri dahil) motora girmez.
-list(FILTER MYENGINE_ALL_CPP EXCLUDE REGEX "/templates/")
-# tools/ geliştirme araçlarıdır ve kendi main() fonksiyonlarını taşır;
-# motor kütüphanesine girerlerse bağlayıcı çakışır.
-list(FILTER MYENGINE_ALL_CPP EXCLUDE REGEX "/tools/")
-list(FILTER MYENGINE_ALL_CPP EXCLUDE REGEX "/tests/")
-list(FILTER MYENGINE_ALL_CPP EXCLUDE REGEX "/export/")
-list(FILTER MYENGINE_ALL_CPP EXCLUDE REGEX "/build[^/]*/")
-list(FILTER MYENGINE_ALL_CPP EXCLUDE REGEX "/CMakeFiles/")
-# Editör ayrı bir kütüphanedir (myengine_editor); oyuna girmez.
+# Motor = Engine/ (katmanlar: docs/MIMARI.md, tools/check_layers.py). Include
+# kökü Engine/'dır: "Core/Log.h", "Scene/Scene.h", <Engine.h>.
+# Editör (Editor/) ayrı bir kütüphanedir (myengine_editor); oyuna girmez.
+file(GLOB_RECURSE MYENGINE_ALL_CPP CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/Engine/*.cpp")
 file(GLOB_RECURSE MYENGINE_EDITOR_CPP CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/Editor/*.cpp")
-list(REMOVE_ITEM MYENGINE_ALL_CPP ${MYENGINE_EDITOR_CPP})
-list(REMOVE_ITEM MYENGINE_ALL_CPP "${CMAKE_SOURCE_DIR}/main.cpp")
 if(NOT MYENGINE_ENABLE_OPENGL)
     list(REMOVE_ITEM MYENGINE_ALL_CPP
-        "${CMAKE_SOURCE_DIR}/Renderer/RHI/GLDevice.cpp")
+        "${CMAKE_SOURCE_DIR}/Engine/RHI/GLDevice.cpp")
 endif()
 if(NOT MYENGINE_ENABLE_VULKAN)
     list(REMOVE_ITEM MYENGINE_ALL_CPP
-        "${CMAKE_SOURCE_DIR}/Renderer/RHI/VulkanDevice.cpp")
+        "${CMAKE_SOURCE_DIR}/Engine/RHI/VulkanDevice.cpp")
 endif()
 
 set(MYENGINE_BACKEND_SOURCES)
 if(MYENGINE_ENABLE_METAL)
-    list(APPEND MYENGINE_BACKEND_SOURCES Renderer/RHI/MetalDevice.mm)
+    list(APPEND MYENGINE_BACKEND_SOURCES Engine/RHI/MetalDevice.mm)
 endif()
 
 # Script host: projelerin C++ script'leri ayrı bir modüle derlenip çalışırken
-# yüklenir (Editor/ScriptBuilder, ECS/ScriptModule).
+# yüklenir (Editor/ScriptBuilder, Gameplay/ScriptModule).
 #   macOS   : motor çalıştırılabilir dosyanın içinde, sembolleri dışa açık
 #   Windows : motor MyEngineCore.dll; editör, oyun çalıştırıcısı ve script
 #             DLL'leri onu kullanır (yeniden adlandırılan oyun .exe'si de)
@@ -294,12 +283,12 @@ set_property(SOURCE Editor/UpdateChecker.cpp APPEND PROPERTY COMPILE_DEFINITIONS
 # içinden okunur; geliştiricinin kaynak ağacına giden yol ikili dosyaya girmez.
 option(MYENGINE_DIST "Dağıtım derlemesi (kaynak ağacı yolu gömülmez)" OFF)
 if(NOT MYENGINE_DIST)
-    set_property(SOURCE Core/PlatformPaths.cpp APPEND PROPERTY COMPILE_DEFINITIONS
+    set_property(SOURCE Engine/Platform/PlatformPaths.cpp APPEND PROPERTY COMPILE_DEFINITIONS
         MYENGINE_DEV_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 endif()
 target_include_directories(MyEngineRuntime
     PUBLIC
-        ${CMAKE_SOURCE_DIR}
+        ${CMAKE_SOURCE_DIR}/Engine
 )
 target_include_directories(MyEngineRuntime SYSTEM
     PUBLIC
@@ -353,7 +342,7 @@ if(MYENGINE_ENABLE_METAL)
         -Wno-deprecated-declarations
         -Wno-zero-length-array)
     set_source_files_properties(
-        Renderer/RHI/MetalDevice.mm
+        Engine/RHI/MetalDevice.mm
         Editor/ImGuiBackend/ImGuiBackendMetal.mm
         ThirdParty/imgui/backends/imgui_impl_metal.mm
         PROPERTIES COMPILE_OPTIONS
@@ -428,6 +417,8 @@ if(MYENGINE_ENABLE_METAL)
     target_sources(myengine_editor PRIVATE Editor/ImGuiBackend/ImGuiBackendMetal.mm)
 endif()
 target_link_libraries(myengine_editor PUBLIC myengine_imgui)
+# Editör başlıkları depo kökünden: "Editor/EditorApp.h".
+target_include_directories(myengine_editor PUBLIC ${CMAKE_SOURCE_DIR})
 if(APPLE AND MYENGINE_SCRIPT_HOST)
     # Çalıştırıcılar runtime'ı WHOLE_ARCHIVE ile bağlar ve CMake aynı
     # kütüphanenin bir de düz bağlanmasını reddeder: editör yalnız kullanım
@@ -538,7 +529,7 @@ if(MYENGINE_SCRIPT_HOST)
     # motorun kendi derlemesinden alınır. Paketlenmiş uygulama aynı biçimde
     # <motor verisi>/sdk/script_sdk.txt taşır (tools/make_script_sdk.py).
     # Çok yapılandırmalı üreticilerde (Visual Studio) her yapılandırmaya ayrı dosya.
-    string(REGEX REPLACE "([][+.*()^$?|\\\\])" "\\\\\\1" _myengine_src_regex "${CMAKE_SOURCE_DIR}")
+    string(REGEX REPLACE "([][+.*()^$?|\\\\])" "\\\\\\1" _myengine_src_regex "${CMAKE_SOURCE_DIR}/Engine")
     set(_sdk_inc "$<TARGET_PROPERTY:MyEngineRuntime,INTERFACE_INCLUDE_DIRECTORIES>")
     set(_sdk_sys "$<REMOVE_DUPLICATES:$<FILTER:${_sdk_inc},EXCLUDE,^${_myengine_src_regex}$>>")
     set(_sdk_platform)
@@ -560,7 +551,7 @@ version ${PROJECT_VERSION}
 std c++17
 target ${CMAKE_OSX_DEPLOYMENT_TARGET}
 arch $<JOIN:${CMAKE_OSX_ARCHITECTURES},\narch >
-include ${CMAKE_SOURCE_DIR}
+include ${CMAKE_SOURCE_DIR}/Engine
 system $<JOIN:${_sdk_sys},\nsystem >
 define $<JOIN:$<REMOVE_DUPLICATES:$<TARGET_PROPERTY:MyEngineRuntime,INTERFACE_COMPILE_DEFINITIONS>>,\ndefine >
 option $<JOIN:$<TARGET_PROPERTY:MyEngineRuntime,INTERFACE_COMPILE_OPTIONS>,\noption >

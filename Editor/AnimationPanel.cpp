@@ -1,7 +1,7 @@
 #include "Editor/AnimationPanel.h"
 #include "Editor/EditorTheme.h"
 #include "Editor/EditorWidgets.h"
-#include "ECS/Components.h"
+#include "Scene/Components/Components.h"
 #include "Scene/Scene.h"
 #include "Scene/Hierarchy.h"
 #include "Systems/AnimationSystem.h"

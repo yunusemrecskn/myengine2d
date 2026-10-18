@@ -23,7 +23,8 @@
 | B4 ImGui'siz oyun (denetimler + boyut ölçümü + belgeler) | ✅ Bitti (ctest `game_purity`) | (bu commit) |
 | (ara iş) Son Fener örnek oyunu — kullanıcı isteği, `docs/SON_FENER.md` | ✅ G0–G6 (eski platform örneği kaldırıldı, motor kodu oyun adı bilmiyor) | 0321453…(son) |
 | A9 Son Fener'den çıkan hatalar (B5'ten önce; plan sırası "önce hatalar") | ✅ Bitti, 7 test | (bu commit) |
-| B5 Tek taşıma commit'i | ⏳ SIRADAKİ | — |
+| B5 Tek taşıma commit'i (Engine/ altına, klasör = katman) | ✅ Bitti | (bu commit) |
+| B5b Components.h alanlara bölünür | ⏳ SIRADAKİ | — |
 | Faz B (B6–B11), Faz C | ⬜ | — |
 
 **Test temposu (kullanıcı kararı, 2026-10-17):** adım içinde yalnız ana hatalar için az sayıda
@@ -102,11 +103,28 @@ bütün ctest grupları (`ctest --test-dir build/mac-debug`, 6 grup), çizim de�
 - A9.5 SceneRenderer `drawLayer`: aralık dışı katman değeri başına bir uyarı.
 - A9.6 Ölçüldü: kinematik↔kinematik katı temas 0, tetik 1 → Script.h ve README'ye not, test.
 
-### B5 — SIRADAKİ İŞ
-- Plan metnindeki B5 maddesi (aşağıda "Faz B" bölümünde). Yalnız `git mv` + betikle include düzeltme,
-  mantık değişmez; tek commit + `.git-blame-ignore-revs`. Dikkat: `Editor/CodeCompletion.cpp`'deki sabit
-  başlık yolları, `make_script_sdk.py` ENGINE_DIRS, `check_layers.py` tablosu, CMake glob/özel kaynak yolları
-  (`set_property(SOURCE ...)`, Metal .mm yolları), golden testlerin yolları, README "Depo yapısı".
+### B5'te yapılanlar
+- 135 dosya `git mv` ile `Engine/<Katman>/` altına (eşleme betiği: yalnız taşıma + include yolu düzeltme,
+  mantık değişmedi). Include kökü `Engine/`: `"Core/Log.h"` gibi yollar aynı; değişenler
+  `Platform/` (Window, Input, InputMap, Process, PlatformPaths, AppConfig), `RHI/`, `SceneRender/`
+  (SceneRenderer, TilemapRenderer, UIRenderer, Parallax, DebugDraw), `Gameplay/` (Script*), `Runtime/`
+  (Application, SceneManager, RuntimeScene), `Scene/Components/` (ECS bileşen başlıkları),
+  `Scene/Import/TiledImporter`. Kökte yalnız `Engine/ Editor/ main.cpp Assets/fonts templates/ …` kaldı.
+- Yönlendiriciler (5.x boyunca, kullanıcı script'leri için): `ECS/Script.h`, `ECS/Components.h`,
+  `Core/Input.h`, `Scene/SceneManager.h`. KitchenSink (SDK testi) bunları da include eder.
+- CMake: motor = `Engine/**/*.cpp` (eski dışlama listesi kalktı), runtime include kökü `Engine/`, editör
+  kendi kökünü (`Editor/…`) ekler; script SDK `include <kök>/Engine`.
+- `check_layers.py`: klasör = katman; yönlendiriciyi motor/editör kodu include ederse ihlal. Taban çizgisi
+  23 → 20 (DebugDraw doğru katmanda). `make_script_sdk.py` Engine/'ın tamamını tarar.
+  `CodeCompletion` yeni yollar, `compile_shaders.sh`, editörün proje panelindeki gizli kök listesi, README.
+- Doğrulama: ctest 9/9, paketlenmiş SDK motor başlıklarıyla KitchenSink derlendi, editörde kod tamamlama
+  (`Input::`) ekran görüntüsü.
+- Not: geliştirme makinesinde Homebrew başlıkları sembolik bağ olduğundan `sdk_check` bağımlılık başlıklarını
+  (glm) kopyalamıyor; dağıtım derlemesi (build/deps-mac) gerçek dosya kullanır. B5'ten önce de böyleydi.
+
+### B5b — SIRADAKİ İŞ
+- `Engine/Scene/Components/Components.h` mekanik olarak alanlara bölünür (Core, Render, Physics, Audio,
+  Animation, Tilemap, Particles, Navigation, Script); `Components.h` toplayıcı kalır. Sonra B6 (SystemPipeline).
 
 ### B3'te yapılanlar (sıra değişti: B3, B2'den önce)
 - `GraphicsDevice`: imgui* sanal fonksiyonları kalktı. Yerine `nativeInfo()` (`NativeDeviceInfo`:

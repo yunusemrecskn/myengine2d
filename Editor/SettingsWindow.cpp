@@ -1,9 +1,9 @@
 #include "Editor/SettingsWindow.h"
 #include "Editor/EditorTheme.h"
 #include "Editor/EditorWidgets.h"
-#include "Core/Input.h"
+#include "Platform/Input.h"
 #include "Core/Localization.h"
-#include "Renderer/RHI/GraphicsDevice.h"
+#include "RHI/GraphicsDevice.h"
 #include <imgui.h>
 #include <algorithm>
 #include <cctype>

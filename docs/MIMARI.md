@@ -131,8 +131,8 @@ dosya tabanlı API'sidir (`loadScene` / `pushSceneFile` / `pop` / `reloadScene`,
 isteğe bağlı kararma efekti); sahneler arası veri `GameData` anahtar-değer
 deposudur; yerçekimi ve müzik sahnenin kendi ayarıdır (`SceneSettings`).
 Dışa aktarılan oyun da, editörün Oynat modu da sahneyi `RuntimeScene` ile
-açar — "editörde çalışıp oyunda çalışmama" farkı doğmaz. Örnek platform oyunu
-bu API'nin üstünde yalnız script'lerle yazılmıştır ve `demo_game` testi onu
+açar — "editörde çalışıp oyunda çalışmama" farkı doğmaz. Örnek oyun (Son Fener)
+bu API'nin üstünde yalnız script'lerle yazılmıştır ve `sonfener` testi onu
 pencere açmadan baştan sona oynatır.
 
 **Script'ler projenin modülünde (script host).**
@@ -140,7 +140,7 @@ Motor bir "script host"tur: macOS'ta çalıştırılabilir dosyanın içinde,
 sembolleri dışa açık; Windows'ta `MyEngineCore.dll`. Projenin `Scripts/`
 klasörü `Editor/ScriptBuilder` ile derleyici doğrudan çağrılarak bir modüle
 (`GameScripts.dylib/.dll`) derlenir; başlıklar ve bayraklar script SDK'sından
-gelir (`script_sdk.txt`). `ECS/ScriptModule` modülü benzersiz bir kopyadan
+gelir (`script_sdk.txt`). `Gameplay/ScriptModule` modülü benzersiz bir kopyadan
 yükler; statik kayıt nesneleri (`MYENGINE_REGISTER_SCRIPT`) script'leri
 `ScriptRegistry`'ye ekler. Yeniden yüklemede önce bütün sahnelerdeki örnekler
 bırakılır (`releaseBindings`), modül kapanır ve yenisi açılır; sahneler

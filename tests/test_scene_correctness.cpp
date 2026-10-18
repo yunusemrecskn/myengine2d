@@ -1,8 +1,8 @@
-#include "ECS/ScriptRegistry.h"
+#include "Gameplay/ScriptRegistry.h"
 #include "Scene/Scene.h"
 #include "Scene/SceneSerializer.h"
-#include "Scene/SceneManager.h"
-#include "Scene/RuntimeScene.h"
+#include "Runtime/SceneManager.h"
+#include "Runtime/RuntimeScene.h"
 #include "Scene/GameData.h"
 #include "Scene/ProjectSettings.h"
 #include "Editor/AssetPanel.h"
@@ -15,16 +15,16 @@
 #include "Editor/UpdateChecker.h"
 #include "Audio/AudioEngine.h"
 #include "Core/FileUtil.h"
-#include "Core/InputMap.h"
-#include "Core/PlatformPaths.h"
+#include "Platform/InputMap.h"
+#include "Platform/PlatformPaths.h"
 #include "Core/Random.h"
 #include "Core/VirtualFS.h"
 #include "Physics/PhysicsQuery.h"
 #include "Physics/PhysicsWorld.h"
-#include "Renderer/RHI/RHITypes.h"
+#include "RHI/RHITypes.h"
 #include "Scene/Hierarchy.h"
-#include "ECS/Components.h"
-#include "ECS/Script.h"
+#include "Scene/Components/Components.h"
+#include "Gameplay/Script.h"
 #include "Core/Signal.h"
 #include "Systems/ParticleSystem.h"
 
@@ -1157,7 +1157,7 @@ int main() {
             std::vector<Item> items;
             size_t start = 0;
             std::string code = "struct A : Script {\n  void onUpdate(float dt) override {\n    setVel";
-            CHECK(scriptMemberCount() > 60, "Script API is read from ECS/Script.h");
+            CHECK(scriptMemberCount() > 60, "Script API is read from Gameplay/Script.h");
             CHECK(suggest(code, code.size(), false, start, items) &&
                   labels(items).find("setVelocityX,") != std::string::npos &&
                   start == code.size() - 6, "member prefix suggests Script methods");

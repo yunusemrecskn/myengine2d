@@ -1,0 +1,712 @@
+#pragma once
+#include "Scene/Scene.h"
+#include "Scene/Hierarchy.h"
+#include "Runtime/SceneManager.h"
+#include "Scene/GameData.h"
+#include "Scene/SceneSerializer.h"
+#include "Gameplay/ScriptRegistry.h"
+#include "Physics/PhysicsWorld.h"
+#include "SceneRender/SceneRenderer.h"
+#include "Physics/CharacterBody.h"
+#include "Physics/PhysicsHelpers.h"
+#include "Physics/PhysicsQuery.h"
+#include "Audio/AudioEngine.h"
+#include "Systems/Navigation.h"
+#include "Systems/UISystem.h"
+#include "Systems/AnimationSystem.h"
+#include "Platform/Input.h"
+#include "Core/Localization.h"
+#include "Core/MathUtils.h"
+#include "Core/Random.h"
+#include <algorithm>
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  Script — Oyun davranışı yazmanın KISA yolu
+//
+//  Ham `NativeScriptComponent::ScriptBase` yalnız `entity` ve `registry` verir;
+//  bu yüzden basit işler bile uzun yazılır:
+//
+//      auto* rb = registry->try_get<RigidBodyComponent>(entity);
+//      if (!rb || !Physics::isValid(*rb)) return;
+//      glm::vec2 v = Physics::getLinearVelocity(*rb);
+//      Physics::setLinearVelocity(*rb, { hiz, v.y });
+//
+//  `Script`'ten türeyince aynı iş tek satır olur:
+//
+//      setVelocityX(hiz);
+//
+//  Motorun bütün oyun kolaylıkları (girdi eylemleri, gruplar, zamanlayıcılar,
+//  tween'ler, olaylar, fizik sorguları, kamera, ses) buradan tek noktadan
+//  erişilir. Tam örnek:
+//
+//      struct DusmanScript : Script {
+//          float hiz = 40.f;
+//          void onCreate() override {
+//              addToGroup("enemy");
+//              every(2.f, [this]{ atesEt(); });     // her 2 saniyede
+//          }
+//          void onUpdate(float dt) override {
+//              Entity oyuncu = find("Player");
+//              if (!oyuncu) return;
+//              if (isNear(oyuncu, 300.f)) moveToward(oyuncu, hiz * dt);
+//              if (hasar) { shakeCamera(5.f, 0.2f); tween().shake(4.f, 0.2f); }
+//          }
+//          // Inspector'da nesne başına ayarlanır (Gameplay/ScriptProperties.h):
+//          void properties(ScriptProperties& p) override { p.add("hiz", hiz, 0.f, 400.f); }
+//      };
+//
+//  Script'in kurduğu dinleyiciler (onClick, onCollision, on<Olay>...) ve
+//  zamanlayıcılar (after, every) script silinince kendiliğinden kaldırılır.
+// ══════════════════════════════════════════════════════════════════════════════
+struct Script : NativeScriptComponent::ScriptBase {
+    ~Script() override { releaseSubscriptions(); }
+
+    // ── Kimlik ve erişim ────────────────────────────────────────────────
+    Entity self() const { return Entity{entity, scene}; }
+    Scene& world() const { return *scene; }
+    entt::registry& reg() const { return *registry; }
+    bool valid() const { return registry && registry->valid(entity); }
+
+    // ── Bileşenler ──────────────────────────────────────────────────────
+    template <typename T> T& get() { return registry->get<T>(entity); }
+    template <typename T> T* tryGet() { return registry->try_get<T>(entity); }
+    template <typename T> bool has() const { return registry->all_of<T>(entity); }
+    template <typename T, typename... Args> T& add(Args&&... args) {
+        return registry->emplace_or_replace<T>(entity, std::forward<Args>(args)...);
+    }
+    template <typename T> void remove() { registry->remove<T>(entity); }
+
+    TransformComponent& transform() { return registry->get<TransformComponent>(entity); }
+    SpriteComponent*    sprite()    { return registry->try_get<SpriteComponent>(entity); }
+
+    const std::string& name() const {
+        static const std::string empty;
+        auto* tag = registry->try_get<TagComponent>(entity);
+        return tag ? tag->name : empty;
+    }
+
+    // ── Konum ───────────────────────────────────────────────────────────
+    // position/rotation EBEVEYNE GÖREDİR (Godot'taki position). Dünyadaki yer
+    // için globalPosition/setGlobalPosition. Ebeveyni olmayan nesnede aynıdır.
+    glm::vec2 position() const {
+        auto* t = registry->try_get<TransformComponent>(entity);
+        return t ? glm::vec2{t->position.x, t->position.y} : glm::vec2{0.f, 0.f};
+    }
+    void setPosition(const glm::vec2& p) {
+        if (auto* t = registry->try_get<TransformComponent>(entity)) {
+            t->position.x = p.x; t->position.y = p.y;
+        }
+    }
+    void translate(const glm::vec2& delta) { setPosition(position() + delta); }
+
+    float rotation() const {
+        auto* t = registry->try_get<TransformComponent>(entity);
+        return t ? t->rotation.z : 0.f;
+    }
+    void setRotation(float degrees) {
+        if (auto* t = registry->try_get<TransformComponent>(entity))
+            t->rotation.z = degrees;
+    }
+
+    glm::vec2 globalPosition() const {
+        return registry ? Hierarchy::world(*registry, entity).position : glm::vec2{ 0.f, 0.f };
+    }
+    void setGlobalPosition(const glm::vec2& p) {
+        if (registry) Hierarchy::setWorldPosition(*registry, entity, p);
+    }
+    float globalRotation() const {
+        return registry ? Hierarchy::world(*registry, entity).rotationDegrees() : 0.f;
+    }
+
+    // ── Sahne ağacı ─────────────────────────────────────────────────────
+    //   Entity silah = createChild("Silah");      // oyuncuyla birlikte gider
+    //   findChild("Kalkan");  parent();  children();
+    //   mermi.setParent...  → setParent(Entity{}) ile köke taşınır
+    Entity parent() const {
+        if (!registry) return {};
+        const entt::entity p = Hierarchy::parent(*registry, entity);
+        return p == entt::null ? Entity{} : Entity{ p, scene };
+    }
+    std::vector<Entity> children() const {
+        std::vector<Entity> out;
+        if (!registry) return out;
+        for (const entt::entity c : Hierarchy::children(*registry, entity))
+            if (registry->valid(c)) out.emplace_back(c, scene);
+        return out;
+    }
+    // Doğrudan çocuklar arasında adıyla arar (Godot: get_node("Ad")).
+    Entity findChild(const std::string& childName) const {
+        if (!registry) return {};
+        for (const entt::entity c : Hierarchy::children(*registry, entity)) {
+            const auto* tag = registry->try_get<TagComponent>(c);
+            if (tag && tag->name == childName) return Entity{ c, scene };
+        }
+        return {};
+    }
+    Entity createChild(const std::string& childName) {
+        return scene ? scene->createChild(entity, childName) : Entity{};
+    }
+    // Bu nesneyi other'ın çocuğu yapar (Entity{} → köke taşır). keepWorld:
+    // dünyada yerinde kalır. Kendi alt ağacına bağlanamaz (false döner).
+    bool setParent(Entity other, bool keepWorld = true) {
+        return registry && Hierarchy::setParent(*registry, entity,
+                                                other ? other.getHandle() : entt::null,
+                                                keepWorld);
+    }
+
+    // ── Yaşam döngüsü ───────────────────────────────────────────────────
+    // Nesneyi (çocuklarıyla) kare sonunda yok eder (Godot queue_free). Bu
+    // karenin geri kalanında nesne ve script geçerlidir; destroy()'dan sonra
+    // ses çalmak, puan eklemek güvenlidir.
+    void destroy() { if (scene) scene->queueDestroy(entity); }
+    // Başka bir nesneyi kare sonunda yok eder.
+    void destroy(Entity other) { if (scene && other) scene->queueDestroy(other.getHandle()); }
+    bool isQueuedForDestroy() const { return scene && scene->isQueuedForDestroy(entity); }
+    // `seconds` sonra yok eder (mermi ömrü, geçici efekt).
+    TimerHandle destroyAfter(float seconds) {
+        if (!scene) return kInvalidTimer;
+        const entt::entity target = entity;
+        Scene* s = scene;
+        return s->after(seconds, [s, target] { s->queueDestroy(target); }, entity);
+    }
+
+    // ── Arama ───────────────────────────────────────────────────────────
+    Entity find(const std::string& tag) const {
+        if (!scene) return {};
+        const entt::entity e = scene->findByTag(tag);
+        return e == entt::null ? Entity{} : Entity{e, scene};
+    }
+    std::vector<Entity> findAll(const std::string& tag) const {
+        return scene ? scene->findAllByTag(tag) : std::vector<Entity>{};
+    }
+    Entity findInGroup(const std::string& group) const {
+        return scene ? scene->findFirstInGroup(group) : Entity{};
+    }
+    std::vector<Entity> findAllInGroup(const std::string& group) const {
+        return scene ? scene->findAllInGroup(group) : std::vector<Entity>{};
+    }
+
+    // ── Gruplar ─────────────────────────────────────────────────────────
+    void addToGroup(const std::string& group) {
+        if (scene) scene->addToGroup(entity, group);
+    }
+    void removeFromGroup(const std::string& group) {
+        if (scene) scene->removeFromGroup(entity, group);
+    }
+    bool inGroup(const std::string& group) const {
+        return scene && scene->isInGroup(entity, group);
+    }
+    // Başka nesne bu grupta mı? (çarpışmada "düşmana mı değdim?")
+    bool inGroup(Entity other, const std::string& group) const {
+        return scene && other && scene->isInGroup(other.getHandle(), group);
+    }
+    // Başka nesnenin adı.
+    std::string nameOf(Entity other) const {
+        const auto* tag = other && registry ? registry->try_get<TagComponent>(other.getHandle()) : nullptr;
+        return tag ? tag->name : std::string();
+    }
+
+    // ── Mesafe / yön ────────────────────────────────────────────────────
+    float distanceTo(const glm::vec2& point) const {
+        return Math::distance(globalPosition(), point);
+    }
+    float distanceTo(Entity other) const {
+        if (!other.isValid()) return 1e9f;
+        return distanceTo(Hierarchy::world(*registry, other.getHandle()).position);
+    }
+    bool isNear(Entity other, float range) const {
+        return other.isValid() && distanceTo(other) <= range;
+    }
+    glm::vec2 directionTo(const glm::vec2& point) const {
+        return Math::normalizedOrZero(point - globalPosition());
+    }
+    glm::vec2 directionTo(Entity other) const {
+        if (!other.isValid()) return {0.f, 0.f};
+        return directionTo(Hierarchy::world(*registry, other.getHandle()).position);
+    }
+    // Hedefe (dünya noktası) doğru `step` piksel ilerler (fizik kullanmayan basit takip).
+    void moveToward(const glm::vec2& target, float step) {
+        setGlobalPosition(Math::moveToward(globalPosition(), target, step));
+    }
+    void moveToward(Entity other, float step) {
+        if (!other.isValid()) return;
+        moveToward(Hierarchy::world(*registry, other.getHandle()).position, step);
+    }
+
+    // ── Fizik ───────────────────────────────────────────────────────────
+    RigidBodyComponent* body() { return registry->try_get<RigidBodyComponent>(entity); }
+    CharacterBodyComponent* character() { return registry->try_get<CharacterBodyComponent>(entity); }
+
+    // Karakter gövdesinde karakterin hızı, değilse fizik gövdesinin hızı.
+    // Birim px/sn (projenin Script hız birimi metre ise fizik gövdesinde m/sn:
+    // Ayarlar > Fizik katmanları).
+    glm::vec2 velocity() {
+        if (auto* cb = character()) return cb->velocity;
+        auto* rb = bodyOf(entity);
+        return rb ? Physics::getLinearVelocity(*rb) / PhysicsWorld::scriptToMeters() : glm::vec2{0.f, 0.f};
+    }
+    void setVelocity(const glm::vec2& v) { setVelocityOf(self(), v); }
+    // Başka nesnenin hızı (ör. az önce üretilen mermi).
+    void setVelocityOf(Entity other, const glm::vec2& v) {
+        if (!other || !registry) return;
+        const entt::entity e = other.getHandle();
+        if (auto* cb = registry->try_get<CharacterBodyComponent>(e)) { cb->velocity = v; return; }
+        if (auto* rb = bodyOf(e)) Physics::setLinearVelocity(*rb, v * PhysicsWorld::scriptToMeters());
+    }
+
+    // Karakteri hızıyla bir kare yürütür: duvarda durur, zeminde ve
+    // yokuşta kayar, yerçekimini uygular (Godot move_and_slide). Bir şeye
+    // çarptıysa true. Nesnede Karakter Gövdesi olmalı.
+    bool moveAndSlide(float dt) {
+        return scene && Physics::moveAndSlide(*scene, entity, dt);
+    }
+    bool isOnCeiling() const {
+        const auto* cb = registry->try_get<CharacterBodyComponent>(entity);
+        return cb && cb->onCeiling;
+    }
+    void setVelocityX(float x) { const glm::vec2 v = velocity(); setVelocity({x, v.y}); }
+    void setVelocityY(float y) { const glm::vec2 v = velocity(); setVelocity({v.x, y}); }
+    // Anlık itme (kütle × hız; hız biriminde): zıplama, patlama itişi.
+    void applyImpulse(const glm::vec2& impulse) {
+        if (auto* rb = bodyOf(entity)) Physics::applyImpulse(*rb, impulse * PhysicsWorld::scriptToMeters());
+    }
+    // Sürekli itiş (roket motoru, rüzgâr, mıknatıs): her karede çağrılır,
+    // etkisi kare hızından bağımsızdır. Kuvvet = kütle × ivme (hız birimi/sn).
+    void applyForce(const glm::vec2& force) {
+        if (auto* rb = registry ? registry->try_get<RigidBodyComponent>(entity) : nullptr)
+            Physics::applyForce(*rb, force * PhysicsWorld::scriptToMeters());
+    }
+    // Sürekli döndürme kuvveti (N·m); applyForce gibi her karede çağrılır.
+    void applyTorque(float torque) {
+        if (auto* rb = registry ? registry->try_get<RigidBodyComponent>(entity) : nullptr)
+            Physics::applyTorque(*rb, torque);
+    }
+
+    // Ayakların altında zemin var mı? (Box2D uzamsal sorgusu — tüm entity'leri
+    // elle dolaşmaz.) Yükselirken false döner: zıplama tepesinde çift zıplama yok.
+    // Karakter gövdesinde son moveAndSlide'ın sonucu.
+    bool isOnFloor(float probe = 4.f) const {
+        if (const auto* cb = registry->try_get<CharacterBodyComponent>(entity)) return cb->onFloor;
+        return scene && Physics::isOnFloor(*scene, entity, probe);
+    }
+    // direction: -1 sol, +1 sağ (karakterde 0 = herhangi bir yan).
+    bool isOnWall(float direction, float probe = 3.f) const {
+        if (const auto* cb = registry->try_get<CharacterBodyComponent>(entity))
+            return cb->onWall && (direction == 0.f || cb->wallNormal.x * direction < 0.f);
+        return scene && Physics::isOnWall(*scene, entity, direction, probe);
+    }
+    Physics::RayHit raycast(const glm::vec2& direction, float length,
+                            std::uint16_t mask = CollisionLayer::All) const {
+        if (!scene) return {};
+        const glm::vec2 from = globalPosition();
+        return Physics::raycastIgnoring(
+            *scene, from, from + Math::normalizedOrZero(direction) * length, entity, mask);
+    }
+    std::vector<entt::entity> overlapCircle(float radius,
+                                            std::uint16_t mask = CollisionLayer::All) const {
+        return scene ? Physics::overlapCircle(*scene, globalPosition(), radius, mask)
+                     : std::vector<entt::entity>{};
+    }
+
+    // ── Çarpışma ────────────────────────────────────────────────────────
+    // Bu nesnenin Fizik Gövdesi bir şeye çarpınca ya da bir Tetik alanına
+    // girince (ya da tetikse içine bir şey girince) çağrılır:
+    //   onCollision([this](Entity diger) {
+    //       if (inGroup(diger, "dusman")) { hasarAl(1); destroy(diger); }
+    //   });
+    // Nesnede Fizik Gövdesi ve bir çarpıştırıcı olmalı. İki KİNEMATİK gövde
+    // (CharacterBody'li oyuncu ↔ kinematik düşman) temas üretmez (Box2D kuralı):
+    // birinde tetik (isSensor) çarpıştırıcı kullanın ya da overlaps() ile sınayın.
+    void onCollision(std::function<void(Entity)> fn) { listenCollision(true, std::move(fn)); }
+    // Temas bittiğinde (tetik alanından çıkınca).
+    void onCollisionEnd(std::function<void(Entity)> fn) { listenCollision(false, std::move(fn)); }
+
+    // ── Nesne üretme ────────────────────────────────────────────────────
+    // Prefab dosyasından yeni nesne kurar ve dünyada `at` noktasına koyar
+    // (mermi, düşman, efekt). Fizik gövdesi hemen kurulur, aynı karede hız
+    // verilebilir; script'lerinin onCreate'i hemen çalışır (onCollision
+    // dinleyicisi ilk temasını kaçırmaz), ilk onUpdate sonraki karededir:
+    //   Entity mermi = spawn("prefabs/mermi.prefab.json", globalPosition());
+    //   setVelocityOf(mermi, {600.f, 0.f});
+    Entity spawn(const std::string& prefabPath, const glm::vec2& at) {
+        if (!scene || !registry) return {};
+        const entt::entity e = SceneSerializer::instantiatePrefab(*scene, prefabPath, /*announce=*/false);
+        if (e == entt::null) return {};
+        Hierarchy::setWorldPosition(*registry, e, at);
+        if (PhysicsWorld* physics = scene->getPhysicsWorld()) physics->createPendingBodies();
+        std::vector<entt::entity> subtree;
+        Hierarchy::collectSubtree(*registry, e, subtree);
+        scene->startScripts(subtree);
+        if (!registry->valid(e)) return {};   // onCreate kendini silmiş olabilir
+        return Entity{ e, scene };
+    }
+    // Bu nesnenin yerinde üretir.
+    Entity spawn(const std::string& prefabPath) { return spawn(prefabPath, globalPosition()); }
+
+    // ── Fare ────────────────────────────────────────────────────────────
+    // Farenin oyun dünyasındaki yeri (nişan alma, tıklanan yere yürüme).
+    // Kamera yoksa (0, 0).
+    glm::vec2 mouseWorldPosition() const {
+        if (!scene) return { 0.f, 0.f };
+        const glm::vec2 size = Input::getGameViewSize();
+        glm::mat4 viewProj;
+        if (size.x <= 0.f || size.y <= 0.f ||
+            !SceneRenderer::cameraViewProjection(*scene, size.x, size.y, viewProj))
+            return { 0.f, 0.f };
+        const glm::vec2 uv = Input::getGameMouse();   // 0..1, sol alt köken
+        const glm::vec4 world = glm::inverse(viewProj) * glm::vec4(uv * 2.f - 1.f, 0.f, 1.f);
+        return glm::vec2(world) / (world.w != 0.f ? world.w : 1.f);
+    }
+
+    // ── Yol bulma ───────────────────────────────────────────────────────
+    // Bu nesneden hedefe engellerin etrafından geçen yol (dünya noktaları;
+    // ilki bu nesnenin konumu). Ulaşılamazsa boş.
+    std::vector<glm::vec2> findPath(const glm::vec2& target) const {
+        return scene ? scene->navigation().findPath(globalPosition(), target) : std::vector<glm::vec2>{};
+    }
+    // Yol Bulma Ajanı varsa hedefe yürütür (ajan yoksa eklenir).
+    void navigateTo(const glm::vec2& target) {
+        if (registry) registry->get_or_emplace<NavigationAgentComponent>(entity).navigateTo(target);
+    }
+    void navigateTo(Entity other) {
+        if (registry && other.isValid())
+            navigateTo(Hierarchy::world(*registry, other.getHandle()).position);
+    }
+    void stopNavigation() {
+        if (auto* a = registry->try_get<NavigationAgentComponent>(entity)) a->stop();
+    }
+    bool navigationFinished() const {
+        const auto* a = registry->try_get<NavigationAgentComponent>(entity);
+        return !a || a->finished || !a->active;
+    }
+    // Izgarayı hemen yeniden kurdurur. Statik fizik engelleri değişince
+    // (kapı silindi, duvar taşındı) bu kendiliğinden olur; fiziksiz sahnede
+    // tilemap hücreleri değişince çağrılır.
+    void refreshNavigation() { if (scene) scene->invalidateNavigation(); }
+
+    // ── Parçacıklar ─────────────────────────────────────────────────────
+    // Bu nesnenin yayıcısını (CPU ya da GPU) açar/kapatır. Kapanınca yeni
+    // parçacık doğmaz, yaşayanlar ömrünü tamamlar.
+    void setEmitting(bool on) {
+        if (!registry) return;
+        if (auto* g = registry->try_get<GPUParticlesComponent>(entity)) g->emitting = on;
+        if (auto* p = registry->try_get<ParticleEmitterComponent>(entity)) p->emitting = on;
+    }
+    // GPU yayıcısını baştan başlatır (tek seferlik patlamayı yeniden oynatır).
+    void restartParticles() {
+        if (auto* g = registry ? registry->try_get<GPUParticlesComponent>(entity) : nullptr) g->restart();
+    }
+
+    // ── Animasyon (AnimationPlayer) ─────────────────────────────────────
+    // Bu nesnenin oynatıcısında animasyon başlatır; zaten çalıyorsa baştan
+    // almaz (restart = true ile alır). Yoksa false.
+    bool playAnimation(const std::string& name, bool restart = false) {
+        auto* ap = registry ? registry->try_get<AnimationPlayerComponent>(entity) : nullptr;
+        return ap && Animation::play(*ap, name, restart);
+    }
+    bool playAnimation(Entity other, const std::string& name, bool restart = false) {
+        auto* ap = registry && other ? registry->try_get<AnimationPlayerComponent>(other.getHandle()) : nullptr;
+        return ap && Animation::play(*ap, name, restart);
+    }
+    void stopAnimation(bool resetToStart = false) {
+        if (auto* ap = registry ? registry->try_get<AnimationPlayerComponent>(entity) : nullptr)
+            Animation::stop(*ap, resetToStart);
+    }
+    bool isAnimationPlaying(const std::string& name = {}) const {
+        const auto* ap = registry ? registry->try_get<AnimationPlayerComponent>(entity) : nullptr;
+        if (!ap || !ap->playing) return false;
+        return name.empty() || (ap->currentClip() && ap->currentClip()->name == name);
+    }
+    std::string currentAnimation() const {
+        const auto* ap = registry ? registry->try_get<AnimationPlayerComponent>(entity) : nullptr;
+        return ap && ap->currentClip() ? ap->currentClip()->name : std::string();
+    }
+    // Olay iz'indeki anahtar (ör. "adim", "vurus") bu nesnenin animasyonunda gelince.
+    void onAnimationEvent(const std::string& name, std::function<void()> fn) {
+        const entt::entity self = entity;
+        listen<AnimationEvent>([self, name, fn = std::move(fn)](const AnimationEvent& ev) {
+            if (ev.player == self && ev.name == name) fn();
+        });
+    }
+    // Döngüsüz animasyon bitince (adıyla).
+    void onAnimationFinished(std::function<void(const std::string&)> fn) {
+        const entt::entity self = entity;
+        listen<AnimationFinished>([self, fn = std::move(fn)](const AnimationFinished& ev) {
+            if (ev.player == self) fn(ev.animation);
+        });
+    }
+
+    // ── Arayüz (UI) ─────────────────────────────────────────────────────
+    // Düğme bu karede basıldı mı (fareyle ya da odaktayken Enter/gamepad A)?
+    //   if (buttonPressed("Basla")) loadScene("level1.json");
+    bool buttonPressed(const std::string& name) const {
+        const auto* b = uiComponent<UIButtonComponent>(name);
+        return b && b->justPressed;
+    }
+    // Her basışta çağrılır: onClick("Ayarlar", [this] { showUI("AyarPaneli"); });
+    void onClick(const std::string& name, std::function<void()> fn) {
+        const Entity b = find(name);
+        if (!scene || !b) return;
+        const entt::entity target = b.getHandle();
+        listen<UIButtonPressed>(
+            [target, fn = std::move(fn)](const UIButtonPressed& ev) { if (ev.button == target) fn(); });
+    }
+    // Kaydırıcı ve ilerleme çubuğunun değeri; onay kutusu ve açılır düğmede 0/1.
+    float uiValue(const std::string& name) const {
+        if (const auto* s = uiComponent<UISliderComponent>(name)) return s->value;
+        if (const auto* p = uiComponent<UIProgressBarComponent>(name)) return p->value;
+        if (const auto* c = uiComponent<UICheckBoxComponent>(name)) return c->checked ? 1.f : 0.f;
+        if (const auto* b = uiComponent<UIButtonComponent>(name)) return b->toggled ? 1.f : 0.f;
+        return 0.f;
+    }
+    void setUIValue(const std::string& name, float value) {
+        if (auto* s = uiComponent<UISliderComponent>(name)) s->value = value;
+        if (auto* p = uiComponent<UIProgressBarComponent>(name)) p->value = value;
+        if (auto* c = uiComponent<UICheckBoxComponent>(name)) c->checked = value > 0.5f;
+        if (auto* b = uiComponent<UIButtonComponent>(name)) b->toggled = value > 0.5f;
+    }
+    // Etiketin, düğmenin ya da onay kutusunun yazısı (çeviri anahtarı olabilir).
+    void setUIText(const std::string& name, const std::string& text) {
+        if (auto* l = uiComponent<UILabelComponent>(name)) l->text = text;
+        if (auto* b = uiComponent<UIButtonComponent>(name)) b->text = text;
+        if (auto* c = uiComponent<UICheckBoxComponent>(name)) c->text = text;
+    }
+    // Arayüz nesnesini (ve çocuklarını) gösterir / gizler: menü, duraklatma paneli.
+    void showUI(const std::string& name, bool visible = true) {
+        if (auto* r = uiComponent<UIRectComponent>(name)) r->visible = visible;
+    }
+    void hideUI(const std::string& name) { showUI(name, false); }
+    // Klavye/gamepad odağını verir (ok tuşları ve Enter o kontrolden başlar).
+    void focusUI(const std::string& name) {
+        const Entity e = find(name);
+        if (registry && e) UI::focus(*registry, e.getHandle());
+    }
+    // Fare bir arayüz panelinin/düğmesinin üstünde mi? (Tıklama oyuna gitmesin.)
+    bool pointerOverUI() const { return registry && UI::pointerOverUI(*registry); }
+
+    // ── Çeviri (translations.csv) ───────────────────────────────────────
+    // Anahtarın etkin dildeki metni; anahtar yoksa kendisi döner.
+    // Metin bileşenine anahtarın kendisi yazılırsa çevirisi kendiliğinden görünür;
+    // sayı gibi değişen parçalar için:  yazi.text = tr("GOLD", { std::to_string(altin) });
+    std::string tr(const std::string& key) const { return Localization::translate(key); }
+    std::string tr(const std::string& key, const std::vector<std::string>& args) const {
+        return Localization::format(key, args);
+    }
+    // "tr", "en"... ya da "auto" (sistem dili). Metin bileşenleri hemen değişir;
+    // oyuncunun seçimini saklamak için GameData::save kullanın.
+    void setLanguage(const std::string& code) { Localization::setLanguage(code); }
+    std::string language() const { return Localization::language(); }
+    std::vector<std::string> languages() const { return Localization::languages(); }
+
+    // ── Zaman ───────────────────────────────────────────────────────────
+    // Zamanlayıcılar bu entity'ye bağlıdır: entity yok edilirse iptal olur.
+    // Script silinirse (nesne silinmese de: script değiştirildi) iptal olur.
+    TimerHandle after(float seconds, std::function<void()> fn) {
+        return trackTimer(scene ? scene->after(seconds, guarded(std::move(fn)), entity) : kInvalidTimer);
+    }
+    TimerHandle every(float seconds, std::function<void()> fn) {
+        return trackTimer(scene ? scene->every(seconds, guarded(std::move(fn)), entity) : kInvalidTimer);
+    }
+    void cancelTimer(TimerHandle handle) { if (scene) scene->cancelTimer(handle); }
+
+    // ── Tween ───────────────────────────────────────────────────────────
+    // onComplete script silinmişse çağrılmaz (başka nesnenin tween'i, bu
+    // nesne öldükten sonra bitse bile).
+    TweenManager::Builder tween() { return guardedTween(entity); }
+    TweenManager::Builder tween(Entity other) { return guardedTween(other.getHandle()); }
+
+    // ── Olaylar ─────────────────────────────────────────────────────────
+    template <typename E> void emit(const E& event) {
+        if (scene) scene->events().emit(event);
+    }
+    // Script silinince dinleyici kendiliğinden kaldırılır.
+    template <typename E> void on(std::function<void(const E&)> handler) {
+        listen<E>(std::move(handler));
+    }
+
+    // ── Tetik alanı ─────────────────────────────────────────────────────
+    // İki entity'nin kutuları örtüşüyor mu? (Eksen hizalı; dönüş yok sayılır.)
+    // Kutu çarpıştırıcının sınır kutusudur (kutu, daire, kapsül ya da çokgen;
+    // ofset ve ölçek dahil); çarpıştırıcı yoksa Sprite boyutu.
+    // "Oyuncu paraya/ölüm bölgesine/kapıya değdi mi?" gibi tetiklerin en
+    // basit ve her Box2D sürümünde güvenilir yolu.
+    bool overlaps(Entity other) const {
+        if (!other || !registry || !valid()) return false;
+        glm::vec2 aMin, aMax, bMin, bMax;
+        return boundsOf(*registry, entity, aMin, aMax) &&
+               boundsOf(*registry, other.getHandle(), bMin, bMax) &&
+               aMin.x < bMax.x && bMin.x < aMax.x && aMin.y < bMax.y && bMin.y < aMax.y;
+    }
+    bool overlaps(const std::string& tag) const { return overlaps(find(tag)); }
+
+    // Oyundan çık: dışa aktarılan oyunda uygulama kapanır, editörde yalnız
+    // oynatma durur. (Application::get()->quit() editörü de kapatır; kullanmayın.)
+    void quitGame() { SceneManager::requestQuit(); }
+
+    // ── Sahneler ────────────────────────────────────────────────────────
+    // Yollar proje köküne göredir ("level2.json"). Geçiş kare sonunda olur;
+    // çağıran script o karenin geri kalanını güvenle bitirir.
+    //   loadScene   : her şeyi kapat, bu sahneyi aç (fade > 0 → kararıp açılır)
+    //   pushScene   : üstüne aç (duraklatma menüsü); alttaki sahne donar
+    //   popScene    : üstteki sahneyi kapat, alttaki kaldığı yerden sürer
+    //   reloadScene : bu sahneyi baştan başlat
+    // Sahneler arası veri (skor, can...) için GameData::setInt/getInt vb.
+    void loadScene(const std::string& path, float fade = 0.35f) {
+        SceneManager::loadScene(path, fade);
+    }
+    void pushScene(const std::string& path) { SceneManager::pushSceneFile(path); }
+    void popScene() { SceneManager::pop(); }
+    void reloadScene(float fade = 0.35f) { SceneManager::reloadScene(fade); }
+
+    // ── Kayıt / yükleme ─────────────────────────────────────────────────
+    // GameData deposunu (skor, açılan bölümler, ayarlar...) diske yazar/okur.
+    //   if (hasSave()) loadGame();   ...   saveGame();
+    static bool saveGame(const std::string& slot = "kayit") { return GameData::save(slot); }
+    static bool loadGame(const std::string& slot = "kayit") { return GameData::load(slot); }
+    static bool hasSave(const std::string& slot = "kayit") { return GameData::saveExists(slot); }
+    static bool deleteSave(const std::string& slot = "kayit") { return GameData::deleteSave(slot); }
+
+    // ── Ses & kamera ────────────────────────────────────────────────────
+    // Tek seferlik ses (volume 0..1).
+    void playSound(const std::string& path, float volume = 1.f) {
+        AudioEngine::playSound(path, volume);
+    }
+    // Bu nesnenin Ses Kaynağı bileşenini baştan çalar / durdurur.
+    bool playAudio() {
+        auto* a = registry ? registry->try_get<AudioSourceComponent>(entity) : nullptr;
+        return a && AudioSource::play(*a);
+    }
+    void stopAudio() {
+        if (auto* a = registry ? registry->try_get<AudioSourceComponent>(entity) : nullptr)
+            AudioSource::stop(*a);
+    }
+    bool isAudioPlaying() const {
+        const auto* a = registry ? registry->try_get<AudioSourceComponent>(entity) : nullptr;
+        return a && AudioSource::isPlaying(*a);
+    }
+    void shakeCamera(float strength, float duration) {
+        if (scene) scene->shakeCamera(strength, duration);
+    }
+
+    // ── Girdi kısayolu ──────────────────────────────────────────────────
+    // Sabit tuş yerine isimli eylem kullan: Platform/InputMap.h'a bak.
+    static Input::ActionRef action(const std::string& name) { return Input::action(name); }
+    static float axis(const std::string& negative, const std::string& positive) {
+        return Input::axis(negative, positive);
+    }
+
+private:
+    // Olay dinleyicisi: script silinince sökülür; dinleyici çalışırken script
+    // kendi nesnesini silerse belleği dinleyici bitene dek tutulur.
+    template <typename E> void listen(std::function<void(const E&)> handler) {
+        if (!scene || !handler) return;
+        Scene* s = scene;
+        const SignalConnection c = s->events().template on<E>(
+            [this, handler = std::move(handler)](const E& ev) {
+                ScriptRegistry::RunningScope running(this);
+                handler(ev);
+            });
+        m_unsubscribe.push_back([s, c] { s->events().template off<E>(c); });
+    }
+    // Temaslar yalnız bu nesnenin dinleyicilerine gelir (Scene::listenCollisions).
+    void listenCollision(bool began, std::function<void(Entity)> fn) {
+        if (!scene || !fn) return;
+        Scene* s = scene;
+        const std::uint64_t id = s->listenCollisions(
+            entity, began, [this, s, fn = std::move(fn)](entt::entity other) {
+                ScriptRegistry::RunningScope running(this);
+                fn(Entity{ other, s });
+            });
+        if (id) m_unsubscribe.push_back([s, id] { s->unlistenCollisions(id); });
+    }
+    TweenManager::Builder guardedTween(entt::entity target) {
+        std::weak_ptr<char> token = m_lifeToken;
+        Script* self = this;
+        return scene->tweens().on(target).wrapCallbacks(
+            [self, token](std::function<void()> cb) -> std::function<void()> {
+                return [self, token, cb = std::move(cb)] {
+                    if (token.expired()) return;   // script silindi
+                    ScriptRegistry::RunningScope running(self);
+                    cb();
+                };
+            });
+    }
+    std::function<void()> guarded(std::function<void()> fn) {
+        return [this, fn = std::move(fn)] {
+            ScriptRegistry::RunningScope running(this);
+            fn();
+        };
+    }
+    TimerHandle trackTimer(TimerHandle handle) {
+        if (handle == kInvalidTimer) return handle;
+        if (m_timerHandles.size() >= 32 && scene) {   // bitmişleri ayıkla
+            auto& timers = scene->timers();
+            m_timerHandles.erase(std::remove_if(m_timerHandles.begin(), m_timerHandles.end(),
+                                                [&](TimerHandle h) { return !timers.isActive(h); }),
+                                 m_timerHandles.end());
+        }
+        m_timerHandles.push_back(handle);
+        return handle;
+    }
+    void releaseSubscriptions() {
+        for (auto& off : m_unsubscribe) off();
+        m_unsubscribe.clear();
+        if (scene)
+            for (TimerHandle h : m_timerHandles) scene->cancelTimer(h);
+        m_timerHandles.clear();
+    }
+    RigidBodyComponent* bodyOf(entt::entity e) {
+        auto* rb = registry ? registry->try_get<RigidBodyComponent>(e) : nullptr;
+        if (!rb) return nullptr;
+        // Bu karede eklenen gövde henüz kurulmamışsa şimdi kurulur.
+        if (!Physics::isValid(*rb) && scene)
+            if (PhysicsWorld* physics = scene->getPhysicsWorld()) physics->createPendingBodies();
+        return Physics::isValid(*rb) ? rb : nullptr;
+    }
+
+    std::vector<std::function<void()>> m_unsubscribe;
+    std::vector<TimerHandle> m_timerHandles;
+    // Script yaşadıkça geçerli: tween geri çağrıları buna bakar.
+    std::shared_ptr<char> m_lifeToken = std::make_shared<char>(0);
+
+    template <typename T> T* uiComponent(const std::string& name) const {
+        if (!registry) return nullptr;
+        const Entity e = find(name);
+        return e ? registry->try_get<T>(e.getHandle()) : nullptr;
+    }
+    static bool boundsOf(entt::registry& reg, entt::entity e,
+                         glm::vec2& outMin, glm::vec2& outMax) {
+        const auto* t = reg.try_get<TransformComponent>(e);
+        if (!t) return false;
+        glm::vec2 size, offset{ 0.f, 0.f };
+        if (const auto* bc = reg.try_get<BoxColliderComponent>(e)) {
+            size = bc->size;
+            offset = bc->offset;
+        } else if (const auto* cc = reg.try_get<CircleColliderComponent>(e)) {
+            size = glm::vec2(cc->radius * 2.f);
+            offset = cc->offset;
+        } else if (const auto* kc = reg.try_get<CapsuleColliderComponent>(e)) {
+            const float len = std::max(kc->height, kc->radius * 2.f);
+            size = kc->horizontal ? glm::vec2(len, kc->radius * 2.f) : glm::vec2(kc->radius * 2.f, len);
+            offset = kc->offset;
+        } else if (const auto* pc = reg.try_get<PolygonColliderComponent>(e); pc && !pc->points.empty()) {
+            glm::vec2 lo = pc->points.front(), hi = lo;
+            for (const glm::vec2& p : pc->points) { lo = glm::min(lo, p); hi = glm::max(hi, p); }
+            size = hi - lo;
+            offset = (lo + hi) * 0.5f;
+        } else if (const auto* s = reg.try_get<SpriteComponent>(e)) {
+            size = s->size;
+        } else {
+            return false;
+        }
+        // Ağaçtaki nesnede ebeveynin konumu ve ölçeği de hesaba katılır.
+        const Hierarchy::World w = Hierarchy::world(reg, e);
+        const glm::vec2 ws = w.scale();
+        const glm::vec2 scale{ std::abs(ws.x), std::abs(ws.y) };
+        const glm::vec2 half = size * scale * 0.5f;
+        const glm::vec2 c = w.position + offset * scale;
+        outMin = c - half;
+        outMax = c + half;
+        return true;
+    }
+};

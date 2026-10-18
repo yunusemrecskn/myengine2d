@@ -1,0 +1,75 @@
+#pragma once
+#include <entt/entt.hpp>
+#include <glm/glm.hpp>
+#include <string>
+#include <vector>
+
+class Scene;
+class Font;
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  UISystem — arayüz yerleşimi ve etkileşimi (bileşenler: Scene/Components/UIComponents.h)
+//
+//  Yerleşim : UIRect'lerin dikdörtgenleri ağaç sırasıyla, kapsayıcılar
+//             çocuklarını en küçük boyutlarına göre dizer. SceneRenderer her
+//             çizimde hedefin boyutuyla çağırır.
+//  Etkileşim: fare (Input::getGameMouse: editörün Oynat görüntüsünde de doğru),
+//             klavye/gamepad odağı (ui_up/down/left/right, ui_accept eylemleri).
+//             Scene::onUpdate script'lerden ÖNCE çağırır; olaylar tarama
+//             bittikten sonra sahnenin EventBus'ına yayılır.
+// ══════════════════════════════════════════════════════════════════════════════
+
+// Olaylar: scene.events().on<UIButtonPressed>(...) ya da Script::onClick.
+struct UIButtonPressed { entt::entity button; };
+struct UIValueChanged  { entt::entity control; float value; };   // kaydırıcı
+struct UIToggled       { entt::entity control; bool on; };       // onay kutusu, açılır düğme
+
+namespace UI {
+
+// Referans çözünürlük: UI birimlerinin tasarlandığı ekran boyutu (oyunun
+// pencere boyutu). Oyun çalıştırıcısı ve editör projeden kurar.
+void      setReferenceSize(const glm::vec2& size);
+glm::vec2 referenceSize();
+// Hedef piksel boyutu için ölçek (UI birimi → piksel): en-boy korunur.
+float     scaleFor(const glm::vec2& targetPx);
+
+// Sahnedeki arayüz durumu (registry bağlamında saklanır).
+struct State {
+    glm::vec2    rootSize{ 0.f, 0.f };       // UI birimi (hedef / ölçek)
+    float        scale = 1.f;                 // UI birimi → hedef pikseli
+    entt::entity focused = entt::null;        // klavye/gamepad odağı
+    entt::entity hovered = entt::null;        // farenin altındaki etkileşimli nesne
+    entt::entity pressedOn = entt::null;      // fare bu kontrolün üstünde basıldı
+    bool         pointerOver = false;         // fare fareyi yakalayan bir arayüzün üstünde
+    bool         keyboardFocus = false;       // son etkileşim klavye/gamepad: odak çerçevesi görünür
+    glm::vec2    lastMouse{ -1.f, -1.f };
+};
+State&       state(entt::registry& reg);
+const State* tryState(const entt::registry& reg);
+
+// Bütün UIRect'lerin dikdörtgenleri (UI birimi). scale yazı ölçümü içindir.
+void layout(entt::registry& reg, const glm::vec2& rootSize, float scale);
+
+// Fare ve odak; olayları yayar. Yerleşim bir kez yapılmamışsa bir şey yapmaz.
+void update(Scene& scene);
+
+// Görünür arayüz nesneleri, ağaç sırasıyla (çizim sırası).
+void collectDrawOrder(const entt::registry& reg, std::vector<entt::entity>& out);
+
+// Noktanın (UI birimi) altındaki en üst nesne; mouseFilter Ignore olanlar atlanır.
+entt::entity pick(const entt::registry& reg, const glm::vec2& point);
+// Düğme, kaydırıcı, onay kutusu (devre dışı değilse).
+bool isInteractive(const entt::registry& reg, entt::entity e);
+void focus(entt::registry& reg, entt::entity e);   // entt::null: odak yok
+bool pointerOverUI(const entt::registry& reg);
+
+// Yazı: font, fontSize · scale piksel boyutunda yüklenir (keskin çizim).
+Font*     fontFor(const std::string& path, float fontSize, float scale);
+glm::vec2 measureText(const Font& font, const std::string& text);   // piksel, çok satırlı
+// maxWidth (piksel) aşılırsa kelime sınırından böler (çok uzun kelime de bölünür).
+std::vector<std::string> wrapText(const Font& font, const std::string& text, float maxWidth);
+
+// İçerik + minSize'tan en küçük boyut (UI birimi).
+glm::vec2 minimumSize(const entt::registry& reg, entt::entity e, float scale);
+
+}  // namespace UI

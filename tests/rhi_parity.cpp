@@ -21,16 +21,16 @@
 //  sırada karışım modları (toplama/çıkarma/çarpma) ve çizim başına örnekleme
 //  (tekrarla, aynala, doğrusal filtre).
 // ══════════════════════════════════════════════════════════════════════════════
-#include "Core/Window.h"
+#include "Platform/Window.h"
 #include "Renderer/Renderer2D.h"
 #include "Renderer/Font.h"
 #include "Renderer/Framebuffer.h"
-#include "Renderer/RHI/GraphicsDevice.h"
+#include "RHI/GraphicsDevice.h"
 #include "Renderer/ScreenCapture.h"
 #include "Renderer/PostProcess.h"
 #include "Renderer/Lighting2D.h"
 #include "Renderer/Geometry2D.h"
-#include "Renderer/SceneRenderer.h"
+#include "SceneRender/SceneRenderer.h"
 #include "Renderer/ShaderLibrary.h"
 #include <cmath>
 #include <filesystem>

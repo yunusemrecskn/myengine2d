@@ -15,7 +15,7 @@
 //  Biçim BİLEREK değiştiyse: MYENGINE_UPDATE_GOLDEN=1 ile çalıştırıp
 //  tests/golden altındaki farkı gözden geçirerek commit'leyin.
 // ══════════════════════════════════════════════════════════════════════════════
-#include "ECS/Components.h"
+#include "Scene/Components/Components.h"
 #include "Editor/EntityTemplates.h"
 #include "Scene/Scene.h"
 #include "Scene/SceneSerializer.h"

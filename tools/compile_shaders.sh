@@ -6,7 +6,7 @@
 #   ./tools/compile_shaders.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
-DIR=Renderer/RHI/shaders
+DIR=Engine/RHI/shaders
 
 command -v glslc >/dev/null || { echo "glslc bulunamadi (brew install shaderc)"; exit 1; }
 
@@ -28,7 +28,7 @@ for stage in vert frag; do
     glslc -O -fshader-stage="$stage" "$DIR/$shader.$stage" -o "$tmp"
     {
         echo "// OTOMATIK URETILDI — elle duzenlemeyin."
-        echo "// Kaynak: Renderer/RHI/shaders/$shader.$stage"
+        echo "// Kaynak: RHI/shaders/$shader.$stage"
         echo "// Yeniden uretmek icin: ./tools/compile_shaders.sh"
         echo "#pragma once"
         echo "#include <cstdint>"

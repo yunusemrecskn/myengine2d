@@ -1,9 +1,9 @@
 #include "Editor/ImGuiBackend/ImGuiBackend.h"
 #include "Editor/TilePalettePanel.h"
 #include "Editor/EditorWidgets.h"
-#include "Renderer/RHI/GraphicsDevice.h"
+#include "RHI/GraphicsDevice.h"
 #include "Scene/Scene.h"
-#include "ECS/Components.h"
+#include "Scene/Components/Components.h"
 #include <imgui.h>
 #include <algorithm>
 #include <cstdio>

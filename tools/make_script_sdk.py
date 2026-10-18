@@ -16,8 +16,8 @@ import subprocess
 import sys
 import tempfile
 
-ENGINE_DIRS = ["Core", "ECS", "Renderer", "Scene", "Systems", "Physics", "Audio", "Assets"]
-ENGINE_TOP = ["Engine.h", "Application.h"]
+# Motorun include kökü (script_sdk.txt'deki ilk "include") Engine/ klasörüdür;
+# altındaki bütün başlıklar script'lere açıktır (katmanlar: docs/MIMARI.md).
 # Script'ler editörü ve ImGui'yi görmez (oyun çalıştırıcısında yoklar).
 FORBIDDEN_DIRS = {"Editor", "imgui"}
 
@@ -78,17 +78,17 @@ def main():
     src_root = sdk["include"][0]
     roots = [os.path.realpath(p) for p in sdk["include"] + sdk["system"]]
 
-    # Script'lerin görebileceği bütün motor başlıkları + Engine.h.
-    headers = list(ENGINE_TOP)
-    for d in ENGINE_DIRS:
-        for base, _, files in os.walk(os.path.join(src_root, d)):
-            for name in files:
-                if name.endswith((".h", ".hpp", ".inl")):
-                    rel = os.path.relpath(os.path.join(base, name), src_root)
-                    # Backend'e özel (GL/Vulkan) başlıklar bu dağıtımda yok.
-                    if "RHI/GLDevice" in rel or "RHI/VulkanDevice" in rel:
-                        continue
-                    headers.append(rel.replace(os.sep, "/"))
+    # Script'lerin görebileceği bütün motor başlıkları (Engine.h dahil).
+    headers = []
+    for base, _, files in os.walk(src_root):
+        for name in files:
+            if name.endswith((".h", ".hpp", ".inl")):
+                rel = os.path.relpath(os.path.join(base, name), src_root)
+                # Backend'e özel (GL/Vulkan) başlıklar bu dağıtımda yok.
+                if "RHI/GLDevice" in rel or "RHI/VulkanDevice" in rel:
+                    continue
+                headers.append(rel.replace(os.sep, "/"))
+    headers.sort()
 
     deps = None
     cxx = shutil.which(args.cxx)

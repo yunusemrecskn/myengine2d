@@ -1,5 +1,5 @@
 #include "Editor/ImGuiBackend/ImGuiBackendMetal.h"
-#include "Renderer/RHI/GraphicsDevice.h"
+#include "RHI/GraphicsDevice.h"
 
 #import <Metal/Metal.h>
 #include <backends/imgui_impl_metal.h>

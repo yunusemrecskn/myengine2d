@@ -1,6 +1,6 @@
 #include "Editor/ImGuiBackend/ImGuiBackend.h"
 #include "Editor/ImGuiBackend/ImGuiBackendMetal.h"
-#include "Renderer/RHI/GraphicsDevice.h"
+#include "RHI/GraphicsDevice.h"
 #include "Core/Log.h"
 
 #include <backends/imgui_impl_sdl2.h>

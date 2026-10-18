@@ -1,8 +1,8 @@
 #include "Editor/ScriptBuilder.h"
 #include "Core/FileUtil.h"
-#include "Core/PlatformPaths.h"
-#include "Core/Process.h"
-#include "ECS/ScriptModule.h"
+#include "Platform/PlatformPaths.h"
+#include "Platform/Process.h"
+#include "Gameplay/ScriptModule.h"
 #include "Scene/ProjectSettings.h"
 #include "nlohmann/json.hpp"
 #include <algorithm>

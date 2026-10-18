@@ -1,0 +1,256 @@
+#include "Runtime/Application.h"
+#include "Core/Types.h"
+#include "Core/Log.h"
+#include "Platform/Input.h"
+#include "Platform/InputMap.h"
+#include "Renderer/Renderer2D.h"
+#include "SceneRender/SceneRenderer.h"
+#include "Renderer/Font.h"
+#include "Scene/Scene.h"
+#include "Runtime/SceneManager.h"
+#include "Assets/AssetManager.h"
+#include "Audio/AudioEngine.h"
+#include "RHI/GraphicsDevice.h"
+#include "Renderer/ScreenCapture.h"
+#include <SDL2/SDL.h>
+#include <cstdio>
+#include <cstdlib>
+#include <string>
+#include <algorithm>
+
+Application* Application::s_instance = nullptr;
+
+// Fizik collider debug görselleştirme (F1). Editör de doğrudan yazar.
+bool Application::s_showColliders = false;
+int  Application::s_lastCulled   = 0;
+
+Application::Application() : Application(AppConfig{}) {}
+
+Application::Application(const AppConfig& config) : m_config(config) {
+    s_instance = this;
+}
+
+int Application::getEntityCount() const {
+    if (auto* scene = SceneManager::getCurrent()) {
+        return (int)scene->getRegistry().view<TagComponent>().size();
+    }
+    return 0;
+}
+
+void Application::run() {
+    // ── Başlatma ─────────────────────────────────────────────────────────
+    if (!m_window.init(m_config.title, m_config.width, m_config.height,
+                       m_config.vsync, m_config.fullscreen,
+                       m_config.backend, m_config.allowBackendFallback)) {
+        LOG_ERROR("Window could not be created!");
+        return;
+    }
+    if (m_config.minWidth > 0 || m_config.minHeight > 0)
+        m_window.setMinimumSize(m_config.minWidth, m_config.minHeight);
+
+    Renderer2D::init();
+    AssetManager::init();
+    AudioEngine::init();
+
+    // Girdi eylemleri: önce oyuncunun kaydettiği tuş ayarları, yoksa makul
+    // varsayılanlar. setupDefaults var olan eylemleri ezmez, bu yüzden
+    // yüklenen ayarların üstüne yalnız EKSİK eylemler eklenir.
+    InputMap::load("input.json");
+    InputMap::setupDefaults();
+
+    onInit();
+    SceneManager::processPending();
+
+    // Otomatik ekran görüntüsü (bkz. ana döngüdeki kullanım).
+    const char* autoShotPath = std::getenv("MYENGINE_SCREENSHOT");
+    const char* autoShotFrameEnv = std::getenv("MYENGINE_SCREENSHOT_FRAME");
+    const bool  autoShotExit = std::getenv("MYENGINE_SCREENSHOT_EXIT") != nullptr;
+    const long  autoShotFrame = autoShotFrameEnv ? std::strtol(autoShotFrameEnv, nullptr, 10) : 60;
+    long frameCounter = 0;
+
+    m_running = true;
+    Uint64 prev = SDL_GetPerformanceCounter();
+    const double freq = static_cast<double>(SDL_GetPerformanceFrequency());
+
+    LOG_INFO("Main loop started.");
+
+    while (m_running && m_window.isOpen()) {
+        Input::beginFrame();
+        processEvents();
+        Input::setWindowSize({ static_cast<float>(m_window.getWidth()),
+                               static_cast<float>(m_window.getHeight()) });
+
+        // Küçültülmüş pencereyi tam hızda güncellemek CPU/GPU'yu boş yere
+        // tüketir. Zaman sayacını da sıfırlayarak geri dönünce dt sıçramasını
+        // engelliyoruz.
+        if (m_window.isMinimized()) {
+            SDL_Delay(16);
+            prev = SDL_GetPerformanceCounter();
+            continue;
+        }
+
+        const Uint64 now = SDL_GetPerformanceCounter();
+        float dt = static_cast<float>(static_cast<double>(now - prev) / freq);
+        prev = now;
+        dt = std::clamp(dt, 0.f, 0.05f);
+
+        m_lastDt = dt;
+        float instantFPS = (dt > 0.f) ? (1.f / dt) : 0.f;
+        if (m_smoothFPS == 0.f) m_smoothFPS = instantFPS;
+        else m_smoothFPS = m_smoothFPS * 0.9f + instantFPS * 0.1f;
+
+        Renderer2D::resetStats();
+        s_lastCulled = 0;
+
+        // Editör PLAY modunda duraklatma: bayrak açıkken sahne DONAR
+        // (çizim sürer, simülasyon durur). Kare-kare ilerletme editörde.
+        if (!m_scenePaused) {
+            // Son çare: oyun kodundan kaçan bir istisna editörü (kaydedilmemiş
+            // işle birlikte) ya da oyunu kapatmasın; hata konsola yazılır.
+            try {
+                if (auto* scene = SceneManager::getCurrent())
+                    scene->onUpdate(dt);
+            } catch (const std::exception& ex) {
+                LOG_ERROR("Sahne güncellemesi hata verdi: " << ex.what());
+            } catch (...) {
+                LOG_ERROR("Sahne güncellemesi hata verdi (bilinmeyen istisna)");
+            }
+            SceneManager::update(dt);   // sahne geçişi (kararma) ilerler
+        }
+        onUpdate(dt);
+
+        // Backend kareyi başlatamazsa (swapchain yeniden kuruluyor, drawable
+        // hazır değil) bu kareyi atla — endFrame ÇAĞRILMAMALI. Kısa bir bekleme
+        // koyuyoruz: hedef kalıcı olarak hazır değilse (ör. sıfır boyutlu
+        // pencere) döngü CPU'yu boşa tüketmesin.
+        if (!m_window.beginFrame()) {
+            SDL_Delay(8);
+            prev = SDL_GetPerformanceCounter();
+            SceneManager::processPending();
+            continue;
+        }
+
+        // Ekran sahnenin arka plan rengiyle temizlenir (Sahne ayarları → Görüntü).
+        {
+            const Scene* current = SceneManager::getCurrent();
+            const glm::vec4 bg = current ? current->settings().environment.background
+                                         : EnvironmentSettings{}.background;
+            Renderer2D::clear(bg.r, bg.g, bg.b, bg.a);
+        }
+        if (m_useDefaultSceneRender)
+            renderScene();
+        onRender();
+
+        m_window.endFrame();
+        ScreenCapture::processPending();
+
+        // Otomasyon kancası: backend'ler arası görsel doğrulama (CI) için
+        // belirli bir karede ekran görüntüsü alıp isteğe bağlı olarak çıkar.
+        //     MYENGINE_SCREENSHOT=cikti.png MYENGINE_SCREENSHOT_FRAME=90 \
+        //     MYENGINE_SCREENSHOT_EXIT=1 ./MyEngine
+        if (autoShotPath && frameCounter == autoShotFrame)
+            ScreenCapture::requestScreenshot(autoShotPath);
+        if (autoShotPath && autoShotExit && frameCounter > autoShotFrame &&
+            !ScreenCapture::hasPending())
+            m_running = false;
+        ++frameCounter;
+
+        SceneManager::processPending();
+        if (SceneManager::consumeQuitRequest()) onQuitRequested();
+    }
+
+    onShutdown();
+    SceneManager::clear();
+    SceneManager::processPending();
+    AudioEngine::shutdown();
+    AssetManager::shutdown();
+    Input::shutdown();
+    Renderer2D::shutdown();
+    m_window.shutdown();
+    LOG_INFO("Engine shut down.");
+}
+
+void Application::processEvents() {
+    SDL_Event e;
+    while (SDL_PollEvent(&e)) {
+        // Bir UI klavye/mouse odağını almış olsa bile release/focus-lost
+        // olaylarını yutmamalıyız; aksi halde oyun tarafında tuş takılı kalır.
+        const bool releaseEvent =
+            e.type == SDL_KEYUP || e.type == SDL_MOUSEBUTTONUP ||
+            (e.type == SDL_WINDOWEVENT &&
+             e.window.event == SDL_WINDOWEVENT_FOCUS_LOST);
+        if (releaseEvent) Input::processEvent(e);
+
+        const bool consumed = onEvent(e);
+
+        // Pencere yaşam döngüsü UI tarafından yutulamaz.
+        switch (e.type) {
+        case SDL_QUIT:
+            m_window.close();
+            break;
+        case SDL_WINDOWEVENT:
+            if (e.window.event == SDL_WINDOWEVENT_RESIZED ||
+                e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED ||
+                e.window.event == SDL_WINDOWEVENT_MAXIMIZED ||
+                e.window.event == SDL_WINDOWEVENT_RESTORED ||
+                // Pencere başka yoğunlukta bir ekrana geçti (Retina ↔ normal):
+                // mantıksal boyut aynı kalsa da piksel boyutu değişir.
+                e.window.event == SDL_WINDOWEVENT_DISPLAY_CHANGED) {
+                // refreshSize drawable boyutu tazeler ve cihaza onResize
+                // bildirir (swapchain/viewport güncellemesi orada yapılır).
+                m_window.refreshSize();
+            }
+            break;
+        default: break;
+        }
+
+        if (consumed) continue;
+        if (!releaseEvent) Input::processEvent(e);
+
+        // Geliştirici kısayolları (dışa aktarılan oyunda kapalı). Sahneyi
+        // diske yazan bir kısayol yoktur: Oynat sırasında projedeki sahne
+        // dosyasının üzerine oyunun o anki hali yazılırdı.
+        if (!m_config.debugKeys) continue;
+        switch (e.type) {
+        case SDL_KEYDOWN:
+            // F1 → fizik collider'larını göster/gizle (debug görselleştirme)
+            if (e.key.keysym.sym == SDLK_F1 && e.key.repeat == 0)
+                s_showColliders = !s_showColliders;
+            // F12 → pencere içeriğini PNG olarak kaydet
+            else if (e.key.keysym.sym == SDLK_F12 && e.key.repeat == 0) {
+                char name[64];
+                std::snprintf(name, sizeof(name), "screenshot_%llu.png",
+                              static_cast<unsigned long long>(SDL_GetTicks64()));
+                ScreenCapture::requestScreenshot(name);
+            }
+            break;
+        // NOT: ESC ile pencere kapatma kaldırıldı.
+        // Sahne yönetimi (pause, geri dön vs.) için ESC sahnelere bırakılıyor.
+        default: break;
+        }
+    }
+}
+
+void Application::renderScene() {
+    renderSceneTo(SceneManager::getCurrent(),
+                  m_window.getWidth(), m_window.getHeight(), nullptr);
+    SceneRenderer::drawFadeOverlay(SceneManager::transitionAlpha());
+}
+
+// ── Sahneyi verilen boyuttaki hedefe çiz ─────────────────────────────────────
+// overrideViewProj == nullptr → sahnenin primary kamerası kullanılır.
+// overrideViewProj != nullptr → editör kamerası gibi harici bir VP kullanılır;
+//                                sahnede kamera olması gerekmez.
+// Asıl çizim SceneRenderer'dadır; burası uygulama durumunu (F1, culled sayacı) bağlar.
+void Application::renderSceneTo(Scene* scene, int width, int height,
+                                const glm::mat4* overrideViewProj) {
+    if (!scene) return;
+    SceneRenderer::Options options;
+    options.overrideViewProj = overrideViewProj;
+    // Harici VP = editörün serbest kamerası: parallax uygulanmaz (yerleştirme
+    // sırasında nesneler kaymasın). Oyun ve Oyun paneli ana kamerayı kullanır.
+    options.applyParallax    = overrideViewProj == nullptr;
+    options.drawColliders    = s_showColliders;
+    options.culledOut        = &s_lastCulled;
+    SceneRenderer::render(*scene, width, height, options);
+}

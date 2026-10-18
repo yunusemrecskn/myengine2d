@@ -11,8 +11,10 @@ Renderer ile Audio aynı seviyededir ama birbirini bilmez. Üçüncü taraf:
 ImGui yalnız Editor/Apps'te, SDL Core'da ve Platform'un altındaki hiçbir
 katmanda kullanılmaz.
 
-Bugünkü klasör düzeni katmanlara aşağıdaki tabloyla eşlenir (B5'te klasörler
-katmanların adını alınca tablo sadeleşir).
+Klasör = katman: Engine/<Katman>/ (B5). Engine/Engine.h toplayıcı başlığı
+Runtime sayılır; Editor/ ve main.cpp (Apps) motorun üstündedir. Eski yollardaki
+yönlendirici başlıklar (COMPAT) denetlenmez, motor ve editör kodu onları
+include edemez.
 
 Kipler:
     check_layers.py             rapor: taban çizgisinde (tools/layers_baseline.txt)
@@ -38,44 +40,34 @@ RANK = {
 # fizik çizimi bilmez (çokgen ayrıştırma Core'a, tilemap çarpıştırıcısı fiziğe taşınır).
 FORBIDDEN = {("Physics", "Renderer"), ("Physics", "RHI")}
 
-PLATFORM_FILES = {"Window", "Input", "InputMap", "Process", "PlatformPaths", "AppConfig"}
-SCENE_RENDER_FILES = {"SceneRenderer", "TilemapRenderer", "UIRenderer", "Parallax"}
-GAMEPLAY_FILES = {"Script", "ScriptModule", "ScriptProperties", "ScriptRegistry"}
-RUNTIME_SCENE_FILES = {"SceneManager", "RuntimeScene"}
-
-SOURCE_DIRS = ["Core", "Renderer", "Audio", "Assets", "Scene", "Physics", "Systems",
-               "ECS", "Editor"]
-ROOT_FILES = ["Application.cpp", "Application.h", "Engine.h", "main.cpp"]
+ENGINE = os.path.join(ROOT, "Engine")
+# v5.0 yönlendiricileri: yalnız kullanıcı script'leri için (5.x boyunca).
+COMPAT = {"Engine/ECS/Script.h", "Engine/ECS/Components.h", "Engine/Core/Input.h",
+          "Engine/Scene/SceneManager.h"}
 EXTENSIONS = (".h", ".hpp", ".cpp", ".mm", ".inl")
 
 
 def layer_of(rel):
     """Depo köküne göreli yol ('/' ayraçlı) → katman adı; motor dışıysa None."""
-    parts = rel.split("/")
-    stem = os.path.splitext(parts[-1])[0]
-    top = parts[0]
-    if len(parts) == 1:
-        if stem == "main":
-            return "Apps"
-        if stem in ("Application", "Engine"):
-            return "Runtime"
+    if rel in COMPAT:
         return None
-    if top == "Core":
-        return "Platform" if stem in PLATFORM_FILES else "Core"
-    if top == "Renderer":
-        if len(parts) > 2 and parts[1] == "RHI":
-            return "RHI"
-        return "SceneRender" if stem in SCENE_RENDER_FILES else "Renderer"
-    if top == "Audio":
-        return "Audio"
-    if top == "Assets":
-        return "Scene" if stem == "TiledImporter" else "Assets"
-    if top == "Scene":
-        return "Runtime" if stem in RUNTIME_SCENE_FILES else "Scene"
-    if top == "ECS":
-        return "Gameplay" if stem in GAMEPLAY_FILES else "Scene"
-    if top in ("Physics", "Systems", "Editor"):
-        return top
+    parts = rel.split("/")
+    if rel == "main.cpp":
+        return "Apps"
+    if parts[0] == "Editor":
+        return "Editor"
+    if parts[0] != "Engine" or len(parts) < 2:
+        return None
+    if len(parts) == 2:
+        return "Runtime" if parts[1] == "Engine.h" else None
+    return parts[1] if parts[1] in RANK else None
+
+
+def resolve(target):
+    """Include yolu → depo köküne göreli dosya (Engine/ kökü önce); yoksa None."""
+    for base, prefix in ((ENGINE, "Engine/"), (ROOT, "")):
+        if os.path.isfile(os.path.join(base, target)):
+            return prefix + target
     return None
 
 
@@ -93,14 +85,13 @@ def third_party_violation(layer, target):
 
 def collect():
     files = []
-    for d in SOURCE_DIRS:
+    for d in ("Engine", "Editor"):
         for base, _, names in os.walk(os.path.join(ROOT, d)):
             for n in names:
                 if n.endswith(EXTENSIONS):
                     files.append(os.path.relpath(os.path.join(base, n), ROOT).replace(os.sep, "/"))
-    for f in ROOT_FILES:
-        if os.path.exists(os.path.join(ROOT, f)):
-            files.append(f)
+    if os.path.exists(os.path.join(ROOT, "main.cpp")):
+        files.append("main.cpp")
     return sorted(files)
 
 
@@ -122,8 +113,12 @@ def violations():
                     continue
                 if m.group(1) != '"':
                     continue
-                target_layer = layer_of(target)
-                if target_layer is None or not os.path.exists(os.path.join(ROOT, target)):
+                resolved = resolve(target)
+                if resolved in COMPAT:
+                    found.add(f"{rel} -> {target}  [{layer} uses compat forwarder]")
+                    continue
+                target_layer = layer_of(resolved) if resolved else None
+                if target_layer is None:
                     continue
                 if (layer, target_layer) not in FORBIDDEN and (
                         target_layer == layer or RANK[target_layer] < RANK[layer]):

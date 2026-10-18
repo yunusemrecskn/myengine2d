@@ -5,12 +5,12 @@
 //  sinyaller/olay veriyolu, matematik yardımcıları, çarpışma katmanları,
 //  fizik sorguları (ışın/örtüşme/zemin) ve kamera takip/sınır/sarsıntı.
 // ══════════════════════════════════════════════════════════════════════════
-#include "Core/Input.h"
-#include "Core/InputMap.h"
+#include "Platform/Input.h"
+#include "Platform/InputMap.h"
 #include "Core/MathUtils.h"
 #include "Core/Random.h"
 #include "Core/Signal.h"
-#include "ECS/Components.h"
+#include "Scene/Components/Components.h"
 #include "Physics/CharacterBody.h"
 #include "Physics/PhysicsHelpers.h"
 #include "Physics/PhysicsQuery.h"
@@ -27,9 +27,9 @@
 #include "Systems/GPUParticles.h"
 #include "Systems/ParticleSystem.h"
 #include "Scene/Hierarchy.h"
-#include "ECS/Script.h"
-#include "ECS/ScriptRegistry.h"
-#include "Renderer/SceneRenderer.h"
+#include "Gameplay/Script.h"
+#include "Gameplay/ScriptRegistry.h"
+#include "SceneRender/SceneRenderer.h"
 
 #include <SDL2/SDL.h>
 #include <cmath>

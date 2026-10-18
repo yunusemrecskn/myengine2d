@@ -1,5 +1,5 @@
 #pragma once
-#include "Core/InputMap.h"
+#include "Platform/InputMap.h"
 #include "Scene/ProjectSettings.h"
 #include <functional>
 #include <string>

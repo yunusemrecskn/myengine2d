@@ -1,0 +1,537 @@
+#include "Systems/Navigation.h"
+#include "Scene/Components/Components.h"
+#include "Physics/CharacterBody.h"
+#include "Physics/PhysicsHelpers.h"
+#include "Physics/PhysicsWorld.h"
+#include "Scene/Hierarchy.h"
+#include "Scene/Scene.h"
+#include "Core/Log.h"
+#include <box2d/box2d.h>
+#include <algorithm>
+#include <cfloat>
+#include <cmath>
+#include <functional>
+#include <queue>
+#include <utility>
+
+namespace Navigation {
+
+// ════════════════════════════════════════════════════════════════════════════
+//  Grid
+// ════════════════════════════════════════════════════════════════════════════
+Grid::Grid(const glm::vec2& origin, float cellSize, int width, int height)
+    : m_origin(origin), m_cell(std::max(1.f, cellSize)),
+      m_width(std::max(0, width)), m_height(std::max(0, height)),
+      m_blocked(static_cast<size_t>(m_width) * static_cast<size_t>(m_height), 0),
+      m_cost(static_cast<size_t>(m_width) * static_cast<size_t>(m_height), 1.f) {}
+
+bool Grid::walkable(const glm::ivec2& c) const {
+    return inside(c) && m_blocked[static_cast<size_t>(index(c))] == 0;
+}
+
+void Grid::setWalkable(const glm::ivec2& c, bool value) {
+    if (inside(c)) m_blocked[static_cast<size_t>(index(c))] = value ? 0 : 1;
+}
+
+void Grid::setCost(const glm::ivec2& c, float value) {
+    // Sezgisel tahmin adım başına en az 1 varsayar: 1'in altı A*'ı bozar.
+    if (inside(c)) m_cost[static_cast<size_t>(index(c))] = std::max(1.f, value);
+}
+
+float Grid::cost(const glm::ivec2& c) const {
+    return inside(c) ? m_cost[static_cast<size_t>(index(c))] : 1.f;
+}
+
+glm::ivec2 Grid::cellAt(const glm::vec2& world) const {
+    const glm::vec2 p = (world - m_origin) / m_cell;
+    return { static_cast<int>(std::floor(p.x)), static_cast<int>(std::floor(p.y)) };
+}
+
+glm::vec2 Grid::cellCenter(const glm::ivec2& c) const {
+    return m_origin + (glm::vec2(c) + 0.5f) * m_cell;
+}
+
+glm::ivec2 Grid::nearestWalkable(const glm::ivec2& start, int maxRadius) const {
+    if (empty()) return { -1, -1 };
+    const glm::ivec2 c{ std::clamp(start.x, 0, m_width - 1), std::clamp(start.y, 0, m_height - 1) };
+    if (walkable(c)) return c;
+    // Halka halka: aynı halkadaki geçilebilir hücrelerden en yakını.
+    for (int r = 1; r <= maxRadius; ++r) {
+        glm::ivec2 best{ -1, -1 };
+        int bestDistance = INT32_MAX;
+        for (int dy = -r; dy <= r; ++dy) {
+            for (int dx = -r; dx <= r; ++dx) {
+                if (std::max(std::abs(dx), std::abs(dy)) != r) continue;
+                const glm::ivec2 n = c + glm::ivec2(dx, dy);
+                if (!walkable(n)) continue;
+                const int d = dx * dx + dy * dy;
+                if (d < bestDistance) { bestDistance = d; best = n; }
+            }
+        }
+        if (best.x >= 0) return best;
+    }
+    return { -1, -1 };
+}
+
+std::vector<glm::ivec2> Grid::findCellPath(const glm::ivec2& from, const glm::ivec2& to) const {
+    if (!walkable(from) || !walkable(to)) return {};
+    if (from == to) return { from };
+    const size_t n = static_cast<size_t>(m_width) * static_cast<size_t>(m_height);
+    std::vector<float> g(n, FLT_MAX);
+    std::vector<int> parent(n, -1);
+    std::vector<std::uint8_t> closed(n, 0);
+    auto heuristic = [this, &to](const glm::ivec2& c) {
+        const float dx = static_cast<float>(std::abs(c.x - to.x));
+        const float dy = static_cast<float>(std::abs(c.y - to.y));
+        return diagonal ? (dx + dy) + (1.41421356f - 2.f) * std::min(dx, dy) : dx + dy;
+    };
+    using Node = std::pair<float, int>;
+    std::priority_queue<Node, std::vector<Node>, std::greater<Node>> open;
+    const int start = index(from), goal = index(to);
+    g[static_cast<size_t>(start)] = 0.f;
+    open.push({ heuristic(from), start });
+    static const glm::ivec2 kSteps[8] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 },
+                                          { 1, 1 }, { 1, -1 }, { -1, 1 }, { -1, -1 } };
+    const int stepCount = diagonal ? 8 : 4;
+    while (!open.empty()) {
+        const int current = open.top().second;
+        open.pop();
+        if (closed[static_cast<size_t>(current)]) continue;
+        closed[static_cast<size_t>(current)] = 1;
+        if (current == goal) break;
+        const glm::ivec2 c{ current % m_width, current / m_width };
+        for (int k = 0; k < stepCount; ++k) {
+            const glm::ivec2 next = c + kSteps[k];
+            if (!walkable(next)) continue;
+            const bool diagonalStep = k >= 4;
+            // Köşe kesme yok: çapraz adımın iki dik komşusu da açık olmalı.
+            if (diagonalStep && (!walkable({ next.x, c.y }) || !walkable({ c.x, next.y }))) continue;
+            const int ni = index(next);
+            if (closed[static_cast<size_t>(ni)]) continue;
+            const float step = (diagonalStep ? 1.41421356f : 1.f) * 0.5f * (cost(c) + cost(next));
+            const float candidate = g[static_cast<size_t>(current)] + step;
+            if (candidate < g[static_cast<size_t>(ni)]) {
+                g[static_cast<size_t>(ni)] = candidate;
+                parent[static_cast<size_t>(ni)] = current;
+                open.push({ candidate + heuristic(next), ni });
+            }
+        }
+    }
+    if (parent[static_cast<size_t>(goal)] < 0) return {};
+    std::vector<glm::ivec2> path;
+    for (int i = goal; i >= 0; i = parent[static_cast<size_t>(i)]) {
+        path.push_back({ i % m_width, i / m_width });
+        if (i == start) break;
+    }
+    std::reverse(path.begin(), path.end());
+    return path;
+}
+
+bool Grid::lineOfSight(const glm::vec2& a, const glm::vec2& b) const {
+    const glm::vec2 p0 = (a - m_origin) / m_cell, p1 = (b - m_origin) / m_cell;
+    glm::ivec2 c{ static_cast<int>(std::floor(p0.x)), static_cast<int>(std::floor(p0.y)) };
+    const glm::ivec2 e{ static_cast<int>(std::floor(p1.x)), static_cast<int>(std::floor(p1.y)) };
+    if (!walkable(c) || !walkable(e)) return false;
+    const glm::vec2 d = p1 - p0;
+    const int sx = d.x > 0.f ? 1 : (d.x < 0.f ? -1 : 0);
+    const int sy = d.y > 0.f ? 1 : (d.y < 0.f ? -1 : 0);
+    float tMaxX = sx != 0 ? (sx > 0 ? (c.x + 1 - p0.x) : (p0.x - c.x)) / std::abs(d.x) : FLT_MAX;
+    float tMaxY = sy != 0 ? (sy > 0 ? (c.y + 1 - p0.y) : (p0.y - c.y)) / std::abs(d.y) : FLT_MAX;
+    const float tDeltaX = sx != 0 ? 1.f / std::abs(d.x) : FLT_MAX;
+    const float tDeltaY = sy != 0 ? 1.f / std::abs(d.y) : FLT_MAX;
+    int guard = std::abs(e.x - c.x) + std::abs(e.y - c.y) + 2;
+    while (c != e && guard-- > 0) {
+        if (std::abs(tMaxX - tMaxY) < 1e-5f) {
+            // Tam köşeden geçiş: iki komşu da açık olmalı (duvar köşesinden sızmaz).
+            if (!walkable({ c.x + sx, c.y }) || !walkable({ c.x, c.y + sy })) return false;
+            c.x += sx; c.y += sy;
+            tMaxX += tDeltaX; tMaxY += tDeltaY;
+        } else if (tMaxX < tMaxY) {
+            c.x += sx; tMaxX += tDeltaX;
+        } else {
+            c.y += sy; tMaxY += tDeltaY;
+        }
+        if (!walkable(c)) return false;
+    }
+    return true;
+}
+
+std::vector<glm::vec2> Grid::findPath(const glm::vec2& from, const glm::vec2& to, bool smooth) const {
+    if (empty()) return {};
+    const glm::ivec2 a = nearestWalkable(cellAt(from));
+    const glm::ivec2 targetCell = cellAt(to);
+    const bool exactTarget = walkable(targetCell);
+    const glm::ivec2 b = exactTarget ? targetCell : nearestWalkable(targetCell);
+    if (a.x < 0 || b.x < 0) return {};
+    const std::vector<glm::ivec2> cells = findCellPath(a, b);
+    if (cells.empty()) return {};
+
+    std::vector<glm::vec2> points{ from };
+    for (size_t i = 1; i < cells.size(); ++i) points.push_back(cellCenter(cells[i]));
+    if (exactTarget) {
+        if (points.size() > 1) points.back() = to;
+        else points.push_back(to);
+    } else if (points.size() == 1) {
+        points.push_back(cellCenter(b));
+    }
+    if (!smooth || points.size() <= 2) return points;
+
+    // Düzleştirme: görüş hattı açık olan en uzak noktaya doğrudan git.
+    std::vector<glm::vec2> out{ points.front() };
+    size_t i = 0;
+    while (i + 1 < points.size()) {
+        size_t j = points.size() - 1;
+        while (j > i + 1 && !lineOfSight(points[i], points[j])) --j;
+        out.push_back(points[j]);
+        i = j;
+    }
+    return out;
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+//  Graph
+// ════════════════════════════════════════════════════════════════════════════
+void Graph::addPoint(int id, const glm::vec2& position, float weight) {
+    Point& p = m_points[id];
+    p.position = position;
+    p.weight = std::max(1.f, weight);
+}
+
+void Graph::removePoint(int id) {
+    if (!m_points.erase(id)) return;
+    for (auto& [other, p] : m_points)
+        p.links.erase(std::remove(p.links.begin(), p.links.end(), id), p.links.end());
+}
+
+glm::vec2 Graph::position(int id) const {
+    const auto it = m_points.find(id);
+    return it == m_points.end() ? glm::vec2{ 0.f, 0.f } : it->second.position;
+}
+
+void Graph::connect(int a, int b, bool bidirectional) {
+    if (a == b || !hasPoint(a) || !hasPoint(b)) return;
+    auto add = [this](int from, int to) {
+        auto& links = m_points[from].links;
+        if (std::find(links.begin(), links.end(), to) == links.end()) links.push_back(to);
+    };
+    add(a, b);
+    if (bidirectional) add(b, a);
+}
+
+void Graph::disconnect(int a, int b, bool bidirectional) {
+    auto remove = [this](int from, int to) {
+        const auto it = m_points.find(from);
+        if (it == m_points.end()) return;
+        auto& links = it->second.links;
+        links.erase(std::remove(links.begin(), links.end(), to), links.end());
+    };
+    remove(a, b);
+    if (bidirectional) remove(b, a);
+}
+
+bool Graph::connected(int a, int b) const {
+    const auto it = m_points.find(a);
+    return it != m_points.end() &&
+           std::find(it->second.links.begin(), it->second.links.end(), b) != it->second.links.end();
+}
+
+void Graph::setDisabled(int id, bool disabled) {
+    const auto it = m_points.find(id);
+    if (it != m_points.end()) it->second.disabled = disabled;
+}
+
+int Graph::closestPoint(const glm::vec2& position) const {
+    int best = -1;
+    float bestDistance = FLT_MAX;
+    for (const auto& [id, p] : m_points) {
+        if (p.disabled) continue;
+        const float d = glm::distance(p.position, position);
+        if (d < bestDistance || (d == bestDistance && id < best)) { bestDistance = d; best = id; }
+    }
+    return best;
+}
+
+std::vector<int> Graph::findPathIds(int from, int to) const {
+    const auto fromIt = m_points.find(from), toIt = m_points.find(to);
+    if (fromIt == m_points.end() || toIt == m_points.end() ||
+        fromIt->second.disabled || toIt->second.disabled) return {};
+    std::unordered_map<int, float> g{ { from, 0.f } };
+    std::unordered_map<int, int> parent;
+    std::unordered_map<int, bool> closed;
+    using Node = std::pair<float, int>;
+    std::priority_queue<Node, std::vector<Node>, std::greater<Node>> open;
+    open.push({ glm::distance(fromIt->second.position, toIt->second.position), from });
+    while (!open.empty()) {
+        const int current = open.top().second;
+        open.pop();
+        if (closed[current]) continue;
+        closed[current] = true;
+        if (current == to) break;
+        const Point& cp = m_points.at(current);
+        for (int next : cp.links) {
+            const auto it = m_points.find(next);
+            if (it == m_points.end() || it->second.disabled || closed[next]) continue;
+            const float candidate = g[current] +
+                glm::distance(cp.position, it->second.position) * it->second.weight;
+            const auto old = g.find(next);
+            if (old == g.end() || candidate < old->second) {
+                g[next] = candidate;
+                parent[next] = current;
+                open.push({ candidate + glm::distance(it->second.position, toIt->second.position), next });
+            }
+        }
+    }
+    if (from != to && parent.find(to) == parent.end()) return {};
+    std::vector<int> path{ to };
+    while (path.back() != from) path.push_back(parent[path.back()]);
+    std::reverse(path.begin(), path.end());
+    return path;
+}
+
+std::vector<glm::vec2> Graph::findPath(int from, int to) const {
+    std::vector<glm::vec2> out;
+    for (int id : findPathIds(from, to)) out.push_back(m_points.at(id).position);
+    return out;
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+//  Sahneden ızgara
+// ════════════════════════════════════════════════════════════════════════════
+namespace {
+
+constexpr int kMaxCells = 1024;   // eksen başına
+
+struct Bounds {
+    glm::vec2 min{ FLT_MAX }, max{ -FLT_MAX };
+    bool any = false;
+    void add(const glm::vec2& a, const glm::vec2& b) {
+        min = glm::min(min, glm::min(a, b));
+        max = glm::max(max, glm::max(a, b));
+        any = true;
+    }
+};
+
+struct OverlapContext { bool blocked = false; };
+
+bool overlapCallback(b2ShapeId shape, void* context) {
+    if (b2Shape_IsSensor(shape) || PhysicsWorld::isOneWayShape(shape)) return true;
+    if (b2Body_GetType(b2Shape_GetBody(shape)) != b2_staticBody) return true;
+    static_cast<OverlapContext*>(context)->blocked = true;
+    return false;
+}
+
+} // namespace
+
+Grid buildGrid(Scene& scene, const NavigationSettings& settings) {
+    auto& reg = scene.getRegistry();
+    const float cell = std::max(2.f, settings.cellSize);
+    const float radius = std::max(0.f, settings.agentRadius);
+    PhysicsWorld* pw = scene.getPhysicsWorld();
+    constexpr float kPpm = PhysicsWorld::PIXELS_PER_METER;
+
+    // Sınırlar: engeller ve ajanlar.
+    Bounds bounds;
+    std::vector<b2AABB> obstacles;
+    if (pw) {
+        std::vector<b2ShapeId> shapes;
+        for (auto [e, rb] : reg.view<RigidBodyComponent>().each()) {
+            if (!rb.runtimeBody) continue;
+            const b2BodyId body = *static_cast<b2BodyId*>(rb.runtimeBody);
+            if (!b2Body_IsValid(body) || b2Body_GetType(body) != b2_staticBody) continue;
+            shapes.resize(static_cast<size_t>(b2Body_GetShapeCount(body)));
+            const int count = b2Body_GetShapes(body, shapes.data(), static_cast<int>(shapes.size()));
+            for (int i = 0; i < count; ++i) {
+                if (b2Shape_IsSensor(shapes[i]) || PhysicsWorld::isOneWayShape(shapes[i])) continue;
+                const b2AABB box = b2Shape_GetAABB(shapes[i]);
+                obstacles.push_back(box);
+                bounds.add({ box.lowerBound.x * kPpm, box.lowerBound.y * kPpm },
+                           { box.upperBound.x * kPpm, box.upperBound.y * kPpm });
+            }
+        }
+    }
+    struct TileRect { glm::vec2 min, max; };
+    std::vector<TileRect> tileRects;
+    for (auto [e, tm] : reg.view<TilemapComponent>().each()) {
+        const glm::vec2 topLeft = Hierarchy::world(reg, e).position;
+        const glm::vec2 size{ tm.width * tm.cellSize, tm.height * tm.cellSize };
+        bounds.add(topLeft - glm::vec2(0.f, size.y), topLeft + glm::vec2(size.x, 0.f));
+        if (pw) continue;   // fizik açıkken dolu hücreler zaten statik şekil
+        for (int r = 0; r < tm.height; ++r)
+            for (int c = 0; c < tm.width; ++c)
+                if (tm.at(c, r) != 0)
+                    tileRects.push_back({ topLeft + glm::vec2(c * tm.cellSize, -(r + 1) * tm.cellSize),
+                                          topLeft + glm::vec2((c + 1) * tm.cellSize, -r * tm.cellSize) });
+    }
+    // Bütün nesnelerin konumları: hedefler (oyuncu, eşyalar, kapılar) de
+    // ızgaranın içinde kalsın.
+    for (auto [e, t] : reg.view<TransformComponent>().each()) {
+        const glm::vec2 p = Hierarchy::world(reg, e).position;
+        bounds.add(p, p);
+    }
+    // Kamera sınırları seviyenin kendisidir: kurulum anında orada nesne
+    // olmasa da sonradan gidilecek yerler ızgaraya girer.
+    for (auto [e, cam] : reg.view<CameraComponent>().each())
+        if (cam.useLimits) bounds.add({ cam.limits.x, cam.limits.y }, { cam.limits.z, cam.limits.w });
+    // Ajanların gittiği yerler (boş alandaki bir nokta da olabilir).
+    for (auto [e, agent] : reg.view<NavigationAgentComponent>().each())
+        if (agent.active) bounds.add(agent.target, agent.target);
+    if (!bounds.any) return {};
+
+    const glm::vec2 margin(cell * 4.f + radius);
+    glm::vec2 lo = bounds.min - margin, hi = bounds.max + margin;
+    int width = static_cast<int>(std::ceil((hi.x - lo.x) / cell));
+    int height = static_cast<int>(std::ceil((hi.y - lo.y) / cell));
+    if (width > kMaxCells || height > kMaxCells) {
+        LOG_WARN("Yol bulma ızgarası çok büyük (" << width << "×" << height
+                 << " hücre); " << kMaxCells << "'e kırpıldı. Hücre boyunu büyütün.");
+        width = std::min(width, kMaxCells);
+        height = std::min(height, kMaxCells);
+    }
+    Grid grid(lo, cell, width, height);
+    grid.diagonal = settings.diagonal;
+
+    // Hücre, merkezindeki ajan dairesi (yarıçap; en az yarım hücre) bir
+    // engele değiyorsa kapalıdır.
+    const float probe = std::max(radius, cell * 0.5f);
+    auto cellRange = [&](glm::vec2 mn, glm::vec2 mx) {
+        const glm::ivec2 a = grid.cellAt(mn - glm::vec2(probe)), b = grid.cellAt(mx + glm::vec2(probe));
+        return std::make_pair(glm::max(a, glm::ivec2(0)),
+                              glm::min(b, glm::ivec2(width - 1, height - 1)));
+    };
+    if (pw) {
+        const b2WorldId world = pw->getWorldId();
+        for (const b2AABB& box : obstacles) {
+            const auto [a, b] = cellRange({ box.lowerBound.x * kPpm, box.lowerBound.y * kPpm },
+                                          { box.upperBound.x * kPpm, box.upperBound.y * kPpm });
+            for (int y = a.y; y <= b.y; ++y) {
+                for (int x = a.x; x <= b.x; ++x) {
+                    if (!grid.walkable({ x, y })) continue;
+                    const glm::vec2 c = grid.cellCenter({ x, y });
+                    const b2Vec2 center{ c.x / kPpm, c.y / kPpm };
+                    const b2ShapeProxy proxy = b2MakeProxy(&center, 1, probe / kPpm);
+                    OverlapContext ctx;
+                    b2World_OverlapShape(world, &proxy, b2DefaultQueryFilter(), overlapCallback, &ctx);
+                    if (ctx.blocked) grid.setWalkable({ x, y }, false);
+                }
+            }
+        }
+    } else {
+        for (const TileRect& t : tileRects) {
+            const auto [a, b] = cellRange(t.min, t.max);
+            for (int y = a.y; y <= b.y; ++y) {
+                for (int x = a.x; x <= b.x; ++x) {
+                    const glm::vec2 c = grid.cellCenter({ x, y });
+                    const glm::vec2 nearest = glm::clamp(c, t.min, t.max);
+                    if (glm::distance(nearest, c) < probe) grid.setWalkable({ x, y }, false);
+                }
+            }
+        }
+    }
+    return grid;
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+//  Yol Bulma Ajanları
+// ════════════════════════════════════════════════════════════════════════════
+namespace {
+bool fallsUnderGravity(Scene& scene, const RigidBodyComponent& rb) {
+    const PhysicsWorld* pw = scene.getPhysicsWorld();
+    if (!pw || rb.gravityScale == 0.f) return false;
+    return std::abs(b2World_GetGravity(pw->getWorldId()).y) > 1e-4f;
+}
+} // namespace
+
+void updateAgents(Scene& scene, float dt) {
+    auto& reg = scene.getRegistry();
+    auto view = reg.view<NavigationAgentComponent>();
+    if (view.empty() || !(dt > 0.f)) return;
+    // Önce bütün ajanların yeni yolları (ızgara bir kez kurulur).
+    std::vector<entt::entity> agents(view.begin(), view.end());
+    for (const entt::entity e : agents) {
+        if (!reg.valid(e)) continue;
+        auto& agent = reg.get<NavigationAgentComponent>(e);
+        const glm::vec2 pos = Hierarchy::world(reg, e).position;
+
+        // Takip edilen nesne: hedef onun konumu, aralıklarla tazelenir.
+        if (!agent.followTarget.empty()) {
+            const entt::entity target = scene.findByTagOrGroup(agent.followTarget);
+            if (target != entt::null && target != e) {
+                agent.timer += dt;
+                const glm::vec2 tp = Hierarchy::world(reg, target).position;
+                // Ulaşılamayan hedef (active=false, finished=true) her karede
+                // değil, tazeleme aralığında yeniden denenir: A* ızgaranın
+                // tamamını tarar, her kare çalışması oyunu yavaşlatırdı.
+                if ((!agent.active && !agent.finished) || agent.timer >= agent.repathInterval) {
+                    agent.target = tp;
+                    agent.active = true;
+                    agent.finished = false;
+                    agent.pathDirty = true;
+                }
+            }
+        }
+        if (!agent.active) continue;
+        if (agent.pathDirty) {
+            // Hedef ızgaranın dışındaysa ızgara onu da kapsayacak biçimde
+            // yeniden kurulur (en büyük boyuta varmadıysa); yoksa yol
+            // ızgaranın kenarında biterdi.
+            const Grid& current = scene.navigation();
+            if (!current.inside(current.cellAt(agent.target)) &&
+                current.width() < kMaxCells && current.height() < kMaxCells)
+                scene.invalidateNavigation();
+            agent.path = scene.navigation().findPath(pos, agent.target);
+            agent.index = agent.path.size() > 1 ? 1 : 0;
+            agent.pathDirty = false;
+            agent.timer = 0.f;
+            if (agent.path.empty()) {   // ulaşılamaz
+                agent.active = false;
+                agent.finished = true;
+                continue;
+            }
+        }
+
+        // Ara noktaları geç; sonuncuya varınca dur.
+        const float pass = std::max(agent.arriveDistance, scene.navigation().cellSize() * 0.5f);
+        while (agent.index + 1 < agent.path.size() &&
+               glm::distance(pos, agent.path[agent.index]) <= pass)
+            ++agent.index;
+        const glm::vec2 next = agent.path[agent.index];
+        agent.nextPoint = next;
+        const float remaining = glm::distance(pos, next);
+        const bool last = agent.index + 1 >= agent.path.size();
+        auto* cb = reg.try_get<CharacterBodyComponent>(e);
+        auto* rb = cb ? nullptr : reg.try_get<RigidBodyComponent>(e);
+        if (rb && (rb->type != RigidBodyComponent::BodyType::Dynamic || !Physics::isValid(*rb))) rb = nullptr;
+        // Yerçekimi altındaki dinamik gövde (platform oyunu): ajan yalnız yatay
+        // hızı yazar, düşüşü ve zıplamayı fizik yönetir.
+        const bool rbFalls = rb && fallsUnderGravity(scene, *rb);
+        if (last && remaining <= agent.arriveDistance) {
+            agent.finished = true;
+            agent.active = !agent.followTarget.empty();   // takipte beklemeye devam
+            if (agent.autoMove && cb) {
+                cb->velocity = cb->gravityScale != 0.f ? glm::vec2{ 0.f, cb->velocity.y } : glm::vec2{ 0.f };
+                Physics::moveAndSlide(scene, e, dt);
+            } else if (agent.autoMove && rb) {
+                // Varınca durur: yoksa gövde son hızıyla hedefi geçip kayardı.
+                const glm::vec2 v = Physics::getLinearVelocity(*rb);
+                Physics::setLinearVelocity(*rb, rbFalls ? glm::vec2{ 0.f, v.y } : glm::vec2{ 0.f });
+            }
+            continue;
+        }
+        if (!agent.autoMove) continue;
+        const glm::vec2 dir = remaining > 1e-4f ? (next - pos) / remaining : glm::vec2{ 0.f };
+        if (cb) {
+            // Platform karakterinde yalnız yatay (yerçekimi dikeyi yönetir).
+            if (cb->gravityScale != 0.f) cb->velocity.x = dir.x * agent.speed;
+            else cb->velocity = dir * agent.speed;
+            Physics::moveAndSlide(scene, e, dt);
+        } else if (rb) {
+            // Ajanın hızı px/sn; Box2D metre/sn ister.
+            const glm::vec2 v = dir * (agent.speed / PhysicsWorld::PIXELS_PER_METER);
+            Physics::setLinearVelocity(*rb, rbFalls ? glm::vec2{ v.x, Physics::getLinearVelocity(*rb).y } : v);
+        } else {
+            Hierarchy::setWorldPosition(reg, e, pos + dir * std::min(agent.speed * dt, remaining));
+        }
+    }
+}
+
+} // namespace Navigation

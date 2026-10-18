@@ -3,7 +3,7 @@
 #include "Editor/CodeCompletion.h"
 #include "Editor/AssetTypes.h"
 #include "Editor/ScriptTemplates.h"
-#include "Core/InputMap.h"
+#include "Platform/InputMap.h"
 #include "Renderer/ShaderLibrary.h"
 #include <chrono>
 #include "Editor/NativeFileDialog.h"
@@ -12,32 +12,32 @@
 #include "Editor/EditorTheme.h"
 #include "Editor/CodeTheme.h"
 #include "Scene/Scene.h"
-#include "Scene/SceneManager.h"
+#include "Runtime/SceneManager.h"
 #include "Scene/SceneSerializer.h"
 #include "Scene/Hierarchy.h"
-#include "ECS/Components.h"
+#include "Scene/Components/Components.h"
 #include "Renderer/Renderer2D.h"
-#include "Renderer/DebugDraw.h"
+#include "SceneRender/DebugDraw.h"
 #include "Renderer/Font.h"
-#include "Core/Input.h"
+#include "Platform/Input.h"
 #include "Core/Log.h"
-#include "Scene/RuntimeScene.h"
+#include "Runtime/RuntimeScene.h"
 #include "Audio/AudioEngine.h"
 #include "Scene/ProjectSettings.h"
 #include "Scene/GameData.h"
-#include "Renderer/SceneRenderer.h"
-#include "Assets/TiledImporter.h"
+#include "SceneRender/SceneRenderer.h"
+#include "Scene/Import/TiledImporter.h"
 #include "Assets/AssetManager.h"
-#include "Core/PlatformPaths.h"
+#include "Platform/PlatformPaths.h"
 #include "Core/FileUtil.h"
 #include "Core/Localization.h"
-#include "Core/Process.h"
+#include "Platform/Process.h"
 #include "Systems/ParticleSystem.h"
 #include "Systems/UISystem.h"
 #include "Editor/EditorWidgets.h"
-#include "ECS/ScriptModule.h"
+#include "Gameplay/ScriptModule.h"
 #include "Editor/ScriptBuilder.h"
-#include "ECS/ScriptRegistry.h"
+#include "Gameplay/ScriptRegistry.h"
 #include "Editor/GameExporter.h"
 #include "nlohmann/json.hpp"
 
@@ -45,7 +45,7 @@
 #include <imgui_internal.h>   // DockBuilder API
 #include <imgui_impl_sdl2.h>
 #include <SDL2/SDL.h>
-#include "Renderer/RHI/GraphicsDevice.h"
+#include "RHI/GraphicsDevice.h"
 #include <glm/gtc/matrix_transform.hpp>
 #include <algorithm>
 #include <cstring>
@@ -669,13 +669,12 @@ void EditorApp::onInit() {
     // girişleri kesin olarak filtrelenir. Kullanıcı paneldeki "Proje Aç" ile
     // başka bir oyun içerik kökü seçebilir.
     m_assets.setHiddenRootEntries({
-        // Motor modülleri
-        "Core", "Renderer", "Editor", "ECS", "Physics", "Systems",
-        "Audio", "Assets", "Scene",
+        // Motor, editör ve motor verileri (fontlar)
+        "Engine", "Editor", "Assets",
         // Derleme / araç / üçüncü parti
-        "cmake", "tests", "docs", "ThirdParty", "export", "tools",
-        // Motor giriş noktası ve tek başlıklı kütüphaneler
-        "main.cpp", "Application.cpp", "Application.h", "Engine.h",
+        "cmake", "tests", "docs", "ThirdParty", "export", "tools", "bench",
+        // Uygulama giriş noktası
+        "main.cpp",
         // Derleme sistemi dosyaları
         "CMakeLists.txt", "CMakePresets.json", "compile_commands.json",
         "MyEngine.command",

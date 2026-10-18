@@ -6,7 +6,7 @@
 #include "Scene/Scene.h"
 #include "Scene/SceneSerializer.h"
 #include "Scene/Hierarchy.h"
-#include "ECS/Components.h"
+#include "Scene/Components/Components.h"
 #include "Renderer/Renderer2D.h"
 #include <imgui.h>
 #include <algorithm>

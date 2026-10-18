@@ -30,13 +30,13 @@
 //  Ölçümü Release derlemesinde alın; Debug sayıları anlamsızdır. Aynı makinede,
 //  aynı pencere boyutunda ve pil/şarj durumunda karşılaştırın.
 // ══════════════════════════════════════════════════════════════════════════════
-#include "Core/Window.h"
-#include "ECS/Components.h"
+#include "Platform/Window.h"
+#include "Scene/Components/Components.h"
 #include "Renderer/Font.h"
 #include "Renderer/Framebuffer.h"
 #include "Renderer/Renderer2D.h"
-#include "Renderer/RHI/GraphicsDevice.h"
-#include "Renderer/SceneRenderer.h"
+#include "RHI/GraphicsDevice.h"
+#include "SceneRender/SceneRenderer.h"
 #include "Renderer/ScreenCapture.h"
 #include "Scene/Scene.h"
 #include "Physics/PhysicsWorld.h"

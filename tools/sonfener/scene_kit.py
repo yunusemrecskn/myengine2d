@@ -8,7 +8,7 @@ yazılır; okuyucu eksik alanları varsayılanla doldurur.
 FONT = "fonts/PixelifySans.ttf"   # OFL 1.1 piksel yazı tipi (Türkçe karakterli)
 TILE = 32
 
-# Çarpışma katmanları (ECS/Components.h → CollisionLayer)
+# Çarpışma katmanları (Scene/Components/Components.h → CollisionLayer)
 L_DEFAULT, L_PLAYER, L_ENEMY, L_PICKUP, L_GROUND = 1, 2, 4, 8, 16
 SOLIDS = L_DEFAULT | L_GROUND
 

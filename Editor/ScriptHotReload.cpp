@@ -1,5 +1,5 @@
 #include "Editor/ScriptHotReload.h"
-#include "ECS/ScriptModule.h"
+#include "Gameplay/ScriptModule.h"
 #include "Core/Log.h"
 #include <system_error>
 

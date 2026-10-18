@@ -1,6 +1,6 @@
 #include "Editor/CodeCompletion.h"
 #include "Editor/ScriptBuilder.h"
-#include "Core/PlatformPaths.h"
+#include "Platform/PlatformPaths.h"
 #include "Core/FileUtil.h"
 #include <algorithm>
 #include <cctype>
@@ -241,12 +241,12 @@ fs::path findHeaderRoot() {
     if (ScriptBuilder::loadSdk(sdk, error))
         for (const std::string& dir : sdk.includeDirs) roots.push_back(fs::u8path(dir));
     if (const fs::path data = PlatformPaths::engineDataDirectory(); !data.empty()) {
-        roots.push_back(data);
-        roots.push_back(data / "sdk" / "include");
+        roots.push_back(data / "Engine");                 // geliştirme: kaynak ağacı
+        roots.push_back(data / "sdk" / "include" / "engine");   // paketlenmiş SDK
     }
     std::error_code ec;
     for (const fs::path& root : roots)
-        if (fs::is_regular_file(root / "ECS" / "Script.h", ec)) return root;
+        if (fs::is_regular_file(root / "Gameplay" / "Script.h", ec)) return root;
     return {};
 }
 
@@ -274,12 +274,12 @@ const Index& index() {
             auto& target = scope.empty() ? idx.script : idx.scopes[scope];
             target.insert(target.end(), symbols.begin(), symbols.end());
         };
-        addScope("ECS/Script.h", "", "struct Script : ", {});
+        addScope("Gameplay/Script.h", "", "struct Script : ", {});
         ScopeOptions statics; statics.staticOnly = true; statics.defaultPrivate = true;
         addScope("Scene/GameData.h", "GameData", "class GameData", statics);
-        addScope("Core/Input.h", "Input", "class MYENGINE_API Input", statics);
+        addScope("Platform/Input.h", "Input", "class MYENGINE_API Input", statics);
         addScope("Audio/AudioEngine.h", "AudioEngine", "class AudioEngine", statics);
-        addScope("Scene/SceneManager.h", "SceneManager", "class MYENGINE_API SceneManager", statics);
+        addScope("Runtime/SceneManager.h", "SceneManager", "class MYENGINE_API SceneManager", statics);
         addScope("Core/MathUtils.h", "Math", "namespace Math", {});
         addScope("Core/Random.h", "Random", "namespace Random", {});
         addScope("Core/Localization.h", "Localization", "namespace Localization", {});
@@ -292,7 +292,7 @@ const Index& index() {
             if (const size_t at = findLine(tween, "enum class Ease"); at != std::string::npos)
                 for (const std::string& v : enumValues(tween, at))
                     idx.scopes["Tween::Ease"].push_back(makeSymbol(v.c_str(), ("Tween::Ease::" + v).c_str(), "", false));
-            const std::vector<std::string> comps = readLines(root / "ECS" / "Components.h");
+            const std::vector<std::string> comps = readLines(root / "Scene" / "Components" / "Components.h");
             if (const size_t ns = findLine(comps, "namespace CollisionLayer"); ns != std::string::npos)
                 if (const size_t at = findLine(comps, "enum", ns); at != std::string::npos)
                     for (const std::string& v : enumValues(comps, at))
@@ -304,8 +304,8 @@ const Index& index() {
                                                    ? Kind::Value : Kind::Function;
         // Bileşenler: alanları ve yöntemleri (transform().position, get<SpriteComponent>().color).
         ScopeOptions fields; fields.fields = true;
-        for (const char* header : { "ECS/Components.h", "ECS/UIComponents.h", "ECS/AnimationComponents.h",
-                                    "ECS/GPUParticlesComponent.h" }) {
+        for (const char* header : { "Scene/Components/Components.h", "Scene/Components/UIComponents.h", "Scene/Components/AnimationComponents.h",
+                                    "Scene/Components/GPUParticlesComponent.h" }) {
             const std::vector<std::string> lines = readLines(root / header);
             for (size_t i = 0; i < lines.size(); ++i) {
                 const std::string t = trim(lines[i]);

@@ -3,13 +3,13 @@
 // hata satırlarının proje köküne göre yazılması.
 #include "Editor/ScriptBuilder.h"
 #include "Core/FileUtil.h"
-#include "ECS/Components.h"
-#include "ECS/ScriptModule.h"
-#include "ECS/ScriptRegistry.h"
+#include "Scene/Components/Components.h"
+#include "Gameplay/ScriptModule.h"
+#include "Gameplay/ScriptRegistry.h"
 #include "Scene/GameData.h"
 #include "Scene/ProjectSettings.h"
 #include "Scene/Scene.h"
-#include "Scene/SceneManager.h"
+#include "Runtime/SceneManager.h"
 #include <chrono>
 #include <cstdio>
 #include <filesystem>

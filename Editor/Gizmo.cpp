@@ -1,6 +1,6 @@
 #include "Editor/Gizmo.h"
-#include "ECS/Components.h"
-#include "Renderer/DebugDraw.h"
+#include "Scene/Components/Components.h"
+#include "SceneRender/DebugDraw.h"
 #include <glm/glm.hpp>
 #include <cmath>
 #include <algorithm>

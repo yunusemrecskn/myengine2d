@@ -215,7 +215,7 @@ Derleyici olarak macOS'ta Xcode Komut Satırı Araçları'nın `clang++`'ı, Win
 
 Bir nesneye script bağlamak için Inspector'da **Bileşen ekle > Script** deyip listeden adı seçin.
 
-`Script` tabanı hareket, girdi eylemleri, gruplar, zamanlayıcılar, tween'ler, fizik sorguları, tetik alanları (`overlaps`), sahne geçişleri, kamera ve ses için kısayollar sunar; tamamı [ECS/Script.h](ECS/Script.h) başlığında belgelidir.
+`Script` tabanı hareket, girdi eylemleri, gruplar, zamanlayıcılar, tween'ler, fizik sorguları, tetik alanları (`overlaps`), sahne geçişleri, kamera ve ses için kısayollar sunar; tamamı [Engine/Gameplay/Script.h](Engine/Gameplay/Script.h) başlığında belgelidir.
 
 ## Sahne ağacı (ebeveyn ve çocuk nesneler)
 
@@ -239,7 +239,7 @@ globalPosition();    // dünyadaki konum (Godot: global_position)
 setGlobalPosition({ 100.f, 200.f });
 ```
 
-`distanceTo`, `directionTo`, `moveToward`, `raycast` ve `overlapCircle` dünya konumlarıyla çalışır. Motor tarafında aynı işlemler `Scene/Hierarchy.h` içindedir (`Hierarchy::setParent`, `Hierarchy::world`...).
+`distanceTo`, `directionTo`, `moveToward`, `raycast` ve `overlapCircle` dünya konumlarıyla çalışır. Motor tarafında aynı işlemler `Engine/Scene/Hierarchy.h` içindedir (`Hierarchy::setParent`, `Hierarchy::world`...).
 
 ## Prefab'lar (iç içe sahneler)
 
@@ -839,15 +839,23 @@ MyEngine --build-scripts "<proje klasörü>" [--release]
 
 ```text
 2D Game Engine/
-├── Core/             Pencere, giriş, günlük, platform yolları, iş parçacığı havuzu (JobSystem)
-├── ECS/              Bileşenler, script tabanı ve script kaydı
-├── Scene/            Sahne, serileştirme, sahne geçişleri, GameData, proje ayarları
-├── Renderer/         Renderer2D, SceneRenderer, ekran efektleri, fontlar ve RHI (OpenGL, Metal, Vulkan)
-├── Physics/          Box2D v3 sarmalayıcısı
-├── Systems/          Parçacık sistemi
-├── Audio/            miniaudio tabanlı ses
-├── Assets/           Varlık yönetimi, Tiled içe aktarma, editör fontları
-├── Editor/           Editör uygulaması ve paneller
+├── Engine/           Motor (oyun çalıştırıcısına giren her şey); include kökü, klasör = katman:
+│   ├── Core/         Günlük, matematik, sinyal, JobSystem, sanal dosya sistemi, UTF-8, çeviri
+│   ├── Platform/     Pencere, giriş, girdi haritası, süreç, platform yolları
+│   ├── RHI/          Grafik arka uçları (OpenGL, Metal, Vulkan)
+│   ├── Renderer/     Renderer2D, fontlar, shader derleyicisi, ekran efektleri, 2D ışık çekirdeği
+│   ├── Audio/        miniaudio tabanlı ses
+│   ├── Assets/       Varlık yönetimi
+│   ├── Scene/        Sahne, bileşenler (Components/), serileştirme, prefab, GameData, Tiled içe aktarma
+│   ├── Physics/      Box2D v3 sarmalayıcısı, CharacterBody, sorgular
+│   ├── Systems/      Yol bulma, animasyon, parçacıklar, arayüz
+│   ├── SceneRender/  Sahne, tilemap, arayüz ve hata ayıklama çizimi, parallax
+│   ├── Gameplay/     Script tabanı (Script.h), script kaydı, hot reload modülü
+│   ├── Runtime/      Application, SceneManager
+│   └── Engine.h      Script'lerin tek include'u (<Engine.h>)
+├── Editor/           Editör uygulaması ve paneller (oyuna girmez)
+├── main.cpp          Editör ve oyun çalıştırıcısının giriş noktası
+├── Assets/fonts/     Editör fontları (motor verisi)
 ├── templates/        Proje şablonları: sonfener/ (örnek oyun: sahneler, prefab'lar, varlıklar, Scripts/), empty/
 ├── tests/            Başlıksız testler, RHI paritesi, render ölçüm aracı
 ├── bench/godot/      Ölçüm senaryolarının Godot 4 karşılığı (tools/compare_godot.sh)

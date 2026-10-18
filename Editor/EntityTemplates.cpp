@@ -2,7 +2,7 @@
 #include "Editor/EditorTheme.h"
 #include "Scene/Scene.h"
 #include "Scene/Hierarchy.h"
-#include "ECS/Components.h"
+#include "Scene/Components/Components.h"
 #include "Assets/AssetManager.h"
 #include "Renderer/Renderer2D.h"
 #include <imgui.h>

@@ -26,10 +26,10 @@
 #include <optional>
 #include <vector>
 #include "nlohmann/json.hpp"
-#include "Core/PlatformPaths.h"
-#include "Core/Process.h"
+#include "Platform/PlatformPaths.h"
+#include "Platform/Process.h"
 #include "Physics/PhysicsWorld.h"
-#include "Renderer/RHI/GraphicsDevice.h"
+#include "RHI/GraphicsDevice.h"
 #include "Core/VirtualFS.h"
 #include "Core/Localization.h"
 #include "Systems/UISystem.h"
@@ -40,7 +40,7 @@
 
 #include "Scene/GameData.h"
 #include "Scene/ProjectSettings.h"
-#include "ECS/ScriptModule.h"
+#include "Gameplay/ScriptModule.h"
 
 #if EDITOR_BUILD
 #include "Editor/EditorApp.h"
