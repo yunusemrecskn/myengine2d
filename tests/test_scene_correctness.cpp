@@ -1,4 +1,5 @@
 #include "Gameplay/ScriptRegistry.h"
+#include "Runtime/DefaultSystems.h"
 #include "Scene/Scene.h"
 #include "Scene/SceneSerializer.h"
 #include "Runtime/SceneManager.h"
@@ -132,6 +133,7 @@ std::size_t entityCount(Scene& scene) {
 } // namespace
 
 int main() {
+    Runtime::useDefaultSystems();   // sahneler uygulamadaki sistem sırasıyla çalışır
     // Tamponsuz çıktı: bir test takılırsa CI günlüğünde son satır görünsün.
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     std::puts("=== Scene correctness tests ===");
@@ -1616,6 +1618,33 @@ int main() {
               AssetPanel::isSceneFile((dir / "bolum.json").string()),
               "only JSON with an entities array counts as a scene");
         fs::remove_all(dir);
+    }
+
+    std::puts("\n[B6] SystemPipeline");
+    {
+        Scene scene("Boru");
+        CHECK(scene.systems().stages().size() == 14 && scene.systems().contains("scripts.update"),
+              "a new scene gets the default systems");
+        std::vector<std::string> trace;
+        int custom = 0;
+        CHECK(scene.systems().insertAfter("physics", "oyun.ruzgar", [&](Scene&, float) { ++custom; }) &&
+              !scene.systems().insertBefore("yok", "x", nullptr),
+              "systems can be inserted next to a named system");
+        // Kendini silen sistem: kalanlar sürer, yineleyici bozulmaz.
+        scene.systems().add("tek_seferlik", [](Scene& s, float) { s.systems().remove("tek_seferlik"); });
+        scene.setSystemTrace(&trace);
+        scene.onUpdate(1.f / 60.f);
+        scene.onUpdate(1.f / 60.f);
+        scene.setSystemTrace(nullptr);
+        const auto at = std::find(trace.begin(), trace.end(), "oyun.ruzgar");
+        CHECK(custom == 2 && at != trace.end() && at != trace.begin() && *(at - 1) == "physics",
+              "an inserted system runs at its place every frame");
+        CHECK(std::count(trace.begin(), trace.end(), "tek_seferlik") == 1 &&
+              !scene.systems().contains("tek_seferlik") && trace.back() == "destroy_queue",
+              "a system removing itself during the run is safe");
+        bool timed = true;
+        for (const auto& stage : scene.systems().stages()) timed = timed && stage.lastMs >= 0.f;
+        CHECK(timed, "every system records its last duration for the profiler");
     }
 
     std::puts("\n[A9] Son Fener'den çıkan hatalar");

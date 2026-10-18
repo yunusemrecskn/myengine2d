@@ -25,7 +25,8 @@
 | A9 Son Fener'den çıkan hatalar (B5'ten önce; plan sırası "önce hatalar") | ✅ Bitti, 7 test | (bu commit) |
 | B5 Tek taşıma commit'i (Engine/ altına, klasör = katman) | ✅ Bitti | (bu commit) |
 | B5b Components.h alanlara bölünür | ✅ Bitti | (bu commit) |
-| B6 SystemPipeline | ⏳ SIRADAKİ | — |
+| B6 SystemPipeline (+ ScriptSystem, serializer bağlama kancası, profiler) | ✅ Bitti, 5 test | (bu commit) |
+| B7 Döngüleri kır | ⏳ SIRADAKİ | — |
 | Faz B (B6–B11), Faz C | ⬜ | — |
 
 **Test temposu (kullanıcı kararı, 2026-10-17):** adım içinde yalnız ana hatalar için az sayıda
@@ -132,10 +133,29 @@ bütün ctest grupları (`ctest --test-dir build/mac-debug`, 6 grup), çizim de�
   Satırlar aynen taşındı (betikle; tanım listesi önce/sonra aynı), her başlık tek başına derlenir.
 - Kod tamamlama `Scene/Components/*.h`'yi tarar (yeni bileşen başlığı kendiliğinden görünür); 2 test.
 
-### B6 — SIRADAKİ İŞ
-- Plan metnindeki B6 maddesi: `Scene::onUpdate`'in sabit sırası kayıtlı sistemlerden oluşan boru hattına
-  (B0'daki sıra testi değişmemeli), script güncellemesi Gameplay'in kaydettiği `ScriptSystem`, serializer'ın
-  `ScriptRegistry::bindTo` çağrısı yükleme kancasına; sistem süreleri profiler'a.
+### B6'da yapılanlar
+- `Scene/SystemPipeline` (ad + işlev + son süre; add/insertBefore/insertAfter/remove; çalışırken liste
+  değişse de güvenli). `Scene::onUpdate` = boru hattı. Sahne sistemleri tanımaz:
+  `Runtime/DefaultSystems.cpp` bugünkü sırayı birebir kurar (B0 sıra testi değişmeden geçti);
+  `Runtime::useDefaultSystems()` → `Scene::setDefaultSystems` (Application kurucusu ve test ana
+  işlevleri çağırır; kurulmamışsa ilk karede bir kez uyarı).
+- `Gameplay/ScriptSystem`: script başlatma/güncelleme Scene'den taşındı; `spawn` bunu kullanır.
+  Script örneğini sahne `Scene::setScriptInstanceDestroyer` kancasıyla yıkar (Gameplay ilk kurulumdan
+  önce takar). Serializer script'i yalnız adıyla yükler, bağlama ilk başlatmada (B6 planındaki
+  "yükleme kancası" gerekmedi: geç bağlama zaten vardı).
+- `Systems/SpriteAnimationSystem`, `Systems/ParallaxScroll` (Scene.cpp'deki lambdalar).
+- Profiler panelinde oynarken "Sistemler" tablosu (yumuşatılmış ms). Otomasyon: `_FOCUS=play-profiler`.
+- Katman ihlali 20 → 15 (Scene → Systems/Gameplay kalktı).
+- Ara düzeltmeler (ekran görüntüsünde görüldü): hiyerarşide sağdaki grup/prefab rozeti dar panelde
+  ada binmez; oynarken (geçici sahne) "aynı ad" uyarısı çıkmaz (üretilen TilemapCollider'lar).
+
+### B7 — SIRADAKİ İŞ
+- Plan metnindeki B7: Core SDL'siz (Localization sistem dili Platform'a), Renderer Scene/ECS bilmez
+  (PostProcess ayarları, Geometry2D nokta listesi, ShaderLibrary malzeme tanımı, Lighting2D), Physics
+  Renderer bilmez (Geometry2D ayrıştırma Core'a, tilemap çarpıştırıcısı Physics'e), Scene Physics/
+  Navigation'ı servis listesiyle tutar, AudioSource güncellemesi Systems'e, `ScriptProperties.h`
+  Scene katmanına (NativeScriptComponent'in veri türleri), Platform → RHI (AppConfig/Window).
+  Sonunda `check_layers --strict` zorunlu.
 
 ### B3'te yapılanlar (sıra değişti: B3, B2'den önce)
 - `GraphicsDevice`: imgui* sanal fonksiyonları kalktı. Yerine `nativeInfo()` (`NativeDeviceInfo`:

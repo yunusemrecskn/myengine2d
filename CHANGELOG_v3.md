@@ -7,6 +7,14 @@
 Motorun iç yapısı katmanlara ayrılıyor; script API'si (`<Engine.h>`) aynı kalır.
 Plan ve ilerleme: `docs/BUYUK_PLAN.md`.
 
+## Katmanlar ve sahne sistemleri
+- Motor kaynakları `Engine/<Katman>/` altında (klasör = katman; `tools/check_layers.py`).
+  Script'ler yine yalnız `<Engine.h>` include eder; eski `ECS/Script.h`, `ECS/Components.h`,
+  `Core/Input.h`, `Scene/SceneManager.h` yolları 5.x boyunca yönlendirici olarak çalışır.
+- Sahnenin kare sırası bir sistem boru hattıdır (`scene.systems()`): oyun kendi sistemini
+  bir sistemin önüne/arkasına ekleyebilir, her sistemin süresi Profiler'da görünür.
+- Projelerin script modülleri yeni sürümle yeniden derlenir (editör bunu kendiliğinden yapar).
+
 ## Oyun ve editör ayrıldı
 - Dışa aktarılan oyun artık editörü ve Dear ImGui'yi taşımıyor: çalıştırıcı
   8,6 MB'tan 6,3 MB'a indi, örnek oyunun zip'i 6,1 MB'tan 5,4 MB'a.

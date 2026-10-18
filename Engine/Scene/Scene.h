@@ -8,6 +8,7 @@
 #include <vector>
 #include "Scene/Components/Components.h"
 #include "Scene/EventBus.h"
+#include "Scene/SystemPipeline.h"
 #include "Scene/Timers.h"
 #include "Scene/TweenManager.h"
 
@@ -134,17 +135,27 @@ public:
     void   queueDestroy(entt::entity e);
     bool   isQueuedForDestroy(entt::entity e) const;
 
-    // Güncelleme
+    // Güncelleme: boru hattındaki sistemleri sırayla çalıştırır.
     virtual void onUpdate(float dt);
 
-    // ── Script'ler ─────────────────────────────────────────────────────
-    // Henüz başlamamış script'leri kurar ve onCreate'lerini çağırır. Her
-    // karenin başında, fizik adımından ÖNCE kendiliğinden çalışır: script'in
-    // onCreate'te kurduğu çarpışma dinleyicisi sahnenin ilk temaslarını da
-    // duyar. startScripts yalnız verilen nesnelerinkini başlatır (spawn yeni
-    // nesnenin script'ini hemen başlatır; ilk onUpdate sonraki karededir).
-    void startPendingScripts();
-    void startScripts(const std::vector<entt::entity>& entities);
+    // ── Sistemler (Faz B6) ─────────────────────────────────────────────
+    // Sahnenin kare başına çalıştırdığı sistemler. Sahne onları tanımaz;
+    // varsayılan sırayı üst katman kurar (Runtime/DefaultSystems). Kurucu,
+    // setDefaultSystems ile verilmiş kurulumu uygular.
+    SystemPipeline&       systems()       { return m_systems; }
+    const SystemPipeline& systems() const { return m_systems; }
+    using SystemInstaller = void (*)(Scene&);
+    static void setDefaultSystems(SystemInstaller installer);
+    // Script örneğini yıkan işlev (Gameplay kurar: onDestroy, hot reload
+    // modülü). Sahne bileşen silinirken ve nesne yok edilirken bunu çağırır.
+    using ScriptInstanceDestroyer = void (*)(NativeScriptComponent&);
+    static void setScriptInstanceDestroyer(ScriptInstanceDestroyer destroyer);
+
+    // Sistem adımları (boru hattındaki sistemler çağırır).
+    // Kamera takibi/sınırları/sarsıntısı — CameraComponent alanlarına göre.
+    void updateCameras(float dt);
+    // queueDestroy ile istenenleri yok eder (kare sonu).
+    void flushDestroyQueue();
 
     // ── Yığında örtülme ────────────────────────────────────────────────
     // SceneManager üstüne sahne itilince true, üstteki kalkınca false verir.
@@ -254,13 +265,6 @@ public:
     }
 
 protected:
-    // Kamera takibi/sınırları/sarsıntısı — CameraComponent alanlarına göre.
-    void updateCameras(float dt);
-    void updateScripts(float dt);
-    // Script'i (gerekirse bağlayıp) kurar ve onCreate'i çağırır. Çalışan bir
-    // örneği varsa true.
-    bool startScript(entt::entity entity);
-    void flushDestroyQueue();
     void bindCollisionDispatch();
     void dispatchCollision(entt::entity self, entt::entity other, bool began);
 
@@ -283,9 +287,10 @@ protected:
 
     std::vector<entt::entity> m_destroyQueue;   // queueDestroy: kare sonunda (sırayla)
     std::unordered_set<entt::entity> m_destroySet;   // isQueuedForDestroy: O(1)
-    std::vector<entt::entity> m_scriptOrder;    // updateScripts'in kare listesi
     bool m_covered = false;
     std::vector<std::string>* m_systemTrace = nullptr;
+    SystemPipeline m_systems;
+    bool m_systemsInstalled = false;
     std::vector<entt::entity> m_coverPaused;    // setCovered(true)'nun beklettiği sesler
 
     // Nesne başına çarpışma dinleyicileri (listenCollisions).

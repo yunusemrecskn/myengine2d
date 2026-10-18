@@ -941,6 +941,10 @@ void EditorApp::onInit() {
             m_openSettings = true;
         } else if (target == "play") {
             startPlay();
+        } else if (target == "play-profiler") {   // sistem süreleriyle profiler
+            startPlay();
+            m_showProfiler = true;
+            m_focusProfilerPanel = true;
         } else if (target == "newscene") {
             m_openNewScenePopup = true;
         } else if (target == "game") {
@@ -1124,6 +1128,12 @@ void EditorApp::onUpdate(float) {
         return focus && std::string(focus) == "animation";
     }();
     if (envAnimFocus && ImGui::GetFrameCount() == 10) m_focusAnimationPanel = true;
+    // Görsel doğrulama: oynatma başlayınca dock sekmeleri değişir; profiler sonra öne gelir.
+    static const bool envPlayProfiler = [] {
+        const char* focus = std::getenv("MYENGINE_EDITOR_FOCUS");
+        return focus && std::string(focus) == "play-profiler";
+    }();
+    if (envPlayProfiler && ImGui::GetFrameCount() == 60) m_focusProfilerPanel = true;
     // Görsel doğrulama: _SELECT seçimi script'ler derlendikten sonra da yinelenir
     // (açılırken pencereye denk gelen bir tıklama seçimi değiştirmiş olabilir).
     if (const char* pick = std::getenv("MYENGINE_EDITOR_SELECT");
@@ -1718,6 +1728,7 @@ void EditorApp::onRender() {
             m_status = "Prefab bağlantısı koparıldı: içi artık düzenlenebilir";
         }
     };
+    m_hierarchy.runtimeScene = m_playing;
     m_hierarchy.draw(uiScene, m_selected, &structural);
     if (structural && !m_playing) pushHistory();
 
@@ -1805,6 +1816,12 @@ void EditorApp::onRender() {
         m_profiler.push(getFrameTimeMS(), (float)st.drawCalls,
                         (float)st.quadCount, (float)Application::s_lastCulled,
                         st.sceneCpuMs, st.flushQuadFull, st.flushTextureFull);
+        // Oynayan sahnenin sistem süreleri (SystemPipeline).
+        std::vector<std::pair<std::string, float>> systems;
+        if (Scene* playing = m_playing ? SceneManager::getCurrent() : nullptr)
+            for (const auto& stage : playing->systems().stages())
+                systems.emplace_back(stage.name, stage.lastMs);
+        m_profiler.setSystems(systems);
     }
 
     // v3: Inspector/menü etkileşimi BİTTİĞİNDE sahneyi geçmişe kaydet.

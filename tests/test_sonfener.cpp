@@ -7,6 +7,7 @@
 //  ve bölüm sonu ölçülür. Proje kökünde çalışır (ctest WORKING_DIRECTORY).
 // ══════════════════════════════════════════════════════════════════════════
 #include <Engine.h>
+#include "Runtime/DefaultSystems.h"
 #include "Scene/GameData.h"
 #include "Scene/ProjectSettings.h"
 #include "Common.h"
@@ -106,6 +107,7 @@ float jumpHeight(int holdFrames) {
 } // namespace
 
 int main() {
+    Runtime::useDefaultSystems();   // sahneler uygulamadaki sistem sırasıyla çalışır
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     std::printf("=== Son Fener uçtan uca ===\n");
     const std::filesystem::path saves = std::filesystem::temp_directory_path() / "sonfener_test_saves";

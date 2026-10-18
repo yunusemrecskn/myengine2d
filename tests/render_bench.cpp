@@ -31,6 +31,7 @@
 //  aynı pencere boyutunda ve pil/şarj durumunda karşılaştırın.
 // ══════════════════════════════════════════════════════════════════════════════
 #include "Platform/Window.h"
+#include "Runtime/DefaultSystems.h"
 #include "Scene/Components/Components.h"
 #include "Renderer/Font.h"
 #include "Renderer/Framebuffer.h"
@@ -669,6 +670,7 @@ void usage() {
 }  // namespace
 
 int main(int argc, char** argv) {
+    Runtime::useDefaultSystems();   // sahneler uygulamadaki sistem sırasıyla çalışır
     if (argc < 2) { usage(); return 2; }
 
     if (std::strcmp(argv[1], "compare") == 0) {

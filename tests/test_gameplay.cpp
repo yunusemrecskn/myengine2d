@@ -6,6 +6,7 @@
 //  fizik sorguları (ışın/örtüşme/zemin) ve kamera takip/sınır/sarsıntı.
 // ══════════════════════════════════════════════════════════════════════════
 #include "Platform/Input.h"
+#include "Runtime/DefaultSystems.h"
 #include "Platform/InputMap.h"
 #include "Core/MathUtils.h"
 #include "Core/Random.h"
@@ -125,6 +126,7 @@ static void advance(Scene& scene, float dt, int steps) {
 }
 
 int main() {
+    Runtime::useDefaultSystems();   // sahneler uygulamadaki sistem sırasıyla çalışır
     std::setvbuf(stdout, nullptr, _IONBF, 0);   // takılan test CI günlüğünde görünsün
     printf("=== Oyun katmani testleri ===\n");
 

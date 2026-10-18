@@ -16,6 +16,7 @@
 //  tests/golden altındaki farkı gözden geçirerek commit'leyin.
 // ══════════════════════════════════════════════════════════════════════════════
 #include "Scene/Components/Components.h"
+#include "Runtime/DefaultSystems.h"
 #include "Editor/EntityTemplates.h"
 #include "Scene/Scene.h"
 #include "Scene/SceneSerializer.h"
@@ -177,6 +178,7 @@ void buildAllComponents(Scene& scene) {
 } // namespace
 
 int main() {
+    Runtime::useDefaultSystems();   // sahneler uygulamadaki sistem sırasıyla çalışır
     std::printf("[B0] Serializer golden files%s\n", kUpdate ? " (UPDATE MODE)" : "");
     const fs::path startDir = fs::current_path();
     {

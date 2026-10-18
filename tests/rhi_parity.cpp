@@ -22,6 +22,7 @@
 //  (tekrarla, aynala, doğrusal filtre).
 // ══════════════════════════════════════════════════════════════════════════════
 #include "Platform/Window.h"
+#include "Runtime/DefaultSystems.h"
 #include "Renderer/Renderer2D.h"
 #include "Renderer/Font.h"
 #include "Renderer/Framebuffer.h"
@@ -623,6 +624,7 @@ bool lifetimeChecks(GraphicsDevice& dev, RenderBackend backend) {
 }
 
 int main(int argc, char** argv) {
+    Runtime::useDefaultSystems();   // sahneler uygulamadaki sistem sırasıyla çalışır
     const std::string backendName = argc > 1 ? argv[1] : "opengl";
     const std::string outPath     = argc > 2 ? argv[2] : "rhi_parity.png";
     const bool postMode  = argc > 3 && std::string(argv[3]) == "post";

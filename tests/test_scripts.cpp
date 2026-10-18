@@ -2,6 +2,7 @@
 // platformlarında) gerçek derleme — artımlı derleme, başlık bağımlılığı,
 // hata satırlarının proje köküne göre yazılması.
 #include "Editor/ScriptBuilder.h"
+#include "Runtime/DefaultSystems.h"
 #include "Core/FileUtil.h"
 #include "Scene/Components/Components.h"
 #include "Gameplay/ScriptModule.h"
@@ -40,6 +41,7 @@ void touchLater(const fs::path& path, const std::string& text) {
 } // namespace
 
 int main() {
+    Runtime::useDefaultSystems();   // sahneler uygulamadaki sistem sırasıyla çalışır
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     std::puts("=== Script builder tests ===");
 

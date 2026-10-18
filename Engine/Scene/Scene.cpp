@@ -1,13 +1,10 @@
 #include "Scene/Scene.h"
 #include "Scene/Hierarchy.h"
-#include "Gameplay/ScriptRegistry.h"
 #include "Audio/AudioEngine.h"
 #include "Physics/PhysicsWorld.h"
 #include <cmath>
 #include "Systems/Navigation.h"
-#include "Systems/ParticleSystem.h"
-#include "Systems/UISystem.h"
-#include "Systems/AnimationSystem.h"
+#include "Core/Log.h"
 #include "Platform/Input.h"
 #include "Core/MathUtils.h"
 #include "Core/Random.h"
@@ -17,15 +14,27 @@
 
 namespace {
 
+Scene::SystemInstaller         s_defaultSystems = nullptr;
+Scene::ScriptInstanceDestroyer s_destroyScript = nullptr;
+
+// Script örneğini yıkar (onDestroy). Örneği yalnız Gameplay kurar ve ilk
+// kurulumdan önce yıkıcıyı takar; örnek varsa yıkıcı da vardır.
+void destroyScriptInstance(NativeScriptComponent& component) {
+    if (component.instance && s_destroyScript) s_destroyScript(component);
+}
+
 // EnTT bu sinyali component storage'dan silinmeden hemen önce yayınlar.
 // Böylece entity destroy, Inspector'dan component remove ve registry clear
 // yollarının tamamı aynı NativeScript yaşam döngüsünü kullanır.
 void onNativeScriptRemoved(entt::registry& registry, entt::entity entity) {
     if (auto* component = registry.try_get<NativeScriptComponent>(entity))
-        ScriptRegistry::destroyInstance(*component);
+        destroyScriptInstance(*component);
 }
 
 } // namespace
+
+void Scene::setDefaultSystems(SystemInstaller installer) { s_defaultSystems = installer; }
+void Scene::setScriptInstanceDestroyer(ScriptInstanceDestroyer destroyer) { s_destroyScript = destroyer; }
 
 Scene::Scene(std::string name) : m_name(std::move(name)) {
     // EnTT bir nesneyi silerken bileşen havuzlarını oluşturulma sırasının
@@ -40,6 +49,10 @@ Scene::Scene(std::string name) : m_name(std::move(name)) {
     // sarkık handle kalmaz: ebeveynin listesinden çıkar, çocuklar köke geçer.
     m_registry.on_destroy<RelationshipComponent>()
         .connect<&Hierarchy::onRelationshipDestroyed>();
+    if (s_defaultSystems) {
+        s_defaultSystems(*this);
+        m_systemsInstalled = true;
+    }
 }
 
 const Navigation::Grid& Scene::navigation() {
@@ -99,7 +112,7 @@ void Scene::destroyEntity(Entity entity) {
         // (konumunda patlama üretmek, puan eklemek). registry.destroy'a
         // bırakılsaydı havuz sırasına göre Transform'u çoktan silinmiş olurdu.
         if (auto* ns = m_registry.try_get<NativeScriptComponent>(node))
-            ScriptRegistry::destroyInstance(*ns);
+            destroyScriptInstance(*ns);
         if (!m_registry.valid(node)) continue;   // onDestroy nesneyi silmiş olabilir
 
         // Entity'ye bağlı bekleyen işleri iptal et: ölü nesneye dokunan bir geri
@@ -290,219 +303,20 @@ void Scene::flushDestroyQueue() {
 // ──────────────────────────────────────────────────────────────────────────────
 void Scene::onUpdate(float dt) {
     m_navigationAge += dt;
-    // Sistem sırası kaydı (testler): adımların adları çağrı sırasıyla.
-    auto trace = [this](const char* system) { if (m_systemTrace) m_systemTrace->push_back(system); };
-
-    // 0) Arayüz girdisi (fare, odak): script'ler bu karenin tıklamalarını görür.
-    trace("ui");
-    UI::update(*this);
-
-    // 0b) Yeni script'ler fizikten ÖNCE başlar: onCreate'te kurulan çarpışma
-    //     dinleyicileri sahnenin (ve yeni nesnenin) ilk temaslarını kaçırmaz.
-    trace("scripts.start");
-    startPendingScripts();
-
-    // 1) Fizik
-    trace("physics");
-    if (m_physicsWorld) {
-        m_physicsWorld->step(dt);
-    }
-
-    // Parallax kendiliğinden kayması (bulutlar, akan arka plan). Tekrar aralığı
-    // olan eksende sarılır: uzun oyunda float hassasiyeti kaybolmasın.
-    trace("parallax");
-    m_registry.view<ParallaxComponent>().each([dt](ParallaxComponent& p) {
-        if (p.autoScroll == glm::vec2(0.f)) return;
-        p.autoOffset += p.autoScroll * dt;
-        for (int axis = 0; axis < 2; ++axis)
-            if (p.repeatSize[axis] > 0.f)
-                p.autoOffset[axis] = std::fmod(p.autoOffset[axis], p.repeatSize[axis]);
-    });
-
-    // 2) Native scripts (registry'den veya elle bind'den gelenler)
-    trace("scripts.update");
-    updateScripts(dt);
-
-    // 2b) Yol bulma ajanları (script'lerin verdiği hedeflere)
-    trace("navigation");
-    Navigation::updateAgents(*this, dt);
-
-    // 3) Sprite animation
-    trace("sprite_animation");
-    m_registry.view<SpriteAnimationComponent, SpriteComponent>().each(
-        [dt](auto& anim, auto& sprite) {
-            if (anim.frameCount <= 1 || anim.columns < 1 || anim.rows < 1) return;
-            // Kare sayısı Inspector'dan sayfadakinden büyük girilmiş olabilir:
-            // sayfanın dışına taşma.
-            const int count = std::min(anim.frameCount, anim.columns * anim.rows);
-            anim.currentFrame = std::clamp(anim.currentFrame, 0, count - 1);
-
-            if (anim.playing && anim.fps > 0.f && count > 1) {
-                const float frameTime = 1.f / anim.fps;
-                anim.timer += dt;
-                // Büyük dt'de birden çok kare ilerleyebilir. Adım sayısı tek
-                // bölmeyle bulunur: çok yüksek fps döngüyü kilitlemez.
-                if (anim.timer >= frameTime) {
-                    const double steps = std::floor(static_cast<double>(anim.timer) / frameTime);
-                    anim.timer = std::fmod(anim.timer, frameTime);
-                    if (anim.loop) {
-                        anim.currentFrame = static_cast<int>(
-                            std::fmod(anim.currentFrame + steps, static_cast<double>(count)));
-                    } else if (anim.currentFrame + steps > count - 1) {
-                        // Son kare süresini doldurdu: son karede dur.
-                        anim.currentFrame = count - 1;
-                        anim.playing = false;
-                    } else {
-                        anim.currentFrame += static_cast<int>(steps);
-                    }
-                }
+    // Kurulumdan önce yaratılmış sahne (sistemler sonradan verildi) ilk karede kurulur.
+    if (!m_systemsInstalled) {
+        m_systemsInstalled = true;
+        if (s_defaultSystems && m_systems.empty()) {
+            s_defaultSystems(*this);
+        } else if (m_systems.empty()) {
+            static bool warned = false;
+            if (!warned) {
+                warned = true;
+                LOG_WARN("Sahnenin sistemi yok: Runtime::useDefaultSystems() çağrılmadı");
             }
-
-            // UV'yi HER ZAMAN currentFrame'den hesapla → ilk kare (frame 0) de
-            // doğru görünür (eskiden ilk kare değişene kadar tüm sheet görünüyordu).
-            anim.frameUV(anim.currentFrame, sprite.uvOffset, sprite.uvSize);
-        }
-    );
-
-    // 4) Parçacık sistemleri (v3) — yayma, entegrasyon, autoDestroy toplama
-    trace("particles");
-    ParticleSystem::update(*this, dt, /*onlyPreview=*/false);
-
-    // 4b) Ses kaynakları: "başlangıçta çal" ve ses düzeyi.
-    trace("audio_sources");
-    m_registry.view<AudioSourceComponent>().each([](AudioSourceComponent& a) { AudioSource::update(a); });
-
-    // 5) Sahne servisleri — script'lerden SONRA çalışır ki aynı karede
-    //    kurulan bir zamanlayıcı/tween hemen bir kare ilerlemiş olmasın.
-    trace("timers");
-    m_timers.update(dt, &m_registry);
-    trace("tweens");
-    m_tweens.update(dt, m_registry);
-    // Animasyonlar script'lerden sonra: aynı özelliği ikisi de değiştirirse animasyon kazanır.
-    trace("animation");
-    Animation::update(*this, dt);
-
-    // 6) Kamera takibi/sınırları/sarsıntısı
-    trace("cameras");
-    updateCameras(dt);
-
-    // 7) Bu karede queueDestroy ile silinmesi istenenler
-    trace("destroy_queue");
-    flushDestroyQueue();
-}
-
-// Script'i kurar ve onCreate'ini çağırır. Kurulamayan (onCreate istisna
-// atan, fabrikası boş dönen) script bir daha denenmez: her kare yeniden
-// kurulup aynı yan etkileri (nesne üretme) ve aynı hatayı tekrarlamasın.
-bool Scene::startScript(entt::entity entity) {
-    if (!m_registry.valid(entity)) return false;
-    auto* ns = m_registry.try_get<NativeScriptComponent>(entity);
-    if (!ns) return false;
-    if (ns->instance) return true;
-    if (ns->startFailed) return false;
-
-    // Sahne yüklenirken henüz kayıtlı olmayan script daha sonra kayıt
-    // edilmiş olabilir. Saklanan adı kaybetmeden gecikmeli resolve et.
-    if (!ns->instantiate && !ns->scriptName.empty() && ScriptRegistry::has(ns->scriptName)) {
-        ScriptRegistry::bindTo(m_registry, entity, ns->scriptName);
-        ns = m_registry.try_get<NativeScriptComponent>(entity);
-        if (!ns) return false;
-    }
-    if (!ns->instantiate) return false;
-
-    NativeScriptComponent::ScriptBase* created = nullptr;
-    const std::string scriptName = ns->scriptName;
-    auto fail = [&](const char* what) {
-        LOG_ERROR("Script onCreate failed (" << scriptName << "): " << what
-                  << " — script bu oyunda yeniden başlatılmayacak");
-        if (!m_registry.valid(entity)) return;
-        auto* current = m_registry.try_get<NativeScriptComponent>(entity);
-        if (!current) return;
-        if (current->instance == created) ScriptRegistry::destroyInstance(*current);
-        current = m_registry.try_get<NativeScriptComponent>(entity);   // onDestroy sonrası
-        if (current) current->startFailed = true;
-    };
-    try {
-        created = ns->instantiate();
-        if (!created) {
-            LOG_ERROR("Script factory returned null: " << scriptName);
-            ns->startFailed = true;
-            return false;
-        }
-        ns->instance = created;
-        created->entity = entity;
-        created->registry = &m_registry;
-        created->scene = this;
-        ScriptRegistry::applyProperties(*ns);
-        ScriptRegistry::RunningScope running(created);
-        created->onCreate();
-    }
-    catch (const std::exception& ex) {
-        fail(ex.what());
-        return false;
-    }
-    catch (...) {
-        fail("unknown exception");
-        return false;
-    }
-    // onCreate entity'yi silebilir ya da script'i değiştirebilir.
-    if (!m_registry.valid(entity)) return false;
-    const auto* current = m_registry.try_get<NativeScriptComponent>(entity);
-    return current && current->instance;
-}
-
-void Scene::startScripts(const std::vector<entt::entity>& entities) {
-    for (const entt::entity e : entities) startScript(e);
-}
-
-void Scene::startPendingScripts() {
-    // Liste önce alınır: onCreate yeni script'li nesne üretebilir ya da
-    // nesne silebilir (görünüm üzerinde dönerken değiştirmek tanımsız).
-    std::vector<entt::entity> pending;
-    {
-        auto view = m_registry.view<NativeScriptComponent>();
-        for (const entt::entity e : view) {
-            const auto& ns = view.get<NativeScriptComponent>(e);
-            if (!ns.instance && !ns.startFailed) pending.push_back(e);
         }
     }
-    startScripts(pending);
-}
-
-// Script'ler: önce bu karenin listesi alınır. Bir script başka bir nesneyi
-// (ya da kendini) silerse, ya da yeni script'li nesne yaratırsa EnTT'nin
-// görünümü üzerinde dönerken bu tanımsız davranıştır; listede dönmek güvenli.
-// Bu karede yaratılan nesnelerin script'leri bir sonraki karede güncellenir.
-void Scene::updateScripts(float dt) {
-    std::vector<entt::entity> order;
-    order.swap(m_scriptOrder);   // önceki karenin belleğini kullan
-    {
-        auto view = m_registry.view<NativeScriptComponent>();
-        order.assign(view.begin(), view.end());
-    }
-    for (const entt::entity entity : order) {
-        // Fizik adımında (çarpışma geri çağrısında) eklenen script'ler de
-        // burada başlar; başlamış olanlar için yalnız bir arama.
-        if (!startScript(entity)) continue;
-        auto* current = m_registry.try_get<NativeScriptComponent>(entity);
-        if (!current || !current->instance) continue;
-        auto* instance = current->instance;
-        // Kopya: onUpdate nesnesini hemen silerse bileşen (ve adı) gider.
-        const std::string scriptName = current->scriptName;
-        try {
-            ScriptRegistry::RunningScope running(instance);
-            instance->onUpdate(dt);
-        }
-        catch (const std::exception& ex) {
-            LOG_ERROR("Script onUpdate failed (" << scriptName
-                      << "): " << ex.what());
-        }
-        catch (...) {
-            LOG_ERROR("Script onUpdate failed (" << scriptName
-                      << "): unknown exception");
-        }
-    }
-    order.swap(m_scriptOrder);
+    m_systems.run(*this, dt, m_systemTrace);
 }
 
 // ══════════════════════════════════════════════════════════════════════════

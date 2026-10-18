@@ -4,6 +4,7 @@
 //  greedy collider meshing, Tiled importer, ParticleSystem yaşam döngüsü.
 // ══════════════════════════════════════════════════════════════════════════
 #include "Scene/Scene.h"
+#include "Runtime/DefaultSystems.h"
 #include "Scene/SceneSerializer.h"
 #include "Scene/Components/Components.h"
 #include "Gameplay/ScriptRegistry.h"
@@ -52,6 +53,7 @@ static int countEntities(Scene& s) {
 }
 
 int main() {
+    Runtime::useDefaultSystems();   // sahneler uygulamadaki sistem sırasıyla çalışır
     std::setvbuf(stdout, nullptr, _IONBF, 0);   // takılan test CI günlüğünde görünsün
     printf("=== v3 cekirdek testleri ===\n");
     ScriptRegistry::registerScript<DummyScript>("Dummy");

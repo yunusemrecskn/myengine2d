@@ -1,4 +1,5 @@
 #include "Runtime/Application.h"
+#include "Runtime/DefaultSystems.h"
 #include "Core/Types.h"
 #include "Core/Log.h"
 #include "Platform/Input.h"
@@ -28,6 +29,8 @@ Application::Application() : Application(AppConfig{}) {}
 
 Application::Application(const AppConfig& config) : m_config(config) {
     s_instance = this;
+    // Uygulamanın her sahnesi (oyun, editörün Oynat'ı) aynı sistem sırasıyla çalışır.
+    Runtime::useDefaultSystems();
 }
 
 int Application::getEntityCount() const {

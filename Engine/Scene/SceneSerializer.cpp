@@ -1,7 +1,6 @@
 #include "Scene/SceneSerializer.h"
 #include "Scene/Hierarchy.h"
 #include "Scene/Components/Components.h"
-#include "Gameplay/ScriptRegistry.h"
 #include "Assets/AssetManager.h"
 #include "Core/VirtualFS.h"
 #include "Core/Types.h"
@@ -1610,14 +1609,13 @@ static Entity entityFromJson(Scene& scene, const json& ej) {
         a.fps = std::max(0.f, a.fps);
     }
 
-    // NativeScript — ScriptRegistry üzerinden isimle rebind (ad boşsa script
-    // henüz seçilmemiştir: bileşen boş durur).
+    // NativeScript — yalnız ad yüklenir; script ilk başlatılışında adıyla
+    // bağlanır (Gameplay/ScriptSystem). Ad boşsa script henüz seçilmemiştir.
     if (const auto* js = optionalObject(ej, "Script", "entity")) {
         if (!js->contains("name"))
             schemaError("entity.Script", "missing script name");
         const std::string sname = readString(*js, "name", {}, "entity.Script");
-        if (sname.empty()) reg.emplace_or_replace<NativeScriptComponent>(e.getHandle());
-        else ScriptRegistry::bindTo(reg, e.getHandle(), sname);
+        reg.emplace_or_replace<NativeScriptComponent>(e.getHandle()).scriptName = sname;
         if (const auto it = js->find("properties"); it != js->end()) {
             if (!it->is_object()) schemaError("entity.Script.properties", "expected an object");
             auto& ns = reg.get_or_emplace<NativeScriptComponent>(e.getHandle());

@@ -151,10 +151,13 @@ void SceneHierarchyPanel::drawNode(Frame& f, entt::entity e, int depth) {
                                                          iconColor, indent);
             const ImVec2 mn = ImGui::GetItemRectMin(), mx = ImGui::GetItemRectMax();
             const float cy = (mn.y + mx.y) * 0.5f;
-            if (m_duplicateNames.count(static_cast<std::uint32_t>(e))) {
+            // Adın bittiği yer (simge + ad); sağdaki rozetler buna binmez.
+            const float nameEnd = mn.x + indent + 30.f + ImGui::CalcTextSize(tag.name.c_str()).x;
+            const bool duplicateName = m_duplicateNames.count(static_cast<std::uint32_t>(e)) != 0;
+            if (duplicateName) {
                 // Kardeşiyle aynı ad: adın sağında ikinci renkte işaret.
                 const auto& palDup = EditorTheme::pal();
-                const float textX = mn.x + indent + 30.f + ImGui::CalcTextSize(tag.name.c_str()).x + 8.f;
+                const float textX = nameEnd + 8.f;
                 ImGui::GetWindowDrawList()->AddCircleFilled(ImVec2(textX, cy), 3.5f,
                                                             EditorTheme::U32(palDup.accent2));
                 if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
@@ -194,7 +197,8 @@ void SceneHierarchyPanel::drawNode(Frame& f, entt::entity e, int depth) {
 
             // Sağda: prefab bilgisi ya da grup rozetleri.
             if (instance) {
-                EditorUI::RowTrailingText(instance->missing ? "prefab kayıp" : "prefab");
+                EditorUI::RowTrailingText(instance->missing ? "prefab kayıp" : "prefab",
+                                          nameEnd + (duplicateName ? 24.f : 12.f));
                 if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
                     ImGui::SetTooltip("Prefab örneği: %s%s", instance->source.c_str(),
                                       instance->missing ? "\nKaynak dosya bulunamadı." :
@@ -205,7 +209,7 @@ void SceneHierarchyPanel::drawNode(Frame& f, entt::entity e, int depth) {
                     if (!trailing.empty()) trailing += " · ";
                     trailing += g;
                 }
-                EditorUI::RowTrailingText(trailing.c_str());
+                EditorUI::RowTrailingText(trailing.c_str(), nameEnd + (duplicateName ? 24.f : 12.f));
             }
 
             // ── Sürükle: satırı taşı ────────────────────────────────────
@@ -327,7 +331,9 @@ void SceneHierarchyPanel::draw(Scene* scene, entt::entity& selected, bool* struc
     };
 
     // ── Aynı adlar (eski sahneler): birkaç karede bir taranır ───────────
-    if (ImGui::GetFrameCount() - m_duplicateScanFrame > 20) {
+    if (runtimeScene) {
+        m_duplicateNames.clear();
+    } else if (ImGui::GetFrameCount() - m_duplicateScanFrame > 20) {
         m_duplicateScanFrame = ImGui::GetFrameCount();
         m_duplicateNames.clear();
         // Tek geçiş: (ebeveyn, ad) başına sayı; sonra sayısı 1'den büyükler.

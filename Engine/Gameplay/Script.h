@@ -5,6 +5,7 @@
 #include "Scene/GameData.h"
 #include "Scene/SceneSerializer.h"
 #include "Gameplay/ScriptRegistry.h"
+#include "Gameplay/ScriptSystem.h"
 #include "Physics/PhysicsWorld.h"
 #include "SceneRender/SceneRenderer.h"
 #include "Physics/CharacterBody.h"
@@ -336,7 +337,7 @@ struct Script : NativeScriptComponent::ScriptBase {
         if (PhysicsWorld* physics = scene->getPhysicsWorld()) physics->createPendingBodies();
         std::vector<entt::entity> subtree;
         Hierarchy::collectSubtree(*registry, e, subtree);
-        scene->startScripts(subtree);
+        ScriptSystem::start(*scene, subtree);
         if (!registry->valid(e)) return {};   // onCreate kendini silmiş olabilir
         return Entity{ e, scene };
     }

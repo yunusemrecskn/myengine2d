@@ -1098,14 +1098,16 @@ bool RowSelectable(const char* id, const char* label, bool selected,
     return clicked;
 }
 
-void RowTrailingText(const char* text) {
+void RowTrailingText(const char* text, float minX) {
     if (!text || !text[0]) return;
     const ImVec2 ts = ImGui::CalcTextSize(text);
     const ImVec2 mn = ImGui::GetItemRectMin();
     const ImVec2 mx = ImGui::GetItemRectMax();
+    const float x = mx.x - ts.x - 8.f;
+    if (minX >= 0.f && x < minX) return;
     ImVec4 col = EditorTheme::pal().textDim; col.w = 0.75f;
     ImGui::GetWindowDrawList()->AddText(
-        ImVec2(mx.x - ts.x - 8.f, (mn.y + mx.y) * 0.5f - ts.y * 0.5f),
+        ImVec2(x, (mn.y + mx.y) * 0.5f - ts.y * 0.5f),
         EditorTheme::U32(col), text);
 }
 

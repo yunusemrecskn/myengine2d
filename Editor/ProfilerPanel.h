@@ -6,6 +6,8 @@
 #include <cmath>
 #include <cstdio>
 #include <functional>
+#include <string>
+#include <utility>
 #include <vector>
 
 // ══════════════════════════════════════════════════════════════════════════════
@@ -43,6 +45,16 @@ public:
         m_lastFlushTextureFull = flushTextureFull;
         m_idx = (m_idx + 1) % N;
         if (m_count < N) m_count++;
+    }
+
+    // Oynayan sahnenin sistemleri ve son kare süreleri (SystemPipeline); boşsa
+    // bölüm gizlenir. Süreler kısa ortalamayla yumuşatılır (okunabilsin).
+    void setSystems(const std::vector<std::pair<std::string, float>>& systems) {
+        if (systems.size() != m_systems.size()) m_systems.assign(systems.begin(), systems.end());
+        for (size_t i = 0; i < systems.size(); ++i) {
+            if (m_systems[i].first != systems[i].first) m_systems[i] = systems[i];
+            else m_systems[i].second = m_systems[i].second * 0.9f + systems[i].second * 0.1f;
+        }
     }
 
     void draw(bool* open = nullptr) {
@@ -164,6 +176,25 @@ public:
                          0.f, std::max(1.f, cmax * 1.3f), ImVec2(-1, 56));
         ImGui::TextDisabled("Culling + vertex üretimi + GPU'ya gönderim (CPU tarafı)");
 
+        // ── Sahne sistemleri (yalnız oynarken) ──────────────────────────
+        if (!m_systems.empty()) {
+            ImGui::Separator();
+            ImGui::TextUnformatted("Sistemler (sahne güncellemesi, kare sırasıyla)");
+            float total = 0.f;
+            for (const auto& s : m_systems) total += s.second;
+            if (ImGui::BeginTable("##systems", 2, ImGuiTableFlags_SizingStretchProp |
+                                                 ImGuiTableFlags_RowBg)) {
+                for (const auto& [name, ms] : m_systems) {
+                    ImGui::TableNextColumn();
+                    ImGui::TextUnformatted(name.c_str());
+                    ImGui::TableNextColumn();
+                    ImGui::Text("%.3f ms", ms);
+                }
+                ImGui::EndTable();
+            }
+            ImGui::TextDisabled("Toplam %.3f ms", total);
+        }
+
         ImGui::End();
     }
 
@@ -174,5 +205,6 @@ private:
     float m_culled[N] = {};
     float m_sceneCpu[N] = {};
     unsigned m_lastFlushQuadFull = 0, m_lastFlushTextureFull = 0;
+    std::vector<std::pair<std::string, float>> m_systems;
     int m_idx = 0, m_count = 0;
 };

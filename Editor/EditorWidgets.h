@@ -137,7 +137,9 @@ bool RowSelectable(const char* id, const char* label, bool selected,
                    float indent = 0.f);
 
 // Sağa yaslı soluk yardımcı metin (tür etiketi, kısayol, sayaç).
-void RowTrailingText(const char* text);
+// Satırın sağına soluk bilgi yazısı. minX verilirse yazı ondan önce başlayacaksa
+// (dar panelde satırın kendi etiketine binecekse) çizilmez.
+void RowTrailingText(const char* text, float minX = -1.f);
 
 // ── Animasyonlu bölüm başlığı ───────────────────────────────────────────────
 //  CollapsingHeader yerine: chevron yumuşakça döner, zemin hover'da belirir.

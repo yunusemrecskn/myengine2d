@@ -27,6 +27,9 @@ class Scene;
 class SceneHierarchyPanel {
 public:
     void draw(Scene* scene, entt::entity& selected, bool* structuralChange = nullptr);
+    // Oynayan (geçici) sahne gösteriliyor: aynı ad uyarısı yok (üretilen çarpıştırıcılar,
+    // spawn edilen mermiler aynı adı taşır; numaralandırmak kalıcı bir şey değiştirmez).
+    bool runtimeScene = false;
 
     // Yeni nesnelerin oluşacağı dünya konumu (editör kamerasının merkezi).
     glm::vec2 spawnPosition{ 0.f, 0.f };

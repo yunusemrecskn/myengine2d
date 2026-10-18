@@ -217,6 +217,19 @@ Bir nesneye script bağlamak için Inspector'da **Bileşen ekle > Script** deyip
 
 `Script` tabanı hareket, girdi eylemleri, gruplar, zamanlayıcılar, tween'ler, fizik sorguları, tetik alanları (`overlaps`), sahne geçişleri, kamera ve ses için kısayollar sunar; tamamı [Engine/Gameplay/Script.h](Engine/Gameplay/Script.h) başlığında belgelidir.
 
+### Sahnenin kare sırası ve kendi sistemleriniz
+
+Sahne her karede sistemlerini sırayla çalıştırır: arayüz → script başlatma → fizik → parallax → script güncelleme → yol bulma → sprite animasyonu → parçacıklar → ses kaynakları → zamanlayıcılar → tween'ler → AnimationPlayer → kamera → silme kuyruğu. Oyun bu sıraya kendi sistemini ekleyebilir; her sistemin süresi editörün **Profiler** panelinde (oynarken) görünür:
+
+```cpp
+void onCreate() override {
+    // Fizikten hemen sonra, bütün düşmanlara rüzgâr uygula.
+    world().systems().insertAfter("physics", "ruzgar", [](Scene& s, float dt) {
+        s.forEachInGroup("dusman", [&](Entity e) { /* ... */ });
+    });
+}
+```
+
 ## Sahne ağacı (ebeveyn ve çocuk nesneler)
 
 Godot'taki düğüm ağacında olduğu gibi bir nesne başka bir nesnenin çocuğu olabilir. Çocuğun konumu, açısı ve ölçeği **ebeveynine göredir**: ebeveyn hareket ettiğinde, döndüğünde ya da büyüdüğünde çocuklar da onunla gider. Oyuncunun elindeki silah, bir aracın tekerlekleri ya da oyuncuyu izleyen kamera için kullanılır.
