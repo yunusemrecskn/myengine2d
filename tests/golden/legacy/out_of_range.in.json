@@ -2,4 +2,11 @@
  "Sprite":{"texturePath":"","color":[2.0,-1.0,0.5,1.0],"size":[-10.0,32.0],"uvOffset":[0.0,0.0],"uvSize":[1.0,1.0],"layer":999,"flipX":false,"flipY":false},
  "Camera":{"zoom":-3.0,"primary":true},
  "Tilemap":{"width":-4,"height":0,"cellSize":-1.0,"tilesetColumns":0,"tilesetRows":-2,"tiles":[]},
- "ParticleEmitter":{"maxParticles":-5,"emissionRate":-1.0,"lifeMin":2.0,"lifeMax":1.0}}]}
+ "ParticleEmitter":{"maxParticles":-5,"emissionRate":-1.0,"lifeMin":2.0,"lifeMax":1.0}},
+{"Tag":{"name":"SinirDisiArayuz"},
+ "UIRect":{"minSize":[-5.0,3.0]},
+ "UILabel":{"fontSize":-5.0},
+ "UISlider":{"step":-1.0},
+ "UIContainer":{"spacing":-3.0,"padding":[-1.0,2.0,-3.0,4.0],"columns":0}},
+{"Tag":{"name":"SinirDisiGPU"},
+ "GPUParticles":{"amount":0,"lifetime":0.0,"explosiveness":2.0,"sizeRandom":-1.0,"aspect":1000.0,"layer":99,"preprocess":-1.0,"damping":-2.0}}]}

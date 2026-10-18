@@ -921,7 +921,9 @@
     "name": "Tilemap"
    },
    "Tilemap": {
+    "castShadows": true,
     "cellSize": 32.0,
+    "filter": "nearest",
     "generateColliders": true,
     "height": 2,
     "layer": 0,
@@ -1264,6 +1266,7 @@
     ]
    },
    "UIButton": {
+    "clickSound": "tik.wav",
     "disabled": false,
     "disabledStyle": {
      "borderColor": [
@@ -1356,6 +1359,14 @@
      0.5,
      0.5
     ],
+    "autoFocus": true,
+    "expandX": true,
+    "expandY": true,
+    "minSize": [
+     40.0,
+     20.0
+    ],
+    "mouseFilter": "pass",
     "offsetMax": [
      100.0,
      25.0
@@ -1363,7 +1374,8 @@
     "offsetMin": [
      -100.0,
      -25.0
-    ]
+    ],
+    "visible": false
    }
   },
   {

@@ -145,59 +145,6 @@ glm::vec<N, float, glm::defaultp> readOptionalVector(
                               : readVector<N>(*it, context + "." + key, fallback);
 }
 
-// ── Malzeme ayarları (adlar sahne dosyasında okunur kalsın) ──────────────
-const char* blendName(BlendMode m) {
-    switch (m) {
-    case BlendMode::Add:      return "add";
-    case BlendMode::Subtract: return "subtract";
-    case BlendMode::Multiply: return "multiply";
-    default:                  return "mix";
-    }
-}
-const char* filterName(SamplerFilter f) {
-    switch (f) {
-    case SamplerFilter::Nearest: return "nearest";
-    case SamplerFilter::Linear:  return "linear";
-    default:                     return "default";
-    }
-}
-const char* wrapName(TextureWrap w) {
-    switch (w) {
-    case TextureWrap::Repeat: return "repeat";
-    case TextureWrap::Mirror: return "mirror";
-    default:                  return "clamp";
-    }
-}
-
-BlendMode readBlend(const json& object, const char* key, BlendMode fallback,
-                    const std::string& context) {
-    const std::string v = readString(object, key, "", context);
-    if (v.empty()) return fallback;
-    if (sameName(v, "mix"))      return BlendMode::Mix;
-    if (sameName(v, "add"))      return BlendMode::Add;
-    if (sameName(v, "subtract")) return BlendMode::Subtract;
-    if (sameName(v, "multiply")) return BlendMode::Multiply;
-    schemaError(context + "." + key, "unknown blend mode '" + v + "'");
-}
-SamplerFilter readFilter(const json& object, const char* key, SamplerFilter fallback,
-                         const std::string& context) {
-    const std::string v = readString(object, key, "", context);
-    if (v.empty()) return fallback;
-    if (sameName(v, "default")) return SamplerFilter::Default;
-    if (sameName(v, "nearest")) return SamplerFilter::Nearest;
-    if (sameName(v, "linear"))  return SamplerFilter::Linear;
-    schemaError(context + "." + key, "unknown texture filter '" + v + "'");
-}
-TextureWrap readWrap(const json& object, const char* key, TextureWrap fallback,
-                     const std::string& context) {
-    const std::string v = readString(object, key, "", context);
-    if (v.empty()) return fallback;
-    if (sameName(v, "clamp"))  return TextureWrap::Clamp;
-    if (sameName(v, "repeat")) return TextureWrap::Repeat;
-    if (sameName(v, "mirror")) return TextureWrap::Mirror;
-    schemaError(context + "." + key, "unknown texture wrap '" + v + "'");
-}
-
 json pointsToJson(const std::vector<glm::vec2>& points) {
     json out = json::array();
     for (const glm::vec2& p : points) out.push_back(json::array({ p.x, p.y }));
@@ -212,62 +159,6 @@ void readPoints(const json& object, const char* key, std::vector<glm::vec2>& out
     out.clear();
     for (std::size_t i = 0; i < it->size(); ++i)
         out.push_back(readVector<2>((*it)[i], context + "." + key + "[" + std::to_string(i) + "]"));
-}
-
-const char* physicsJointName(JointComponent::Type t) {
-    switch (t) {
-    case JointComponent::Type::Spring: return "spring";
-    case JointComponent::Type::Rope:   return "rope";
-    case JointComponent::Type::Slider: return "slider";
-    case JointComponent::Type::Weld:   return "weld";
-    case JointComponent::Type::Wheel:  return "wheel";
-    default:                           return "pin";
-    }
-}
-JointComponent::Type readPhysicsJoint(const json& o, const char* key, JointComponent::Type fallback,
-                                      const std::string& ctx) {
-    const std::string v = readString(o, key, "", ctx);
-    if (v.empty()) return fallback;
-    if (sameName(v, "pin"))    return JointComponent::Type::Pin;
-    if (sameName(v, "spring")) return JointComponent::Type::Spring;
-    if (sameName(v, "rope"))   return JointComponent::Type::Rope;
-    if (sameName(v, "slider")) return JointComponent::Type::Slider;
-    if (sameName(v, "weld"))   return JointComponent::Type::Weld;
-    if (sameName(v, "wheel"))  return JointComponent::Type::Wheel;
-    schemaError(ctx + "." + key, "unknown joint type '" + v + "'");
-}
-
-const char* jointName(Line2DComponent::Joint j) {
-    switch (j) {
-    case Line2DComponent::Joint::Bevel: return "bevel";
-    case Line2DComponent::Joint::Round: return "round";
-    default:                            return "sharp";
-    }
-}
-const char* capName(Line2DComponent::Cap c) {
-    switch (c) {
-    case Line2DComponent::Cap::Box:   return "box";
-    case Line2DComponent::Cap::Round: return "round";
-    default:                          return "none";
-    }
-}
-Line2DComponent::Joint readJoint(const json& o, const char* key, Line2DComponent::Joint fallback,
-                                 const std::string& ctx) {
-    const std::string v = readString(o, key, "", ctx);
-    if (v.empty()) return fallback;
-    if (sameName(v, "sharp")) return Line2DComponent::Joint::Sharp;
-    if (sameName(v, "bevel")) return Line2DComponent::Joint::Bevel;
-    if (sameName(v, "round")) return Line2DComponent::Joint::Round;
-    schemaError(ctx + "." + key, "unknown joint '" + v + "'");
-}
-Line2DComponent::Cap readCap(const json& o, const char* key, Line2DComponent::Cap fallback,
-                             const std::string& ctx) {
-    const std::string v = readString(o, key, "", ctx);
-    if (v.empty()) return fallback;
-    if (sameName(v, "none"))  return Line2DComponent::Cap::None;
-    if (sameName(v, "box"))   return Line2DComponent::Cap::Box;
-    if (sameName(v, "round")) return Line2DComponent::Cap::Round;
-    schemaError(ctx + "." + key, "unknown cap '" + v + "'");
 }
 
 std::vector<int> readIntArray(const json& object, const char* key,
@@ -394,37 +285,7 @@ const char* loopName(AnimLoop l) {
     return l == AnimLoop::Loop ? "loop" : (l == AnimLoop::PingPong ? "pingpong" : "none");
 }
 
-// ── Arayüz (UI) adları ve stil ─────────────────────────────────────────────
-const char* alignName(UIAlign a) {
-    return a == UIAlign::Center ? "center" : (a == UIAlign::End ? "end" : "begin");
-}
-UIAlign readAlign(const json& object, const char* key, UIAlign fallback, const std::string& ctx) {
-    const std::string v = readString(object, key, alignName(fallback), ctx);
-    if (sameName(v, "begin")) return UIAlign::Begin;
-    if (sameName(v, "center")) return UIAlign::Center;
-    if (sameName(v, "end")) return UIAlign::End;
-    schemaError(ctx + "." + key, "unknown alignment '" + v + "'");
-}
-const char* mouseFilterName(UIMouseFilter f) {
-    return f == UIMouseFilter::Pass ? "pass" : (f == UIMouseFilter::Ignore ? "ignore" : "stop");
-}
-UIMouseFilter readMouseFilter(const json& object, const char* key, UIMouseFilter fallback,
-                              const std::string& ctx) {
-    const std::string v = readString(object, key, mouseFilterName(fallback), ctx);
-    if (sameName(v, "stop")) return UIMouseFilter::Stop;
-    if (sameName(v, "pass")) return UIMouseFilter::Pass;
-    if (sameName(v, "ignore")) return UIMouseFilter::Ignore;
-    schemaError(ctx + "." + key, "unknown mouse filter '" + v + "'");
-}
-const char* containerName(UIContainerComponent::Type t) {
-    switch (t) {
-    case UIContainerComponent::Type::HBox:   return "hbox";
-    case UIContainerComponent::Type::Grid:   return "grid";
-    case UIContainerComponent::Type::Center: return "center";
-    case UIContainerComponent::Type::Margin: return "margin";
-    default:                                 return "vbox";
-    }
-}
+// ── Arayüz kutu stili (UIStyle) ─────────────────────────────────────────────
 json uiStyleToJson(const UIStyle& s) {
     json j = {
         {"color", json::array({ s.color.r, s.color.g, s.color.b, s.color.a })},
@@ -459,455 +320,129 @@ UIStyle readUIStyle(const json& parent, const char* key, const UIStyle& fallback
 // ══════════════════════════════════════════════════════════════════════════════
 //  ENTITY → JSON  (tek entity'nin tüm component'leri)
 //  serialize(), duplicateEntity() ve saveEntityAsPrefab() bu tek fonksiyonu
-//  paylaşır — yeni component desteği yalnız BURAYA ve entityFromJson'a eklenir.
+//  paylaşır. Yeni bileşen: registerBuiltinComponents'e bir describe<T> girdisi.
 // ══════════════════════════════════════════════════════════════════════════════
 static bool prefabRootHasGroups(const std::string& source);
 
 // ══════════════════════════════════════════════════════════════════════════════
-//  BİLEŞEN KANCALARI (Faz B8a): her bileşenin kaydı ve yüklenmesi. Sırayı ve
-//  listeyi ComponentRegistry tutar; entityToJson/entityFromJson onu dolaşır.
+//  BİLEŞEN KANCALARI: alan tanımına sığmayan kısımlar (script özellikleri,
+//  shader parametreleri, animasyon izleri). Sırayı ve listeyi ComponentRegistry
+//  tutar (registerBuiltinComponents); entityToJson/entityFromJson onu dolaşır.
 // ══════════════════════════════════════════════════════════════════════════════
 namespace {
 
-// ShaderMaterial
-void writeShaderMaterial([[maybe_unused]] entt::registry& reg, entt::entity e, json& ej) {
-    // Shader materyali: parametre yalnız x ise tek sayı, değilse 4'lü dizi.
-    if (reg.all_of<ShaderMaterialComponent>(e)) {
-        const auto& m = reg.get<ShaderMaterialComponent>(e);
-        json jm = { {"shader", m.shaderPath} };
-        if (!m.params.empty()) {
-            json params = json::object();
-            for (const auto& [name, v] : m.params)
-                params[name] = (v.y == 0.f && v.z == 0.f && v.w == 0.f) ? json(v.x) : vec4ToJson(v);
-            jm["params"] = params;
-        }
-        if (!m.textures.empty()) jm["textures"] = m.textures;
-        ej["ShaderMaterial"] = jm;
+// Shader materyali: parametre yalnız x ise tek sayı, değilse 4'lü dizi.
+void shaderParamsToJson(const ShaderMaterial& m, json& out) {
+    if (!m.params.empty()) {
+        json params = json::object();
+        for (const auto& [name, v] : m.params)
+            params[name] = (v.y == 0.f && v.z == 0.f && v.w == 0.f) ? json(v.x) : vec4ToJson(v);
+        out["params"] = params;
     }
+    if (!m.textures.empty()) out["textures"] = m.textures;
 }
-void readShaderMaterial([[maybe_unused]] Scene& scene, Entity e, const json& ej) {
-    [[maybe_unused]] auto& reg = scene.getRegistry();
-    // Shader materyali
-    if (const auto* jm = optionalObject(ej, "ShaderMaterial", "entity")) {
-        auto& m = e.addComponent<ShaderMaterialComponent>();
-        const std::string ctx = "entity.ShaderMaterial";
-        m.shaderPath = readString(*jm, "shader", m.shaderPath, ctx);
-        if (const auto* params = optionalObject(*jm, "params", ctx)) {
-            for (auto it = params->begin(); it != params->end(); ++it) {
-                const std::string pctx = ctx + ".params." + it.key();
-                glm::vec4 v(0.f);
-                if (it->is_number()) {
-                    v.x = it->get<float>();
-                } else if (it->is_array() && !it->empty() && it->size() <= 4) {
-                    for (std::size_t i = 0; i < it->size(); ++i) {
-                        if (!(*it)[i].is_number()) schemaError(pctx, "expected numbers");
-                        v[static_cast<glm::length_t>(i)] = (*it)[i].get<float>();
-                    }
-                } else {
-                    schemaError(pctx, "expected a number or an array of 1-4 numbers");
+void readShaderParams(const json& jm, ShaderMaterial& m) {
+    const std::string ctx = "entity.ShaderMaterial";
+    if (const auto* params = optionalObject(jm, "params", ctx)) {
+        for (auto it = params->begin(); it != params->end(); ++it) {
+            const std::string pctx = ctx + ".params." + it.key();
+            glm::vec4 v(0.f);
+            if (it->is_number()) {
+                v.x = it->get<float>();
+            } else if (it->is_array() && !it->empty() && it->size() <= 4) {
+                for (std::size_t i = 0; i < it->size(); ++i) {
+                    if (!(*it)[i].is_number()) schemaError(pctx, "expected numbers");
+                    v[static_cast<glm::length_t>(i)] = (*it)[i].get<float>();
                 }
-                if (!std::isfinite(v.x) || !std::isfinite(v.y) || !std::isfinite(v.z) ||
-                    !std::isfinite(v.w))
-                    schemaError(pctx, "must be finite");
-                m.params[it.key()] = v;
+            } else {
+                schemaError(pctx, "expected a number or an array of 1-4 numbers");
             }
+            if (!std::isfinite(v.x) || !std::isfinite(v.y) || !std::isfinite(v.z) ||
+                !std::isfinite(v.w))
+                schemaError(pctx, "must be finite");
+            m.params[it.key()] = v;
         }
-        if (const auto* textures = optionalObject(*jm, "textures", ctx)) {
-            for (auto it = textures->begin(); it != textures->end(); ++it) {
-                if (!it->is_string()) schemaError(ctx + ".textures." + it.key(), "expected a string");
-                m.textures[it.key()] = it->get<std::string>();
-            }
+    }
+    if (const auto* textures = optionalObject(jm, "textures", ctx)) {
+        for (auto it = textures->begin(); it != textures->end(); ++it) {
+            if (!it->is_string()) schemaError(ctx + ".textures." + it.key(), "expected a string");
+            m.textures[it.key()] = it->get<std::string>();
         }
-        ++m.revision;
     }
+    ++m.revision;
 }
 
-// UIRect
-void writeUIRect([[maybe_unused]] entt::registry& reg, entt::entity e, json& ej) {
-    // Arayüz (UI)
-    if (const auto* r = reg.try_get<UIRectComponent>(e)) {
-        json jr = {
-            {"anchorMin", vec2ToJson(r->anchorMin)},
-            {"anchorMax", vec2ToJson(r->anchorMax)},
-            {"offsetMin", vec2ToJson(r->offsetMin)},
-            {"offsetMax", vec2ToJson(r->offsetMax)},
-        };
-        if (r->minSize != glm::vec2(0.f)) jr["minSize"] = vec2ToJson(r->minSize);
-        if (r->expandX) jr["expandX"] = true;
-        if (r->expandY) jr["expandY"] = true;
-        if (!r->visible) jr["visible"] = false;
-        if (r->mouseFilter != UIMouseFilter::Stop) jr["mouseFilter"] = mouseFilterName(r->mouseFilter);
-        if (r->autoFocus) jr["autoFocus"] = true;
-        ej["UIRect"] = jr;
-    }
-}
-void readUIRect([[maybe_unused]] Scene& scene, Entity e, const json& ej) {
-    [[maybe_unused]] auto& reg = scene.getRegistry();
-    // Arayüz (UI)
-    if (const auto* jr = optionalObject(ej, "UIRect", "entity")) {
-        auto& r = e.addComponent<UIRectComponent>();
-        const std::string ctx = "entity.UIRect";
-        r.anchorMin = readOptionalVector<2>(*jr, "anchorMin", r.anchorMin, ctx);
-        r.anchorMax = readOptionalVector<2>(*jr, "anchorMax", r.anchorMax, ctx);
-        r.offsetMin = readOptionalVector<2>(*jr, "offsetMin", r.offsetMin, ctx);
-        r.offsetMax = readOptionalVector<2>(*jr, "offsetMax", r.offsetMax, ctx);
-        r.minSize = glm::max(readOptionalVector<2>(*jr, "minSize", r.minSize, ctx), glm::vec2(0.f));
-        r.expandX = readBool(*jr, "expandX", r.expandX, ctx);
-        r.expandY = readBool(*jr, "expandY", r.expandY, ctx);
-        r.visible = readBool(*jr, "visible", r.visible, ctx);
-        r.mouseFilter = readMouseFilter(*jr, "mouseFilter", r.mouseFilter, ctx);
-        r.autoFocus = readBool(*jr, "autoFocus", r.autoFocus, ctx);
-    }
-}
-
-// UIPanel
-void writeUIPanel([[maybe_unused]] entt::registry& reg, entt::entity e, json& ej) {
-    if (const auto* p = reg.try_get<UIPanelComponent>(e))
-        ej["UIPanel"] = { {"style", uiStyleToJson(p->style)} };
-}
-void readUIPanel([[maybe_unused]] Scene& scene, Entity e, const json& ej) {
-    [[maybe_unused]] auto& reg = scene.getRegistry();
-    if (const auto* jp = optionalObject(ej, "UIPanel", "entity")) {
-        auto& p = e.addComponent<UIPanelComponent>();
-        p.style = readUIStyle(*jp, "style", p.style, "entity.UIPanel");
-    }
-}
-
-// UILabel
-void writeUILabel([[maybe_unused]] entt::registry& reg, entt::entity e, json& ej) {
-    if (const auto* l = reg.try_get<UILabelComponent>(e)) {
-        ej["UILabel"] = {
-            {"text", l->text}, {"fontPath", l->fontPath}, {"fontSize", l->fontSize},
-            {"color", vec4ToJson(l->color)}, {"hAlign", alignName(l->hAlign)},
-            {"vAlign", alignName(l->vAlign)}, {"wrap", l->wrap},
-        };
-    }
-}
-void readUILabel([[maybe_unused]] Scene& scene, Entity e, const json& ej) {
-    [[maybe_unused]] auto& reg = scene.getRegistry();
-    if (const auto* jl = optionalObject(ej, "UILabel", "entity")) {
-        auto& l = e.addComponent<UILabelComponent>();
-        const std::string ctx = "entity.UILabel";
-        l.text = readString(*jl, "text", l.text, ctx);
-        l.fontPath = readString(*jl, "fontPath", l.fontPath, ctx);
-        l.fontSize = std::max(1.f, readFloat(*jl, "fontSize", l.fontSize, ctx));
-        l.color = readOptionalVector<4>(*jl, "color", l.color, ctx);
-        l.hAlign = readAlign(*jl, "hAlign", l.hAlign, ctx);
-        l.vAlign = readAlign(*jl, "vAlign", l.vAlign, ctx);
-        l.wrap = readBool(*jl, "wrap", l.wrap, ctx);
-    }
-}
-
-// UIImage
-void writeUIImage([[maybe_unused]] entt::registry& reg, entt::entity e, json& ej) {
-    if (const auto* im = reg.try_get<UIImageComponent>(e)) {
-        ej["UIImage"] = { {"texturePath", im->texturePath}, {"color", vec4ToJson(im->color)},
-                          {"keepAspect", im->keepAspect} };
-    }
-}
-void readUIImage([[maybe_unused]] Scene& scene, Entity e, const json& ej) {
-    [[maybe_unused]] auto& reg = scene.getRegistry();
-    if (const auto* ji = optionalObject(ej, "UIImage", "entity")) {
-        auto& im = e.addComponent<UIImageComponent>();
-        const std::string ctx = "entity.UIImage";
-        im.texturePath = readString(*ji, "texturePath", im.texturePath, ctx);
-        im.color = readOptionalVector<4>(*ji, "color", im.color, ctx);
-        im.keepAspect = readBool(*ji, "keepAspect", im.keepAspect, ctx);
-        if (!im.texturePath.empty()) im.textureID = AssetManager::loadTexture(im.texturePath);
-    }
-}
-
-// UIButton
-void writeUIButton([[maybe_unused]] entt::registry& reg, entt::entity e, json& ej) {
-    if (const auto* b = reg.try_get<UIButtonComponent>(e)) {
-        json jb = {
-            {"text", b->text}, {"fontPath", b->fontPath}, {"fontSize", b->fontSize},
-            {"textColor", vec4ToJson(b->textColor)},
-            {"normal", uiStyleToJson(b->normal)}, {"hover", uiStyleToJson(b->hover)},
-            {"pressed", uiStyleToJson(b->pressed)}, {"disabledStyle", uiStyleToJson(b->disabledStyle)},
-            {"focusColor", vec4ToJson(b->focusColor)},
-            {"disabled", b->disabled}, {"toggleMode", b->toggleMode}, {"toggled", b->toggled},
-        };
-        if (!b->clickSound.empty()) jb["clickSound"] = b->clickSound;
-        ej["UIButton"] = jb;
-    }
-}
-void readUIButton([[maybe_unused]] Scene& scene, Entity e, const json& ej) {
-    [[maybe_unused]] auto& reg = scene.getRegistry();
-    if (const auto* jb = optionalObject(ej, "UIButton", "entity")) {
-        auto& b = e.addComponent<UIButtonComponent>();
-        const std::string ctx = "entity.UIButton";
-        b.text = readString(*jb, "text", b.text, ctx);
-        b.fontPath = readString(*jb, "fontPath", b.fontPath, ctx);
-        b.fontSize = std::max(1.f, readFloat(*jb, "fontSize", b.fontSize, ctx));
-        b.textColor = readOptionalVector<4>(*jb, "textColor", b.textColor, ctx);
-        b.normal = readUIStyle(*jb, "normal", b.normal, ctx);
-        b.hover = readUIStyle(*jb, "hover", b.hover, ctx);
-        b.pressed = readUIStyle(*jb, "pressed", b.pressed, ctx);
-        b.disabledStyle = readUIStyle(*jb, "disabledStyle", b.disabledStyle, ctx);
-        b.focusColor = readOptionalVector<4>(*jb, "focusColor", b.focusColor, ctx);
-        b.disabled = readBool(*jb, "disabled", b.disabled, ctx);
-        b.toggleMode = readBool(*jb, "toggleMode", b.toggleMode, ctx);
-        b.toggled = readBool(*jb, "toggled", b.toggled, ctx);
-        b.clickSound = readString(*jb, "clickSound", b.clickSound, ctx);
-    }
-}
-
-// UIProgressBar
-void writeUIProgressBar([[maybe_unused]] entt::registry& reg, entt::entity e, json& ej) {
-    if (const auto* pb = reg.try_get<UIProgressBarComponent>(e)) {
-        ej["UIProgressBar"] = {
-            {"value", pb->value}, {"min", pb->minValue}, {"max", pb->maxValue},
-            {"background", uiStyleToJson(pb->background)}, {"fillColor", vec4ToJson(pb->fillColor)},
-            {"vertical", pb->vertical}, {"showPercent", pb->showPercent},
-            {"fontPath", pb->fontPath}, {"fontSize", pb->fontSize},
-            {"textColor", vec4ToJson(pb->textColor)},
-        };
-    }
-}
-void readUIProgressBar([[maybe_unused]] Scene& scene, Entity e, const json& ej) {
-    [[maybe_unused]] auto& reg = scene.getRegistry();
-    if (const auto* jp = optionalObject(ej, "UIProgressBar", "entity")) {
-        auto& pb = e.addComponent<UIProgressBarComponent>();
-        const std::string ctx = "entity.UIProgressBar";
-        pb.value = readFloat(*jp, "value", pb.value, ctx);
-        pb.minValue = readFloat(*jp, "min", pb.minValue, ctx);
-        pb.maxValue = readFloat(*jp, "max", pb.maxValue, ctx);
-        pb.background = readUIStyle(*jp, "background", pb.background, ctx);
-        pb.fillColor = readOptionalVector<4>(*jp, "fillColor", pb.fillColor, ctx);
-        pb.vertical = readBool(*jp, "vertical", pb.vertical, ctx);
-        pb.showPercent = readBool(*jp, "showPercent", pb.showPercent, ctx);
-        pb.fontPath = readString(*jp, "fontPath", pb.fontPath, ctx);
-        pb.fontSize = std::max(1.f, readFloat(*jp, "fontSize", pb.fontSize, ctx));
-        pb.textColor = readOptionalVector<4>(*jp, "textColor", pb.textColor, ctx);
-    }
-}
-
-// UISlider
-void writeUISlider([[maybe_unused]] entt::registry& reg, entt::entity e, json& ej) {
-    if (const auto* sl = reg.try_get<UISliderComponent>(e)) {
-        ej["UISlider"] = {
-            {"value", sl->value}, {"min", sl->minValue}, {"max", sl->maxValue}, {"step", sl->step},
-            {"trackColor", vec4ToJson(sl->trackColor)}, {"fillColor", vec4ToJson(sl->fillColor)},
-            {"knobColor", vec4ToJson(sl->knobColor)}, {"disabled", sl->disabled},
-        };
-    }
-}
-void readUISlider([[maybe_unused]] Scene& scene, Entity e, const json& ej) {
-    [[maybe_unused]] auto& reg = scene.getRegistry();
-    if (const auto* js = optionalObject(ej, "UISlider", "entity")) {
-        auto& sl = e.addComponent<UISliderComponent>();
-        const std::string ctx = "entity.UISlider";
-        sl.value = readFloat(*js, "value", sl.value, ctx);
-        sl.minValue = readFloat(*js, "min", sl.minValue, ctx);
-        sl.maxValue = readFloat(*js, "max", sl.maxValue, ctx);
-        sl.step = std::max(0.f, readFloat(*js, "step", sl.step, ctx));
-        sl.trackColor = readOptionalVector<4>(*js, "trackColor", sl.trackColor, ctx);
-        sl.fillColor = readOptionalVector<4>(*js, "fillColor", sl.fillColor, ctx);
-        sl.knobColor = readOptionalVector<4>(*js, "knobColor", sl.knobColor, ctx);
-        sl.disabled = readBool(*js, "disabled", sl.disabled, ctx);
-    }
-}
-
-// UICheckBox
-void writeUICheckBox([[maybe_unused]] entt::registry& reg, entt::entity e, json& ej) {
-    if (const auto* cb = reg.try_get<UICheckBoxComponent>(e)) {
-        ej["UICheckBox"] = {
-            {"text", cb->text}, {"fontPath", cb->fontPath}, {"fontSize", cb->fontSize},
-            {"textColor", vec4ToJson(cb->textColor)}, {"boxColor", vec4ToJson(cb->boxColor)},
-            {"checkColor", vec4ToJson(cb->checkColor)}, {"checked", cb->checked},
-            {"disabled", cb->disabled},
-        };
-    }
-}
-void readUICheckBox([[maybe_unused]] Scene& scene, Entity e, const json& ej) {
-    [[maybe_unused]] auto& reg = scene.getRegistry();
-    if (const auto* jc = optionalObject(ej, "UICheckBox", "entity")) {
-        auto& cb = e.addComponent<UICheckBoxComponent>();
-        const std::string ctx = "entity.UICheckBox";
-        cb.text = readString(*jc, "text", cb.text, ctx);
-        cb.fontPath = readString(*jc, "fontPath", cb.fontPath, ctx);
-        cb.fontSize = std::max(1.f, readFloat(*jc, "fontSize", cb.fontSize, ctx));
-        cb.textColor = readOptionalVector<4>(*jc, "textColor", cb.textColor, ctx);
-        cb.boxColor = readOptionalVector<4>(*jc, "boxColor", cb.boxColor, ctx);
-        cb.checkColor = readOptionalVector<4>(*jc, "checkColor", cb.checkColor, ctx);
-        cb.checked = readBool(*jc, "checked", cb.checked, ctx);
-        cb.disabled = readBool(*jc, "disabled", cb.disabled, ctx);
-    }
-}
-
-// GPUParticles
-void writeGPUParticles([[maybe_unused]] entt::registry& reg, entt::entity e, json& ej) {
-    if (const auto* gp = reg.try_get<GPUParticlesComponent>(e)) {
-        static const char* shapes[] = { "point", "circle", "box" };
-        ej["GPUParticles"] = {
-            {"emitting", gp->emitting}, {"amount", gp->amount}, {"lifetime", gp->lifetime},
-            {"explosiveness", gp->explosiveness}, {"oneShot", gp->oneShot},
-            {"preprocess", gp->preprocess}, {"speedScale", gp->speedScale}, {"seed", gp->seed},
-            {"shape", shapes[static_cast<int>(gp->shape)]}, {"extents", vec2ToJson(gp->extents)},
-            {"direction", gp->direction}, {"spread", gp->spread},
-            {"speedMin", gp->speedMin}, {"speedMax", gp->speedMax},
-            {"gravity", vec2ToJson(gp->gravity)}, {"damping", gp->damping},
-            {"spinMin", gp->spinMin}, {"spinMax", gp->spinMax}, {"alignToVelocity", gp->alignToVelocity},
-            {"sizeStart", gp->sizeStart}, {"sizeEnd", gp->sizeEnd}, {"sizeRandom", gp->sizeRandom}, {"aspect", gp->aspect},
-            {"colorStart", vec4ToJson(gp->colorStart)}, {"colorEnd", vec4ToJson(gp->colorEnd)},
-            {"texturePath", gp->texturePath}, {"layer", gp->layer}, {"blend", blendName(gp->blend)},
-            {"unshaded", gp->unshaded}, {"preview", gp->preview},
-        };
-    }
-}
-void readGPUParticles([[maybe_unused]] Scene& scene, Entity e, const json& ej) {
-    [[maybe_unused]] auto& reg = scene.getRegistry();
-    if (const auto* jg = optionalObject(ej, "GPUParticles", "entity")) {
-        auto& gp = e.addComponent<GPUParticlesComponent>();
-        const std::string ctx = "entity.GPUParticles";
-        gp.emitting = readBool(*jg, "emitting", gp.emitting, ctx);
-        gp.amount = std::clamp(readInt(*jg, "amount", gp.amount, ctx), 1, 200000);
-        gp.lifetime = std::max(0.01f, readFloat(*jg, "lifetime", gp.lifetime, ctx));
-        gp.explosiveness = std::clamp(readFloat(*jg, "explosiveness", gp.explosiveness, ctx), 0.f, 1.f);
-        gp.oneShot = readBool(*jg, "oneShot", gp.oneShot, ctx);
-        gp.preprocess = std::max(0.f, readFloat(*jg, "preprocess", gp.preprocess, ctx));
-        gp.speedScale = readFloat(*jg, "speedScale", gp.speedScale, ctx);
-        gp.seed = readInt(*jg, "seed", gp.seed, ctx);
-        const std::string shape = readString(*jg, "shape", "point", ctx);
-        if (sameName(shape, "point")) gp.shape = GPUParticlesComponent::Shape::Point;
-        else if (sameName(shape, "circle")) gp.shape = GPUParticlesComponent::Shape::Circle;
-        else if (sameName(shape, "box")) gp.shape = GPUParticlesComponent::Shape::Box;
-        else schemaError(ctx + ".shape", "unknown shape '" + shape + "'");
-        gp.extents = readOptionalVector<2>(*jg, "extents", gp.extents, ctx);
-        gp.direction = readFloat(*jg, "direction", gp.direction, ctx);
-        gp.spread = readFloat(*jg, "spread", gp.spread, ctx);
-        gp.speedMin = readFloat(*jg, "speedMin", gp.speedMin, ctx);
-        gp.speedMax = readFloat(*jg, "speedMax", gp.speedMax, ctx);
-        gp.gravity = readOptionalVector<2>(*jg, "gravity", gp.gravity, ctx);
-        gp.damping = std::max(0.f, readFloat(*jg, "damping", gp.damping, ctx));
-        gp.spinMin = readFloat(*jg, "spinMin", gp.spinMin, ctx);
-        gp.spinMax = readFloat(*jg, "spinMax", gp.spinMax, ctx);
-        gp.alignToVelocity = readBool(*jg, "alignToVelocity", gp.alignToVelocity, ctx);
-        gp.sizeStart = readFloat(*jg, "sizeStart", gp.sizeStart, ctx);
-        gp.sizeEnd = readFloat(*jg, "sizeEnd", gp.sizeEnd, ctx);
-        gp.sizeRandom = std::clamp(readFloat(*jg, "sizeRandom", gp.sizeRandom, ctx), 0.f, 1.f);
-        gp.aspect = std::clamp(readFloat(*jg, "aspect", gp.aspect, ctx), 0.01f, 100.f);
-        gp.colorStart = readOptionalVector<4>(*jg, "colorStart", gp.colorStart, ctx);
-        gp.colorEnd = readOptionalVector<4>(*jg, "colorEnd", gp.colorEnd, ctx);
-        gp.texturePath = readString(*jg, "texturePath", gp.texturePath, ctx);
-        gp.layer = std::clamp(readInt(*jg, "layer", gp.layer, ctx), 0, 15);
-        gp.blend = readBlend(*jg, "blend", gp.blend, ctx);
-        gp.unshaded = readBool(*jg, "unshaded", gp.unshaded, ctx);
-        gp.preview = readBool(*jg, "preview", gp.preview, ctx);
-        if (!gp.texturePath.empty()) gp.textureID = AssetManager::loadTexture(gp.texturePath);
-    }
-}
-
-// AnimationPlayer
-void writeAnimationPlayer([[maybe_unused]] entt::registry& reg, entt::entity e, json& ej) {
-    if (const auto* ap = reg.try_get<AnimationPlayerComponent>(e)) {
-        json anims = json::array();
-        for (const AnimationClip& clip : ap->animations) {
-            json tracks = json::array();
-            for (const AnimTrack& track : clip.tracks) {
-                json keys = json::array();
-                for (const AnimKey& key : track.keys) {
-                    json jk = { {"t", key.time} };
-                    if (track.events) jk["name"] = key.name;
-                    else {
-                        jk["v"] = vec4ToJson(key.value);
-                        if (key.ease != AnimEase::Linear) jk["ease"] = easeName(key.ease);
-                    }
-                    keys.push_back(std::move(jk));
+// AnimationPlayer klipleri ve izleri
+json animationsToJson(const std::vector<AnimationClip>& animations) {
+    json anims = json::array();
+    for (const AnimationClip& clip : animations) {
+        json tracks = json::array();
+        for (const AnimTrack& track : clip.tracks) {
+            json keys = json::array();
+            for (const AnimKey& key : track.keys) {
+                json jk = { {"t", key.time} };
+                if (track.events) jk["name"] = key.name;
+                else {
+                    jk["v"] = vec4ToJson(key.value);
+                    if (key.ease != AnimEase::Linear) jk["ease"] = easeName(key.ease);
                 }
-                json jt = { {"target", track.target}, {"keys", std::move(keys)} };
-                if (track.events) jt["events"] = true;
-                else jt["property"] = track.property;
-                if (!track.enabled) jt["enabled"] = false;
-                tracks.push_back(std::move(jt));
+                keys.push_back(std::move(jk));
             }
-            anims.push_back({ {"name", clip.name}, {"length", clip.length},
-                              {"loop", loopName(clip.loop)}, {"tracks", std::move(tracks)} });
+            json jt = { {"target", track.target}, {"keys", std::move(keys)} };
+            if (track.events) jt["events"] = true;
+            else jt["property"] = track.property;
+            if (!track.enabled) jt["enabled"] = false;
+            tracks.push_back(std::move(jt));
         }
-        ej["AnimationPlayer"] = { {"autoplay", ap->autoplay}, {"speed", ap->speed},
-                                  {"animations", std::move(anims)} };
+        anims.push_back({ {"name", clip.name}, {"length", clip.length},
+                          {"loop", loopName(clip.loop)}, {"tracks", std::move(tracks)} });
     }
+    return anims;
 }
-void readAnimationPlayer([[maybe_unused]] Scene& scene, Entity e, const json& ej) {
-    [[maybe_unused]] auto& reg = scene.getRegistry();
-    if (const auto* ja = optionalObject(ej, "AnimationPlayer", "entity")) {
-        auto& ap = e.addComponent<AnimationPlayerComponent>();
-        const std::string ctx = "entity.AnimationPlayer";
-        ap.autoplay = readString(*ja, "autoplay", ap.autoplay, ctx);
-        ap.speed = readFloat(*ja, "speed", ap.speed, ctx);
-        if (const auto it = ja->find("animations"); it != ja->end()) {
-            if (!it->is_array()) schemaError(ctx + ".animations", "expected an array");
-            for (size_t i = 0; i < it->size(); ++i) {
-                const std::string actx = ctx + ".animations[" + std::to_string(i) + "]";
-                const json& jclip = requireObject((*it)[i], actx);
-                AnimationClip clip;
-                clip.name = readString(jclip, "name", clip.name, actx);
-                clip.length = std::max(0.01f, readFloat(jclip, "length", clip.length, actx));
-                const std::string loop = readString(jclip, "loop", "none", actx);
-                if (sameName(loop, "loop")) clip.loop = AnimLoop::Loop;
-                else if (sameName(loop, "pingpong")) clip.loop = AnimLoop::PingPong;
-                else if (sameName(loop, "none")) clip.loop = AnimLoop::None;
-                else schemaError(actx + ".loop", "unknown loop mode '" + loop + "'");
-                if (const auto jt = jclip.find("tracks"); jt != jclip.end()) {
-                    if (!jt->is_array()) schemaError(actx + ".tracks", "expected an array");
-                    for (size_t k = 0; k < jt->size(); ++k) {
-                        const std::string tctx = actx + ".tracks[" + std::to_string(k) + "]";
-                        const json& jtrack = requireObject((*jt)[k], tctx);
-                        AnimTrack track;
-                        track.target = readString(jtrack, "target", "", tctx);
-                        track.events = readBool(jtrack, "events", false, tctx);
-                        track.property = readString(jtrack, "property", "", tctx);
-                        track.enabled = readBool(jtrack, "enabled", true, tctx);
-                        if (const auto jk = jtrack.find("keys"); jk != jtrack.end()) {
-                            if (!jk->is_array()) schemaError(tctx + ".keys", "expected an array");
-                            for (size_t n = 0; n < jk->size(); ++n) {
-                                const std::string kctx = tctx + ".keys[" + std::to_string(n) + "]";
-                                const json& jkey = requireObject((*jk)[n], kctx);
-                                AnimKey key;
-                                key.time = std::max(0.f, readFloat(jkey, "t", 0.f, kctx));
-                                key.value = readOptionalVector<4>(jkey, "v", key.value, kctx);
-                                key.ease = readEase(jkey, kctx);
-                                key.name = readString(jkey, "name", "", kctx);
-                                track.keys.push_back(std::move(key));
-                            }
-                        }
-                        track.sortKeys();
-                        clip.tracks.push_back(std::move(track));
+void readAnimations(const json& ja, std::vector<AnimationClip>& animations) {
+    const std::string ctx = "entity.AnimationPlayer";
+    const auto it = ja.find("animations");
+    if (it == ja.end()) return;
+    if (!it->is_array()) schemaError(ctx + ".animations", "expected an array");
+    for (size_t i = 0; i < it->size(); ++i) {
+        const std::string actx = ctx + ".animations[" + std::to_string(i) + "]";
+        const json& jclip = requireObject((*it)[i], actx);
+        AnimationClip clip;
+        clip.name = readString(jclip, "name", clip.name, actx);
+        clip.length = std::max(0.01f, readFloat(jclip, "length", clip.length, actx));
+        const std::string loop = readString(jclip, "loop", "none", actx);
+        if (sameName(loop, "loop")) clip.loop = AnimLoop::Loop;
+        else if (sameName(loop, "pingpong")) clip.loop = AnimLoop::PingPong;
+        else if (sameName(loop, "none")) clip.loop = AnimLoop::None;
+        else schemaError(actx + ".loop", "unknown loop mode '" + loop + "'");
+        if (const auto jt = jclip.find("tracks"); jt != jclip.end()) {
+            if (!jt->is_array()) schemaError(actx + ".tracks", "expected an array");
+            for (size_t k = 0; k < jt->size(); ++k) {
+                const std::string tctx = actx + ".tracks[" + std::to_string(k) + "]";
+                const json& jtrack = requireObject((*jt)[k], tctx);
+                AnimTrack track;
+                track.target = readString(jtrack, "target", "", tctx);
+                track.events = readBool(jtrack, "events", false, tctx);
+                track.property = readString(jtrack, "property", "", tctx);
+                track.enabled = readBool(jtrack, "enabled", true, tctx);
+                if (const auto jk = jtrack.find("keys"); jk != jtrack.end()) {
+                    if (!jk->is_array()) schemaError(tctx + ".keys", "expected an array");
+                    for (size_t n = 0; n < jk->size(); ++n) {
+                        const std::string kctx = tctx + ".keys[" + std::to_string(n) + "]";
+                        const json& jkey = requireObject((*jk)[n], kctx);
+                        AnimKey key;
+                        key.time = std::max(0.f, readFloat(jkey, "t", 0.f, kctx));
+                        key.value = readOptionalVector<4>(jkey, "v", key.value, kctx);
+                        key.ease = readEase(jkey, kctx);
+                        key.name = readString(jkey, "name", "", kctx);
+                        track.keys.push_back(std::move(key));
                     }
                 }
-                ap.animations.push_back(std::move(clip));
+                track.sortKeys();
+                clip.tracks.push_back(std::move(track));
             }
         }
-    }
-}
-
-// UIContainer
-void writeUIContainer([[maybe_unused]] entt::registry& reg, entt::entity e, json& ej) {
-    if (const auto* c = reg.try_get<UIContainerComponent>(e)) {
-        ej["UIContainer"] = {
-            {"type", containerName(c->type)}, {"spacing", c->spacing},
-            {"padding", vec4ToJson(c->padding)}, {"columns", c->columns},
-            {"align", alignName(c->align)},
-        };
-    }
-}
-void readUIContainer([[maybe_unused]] Scene& scene, Entity e, const json& ej) {
-    [[maybe_unused]] auto& reg = scene.getRegistry();
-    if (const auto* jc = optionalObject(ej, "UIContainer", "entity")) {
-        auto& c = e.addComponent<UIContainerComponent>();
-        const std::string ctx = "entity.UIContainer";
-        const std::string type = readString(*jc, "type", containerName(c.type), ctx);
-        if (sameName(type, "vbox")) c.type = UIContainerComponent::Type::VBox;
-        else if (sameName(type, "hbox")) c.type = UIContainerComponent::Type::HBox;
-        else if (sameName(type, "grid")) c.type = UIContainerComponent::Type::Grid;
-        else if (sameName(type, "center")) c.type = UIContainerComponent::Type::Center;
-        else if (sameName(type, "margin")) c.type = UIContainerComponent::Type::Margin;
-        else schemaError(ctx + ".type", "unknown container type '" + type + "'");
-        c.spacing = std::max(0.f, readFloat(*jc, "spacing", c.spacing, ctx));
-        c.padding = glm::max(readOptionalVector<4>(*jc, "padding", c.padding, ctx), glm::vec4(0.f));
-        c.columns = std::max(1, readInt(*jc, "columns", c.columns, ctx));
-        c.align = readAlign(*jc, "align", c.align, ctx);
+        animations.push_back(std::move(clip));
     }
 }
 
@@ -972,76 +507,9 @@ void readScript([[maybe_unused]] Scene& scene, Entity e, const json& ej) {
     }
 }
 
-// Tilemap
-void writeTilemap([[maybe_unused]] entt::registry& reg, entt::entity e, json& ej) {
-    // Tilemap (v3)
-    if (reg.all_of<TilemapComponent>(e)) {
-        auto& tm = reg.get<TilemapComponent>(e);
-        ej["Tilemap"] = {
-            {"tilesetPath",       tm.tilesetPath},
-            {"tilesetColumns",    tm.tilesetColumns},
-            {"tilesetRows",       tm.tilesetRows},
-            {"width",             tm.width},
-            {"height",            tm.height},
-            {"cellSize",          tm.cellSize},
-            {"layer",             tm.layer},
-            {"tint",              vec4ToJson(tm.tint)},
-            {"generateColliders", tm.generateColliders},
-            {"tiles",             tm.tiles},          // vector<int> → JSON dizisi
-        };
-        if (tm.filter != SamplerFilter::Default)
-            ej["Tilemap"]["filter"] = filterName(tm.filter);
-        if (tm.castShadows)
-            ej["Tilemap"]["castShadows"] = true;
-    }
-}
-void readTilemap([[maybe_unused]] Scene& scene, Entity e, const json& ej) {
-    [[maybe_unused]] auto& reg = scene.getRegistry();
-    // Tilemap (v3)
-    if (const auto* jt = optionalObject(ej, "Tilemap", "entity")) {
-        auto& tm = e.addComponent<TilemapComponent>();
-        tm.tilesetPath = readString(*jt, "tilesetPath", tm.tilesetPath,
-                                    "entity.Tilemap");
-        tm.tilesetColumns = readInt(*jt, "tilesetColumns", tm.tilesetColumns,
-                                    "entity.Tilemap");
-        tm.tilesetRows = readInt(*jt, "tilesetRows", tm.tilesetRows,
-                                 "entity.Tilemap");
-        tm.width = readInt(*jt, "width", tm.width, "entity.Tilemap");
-        tm.height = readInt(*jt, "height", tm.height, "entity.Tilemap");
-        tm.cellSize = readFloat(*jt, "cellSize", tm.cellSize, "entity.Tilemap");
-        tm.layer = readInt(*jt, "layer", tm.layer, "entity.Tilemap");
-        tm.tint = readOptionalVector<4>(*jt, "tint", tm.tint, "entity.Tilemap");
-        tm.generateColliders = readBool(*jt, "generateColliders",
-                                        tm.generateColliders, "entity.Tilemap");
-        tm.filter = readFilter(*jt, "filter", tm.filter, "entity.Tilemap");
-        tm.castShadows = readBool(*jt, "castShadows", tm.castShadows, "entity.Tilemap");
-
-        constexpr std::size_t maxTileCount = 16u * 1024u * 1024u;
-        tm.width = std::max(1, tm.width);
-        tm.height = std::max(1, tm.height);
-        tm.tilesetColumns = std::max(1, tm.tilesetColumns);
-        tm.tilesetRows = std::max(1, tm.tilesetRows);
-        if (tm.cellSize <= 0.f) tm.cellSize = 32.f;
-        const auto tileCount = static_cast<std::size_t>(tm.width)
-                             * static_cast<std::size_t>(tm.height);
-        if (tileCount > maxTileCount)
-            schemaError("entity.Tilemap", "tile count exceeds safety limit");
-
-        tm.tiles = readIntArray(*jt, "tiles", "entity.Tilemap");
-        // Boş dizi "henüz boyanmamış harita"dır. Boyu uymayan dizi (elle
-        // düzenlenmiş dosya) kırpılır ya da boş hücrelerle tamamlanır.
-        if (!tm.tiles.empty() && tm.tiles.size() != tileCount)
-            LOG_WARN("Tilemap '" << e.getComponent<TagComponent>().name << "': hücre sayısı " << tm.tiles.size()
-                     << ", beklenen " << tileCount << " — fazlası atıldı / eksiği boş");
-        tm.tiles.resize(tileCount, 0);
-        if (!tm.tilesetPath.empty())
-            tm.tilesetTexture = AssetManager::loadTexture(tm.tilesetPath);
-    }
-}
-
 // ── Genel alan kaydı/yüklemesi (Faz B8b) ─────────────────────────────────────
 // describe<T> ile tanımlanan bileşenler: her alan türüne göre yazılır/okunur.
-// Okuma, elle yazılmış bloklarla aynı denetimleri yapar (aynı hata iletileri).
+// Okuma eski elle yazılmış bloklarla aynı denetimleri yapar (aynı hata iletileri).
 json fieldToJson(const FieldInfo& f, const void* component) {
     const void* p = f.access(const_cast<void*>(component));
     switch (f.type) {
@@ -1245,7 +713,18 @@ void registerBuiltinComponents() {
         MYENGINE_FIELD(ParallaxComponent, repeatSize, "repeatSize").clampOnLoad(0.f),
         MYENGINE_FIELD(ParallaxComponent, autoScroll, "autoScroll"),
     }));
-    ComponentRegistry::add({ "ShaderMaterial", order += 10, &writeShaderMaterial, &readShaderMaterial });
+    {
+        ComponentInfo info = describe<ShaderMaterialComponent>("ShaderMaterial", order += 10, {
+            MYENGINE_FIELD(ShaderMaterialComponent, shaderPath, "shader"),
+        });
+        info.afterWrite = [](const void* c, json& out) {
+            shaderParamsToJson(*static_cast<const ShaderMaterialComponent*>(c), out);
+        };
+        info.afterRead = [](Scene&, Entity, void* c, const json& object) {
+            readShaderParams(object, *static_cast<ShaderMaterialComponent*>(c));
+        };
+        ComponentRegistry::add(std::move(info));
+    }
     {
         ComponentInfo info = describe<Polygon2DComponent>("Polygon2D", order += 10, {
             MYENGINE_FIELD(Polygon2DComponent, points, "points"),
@@ -1332,17 +811,192 @@ void registerBuiltinComponents() {
         };
         ComponentRegistry::add(std::move(info));
     }
-    ComponentRegistry::add({ "UIRect", order += 10, &writeUIRect, &readUIRect });
-    ComponentRegistry::add({ "UIPanel", order += 10, &writeUIPanel, &readUIPanel });
-    ComponentRegistry::add({ "UILabel", order += 10, &writeUILabel, &readUILabel });
-    ComponentRegistry::add({ "UIImage", order += 10, &writeUIImage, &readUIImage });
-    ComponentRegistry::add({ "UIButton", order += 10, &writeUIButton, &readUIButton });
-    ComponentRegistry::add({ "UIProgressBar", order += 10, &writeUIProgressBar, &readUIProgressBar });
-    ComponentRegistry::add({ "UISlider", order += 10, &writeUISlider, &readUISlider });
-    ComponentRegistry::add({ "UICheckBox", order += 10, &writeUICheckBox, &readUICheckBox });
-    ComponentRegistry::add({ "GPUParticles", order += 10, &writeGPUParticles, &readGPUParticles });
-    ComponentRegistry::add({ "AnimationPlayer", order += 10, &writeAnimationPlayer, &readAnimationPlayer });
-    ComponentRegistry::add({ "UIContainer", order += 10, &writeUIContainer, &readUIContainer });
+    // ── Arayüz. Kutu stilleri (UIStyle) iç içe nesnedir: kancayla yazılır. ──
+    const std::vector<EnumName> aligns = { { int(UIAlign::Begin), "begin" },
+                                           { int(UIAlign::Center), "center" },
+                                           { int(UIAlign::End), "end" } };
+    ComponentRegistry::add(describe<UIRectComponent>("UIRect", order += 10, {
+        MYENGINE_FIELD(UIRectComponent, anchorMin, "anchorMin"),
+        MYENGINE_FIELD(UIRectComponent, anchorMax, "anchorMax"),
+        MYENGINE_FIELD(UIRectComponent, offsetMin, "offsetMin"),
+        MYENGINE_FIELD(UIRectComponent, offsetMax, "offsetMax"),
+        MYENGINE_FIELD(UIRectComponent, minSize, "minSize").clampOnLoad(0.f).ifNotDefault(),
+        MYENGINE_FIELD(UIRectComponent, expandX, "expandX").ifNotDefault(),
+        MYENGINE_FIELD(UIRectComponent, expandY, "expandY").ifNotDefault(),
+        MYENGINE_FIELD(UIRectComponent, visible, "visible").ifNotDefault(),
+        MYENGINE_FIELD(UIRectComponent, mouseFilter, "mouseFilter").names({
+            { int(UIMouseFilter::Stop), "stop" }, { int(UIMouseFilter::Pass), "pass" },
+            { int(UIMouseFilter::Ignore), "ignore" } }, "mouse filter").ifNotDefault(),
+        MYENGINE_FIELD(UIRectComponent, autoFocus, "autoFocus").ifNotDefault(),
+    }));
+    {
+        ComponentInfo info = describe<UIPanelComponent>("UIPanel", order += 10, {});
+        info.afterWrite = [](const void* c, json& out) {
+            out["style"] = uiStyleToJson(static_cast<const UIPanelComponent*>(c)->style);
+        };
+        info.afterRead = [](Scene&, Entity, void* c, const json& object) {
+            auto& p = *static_cast<UIPanelComponent*>(c);
+            p.style = readUIStyle(object, "style", p.style, "entity.UIPanel");
+        };
+        ComponentRegistry::add(std::move(info));
+    }
+    ComponentRegistry::add(describe<UILabelComponent>("UILabel", order += 10, {
+        MYENGINE_FIELD(UILabelComponent, text, "text"),
+        MYENGINE_FIELD(UILabelComponent, fontPath, "fontPath"),
+        MYENGINE_FIELD(UILabelComponent, fontSize, "fontSize").clampOnLoad(1.f),
+        MYENGINE_FIELD(UILabelComponent, color, "color"),
+        MYENGINE_FIELD(UILabelComponent, hAlign, "hAlign").names(aligns, "alignment"),
+        MYENGINE_FIELD(UILabelComponent, vAlign, "vAlign").names(aligns, "alignment"),
+        MYENGINE_FIELD(UILabelComponent, wrap, "wrap"),
+    }));
+    {
+        ComponentInfo info = describe<UIImageComponent>("UIImage", order += 10, {
+            MYENGINE_FIELD(UIImageComponent, texturePath, "texturePath"),
+            MYENGINE_FIELD(UIImageComponent, color, "color"),
+            MYENGINE_FIELD(UIImageComponent, keepAspect, "keepAspect"),
+        });
+        info.afterRead = [](Scene&, Entity, void* c, const json&) {
+            auto& im = *static_cast<UIImageComponent*>(c);
+            if (!im.texturePath.empty()) im.textureID = AssetManager::loadTexture(im.texturePath);
+        };
+        ComponentRegistry::add(std::move(info));
+    }
+    {
+        ComponentInfo info = describe<UIButtonComponent>("UIButton", order += 10, {
+            MYENGINE_FIELD(UIButtonComponent, text, "text"),
+            MYENGINE_FIELD(UIButtonComponent, fontPath, "fontPath"),
+            MYENGINE_FIELD(UIButtonComponent, fontSize, "fontSize").clampOnLoad(1.f),
+            MYENGINE_FIELD(UIButtonComponent, textColor, "textColor"),
+            MYENGINE_FIELD(UIButtonComponent, focusColor, "focusColor"),
+            MYENGINE_FIELD(UIButtonComponent, disabled, "disabled"),
+            MYENGINE_FIELD(UIButtonComponent, toggleMode, "toggleMode"),
+            MYENGINE_FIELD(UIButtonComponent, toggled, "toggled"),
+            MYENGINE_FIELD(UIButtonComponent, clickSound, "clickSound").ifNotDefault(),
+        });
+        info.afterWrite = [](const void* c, json& out) {
+            const auto& b = *static_cast<const UIButtonComponent*>(c);
+            out["normal"] = uiStyleToJson(b.normal);
+            out["hover"] = uiStyleToJson(b.hover);
+            out["pressed"] = uiStyleToJson(b.pressed);
+            out["disabledStyle"] = uiStyleToJson(b.disabledStyle);
+        };
+        info.afterRead = [](Scene&, Entity, void* c, const json& object) {
+            auto& b = *static_cast<UIButtonComponent*>(c);
+            const std::string ctx = "entity.UIButton";
+            b.normal = readUIStyle(object, "normal", b.normal, ctx);
+            b.hover = readUIStyle(object, "hover", b.hover, ctx);
+            b.pressed = readUIStyle(object, "pressed", b.pressed, ctx);
+            b.disabledStyle = readUIStyle(object, "disabledStyle", b.disabledStyle, ctx);
+        };
+        ComponentRegistry::add(std::move(info));
+    }
+    {
+        ComponentInfo info = describe<UIProgressBarComponent>("UIProgressBar", order += 10, {
+            MYENGINE_FIELD(UIProgressBarComponent, value, "value"),
+            MYENGINE_FIELD(UIProgressBarComponent, minValue, "min"),
+            MYENGINE_FIELD(UIProgressBarComponent, maxValue, "max"),
+            MYENGINE_FIELD(UIProgressBarComponent, fillColor, "fillColor"),
+            MYENGINE_FIELD(UIProgressBarComponent, vertical, "vertical"),
+            MYENGINE_FIELD(UIProgressBarComponent, showPercent, "showPercent"),
+            MYENGINE_FIELD(UIProgressBarComponent, fontPath, "fontPath"),
+            MYENGINE_FIELD(UIProgressBarComponent, fontSize, "fontSize").clampOnLoad(1.f),
+            MYENGINE_FIELD(UIProgressBarComponent, textColor, "textColor"),
+        });
+        info.afterWrite = [](const void* c, json& out) {
+            out["background"] = uiStyleToJson(static_cast<const UIProgressBarComponent*>(c)->background);
+        };
+        info.afterRead = [](Scene&, Entity, void* c, const json& object) {
+            auto& pb = *static_cast<UIProgressBarComponent*>(c);
+            pb.background = readUIStyle(object, "background", pb.background, "entity.UIProgressBar");
+        };
+        ComponentRegistry::add(std::move(info));
+    }
+    ComponentRegistry::add(describe<UISliderComponent>("UISlider", order += 10, {
+        MYENGINE_FIELD(UISliderComponent, value, "value"),
+        MYENGINE_FIELD(UISliderComponent, minValue, "min"),
+        MYENGINE_FIELD(UISliderComponent, maxValue, "max"),
+        MYENGINE_FIELD(UISliderComponent, step, "step").clampOnLoad(0.f),
+        MYENGINE_FIELD(UISliderComponent, trackColor, "trackColor"),
+        MYENGINE_FIELD(UISliderComponent, fillColor, "fillColor"),
+        MYENGINE_FIELD(UISliderComponent, knobColor, "knobColor"),
+        MYENGINE_FIELD(UISliderComponent, disabled, "disabled"),
+    }));
+    ComponentRegistry::add(describe<UICheckBoxComponent>("UICheckBox", order += 10, {
+        MYENGINE_FIELD(UICheckBoxComponent, text, "text"),
+        MYENGINE_FIELD(UICheckBoxComponent, fontPath, "fontPath"),
+        MYENGINE_FIELD(UICheckBoxComponent, fontSize, "fontSize").clampOnLoad(1.f),
+        MYENGINE_FIELD(UICheckBoxComponent, textColor, "textColor"),
+        MYENGINE_FIELD(UICheckBoxComponent, boxColor, "boxColor"),
+        MYENGINE_FIELD(UICheckBoxComponent, checkColor, "checkColor"),
+        MYENGINE_FIELD(UICheckBoxComponent, checked, "checked"),
+        MYENGINE_FIELD(UICheckBoxComponent, disabled, "disabled"),
+    }));
+    {
+        using Shape = GPUParticlesComponent::Shape;
+        ComponentInfo info = describe<GPUParticlesComponent>("GPUParticles", order += 10, {
+            MYENGINE_FIELD(GPUParticlesComponent, emitting, "emitting"),
+            MYENGINE_FIELD(GPUParticlesComponent, amount, "amount").clampOnLoad(1.f, 200000.f),
+            MYENGINE_FIELD(GPUParticlesComponent, lifetime, "lifetime").clampOnLoad(0.01f),
+            MYENGINE_FIELD(GPUParticlesComponent, explosiveness, "explosiveness").clampOnLoad(0.f, 1.f),
+            MYENGINE_FIELD(GPUParticlesComponent, oneShot, "oneShot"),
+            MYENGINE_FIELD(GPUParticlesComponent, preprocess, "preprocess").clampOnLoad(0.f),
+            MYENGINE_FIELD(GPUParticlesComponent, speedScale, "speedScale"),
+            MYENGINE_FIELD(GPUParticlesComponent, seed, "seed"),
+            MYENGINE_FIELD(GPUParticlesComponent, shape, "shape").names({ { int(Shape::Point), "point" },
+                { int(Shape::Circle), "circle" }, { int(Shape::Box), "box" } }, "shape"),
+            MYENGINE_FIELD(GPUParticlesComponent, extents, "extents"),
+            MYENGINE_FIELD(GPUParticlesComponent, direction, "direction"),
+            MYENGINE_FIELD(GPUParticlesComponent, spread, "spread"),
+            MYENGINE_FIELD(GPUParticlesComponent, speedMin, "speedMin"),
+            MYENGINE_FIELD(GPUParticlesComponent, speedMax, "speedMax"),
+            MYENGINE_FIELD(GPUParticlesComponent, gravity, "gravity"),
+            MYENGINE_FIELD(GPUParticlesComponent, damping, "damping").clampOnLoad(0.f),
+            MYENGINE_FIELD(GPUParticlesComponent, spinMin, "spinMin"),
+            MYENGINE_FIELD(GPUParticlesComponent, spinMax, "spinMax"),
+            MYENGINE_FIELD(GPUParticlesComponent, alignToVelocity, "alignToVelocity"),
+            MYENGINE_FIELD(GPUParticlesComponent, sizeStart, "sizeStart"),
+            MYENGINE_FIELD(GPUParticlesComponent, sizeEnd, "sizeEnd"),
+            MYENGINE_FIELD(GPUParticlesComponent, sizeRandom, "sizeRandom").clampOnLoad(0.f, 1.f),
+            MYENGINE_FIELD(GPUParticlesComponent, aspect, "aspect").clampOnLoad(0.01f, 100.f),
+            MYENGINE_FIELD(GPUParticlesComponent, colorStart, "colorStart"),
+            MYENGINE_FIELD(GPUParticlesComponent, colorEnd, "colorEnd"),
+            MYENGINE_FIELD(GPUParticlesComponent, texturePath, "texturePath"),
+            MYENGINE_FIELD(GPUParticlesComponent, layer, "layer").clampOnLoad(0.f, 15.f),
+            MYENGINE_FIELD(GPUParticlesComponent, blend, "blend").names(blendNames(), "blend mode"),
+            MYENGINE_FIELD(GPUParticlesComponent, unshaded, "unshaded"),
+            MYENGINE_FIELD(GPUParticlesComponent, preview, "preview"),
+        });
+        info.afterRead = [](Scene&, Entity, void* c, const json&) {
+            auto& gp = *static_cast<GPUParticlesComponent*>(c);
+            if (!gp.texturePath.empty()) gp.textureID = AssetManager::loadTexture(gp.texturePath);
+        };
+        ComponentRegistry::add(std::move(info));
+    }
+    {
+        ComponentInfo info = describe<AnimationPlayerComponent>("AnimationPlayer", order += 10, {
+            MYENGINE_FIELD(AnimationPlayerComponent, autoplay, "autoplay"),
+            MYENGINE_FIELD(AnimationPlayerComponent, speed, "speed"),
+        });
+        info.afterWrite = [](const void* c, json& out) {
+            out["animations"] = animationsToJson(static_cast<const AnimationPlayerComponent*>(c)->animations);
+        };
+        info.afterRead = [](Scene&, Entity, void* c, const json& object) {
+            readAnimations(object, static_cast<AnimationPlayerComponent*>(c)->animations);
+        };
+        ComponentRegistry::add(std::move(info));
+    }
+    {
+        using Type = UIContainerComponent::Type;
+        ComponentRegistry::add(describe<UIContainerComponent>("UIContainer", order += 10, {
+            MYENGINE_FIELD(UIContainerComponent, type, "type").names({ { int(Type::VBox), "vbox" },
+                { int(Type::HBox), "hbox" }, { int(Type::Grid), "grid" },
+                { int(Type::Center), "center" }, { int(Type::Margin), "margin" } }, "container type"),
+            MYENGINE_FIELD(UIContainerComponent, spacing, "spacing").clampOnLoad(0.f),
+            MYENGINE_FIELD(UIContainerComponent, padding, "padding").clampOnLoad(0.f),
+            MYENGINE_FIELD(UIContainerComponent, columns, "columns").clampOnLoad(1.f),
+            MYENGINE_FIELD(UIContainerComponent, align, "align").names(aligns, "alignment"),
+        }));
+    }
     ComponentRegistry::add(describe<AudioSourceComponent>("AudioSource", order += 10, {
         MYENGINE_FIELD(AudioSourceComponent, filePath, "filePath"),
         MYENGINE_FIELD(AudioSourceComponent, volume, "volume"),
@@ -1466,8 +1120,53 @@ void registerBuiltinComponents() {
         };
         ComponentRegistry::add(std::move(info));
     }
-    ComponentRegistry::add({ "Script", order += 10, &writeScript, &readScript });
-    ComponentRegistry::add({ "Tilemap", order += 10, &writeTilemap, &readTilemap });
+    {
+        ComponentInfo info;   // özel kancalar: ad zorunlu, özellikler türünü dosyadan alır
+        info.key = "Script";
+        info.order = order += 10;
+        info.write = &writeScript;
+        info.read = &readScript;
+        ComponentRegistry::add(std::move(info));
+    }
+    {
+        // Karolar alan tanımına sığmaz: boyu haritanın boyutuna uydurulur.
+        ComponentInfo info = describe<TilemapComponent>("Tilemap", order += 10, {
+            MYENGINE_FIELD(TilemapComponent, tilesetPath, "tilesetPath"),
+            MYENGINE_FIELD(TilemapComponent, tilesetColumns, "tilesetColumns").clampOnLoad(1.f),
+            MYENGINE_FIELD(TilemapComponent, tilesetRows, "tilesetRows").clampOnLoad(1.f),
+            MYENGINE_FIELD(TilemapComponent, width, "width").clampOnLoad(1.f),
+            MYENGINE_FIELD(TilemapComponent, height, "height").clampOnLoad(1.f),
+            MYENGINE_FIELD(TilemapComponent, cellSize, "cellSize"),
+            MYENGINE_FIELD(TilemapComponent, layer, "layer"),
+            MYENGINE_FIELD(TilemapComponent, tint, "tint"),
+            MYENGINE_FIELD(TilemapComponent, generateColliders, "generateColliders"),
+            MYENGINE_FIELD(TilemapComponent, filter, "filter").names(filterNames(), "texture filter").ifNotDefault(),
+            MYENGINE_FIELD(TilemapComponent, castShadows, "castShadows").ifNotDefault(),
+        });
+        info.afterWrite = [](const void* c, json& out) {
+            out["tiles"] = static_cast<const TilemapComponent*>(c)->tiles;   // vector<int> → JSON dizisi
+        };
+        info.afterRead = [](Scene&, Entity e, void* c, const json& object) {
+            auto& tm = *static_cast<TilemapComponent*>(c);
+            constexpr std::size_t maxTileCount = 16u * 1024u * 1024u;
+            if (tm.cellSize <= 0.f) tm.cellSize = 32.f;
+            const auto tileCount = static_cast<std::size_t>(tm.width)
+                                 * static_cast<std::size_t>(tm.height);
+            if (tileCount > maxTileCount)
+                schemaError("entity.Tilemap", "tile count exceeds safety limit");
+
+            tm.tiles = readIntArray(object, "tiles", "entity.Tilemap");
+            // Boş dizi "henüz boyanmamış harita"dır. Boyu uymayan dizi (elle
+            // düzenlenmiş dosya) kırpılır ya da boş hücrelerle tamamlanır.
+            if (!tm.tiles.empty() && tm.tiles.size() != tileCount)
+                LOG_WARN("Tilemap '" << e.getComponent<TagComponent>().name << "': hücre sayısı " << tm.tiles.size()
+                         << ", beklenen " << tileCount << " — fazlası atıldı / eksiği boş");
+            tm.tiles.resize(tileCount, 0);
+            if (!tm.tilesetPath.empty())
+                tm.tilesetTexture = AssetManager::loadTexture(tm.tilesetPath);
+        };
+        ComponentRegistry::add(std::move(info));
+    }
     {
         ComponentInfo info = describe<ParticleEmitterComponent>("ParticleEmitter", order += 10, {
             MYENGINE_FIELD(ParticleEmitterComponent, emitting, "emitting"),

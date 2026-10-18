@@ -75,8 +75,8 @@ template <typename C, typename T> struct MemberOf<T C::*> {
     using Type = T;
 };
 
-template <auto Member> void* access(void* component) {
-    using C = typename MemberOf<decltype(Member)>::Class;
+// C bileşenin kendisidir; üye bir taban sınıftan gelebilir (ShaderMaterialComponent).
+template <typename C, auto Member> void* access(void* component) {
     return &(static_cast<C*>(component)->*Member);
 }
 
@@ -96,17 +96,17 @@ template <typename T> constexpr FieldType typeOf() {
     }
 }
 
-template <auto Member> FieldInfo field(const char* key, const char* member) {
+template <typename C, auto Member> FieldInfo field(const char* key, const char* member) {
     using T = typename MemberOf<decltype(Member)>::Type;
     FieldInfo f;
     f.member = member;
     f.key = key;
     f.type = typeOf<T>();
-    f.access = &access<Member>;
+    f.access = &access<C, Member>;
     if constexpr (std::is_enum_v<T>) f.enumSize = static_cast<std::uint8_t>(sizeof(T));
     return f;
 }
 
 }  // namespace Reflect
 
-#define MYENGINE_FIELD(Class, member, key) Reflect::field<&Class::member>(key, #member)
+#define MYENGINE_FIELD(Class, member, key) Reflect::field<Class, &Class::member>(key, #member)

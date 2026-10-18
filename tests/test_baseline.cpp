@@ -154,7 +154,8 @@ void buildAllComponents(Scene& scene) {
     { auto e = add("Parcacik"); reg.emplace<ParticleEmitterComponent>(e); }
     { auto e = add("GPUParcacik"); reg.emplace<GPUParticlesComponent>(e); }
     { auto e = add("Tilemap"); auto& tm = reg.emplace<TilemapComponent>(e);
-      tm.width = 3; tm.height = 2; tm.tiles = { 1, 0, 2, 0, 3, 4 }; }
+      tm.width = 3; tm.height = 2; tm.tiles = { 1, 0, 2, 0, 3, 4 };
+      tm.filter = SamplerFilter::Nearest; tm.castShadows = true; }
     { auto e = add("Ajan"); reg.emplace<NavigationAgentComponent>(e).followTarget = "Hedef"; }
     { auto e = add("Script"); reg.emplace<NativeScriptComponent>(e).scriptName = "OlmayanScript"; }
     { auto e = add("Malzeme"); reg.emplace<SpriteComponent>(e);
@@ -165,7 +166,10 @@ void buildAllComponents(Scene& scene) {
     { auto e = add("Gruplu"); scene.addToGroup(e, "dusman"); }
     { auto e = add("Panel"); reg.emplace<UIRectComponent>(e); reg.emplace<UIPanelComponent>(e); }
     { auto e = add("Etiket"); reg.emplace<UIRectComponent>(e); reg.emplace<UILabelComponent>(e).text = "Etiket"; }
-    { auto e = add("Dugme"); reg.emplace<UIRectComponent>(e); reg.emplace<UIButtonComponent>(e).text = "Dugme"; }
+    { auto e = add("Dugme"); auto& r = reg.emplace<UIRectComponent>(e);
+      r.minSize = { 40.f, 20.f }; r.expandX = r.expandY = true; r.visible = false;
+      r.mouseFilter = UIMouseFilter::Pass; r.autoFocus = true;
+      auto& b = reg.emplace<UIButtonComponent>(e); b.text = "Dugme"; b.clickSound = "tik.wav"; }
     { auto e = add("Resim"); reg.emplace<UIRectComponent>(e); reg.emplace<UIImageComponent>(e); }
     { auto e = add("Cubuk"); reg.emplace<UIRectComponent>(e); reg.emplace<UIProgressBarComponent>(e); }
     { auto e = add("Kaydirici"); reg.emplace<UIRectComponent>(e); reg.emplace<UISliderComponent>(e); }
