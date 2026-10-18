@@ -3,6 +3,7 @@
 #include "Editor/EditorWidgets.h"
 #include "Editor/EditorTheme.h"
 #include "Editor/EntityTemplates.h"
+#include "Editor/ComponentIcons.h"
 #include "Scene/Scene.h"
 #include "Scene/SceneSerializer.h"
 #include "Scene/Hierarchy.h"
@@ -81,20 +82,6 @@ struct SceneHierarchyPanel::Frame {
 namespace {
 constexpr float kIndent = 16.f;       // derinlik başına girinti
 constexpr const char* kDragPayload = "HIER_ENTITY";
-
-EditorUI::Icon iconOf(const entt::registry& reg, entt::entity e) {
-    if (EditorUI::Icon ui; EntityTemplates::uiIcon(reg, e, ui)) return ui;
-    if (reg.all_of<CameraComponent>(e))          return EditorUI::Icon::Camera;
-    if (reg.all_of<TilemapComponent>(e))         return EditorUI::Icon::Grid;
-    if (reg.all_of<Light2DComponent>(e))         return EditorUI::Icon::Light;
-    if (reg.all_of<ParticleEmitterComponent>(e)) return EditorUI::Icon::Spark;
-    if (reg.all_of<TextComponent>(e))            return EditorUI::Icon::Text;
-    if (reg.all_of<SpriteComponent>(e))          return EditorUI::Icon::Scene;
-    if (reg.all_of<Polygon2DComponent>(e))       return EditorUI::Icon::Polygon;
-    if (reg.all_of<Line2DComponent>(e))          return EditorUI::Icon::Line;
-    if (reg.all_of<AudioSourceComponent>(e))     return EditorUI::Icon::Sound;
-    return EditorUI::Icon::Box;
-}
 } // namespace
 
 void SceneHierarchyPanel::drawNode(Frame& f, entt::entity e, int depth) {
@@ -142,7 +129,7 @@ void SceneHierarchyPanel::drawNode(Frame& f, entt::entity e, int depth) {
                 m_renaming = entt::null;
             }
         } else {
-            const EditorUI::Icon icon = instance ? EditorUI::Icon::Copy : iconOf(reg, e);
+            const EditorUI::Icon icon = instance ? EditorUI::Icon::Copy : ComponentIcons::forEntity(reg, e);
             const auto& palRow = EditorTheme::pal();
             const ImU32 iconColor = !instance ? 0u
                 : instance->missing ? IM_COL32(236, 96, 88, 255)

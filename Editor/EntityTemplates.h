@@ -31,8 +31,6 @@ enum class Kind {
 bool isUIKind(Kind kind);
 // create + arayüz nesnesi seçili bir panelin/kapsayıcının içine konur (Godot gibi).
 entt::entity createFor(Scene& scene, Kind kind, const glm::vec2& position, entt::entity selected);
-// Arayüz nesnesinin ikonu (arayüz değilse false).
-bool uiIcon(const entt::registry& reg, entt::entity e, EditorUI::Icon& out);
 // Metin şablonları için projedeki font (kökteki tercih edilir; yoksa boş).
 std::string defaultFontPath();
 

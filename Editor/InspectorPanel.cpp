@@ -1,5 +1,7 @@
 #include "Editor/InspectorPanel.h"
 #include "Editor/EntityTemplates.h"
+#include "Editor/ComponentIcons.h"
+#include "Scene/Reflection/ComponentRegistry.h"
 #include "Editor/EditorWidgets.h"
 #include "Editor/EditorTheme.h"
 #include "Scene/Scene.h"
@@ -116,17 +118,6 @@ void drawCollisionLayers(const PhysicsLayerSettings& names, std::uint16_t& categ
     ImGui::TreePop();
 }
 
-Icon iconFor(entt::registry& reg, entt::entity e) {
-    if (EditorUI::Icon ui; EntityTemplates::uiIcon(reg, e, ui)) return ui;
-    if (reg.all_of<CameraComponent>(e))          return Icon::Camera;
-    if (reg.all_of<TilemapComponent>(e))         return Icon::Grid;
-    if (reg.all_of<ParticleEmitterComponent>(e)) return Icon::Spark;
-    if (reg.all_of<TextComponent>(e))            return Icon::Text;
-    if (reg.all_of<SpriteComponent>(e))          return Icon::Scene;
-    return Icon::Box;
-}
-
-
 // ── Arayüz (UI) kart yardımcıları ───────────────────────────────────────────
 bool alignCombo(const char* id, UIAlign& a, const char* begin, const char* center, const char* end) {
     const char* names[3] = { begin, center, end };
@@ -228,6 +219,16 @@ void componentCard(entt::registry& reg, entt::entity e, const char* id, Icon ico
         ImGui::Spacing();
     }
     if (remove) reg.remove<T>(e);
+}
+
+// Kayıtlı bileşenin kartı: başlık ve simge bileşen kaydından (ComponentInfo).
+template <typename T, typename Body, typename Footer = NoFooter>
+void componentCard(entt::registry& reg, entt::entity e, const char* id, bool removable,
+                   Body&& body, Footer footer = {}) {
+    if (!reg.all_of<T>(e)) return;
+    const ComponentInfo* info = ComponentRegistry::find<T>();
+    componentCard<T>(reg, e, id, info ? ComponentIcons::of(*info) : Icon::Box,
+                     info ? info->name.c_str() : id, removable, std::forward<Body>(body), footer);
 }
 
 } // namespace
@@ -470,7 +471,7 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
         ImDrawList* dl = ImGui::GetWindowDrawList();
         dl->AddRectFilled(p, ImVec2(p.x + h, p.y + h),
                           EditorTheme::U32(EditorTheme::alpha(pal.accent, 0.16f)), 7.f);
-        EditorUI::DrawIcon(dl, iconFor(reg, e), ImVec2(p.x + h * 0.5f, p.y + h * 0.5f),
+        EditorUI::DrawIcon(dl, ComponentIcons::forEntity(reg, e), ImVec2(p.x + h * 0.5f, p.y + h * 0.5f),
                            h * 0.26f, EditorTheme::U32(pal.accent), 1.6f);
         ImGui::Dummy(ImVec2(h, h));
         ImGui::SameLine();
@@ -590,7 +591,7 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
     if (readOnly) ImGui::BeginDisabled();
 
     // ── Sprite ──────────────────────────────────────────────────────────
-    componentCard<SpriteComponent>(reg, e, "sp", Icon::Scene, "Sprite", true,
+    componentCard<SpriteComponent>(reg, e, "sp", true,
         [](SpriteComponent& s) {
             Property("Görsel", "Projeden bir resim seç ya da Proje panelinden sürükle.");
             if (EditorUI::AssetField("##tex", s.texturePath, EditorUI::AssetKind::Image,
@@ -653,7 +654,7 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
         });
 
     // ── Metin ───────────────────────────────────────────────────────────
-    componentCard<TextComponent>(reg, e, "tx", Icon::Text, "Metin", true,
+    componentCard<TextComponent>(reg, e, "tx", true,
         [](TextComponent& tx) {
             Property("Yazı", "Çeviri tablosundaki (translations.csv) bir anahtar\n"
                              "yazılırsa oyunda seçili dildeki karşılığı görünür.");
@@ -708,7 +709,7 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
             }
         });
 
-    componentCard<AnimationPlayerComponent>(reg, e, "animp", Icon::Play, "Animasyon Oynatıcı", true,
+    componentCard<AnimationPlayerComponent>(reg, e, "animp", true,
         [](AnimationPlayerComponent& ap) {
             Property("Animasyonlar", "Zaman çizelgesinde (Animasyon paneli) düzenlenir.");
             std::string names;
@@ -732,7 +733,7 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
         });
 
     // ── Arayüz (UI) ─────────────────────────────────────────────────────
-    componentCard<UIRectComponent>(reg, e, "uir", Icon::UIPanel, "Arayüz Yerleşimi", true,
+    componentCard<UIRectComponent>(reg, e, "uir", true,
         [&](UIRectComponent& r) {
             const entt::entity parent = Hierarchy::parent(reg, e);
             const bool managed = parent != entt::null && reg.all_of<UIContainerComponent>(parent);
@@ -784,7 +785,7 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
             ImGui::Checkbox("##autofocus", &r.autoFocus);
         });
 
-    componentCard<UIContainerComponent>(reg, e, "uic", Icon::UILayout, "Kapsayıcı", true,
+    componentCard<UIContainerComponent>(reg, e, "uic", true,
         [](UIContainerComponent& c) {
             static const char* kTypes[] = { "Dikey kutu", "Yatay kutu", "Izgara", "Ortala", "Kenar boşluğu" };
             Property("Tür", "İçine konan arayüz nesnelerini dizer.");
@@ -808,10 +809,10 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
                 { Property("Hizalama"); alignCombo("##calign", c.align, "Soldan", "Ortadan", "Sağdan"); }
         });
 
-    componentCard<UIPanelComponent>(reg, e, "uip", Icon::UIPanel, "Panel", true,
+    componentCard<UIPanelComponent>(reg, e, "uip", true,
         [](UIPanelComponent& p) { styleFields("##panel", p.style); });
 
-    componentCard<UILabelComponent>(reg, e, "uil", Icon::Text, "Etiket", true,
+    componentCard<UILabelComponent>(reg, e, "uil", true,
         [](UILabelComponent& l) {
             Property("Yazı", "Çeviri anahtarı da olabilir (translations.csv).");
             InputTextStd("##ltext", l.text, 512);
@@ -827,7 +828,7 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
             ImGui::Checkbox("##wrap", &l.wrap);
         });
 
-    componentCard<UIImageComponent>(reg, e, "uii", Icon::UIImage, "Arayüz Resmi", true,
+    componentCard<UIImageComponent>(reg, e, "uii", true,
         [](UIImageComponent& im) {
             Property("Resim");
             if (EditorUI::AssetField("##img", im.texturePath, EditorUI::AssetKind::Image, "Resim seç"))
@@ -836,7 +837,7 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
             Property("En-boy oranını koru"); ImGui::Checkbox("##aspect", &im.keepAspect);
         });
 
-    componentCard<UIButtonComponent>(reg, e, "uib", Icon::UIButton, "Düğme", true,
+    componentCard<UIButtonComponent>(reg, e, "uib", true,
         [](UIButtonComponent& b) {
             Property("Yazı", "Script: onClick(\"Nesne adı\", ...) ya da buttonPressed(...).");
             InputTextStd("##btext", b.text, 256);
@@ -861,7 +862,7 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
             styleFields("##bstyle", *styles[state]);
         });
 
-    componentCard<UIProgressBarComponent>(reg, e, "uipb", Icon::UIProgress, "İlerleme Çubuğu", true,
+    componentCard<UIProgressBarComponent>(reg, e, "uipb", true,
         [](UIProgressBarComponent& p) {
             Property("Değer");
             ImGui::SliderFloat("##pval", &p.value, std::min(p.minValue, p.maxValue),
@@ -875,7 +876,7 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
             styleFields("##pbg", p.background);
         });
 
-    componentCard<UISliderComponent>(reg, e, "uis", Icon::UISlider, "Kaydırıcı", true,
+    componentCard<UISliderComponent>(reg, e, "uis", true,
         [](UISliderComponent& sl) {
             Property("Değer");
             ImGui::SliderFloat("##sval", &sl.value, std::min(sl.minValue, sl.maxValue),
@@ -890,7 +891,7 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
             Property("Devre dışı");     ImGui::Checkbox("##sdis", &sl.disabled);
         });
 
-    componentCard<UICheckBoxComponent>(reg, e, "uicb", Icon::UICheck, "Onay Kutusu", true,
+    componentCard<UICheckBoxComponent>(reg, e, "uicb", true,
         [](UICheckBoxComponent& c) {
             Property("Yazı");        InputTextStd("##ctext", c.text, 256);
             fontFields(c.fontPath, c.fontSize, c.textColor);
@@ -901,7 +902,7 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
         });
 
     // ── Kamera ──────────────────────────────────────────────────────────
-    componentCard<CameraComponent>(reg, e, "cam", Icon::Camera, "Kamera", true,
+    componentCard<CameraComponent>(reg, e, "cam", true,
         [](CameraComponent& c) {
             Property("Ana kamera", "Oyun bu kameradan görünür.");
             ImGui::Checkbox("##primary", &c.primary);
@@ -922,7 +923,7 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
         });
 
     // ── Işık 2D ─────────────────────────────────────────────────────────
-    componentCard<Light2DComponent>(reg, e, "light", Icon::Light, "Işık 2D", true,
+    componentCard<Light2DComponent>(reg, e, "light", true,
         [](Light2DComponent& l) {
             Property("Açık");     ImGui::Checkbox("##lon", &l.enabled);
             Property("Renk");     ColorField3("##lcol", l.color);
@@ -945,7 +946,7 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
     // ── Işık engelleyici ────────────────────────────────────────────────
     {
         const SpriteComponent* sp = reg.try_get<SpriteComponent>(e);
-        componentCard<LightOccluder2DComponent>(reg, e, "occ", Icon::Box, "Işık Engelleyici", true,
+        componentCard<LightOccluder2DComponent>(reg, e, "occ", true,
             [sp](LightOccluder2DComponent& o) {
                 Property("Kapalı", "Son nokta ilkine bağlanır (çokgen).");
                 ImGui::Checkbox("##oclosed", &o.closed);
@@ -965,7 +966,7 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
     }
 
     // ── Shader materyali ────────────────────────────────────────────────
-    componentCard<ShaderMaterialComponent>(reg, e, "shadermat", Icon::Shader, "Shader Materyali", true,
+    componentCard<ShaderMaterialComponent>(reg, e, "shadermat", true,
         [this](ShaderMaterialComponent& m) {
             Property("Shader", "Godot benzeri .shader dosyası (Proje panelinden\n"
                                "sürükleyip bırakabilirsin). Kaydettiğinde motor\n"
@@ -1029,7 +1030,7 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
         });
 
     // ── Parallax ────────────────────────────────────────────────────────
-    componentCard<ParallaxComponent>(reg, e, "parallax", Icon::Move, "Parallax", true,
+    componentCard<ParallaxComponent>(reg, e, "parallax", true,
         [](ParallaxComponent& p) {
             Property("Kaydırma oranı", "0 = ekranda sabit (gökyüzü), 1 = dünyayla birlikte,\n"
                                        "0.5 = yarı hızda (uzak dağlar). Alt ağaç da kayar.\n"
@@ -1044,7 +1045,7 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
         });
 
     // ── Çokgen ──────────────────────────────────────────────────────────
-    componentCard<Polygon2DComponent>(reg, e, "poly", Icon::Polygon, "Çokgen", true,
+    componentCard<Polygon2DComponent>(reg, e, "poly", true,
         [](Polygon2DComponent& p) {
             Property("Renk");    EditorUI::ColorField("##pcol", &p.color.x);
             Property("Görsel", "Verilirse çokgenin içi bu dokuyla döşenir.");
@@ -1069,7 +1070,7 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
         });
 
     // ── Çizgi ───────────────────────────────────────────────────────────
-    componentCard<Line2DComponent>(reg, e, "line", Icon::Line, "Çizgi", true,
+    componentCard<Line2DComponent>(reg, e, "line", true,
         [](Line2DComponent& l) {
             static const char* const kJoints[] = { "Sivri", "Kesik", "Yuvarlak" };
             static const char* const kCaps[]   = { "Yok", "Kare", "Yuvarlak" };
@@ -1111,7 +1112,7 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
         });
 
     // ── Fizik gövdesi ───────────────────────────────────────────────────
-    componentCard<RigidBodyComponent>(reg, e, "rb", Icon::Box, "Fizik Gövdesi", true,
+    componentCard<RigidBodyComponent>(reg, e, "rb", true,
         [](RigidBodyComponent& rb) {
             static const char* kTypes[] = { "Sabit (hareket etmez)", "Dinamik (fizikle hareket)",
                                             "Kinematik (kodla hareket)" };
@@ -1143,7 +1144,7 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
     // ── Kutu çarpıştırıcı ───────────────────────────────────────────────
     {
         const SpriteComponent* sp = reg.try_get<SpriteComponent>(e);
-        componentCard<BoxColliderComponent>(reg, e, "box", Icon::Box, "Kutu Çarpıştırıcı", true,
+        componentCard<BoxColliderComponent>(reg, e, "box", true,
             [sp](BoxColliderComponent& bc) {
                 Property("Boyut");  EditorUI::DragVec2("##bsize", &bc.size.x, 1.f, 1.f, 8192.f);
                 if (sp) {
@@ -1168,8 +1169,7 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
     }
 
     // ── Daire çarpıştırıcı ──────────────────────────────────────────────
-    componentCard<CircleColliderComponent>(reg, e, "circle", Icon::Crosshair,
-        "Daire Çarpıştırıcı", true, [](CircleColliderComponent& cc) {
+    componentCard<CircleColliderComponent>(reg, e, "circle", true, [](CircleColliderComponent& cc) {
             Property("Yarıçap");  ImGui::DragFloat("##rad", &cc.radius, 1.f, 1.f, 4096.f);
             Property("Kaydırma"); EditorUI::DragVec2("##coff", &cc.offset.x, 1.f);
             Property("Tetik");    ImGui::Checkbox("##csensor", &cc.isSensor);
@@ -1180,8 +1180,7 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
         [this](CircleColliderComponent& cc) { drawCollisionLayers(m_layers, cc.categoryBits, cc.maskBits, onEditLayers); });
 
     // ── Kapsül çarpıştırıcı ─────────────────────────────────────────────
-    componentCard<CapsuleColliderComponent>(reg, e, "capsule", Icon::Capsule,
-        "Kapsül Çarpıştırıcı", true, [](CapsuleColliderComponent& c) {
+    componentCard<CapsuleColliderComponent>(reg, e, "capsule", true, [](CapsuleColliderComponent& c) {
             Property("Yarıçap"); ImGui::DragFloat("##kr", &c.radius, 0.5f, 1.f, 4096.f, "%.0f px");
             Property("Boy", "Toplam boy (iki yarım daire dahil).");
             ImGui::DragFloat("##kh", &c.height, 0.5f, 1.f, 8192.f, "%.0f px");
@@ -1200,8 +1199,7 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
     // ── Çokgen çarpıştırıcı ─────────────────────────────────────────────
     {
         const Polygon2DComponent* visual = reg.try_get<Polygon2DComponent>(e);
-        componentCard<PolygonColliderComponent>(reg, e, "polycol", Icon::Polygon,
-            "Çokgen Çarpıştırıcı", true, [visual](PolygonColliderComponent& c) {
+        componentCard<PolygonColliderComponent>(reg, e, "polycol", true, [visual](PolygonColliderComponent& c) {
                 if (visual) {
                     Property("");
                     if (ImGui::Button("Çokgen görseli kopyala", ImVec2(-FLT_MIN, 0.f)))
@@ -1221,8 +1219,7 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
     // ── Kenar çarpıştırıcı ──────────────────────────────────────────────
     {
         const Line2DComponent* visual = reg.try_get<Line2DComponent>(e);
-        componentCard<ChainColliderComponent>(reg, e, "chaincol", Icon::Line,
-            "Kenar Çarpıştırıcı", true, [visual](ChainColliderComponent& c) {
+        componentCard<ChainColliderComponent>(reg, e, "chaincol", true, [visual](ChainColliderComponent& c) {
                 if (visual) {
                     Property("");
                     if (ImGui::Button("Çizgi görseli kopyala", ImVec2(-FLT_MIN, 0.f))) {
@@ -1242,7 +1239,7 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
     }
 
     // ── Yol bulma ajanı ─────────────────────────────────────────────────
-    componentCard<NavigationAgentComponent>(reg, e, "navagent", Icon::Move, "Yol Bulma Ajanı", true,
+    componentCard<NavigationAgentComponent>(reg, e, "navagent", true,
         [](NavigationAgentComponent& a) {
             Property("Hız"); ImGui::DragFloat("##nspeed", &a.speed, 1.f, 0.f, 10000.f, "%.0f px/sn");
             Property("Takip et", "Bu adlı ya da gruptaki nesneyi engellerin etrafından\n"
@@ -1258,7 +1255,7 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
         });
 
     // ── Karakter gövdesi ────────────────────────────────────────────────
-    componentCard<CharacterBodyComponent>(reg, e, "character", Icon::Capsule, "Karakter Gövdesi", true,
+    componentCard<CharacterBodyComponent>(reg, e, "character", true,
         [](CharacterBodyComponent& c) {
             Property("Yerçekimi çarpanı", "Havadayken sahnenin yerçekimi × bu değer.\n0 = yerçekimi yok (kuşbakışı oyun).");
             ImGui::DragFloat("##cgrav", &c.gravityScale, 0.05f, -10.f, 10.f, "%.2f");
@@ -1274,7 +1271,7 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
         });
 
     // ── Eklem ───────────────────────────────────────────────────────────
-    componentCard<JointComponent>(reg, e, "joint", Icon::Joint, "Eklem", true,
+    componentCard<JointComponent>(reg, e, "joint", true,
         [](JointComponent& j) {
             static const char* const kTypes[] = { "Menteşe", "Yay", "İp", "Ray", "Kaynak", "Tekerlek" };
             static const char* const kHelp[] = {
@@ -1339,7 +1336,7 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
         });
 
     // ── Animasyon ───────────────────────────────────────────────────────
-    componentCard<SpriteAnimationComponent>(reg, e, "anim", Icon::Play, "Animasyon", true,
+    componentCard<SpriteAnimationComponent>(reg, e, "anim", true,
         [](SpriteAnimationComponent& an) {
             Property("Sütun × satır", "Sprite sayfasındaki kare ızgarası.");
             int grid[2] = { an.columns, an.rows };
@@ -1357,7 +1354,7 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
         });
 
     // ── Ses kaynağı ─────────────────────────────────────────────────────
-    componentCard<AudioSourceComponent>(reg, e, "audio", Icon::Sound, "Ses Kaynağı", true,
+    componentCard<AudioSourceComponent>(reg, e, "audio", true,
         [](AudioSourceComponent& a) {
             Property("Ses");        EditorUI::AssetField("##clip", a.filePath, EditorUI::AssetKind::Audio);
             if (!a.filePath.empty()) {
@@ -1397,7 +1394,7 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
         });
 
     // ── Tilemap ─────────────────────────────────────────────────────────
-    componentCard<TilemapComponent>(reg, e, "tm", Icon::Grid, "Tilemap", true,
+    componentCard<TilemapComponent>(reg, e, "tm", true,
         [](TilemapComponent& tm) {
             Property("Harita");
             ImGui::AlignTextToFramePadding();
@@ -1426,7 +1423,7 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
     // ── Parçacık yayıcı ─────────────────────────────────────────────────
     {
         const TransformComponent* tr = reg.try_get<TransformComponent>(e);
-        componentCard<ParticleEmitterComponent>(reg, e, "pe", Icon::Spark, "Parçacık Yayıcı", true,
+        componentCard<ParticleEmitterComponent>(reg, e, "pe", true,
             [tr](ParticleEmitterComponent& p) {
                 Property("Yay");             ImGui::Checkbox("##emit", &p.emitting);
                 Property("Bitince sil", "Oyunda yayma kapalıyken son parçacık da sönünce nesne\n"
@@ -1463,7 +1460,7 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
     }
 
     // ── GPU parçacıkları ────────────────────────────────────────────────
-    componentCard<GPUParticlesComponent>(reg, e, "gpup", Icon::Spark, "GPU Parçacıkları", true,
+    componentCard<GPUParticlesComponent>(reg, e, "gpup", true,
         [](GPUParticlesComponent& p) {
             Property("Yay", "Kapanınca yeni parçacık doğmaz, yaşayanlar ömrünü tamamlar.");
             ImGui::Checkbox("##gemit", &p.emitting);
@@ -1530,7 +1527,7 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
     // ── Script ──────────────────────────────────────────────────────────
     {
         std::string bindTo;
-        componentCard<NativeScriptComponent>(reg, e, "script", Icon::Code, "Script", true,
+        componentCard<NativeScriptComponent>(reg, e, "script", true,
             [this, &bindTo](NativeScriptComponent& ns) {
                 const std::vector<std::string> names = ScriptRegistry::getNames();
                 const bool registered = !ns.scriptName.empty() && ScriptRegistry::has(ns.scriptName);
@@ -1687,7 +1684,8 @@ void InspectorPanel::drawAddComponent(Scene& scene, entt::entity e) {
     ImGui::PushStyleColor(ImGuiCol_ButtonActive, EditorTheme::alpha(pal.accent, 0.36f));
     ImGui::PushStyleColor(ImGuiCol_Text, pal.accentHi);
     const ImVec2 pos = ImGui::GetCursorScreenPos();
-    if (ImGui::Button("+  Bileşen ekle", ImVec2(-FLT_MIN, 34.f))) {
+    if (ImGui::Button("+  Bileşen ekle", ImVec2(-FLT_MIN, 34.f)) || m_openAddMenu) {
+        m_openAddMenu = false;
         m_addFilter[0] = '\0';
         ImGui::SetNextWindowPos(ImVec2(pos.x, pos.y + 38.f));
         ImGui::OpenPopup("##addcomp");
@@ -1701,61 +1699,40 @@ void InspectorPanel::drawAddComponent(Scene& scene, entt::entity e) {
     std::string needle = m_addFilter;
     std::transform(needle.begin(), needle.end(), needle.begin(), ::tolower);
 
-    struct Entry {
-        const char* category; const char* name; const char* keywords; Icon icon;
-        bool (*has)(entt::registry&, entt::entity);
-        void (*add)(entt::registry&, entt::entity);
-    };
-    static const Entry kEntries[] = {
-        { "Görünüm", "Sprite", "sprite görsel resim image", Icon::Scene,
-          [](entt::registry& r, entt::entity x) { return r.all_of<SpriteComponent>(x); },
+    // Editörden eklenince ilk ayar (görsele sığdır, varsayılan font, arayüz kutusu).
+    // Listede olmayan bileşen varsayılan değerleriyle eklenir.
+    struct Setup { const char* key; void (*add)(entt::registry&, entt::entity); };
+    static const Setup kSetups[] = {
+        { "Sprite",
           [](entt::registry& r, entt::entity x) {
               auto& s = r.emplace<SpriteComponent>(x);
               s.textureID = Renderer2D::getWhiteTextureID(); s.size = { 64.f, 64.f }; } },
-        { "Görünüm", "Metin", "text yazı font", Icon::Text,
-          [](entt::registry& r, entt::entity x) { return r.all_of<TextComponent>(x); },
+        { "Text",
           [](entt::registry& r, entt::entity x) {
               auto& t = r.emplace<TextComponent>(x);
               t.text = "Metin";
               t.fontPath = EntityTemplates::defaultFontPath();   // fontsuz metin görünmezdi
           } },
-        { "Görünüm", "Animasyon", "animation sprite sheet kare", Icon::Play,
-          [](entt::registry& r, entt::entity x) { return r.all_of<SpriteAnimationComponent>(x); },
-          [](entt::registry& r, entt::entity x) { r.emplace<SpriteAnimationComponent>(x); } },
-        { "Görünüm", "Animasyon Oynatıcı", "animation player zaman çizelgesi timeline anahtar kare keyframe", Icon::Play,
-          [](entt::registry& r, entt::entity x) { return r.all_of<AnimationPlayerComponent>(x); },
+        { "AnimationPlayer",
           [](entt::registry& r, entt::entity x) {
               auto& ap = r.emplace<AnimationPlayerComponent>(x);
               AnimationClip clip;
               clip.name = "animasyon";
               ap.animations.push_back(clip); } },
-        { "Görünüm", "GPU Parçacıkları", "gpu particles parçacık yağmur kar ateş patlama binlerce", Icon::Spark,
-          [](entt::registry& r, entt::entity x) { return r.all_of<GPUParticlesComponent>(x); },
-          [](entt::registry& r, entt::entity x) { r.emplace<GPUParticlesComponent>(x); } },
-        { "Görünüm", "Kamera", "camera", Icon::Camera,
-          [](entt::registry& r, entt::entity x) { return r.all_of<CameraComponent>(x); },
-          [](entt::registry& r, entt::entity x) { r.emplace<CameraComponent>(x); } },
-        { "Fizik", "Fizik Gövdesi", "rigidbody physics gövde", Icon::Box,
-          [](entt::registry& r, entt::entity x) { return r.all_of<RigidBodyComponent>(x); },
-          [](entt::registry& r, entt::entity x) { r.emplace<RigidBodyComponent>(x); } },
-        { "Fizik", "Kutu Çarpıştırıcı", "box collider çarpışma", Icon::Box,
-          [](entt::registry& r, entt::entity x) { return r.all_of<BoxColliderComponent>(x); },
+        { "BoxCollider",
           [](entt::registry& r, entt::entity x) {
               auto& b = r.emplace<BoxColliderComponent>(x);
               if (auto* s = r.try_get<SpriteComponent>(x)) b.size = s->size; else b.size = { 48.f, 48.f }; } },
-        { "Fizik", "Daire Çarpıştırıcı", "circle collider çarpışma", Icon::Crosshair,
-          [](entt::registry& r, entt::entity x) { return r.all_of<CircleColliderComponent>(x); },
+        { "CircleCollider",
           [](entt::registry& r, entt::entity x) { r.emplace<CircleColliderComponent>(x).radius = 24.f; } },
-        { "Fizik", "Kapsül Çarpıştırıcı", "capsule kapsül karakter collider çarpışma", Icon::Capsule,
-          [](entt::registry& r, entt::entity x) { return r.all_of<CapsuleColliderComponent>(x); },
+        { "CapsuleCollider",
           [](entt::registry& r, entt::entity x) {
               auto& c = r.emplace<CapsuleColliderComponent>(x);
               if (const auto* s = r.try_get<SpriteComponent>(x)) {   // görsele sığdır
                   c.radius = std::max(1.f, std::abs(s->size.x) * 0.5f);
                   c.height = std::max(c.radius * 2.f, std::abs(s->size.y));
               } } },
-        { "Fizik", "Çokgen Çarpıştırıcı", "polygon çokgen collider çarpışma şekil", Icon::Polygon,
-          [](entt::registry& r, entt::entity x) { return r.all_of<PolygonColliderComponent>(x); },
+        { "PolygonCollider",
           [](entt::registry& r, entt::entity x) {
               auto& c = r.emplace<PolygonColliderComponent>(x);
               if (const auto* p = r.try_get<Polygon2DComponent>(x)) c.points = p->points;
@@ -1763,14 +1740,12 @@ void InspectorPanel::drawAddComponent(Scene& scene, entt::entity e) {
                   const glm::vec2 h = s->size * 0.5f;
                   c.points = { { -h.x, -h.y }, { h.x, -h.y }, { h.x, h.y }, { -h.x, h.y } };
               } } },
-        { "Fizik", "Kenar Çarpıştırıcı", "chain edge kenar zincir arazi zemin collider", Icon::Line,
-          [](entt::registry& r, entt::entity x) { return r.all_of<ChainColliderComponent>(x); },
+        { "ChainCollider",
           [](entt::registry& r, entt::entity x) {
               auto& c = r.emplace<ChainColliderComponent>(x);
               if (const auto* l = r.try_get<Line2DComponent>(x)) { c.points = l->points; c.closed = l->closed; }
           } },
-        { "Fizik", "Karakter Gövdesi", "character karakter oyuncu move slide yürüme platform", Icon::Capsule,
-          [](entt::registry& r, entt::entity x) { return r.all_of<CharacterBodyComponent>(x); },
+        { "CharacterBody",
           [](entt::registry& r, entt::entity x) {
               r.emplace<CharacterBodyComponent>(x);
               // Karakter kinematik bir gövde ve bir şekil ister: yoksa eklenir.
@@ -1784,119 +1759,99 @@ void InspectorPanel::drawAddComponent(Scene& scene, entt::entity e) {
                       c.height = std::max(c.radius * 2.f, std::abs(s->size.y) * 0.95f);
                   }
               } } },
-        { "Davranış", "Yol Bulma Ajanı", "navigation yol bulma pathfinding ajan kovala takip a*", Icon::Move,
-          [](entt::registry& r, entt::entity x) { return r.all_of<NavigationAgentComponent>(x); },
-          [](entt::registry& r, entt::entity x) { r.emplace<NavigationAgentComponent>(x); } },
-        { "Fizik", "Eklem", "joint eklem menteşe yay ip ray tekerlek kaynak", Icon::Joint,
-          [](entt::registry& r, entt::entity x) { return r.all_of<JointComponent>(x); },
-          [](entt::registry& r, entt::entity x) { r.emplace<JointComponent>(x); } },
-        { "Işık", "Işık 2D", "light ışık lamba aydınlatma gölge", Icon::Light,
-          [](entt::registry& r, entt::entity x) { return r.all_of<Light2DComponent>(x); },
-          [](entt::registry& r, entt::entity x) { r.emplace<Light2DComponent>(x); } },
-        { "Işık", "Işık Engelleyici", "occluder gölge engel duvar", Icon::Box,
-          [](entt::registry& r, entt::entity x) { return r.all_of<LightOccluder2DComponent>(x); },
+        { "LightOccluder2D",
           [](entt::registry& r, entt::entity x) {
               auto& o = r.emplace<LightOccluder2DComponent>(x);
               if (auto* s = r.try_get<SpriteComponent>(x)) {   // görselin kenarlarına
                   const glm::vec2 h = s->size * 0.5f;
                   o.points = { { -h.x, -h.y }, { h.x, -h.y }, { h.x, h.y }, { -h.x, h.y } };
               } } },
-        { "Ses", "Ses Kaynağı", "audio sound müzik", Icon::Sound,
-          [](entt::registry& r, entt::entity x) { return r.all_of<AudioSourceComponent>(x); },
-          [](entt::registry& r, entt::entity x) { r.emplace<AudioSourceComponent>(x); } },
-        { "Efekt ve harita", "Parçacık Yayıcı", "particle efekt ateş", Icon::Spark,
-          [](entt::registry& r, entt::entity x) { return r.all_of<ParticleEmitterComponent>(x); },
-          [](entt::registry& r, entt::entity x) { r.emplace<ParticleEmitterComponent>(x); } },
-        { "Görünüm", "Parallax", "parallax arka plan katman derinlik kayma", Icon::Move,
-          [](entt::registry& r, entt::entity x) { return r.all_of<ParallaxComponent>(x); },
+        { "Parallax",
           [](entt::registry& r, entt::entity x) {
               auto& p = r.emplace<ParallaxComponent>(x);
               if (const auto* s = r.try_get<SpriteComponent>(x)) p.repeatSize = { std::abs(s->size.x), 0.f };
           } },
-        { "Görünüm", "Shader Materyali", "shader materyal material efekt dalga parlama",
-          Icon::Shader,
-          [](entt::registry& r, entt::entity x) { return r.all_of<ShaderMaterialComponent>(x); },
-          [](entt::registry& r, entt::entity x) { r.emplace<ShaderMaterialComponent>(x); } },
-        { "Görünüm", "Çokgen", "polygon çokgen şekil arazi", Icon::Polygon,
-          [](entt::registry& r, entt::entity x) { return r.all_of<Polygon2DComponent>(x); },
-          [](entt::registry& r, entt::entity x) { r.emplace<Polygon2DComponent>(x); } },
-        { "Görünüm", "Çizgi", "line çizgi yol ip lazer", Icon::Line,
-          [](entt::registry& r, entt::entity x) { return r.all_of<Line2DComponent>(x); },
-          [](entt::registry& r, entt::entity x) { r.emplace<Line2DComponent>(x); } },
-        { "Efekt ve harita", "Tilemap", "tilemap karo harita", Icon::Grid,
-          [](entt::registry& r, entt::entity x) { return r.all_of<TilemapComponent>(x); },
+        { "Tilemap",
           [](entt::registry& r, entt::entity x) {
               auto& t = r.emplace<TilemapComponent>(x);
               t.width = 16; t.height = 8; t.cellSize = 32.f; t.ensureSize(); } },
-        { "Davranış", "Script", "script kod davranış", Icon::Code,
-          [](entt::registry& r, entt::entity x) { return r.all_of<NativeScriptComponent>(x); },
-          [](entt::registry& r, entt::entity x) { r.emplace<NativeScriptComponent>(x); } },
-        { "Arayüz", "Arayüz Yerleşimi", "ui arayüz rect kutu çapa anchor", Icon::UIPanel,
-          [](entt::registry& r, entt::entity x) { return r.all_of<UIRectComponent>(x); },
+        { "UIRect",
           [](entt::registry& r, entt::entity x) { ensureUIRect(r, x, { 200.f, 60.f }); } },
-        { "Arayüz", "Panel", "ui panel zemin pencere kart", Icon::UIPanel,
-          [](entt::registry& r, entt::entity x) { return r.all_of<UIPanelComponent>(x); },
+        { "UIPanel",
           [](entt::registry& r, entt::entity x) {
               ensureUIRect(r, x, { 360.f, 240.f }); r.emplace<UIPanelComponent>(x); } },
-        { "Arayüz", "Etiket", "ui label etiket yazı", Icon::Text,
-          [](entt::registry& r, entt::entity x) { return r.all_of<UILabelComponent>(x); },
+        { "UILabel",
           [](entt::registry& r, entt::entity x) {
               ensureUIRect(r, x, { 240.f, 40.f }, UIMouseFilter::Ignore);
               r.emplace<UILabelComponent>(x).fontPath = EntityTemplates::defaultFontPath(); } },
-        { "Arayüz", "Arayüz Resmi", "ui image resim ikon logo", Icon::UIImage,
-          [](entt::registry& r, entt::entity x) { return r.all_of<UIImageComponent>(x); },
+        { "UIImage",
           [](entt::registry& r, entt::entity x) {
               ensureUIRect(r, x, { 128.f, 128.f }, UIMouseFilter::Ignore); r.emplace<UIImageComponent>(x); } },
-        { "Arayüz", "Düğme", "ui button düğme buton tıkla", Icon::UIButton,
-          [](entt::registry& r, entt::entity x) { return r.all_of<UIButtonComponent>(x); },
+        { "UIButton",
           [](entt::registry& r, entt::entity x) {
               ensureUIRect(r, x, { 220.f, 52.f });
               r.emplace<UIButtonComponent>(x).fontPath = EntityTemplates::defaultFontPath(); } },
-        { "Arayüz", "İlerleme Çubuğu", "ui progress bar can yükleme çubuk", Icon::UIProgress,
-          [](entt::registry& r, entt::entity x) { return r.all_of<UIProgressBarComponent>(x); },
+        { "UIProgressBar",
           [](entt::registry& r, entt::entity x) {
               ensureUIRect(r, x, { 280.f, 22.f }, UIMouseFilter::Ignore); r.emplace<UIProgressBarComponent>(x); } },
-        { "Arayüz", "Kaydırıcı", "ui slider kaydırıcı ses değer", Icon::UISlider,
-          [](entt::registry& r, entt::entity x) { return r.all_of<UISliderComponent>(x); },
+        { "UISlider",
           [](entt::registry& r, entt::entity x) {
               ensureUIRect(r, x, { 280.f, 30.f }); r.emplace<UISliderComponent>(x); } },
-        { "Arayüz", "Onay Kutusu", "ui checkbox onay kutusu seçenek", Icon::UICheck,
-          [](entt::registry& r, entt::entity x) { return r.all_of<UICheckBoxComponent>(x); },
+        { "UICheckBox",
           [](entt::registry& r, entt::entity x) {
               ensureUIRect(r, x, { 240.f, 34.f });
               r.emplace<UICheckBoxComponent>(x).fontPath = EntityTemplates::defaultFontPath(); } },
-        { "Arayüz", "Kapsayıcı", "ui container vbox hbox grid kutu dizi", Icon::UILayout,
-          [](entt::registry& r, entt::entity x) { return r.all_of<UIContainerComponent>(x); },
+        { "UIContainer",
           [](entt::registry& r, entt::entity x) {
               ensureUIRect(r, x, { 260.f, 200.f }, UIMouseFilter::Ignore); r.emplace<UIContainerComponent>(x); } },
     };
+    auto addComponent = [&](const ComponentInfo& info) {
+        for (const Setup& setup : kSetups)
+            if (info.key == setup.key) return setup.add(reg, e);
+        info.emplace(reg, e);
+    };
 
-    const char* lastCategory = nullptr;
+    // Menü kayıttan üretilir (ComponentInfo::name/category/icon/keywords);
+    // kategoriler bu sırayla, bilinmeyenler sonda.
+    static const char* const kCategories[] = { "Görünüm", "Fizik", "Işık", "Ses",
+                                               "Efekt ve harita", "Davranış", "Arayüz" };
+    auto rank = [](const std::string& category) {
+        const auto it = std::find(std::begin(kCategories), std::end(kCategories), category);
+        return static_cast<int>(it - std::begin(kCategories));
+    };
+    std::vector<const ComponentInfo*> entries;
+    for (const ComponentInfo& info : ComponentRegistry::all())
+        if (!info.name.empty() && info.has && info.emplace) entries.push_back(&info);
+    std::stable_sort(entries.begin(), entries.end(), [&](const ComponentInfo* a, const ComponentInfo* b) {
+        return rank(a->category) < rank(b->category);
+    });
+
+    const std::string* lastCategory = nullptr;
     bool any = false;
-    for (const Entry& entry : kEntries) {
-        if (entry.has(reg, e)) continue;
+    for (const ComponentInfo* entry : entries) {
+        if (entry->has(reg, e)) continue;
         if (!needle.empty()) {
-            std::string hay = std::string(entry.name) + " " + entry.keywords;
+            std::string hay = entry->name + " " + entry->keywords;
             std::transform(hay.begin(), hay.end(), hay.begin(), ::tolower);
             if (hay.find(needle) == std::string::npos) continue;
         }
-        if (!lastCategory || std::strcmp(lastCategory, entry.category) != 0) {
-            ImGui::SeparatorText(entry.category);
-            lastCategory = entry.category;
+        if (!lastCategory || *lastCategory != entry->category) {
+            ImGui::SeparatorText(entry->category.c_str());
+            lastCategory = &entry->category;
         }
         any = true;
-        ImGui::PushID(entry.name);
+        ImGui::PushID(entry->key.c_str());
         if (ImGui::Selectable("##add", false, 0, ImVec2(260.f, 26.f))) {
-            entry.add(reg, e);
+            addComponent(*entry);
             ImGui::CloseCurrentPopup();
         }
         const ImVec2 mn = ImGui::GetItemRectMin(), mx = ImGui::GetItemRectMax();
         ImDrawList* dl = ImGui::GetWindowDrawList();
         const float cy = (mn.y + mx.y) * 0.5f;
-        EditorUI::DrawIcon(dl, entry.icon, ImVec2(mn.x + 12.f, cy), 6.5f,
+        EditorUI::DrawIcon(dl, ComponentIcons::of(*entry), ImVec2(mn.x + 12.f, cy), 6.5f,
                            EditorTheme::U32(pal.accent), 1.6f);
-        const ImVec2 ts = ImGui::CalcTextSize(entry.name);
-        dl->AddText(ImVec2(mn.x + 28.f, cy - ts.y * 0.5f), EditorTheme::U32(pal.text), entry.name);
+        const ImVec2 ts = ImGui::CalcTextSize(entry->name.c_str());
+        dl->AddText(ImVec2(mn.x + 28.f, cy - ts.y * 0.5f), EditorTheme::U32(pal.text), entry->name.c_str());
         ImGui::PopID();
     }
     if (!any) ImGui::TextDisabled("Eklenecek bileşen yok.");

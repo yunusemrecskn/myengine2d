@@ -307,6 +307,7 @@ std::vector<ComponentInfo> builtins() {
             if (!s.texturePath.empty()) s.textureID = AssetManager::loadTexture(s.texturePath);
             if (!s.normalMapPath.empty()) s.normalMapID = AssetManager::loadTexture(s.normalMapPath);
         };
+        info.menu("Görünüm", "Sprite", "sprite", "sprite görsel resim image").entityIcon(30);
         out.push_back(std::move(info));
     }
     out.push_back(describe<Light2DComponent>("Light2D", order += 10, {
@@ -318,12 +319,12 @@ std::vector<ComponentInfo> builtins() {
         MYENGINE_FIELD(Light2DComponent, shadows, "shadows"),
         MYENGINE_FIELD(Light2DComponent, shadowSoftness, "shadowSoftness").clampOnLoad(0.f),
         MYENGINE_FIELD(Light2DComponent, enabled, "enabled"),
-    }));
+    }).menu("Işık", "Işık 2D", "light", "light ışık lamba aydınlatma gölge").entityIcon(60));
     out.push_back(describe<ParallaxComponent>("Parallax", order += 10, {
         MYENGINE_FIELD(ParallaxComponent, scrollScale, "scrollScale"),
         MYENGINE_FIELD(ParallaxComponent, repeatSize, "repeatSize").clampOnLoad(0.f),
         MYENGINE_FIELD(ParallaxComponent, autoScroll, "autoScroll"),
-    }));
+    }).menu("Görünüm", "Parallax", "move", "parallax arka plan katman derinlik kayma"));
     {
         ComponentInfo info = describe<ShaderMaterialComponent>("ShaderMaterial", order += 10, {
             MYENGINE_FIELD(ShaderMaterialComponent, shaderPath, "shader"),
@@ -334,6 +335,7 @@ std::vector<ComponentInfo> builtins() {
         info.afterRead = [](Scene&, Entity, void* c, const json& object) {
             readShaderParams(object, *static_cast<ShaderMaterialComponent*>(c));
         };
+        info.menu("Görünüm", "Shader Materyali", "shader", "shader materyal material efekt dalga parlama");
         out.push_back(std::move(info));
     }
     {
@@ -354,6 +356,7 @@ std::vector<ComponentInfo> builtins() {
             auto& p = *static_cast<Polygon2DComponent*>(c);
             if (!p.texturePath.empty()) p.textureID = AssetManager::loadTexture(p.texturePath);
         };
+        info.menu("Görünüm", "Çokgen", "polygon", "polygon çokgen şekil arazi").entityIcon(20);
         out.push_back(std::move(info));
     }
     {
@@ -385,13 +388,14 @@ std::vector<ComponentInfo> builtins() {
             auto& l = *static_cast<Line2DComponent*>(c);
             if (!l.texturePath.empty()) l.textureID = AssetManager::loadTexture(l.texturePath);
         };
+        info.menu("Görünüm", "Çizgi", "line", "line çizgi yol ip lazer").entityIcon(10);
         out.push_back(std::move(info));
     }
     out.push_back(describe<LightOccluder2DComponent>("LightOccluder2D", order += 10, {
         MYENGINE_FIELD(LightOccluder2DComponent, points, "points"),
         MYENGINE_FIELD(LightOccluder2DComponent, closed, "closed"),
         MYENGINE_FIELD(LightOccluder2DComponent, frontLit, "frontLit"),
-    }));
+    }).menu("Işık", "Işık Engelleyici", "box", "occluder gölge engel duvar"));
     out.push_back(describe<CameraComponent>("Camera", order += 10, {
         MYENGINE_FIELD(CameraComponent, zoom, "zoom"),
         MYENGINE_FIELD(CameraComponent, nearPlane, "near"),
@@ -402,7 +406,7 @@ std::vector<ComponentInfo> builtins() {
         MYENGINE_FIELD(CameraComponent, followSmoothing, "followSmoothing"),
         MYENGINE_FIELD(CameraComponent, useLimits, "useLimits"),
         MYENGINE_FIELD(CameraComponent, limits, "limits"),
-    }));
+    }).menu("Görünüm", "Kamera", "camera", "camera").entityIcon(80));
     {
         ComponentInfo info = describe<TextComponent>("Text", order += 10, {
             MYENGINE_FIELD(TextComponent, text, "text"),
@@ -420,6 +424,7 @@ std::vector<ComponentInfo> builtins() {
             auto& t = *static_cast<TextComponent*>(c);
             if (!t.fontPath.empty()) t.font = AssetManager::loadFont(t.fontPath, t.fontSize);
         };
+        info.menu("Görünüm", "Metin", "text", "text yazı font").entityIcon(40);
         out.push_back(std::move(info));
     }
     // ── Arayüz. Kutu stilleri (UIStyle) iç içe nesnedir: kancayla yazılır. ──
@@ -439,7 +444,7 @@ std::vector<ComponentInfo> builtins() {
             { int(UIMouseFilter::Stop), "stop" }, { int(UIMouseFilter::Pass), "pass" },
             { int(UIMouseFilter::Ignore), "ignore" } }, "mouse filter").ifNotDefault(),
         MYENGINE_FIELD(UIRectComponent, autoFocus, "autoFocus").ifNotDefault(),
-    }));
+    }).menu("Arayüz", "Arayüz Yerleşimi", "ui-panel", "ui arayüz rect kutu çapa anchor").entityIcon(92));
     {
         ComponentInfo info = describe<UIPanelComponent>("UIPanel", order += 10, {});
         info.afterWrite = [](const void* c, json& out) {
@@ -449,6 +454,7 @@ std::vector<ComponentInfo> builtins() {
             auto& p = *static_cast<UIPanelComponent*>(c);
             p.style = readUIStyle(object, "style", p.style, "entity.UIPanel");
         };
+        info.menu("Arayüz", "Panel", "ui-panel", "ui panel zemin pencere kart").entityIcon(93);
         out.push_back(std::move(info));
     }
     out.push_back(describe<UILabelComponent>("UILabel", order += 10, {
@@ -459,7 +465,7 @@ std::vector<ComponentInfo> builtins() {
         MYENGINE_FIELD(UILabelComponent, hAlign, "hAlign").names(aligns, "alignment"),
         MYENGINE_FIELD(UILabelComponent, vAlign, "vAlign").names(aligns, "alignment"),
         MYENGINE_FIELD(UILabelComponent, wrap, "wrap"),
-    }));
+    }).menu("Arayüz", "Etiket", "text", "ui label etiket yazı").entityIcon(94));
     {
         ComponentInfo info = describe<UIImageComponent>("UIImage", order += 10, {
             MYENGINE_FIELD(UIImageComponent, texturePath, "texturePath"),
@@ -470,6 +476,7 @@ std::vector<ComponentInfo> builtins() {
             auto& im = *static_cast<UIImageComponent*>(c);
             if (!im.texturePath.empty()) im.textureID = AssetManager::loadTexture(im.texturePath);
         };
+        info.menu("Arayüz", "Arayüz Resmi", "ui-image", "ui image resim ikon logo").entityIcon(95);
         out.push_back(std::move(info));
     }
     {
@@ -499,6 +506,7 @@ std::vector<ComponentInfo> builtins() {
             b.pressed = readUIStyle(object, "pressed", b.pressed, ctx);
             b.disabledStyle = readUIStyle(object, "disabledStyle", b.disabledStyle, ctx);
         };
+        info.menu("Arayüz", "Düğme", "ui-button", "ui button düğme buton tıkla").entityIcon(100);
         out.push_back(std::move(info));
     }
     {
@@ -520,6 +528,7 @@ std::vector<ComponentInfo> builtins() {
             auto& pb = *static_cast<UIProgressBarComponent*>(c);
             pb.background = readUIStyle(object, "background", pb.background, "entity.UIProgressBar");
         };
+        info.menu("Arayüz", "İlerleme Çubuğu", "ui-progress", "ui progress bar can yükleme çubuk").entityIcon(97);
         out.push_back(std::move(info));
     }
     out.push_back(describe<UISliderComponent>("UISlider", order += 10, {
@@ -531,7 +540,7 @@ std::vector<ComponentInfo> builtins() {
         MYENGINE_FIELD(UISliderComponent, fillColor, "fillColor"),
         MYENGINE_FIELD(UISliderComponent, knobColor, "knobColor"),
         MYENGINE_FIELD(UISliderComponent, disabled, "disabled"),
-    }));
+    }).menu("Arayüz", "Kaydırıcı", "ui-slider", "ui slider kaydırıcı ses değer").entityIcon(99));
     out.push_back(describe<UICheckBoxComponent>("UICheckBox", order += 10, {
         MYENGINE_FIELD(UICheckBoxComponent, text, "text"),
         MYENGINE_FIELD(UICheckBoxComponent, fontPath, "fontPath"),
@@ -541,7 +550,7 @@ std::vector<ComponentInfo> builtins() {
         MYENGINE_FIELD(UICheckBoxComponent, checkColor, "checkColor"),
         MYENGINE_FIELD(UICheckBoxComponent, checked, "checked"),
         MYENGINE_FIELD(UICheckBoxComponent, disabled, "disabled"),
-    }));
+    }).menu("Arayüz", "Onay Kutusu", "ui-check", "ui checkbox onay kutusu seçenek").entityIcon(98));
     {
         using Shape = GPUParticlesComponent::Shape;
         ComponentInfo info = describe<GPUParticlesComponent>("GPUParticles", order += 10, {
@@ -581,6 +590,8 @@ std::vector<ComponentInfo> builtins() {
             auto& gp = *static_cast<GPUParticlesComponent*>(c);
             if (!gp.texturePath.empty()) gp.textureID = AssetManager::loadTexture(gp.texturePath);
         };
+        info.menu("Görünüm", "GPU Parçacıkları", "spark",
+                  "gpu particles parçacık yağmur kar ateş patlama binlerce").entityIcon(50);
         out.push_back(std::move(info));
     }
     {
@@ -594,6 +605,8 @@ std::vector<ComponentInfo> builtins() {
         info.afterRead = [](Scene&, Entity, void* c, const json& object) {
             readAnimations(object, static_cast<AnimationPlayerComponent*>(c)->animations);
         };
+        info.menu("Görünüm", "Animasyon Oynatıcı", "play",
+                  "animation player zaman çizelgesi timeline anahtar kare keyframe");
         out.push_back(std::move(info));
     }
     {
@@ -606,14 +619,14 @@ std::vector<ComponentInfo> builtins() {
             MYENGINE_FIELD(UIContainerComponent, padding, "padding").clampOnLoad(0.f),
             MYENGINE_FIELD(UIContainerComponent, columns, "columns").clampOnLoad(1.f),
             MYENGINE_FIELD(UIContainerComponent, align, "align").names(aligns, "alignment"),
-        }));
+        }).menu("Arayüz", "Kapsayıcı", "ui-layout", "ui container vbox hbox grid kutu dizi").entityIcon(96));
     }
     out.push_back(describe<AudioSourceComponent>("AudioSource", order += 10, {
         MYENGINE_FIELD(AudioSourceComponent, filePath, "filePath"),
         MYENGINE_FIELD(AudioSourceComponent, volume, "volume"),
         MYENGINE_FIELD(AudioSourceComponent, loop, "loop"),
         MYENGINE_FIELD(AudioSourceComponent, playOnStart, "playOnStart"),
-    }));
+    }).menu("Ses", "Ses Kaynağı", "sound", "audio sound müzik").entityIcon(5));
     out.push_back(describe<RigidBodyComponent>("RigidBody", order += 10, {
         MYENGINE_FIELD(RigidBodyComponent, type, "type").names({
             { int(RigidBodyComponent::BodyType::Static), "Static" },
@@ -625,7 +638,7 @@ std::vector<ComponentInfo> builtins() {
         MYENGINE_FIELD(RigidBodyComponent, angularDamping, "angularDamping"),
         MYENGINE_FIELD(RigidBodyComponent, bullet, "bullet"),
         MYENGINE_FIELD(RigidBodyComponent, canSleep, "canSleep"),
-    }));
+    }).menu("Fizik", "Fizik Gövdesi", "box", "rigidbody physics gövde"));
     out.push_back(describe<BoxColliderComponent>("BoxCollider", order += 10, {
         MYENGINE_FIELD(BoxColliderComponent, offset, "offset"),
         MYENGINE_FIELD(BoxColliderComponent, size, "size"),
@@ -636,7 +649,7 @@ std::vector<ComponentInfo> builtins() {
         MYENGINE_FIELD(BoxColliderComponent, categoryBits, "category"),
         MYENGINE_FIELD(BoxColliderComponent, maskBits, "mask"),
         MYENGINE_FIELD(BoxColliderComponent, oneWay, "oneWay").ifNotDefault(),
-    }));
+    }).menu("Fizik", "Kutu Çarpıştırıcı", "box", "box collider çarpışma"));
     out.push_back(describe<CircleColliderComponent>("CircleCollider", order += 10, {
         MYENGINE_FIELD(CircleColliderComponent, offset, "offset"),
         MYENGINE_FIELD(CircleColliderComponent, radius, "radius"),
@@ -646,7 +659,7 @@ std::vector<ComponentInfo> builtins() {
         MYENGINE_FIELD(CircleColliderComponent, isSensor, "isSensor"),
         MYENGINE_FIELD(CircleColliderComponent, categoryBits, "category"),
         MYENGINE_FIELD(CircleColliderComponent, maskBits, "mask"),
-    }));
+    }).menu("Fizik", "Daire Çarpıştırıcı", "crosshair", "circle collider çarpışma"));
     out.push_back(describe<CapsuleColliderComponent>("CapsuleCollider", order += 10, {
         MYENGINE_FIELD(CapsuleColliderComponent, offset, "offset"),
         MYENGINE_FIELD(CapsuleColliderComponent, radius, "radius"),
@@ -658,7 +671,7 @@ std::vector<ComponentInfo> builtins() {
         MYENGINE_FIELD(CapsuleColliderComponent, isSensor, "isSensor"),
         MYENGINE_FIELD(CapsuleColliderComponent, categoryBits, "category"),
         MYENGINE_FIELD(CapsuleColliderComponent, maskBits, "mask"),
-    }));
+    }).menu("Fizik", "Kapsül Çarpıştırıcı", "capsule", "capsule kapsül karakter collider çarpışma"));
     out.push_back(describe<PolygonColliderComponent>("PolygonCollider", order += 10, {
         MYENGINE_FIELD(PolygonColliderComponent, points, "points"),
         MYENGINE_FIELD(PolygonColliderComponent, density, "density"),
@@ -668,7 +681,7 @@ std::vector<ComponentInfo> builtins() {
         MYENGINE_FIELD(PolygonColliderComponent, oneWay, "oneWay"),
         MYENGINE_FIELD(PolygonColliderComponent, categoryBits, "category"),
         MYENGINE_FIELD(PolygonColliderComponent, maskBits, "mask"),
-    }));
+    }).menu("Fizik", "Çokgen Çarpıştırıcı", "polygon", "polygon çokgen collider çarpışma şekil"));
     out.push_back(describe<ChainColliderComponent>("ChainCollider", order += 10, {
         MYENGINE_FIELD(ChainColliderComponent, points, "points"),
         MYENGINE_FIELD(ChainColliderComponent, closed, "closed"),
@@ -677,21 +690,21 @@ std::vector<ComponentInfo> builtins() {
         MYENGINE_FIELD(ChainColliderComponent, oneWay, "oneWay"),
         MYENGINE_FIELD(ChainColliderComponent, categoryBits, "category"),
         MYENGINE_FIELD(ChainColliderComponent, maskBits, "mask"),
-    }));
+    }).menu("Fizik", "Kenar Çarpıştırıcı", "line", "chain edge kenar zincir arazi zemin collider"));
     out.push_back(describe<NavigationAgentComponent>("NavigationAgent", order += 10, {
         MYENGINE_FIELD(NavigationAgentComponent, speed, "speed"),
         MYENGINE_FIELD(NavigationAgentComponent, arriveDistance, "arriveDistance"),
         MYENGINE_FIELD(NavigationAgentComponent, repathInterval, "repathInterval"),
         MYENGINE_FIELD(NavigationAgentComponent, autoMove, "autoMove"),
         MYENGINE_FIELD(NavigationAgentComponent, followTarget, "followTarget"),
-    }));
+    }).menu("Davranış", "Yol Bulma Ajanı", "move", "navigation yol bulma pathfinding ajan kovala takip a*"));
     out.push_back(describe<CharacterBodyComponent>("CharacterBody", order += 10, {
         MYENGINE_FIELD(CharacterBodyComponent, gravityScale, "gravityScale"),
         MYENGINE_FIELD(CharacterBodyComponent, floorMaxAngle, "floorMaxAngle"),
         MYENGINE_FIELD(CharacterBodyComponent, floorSnap, "floorSnap"),
         MYENGINE_FIELD(CharacterBodyComponent, stopOnSlope, "stopOnSlope"),
         MYENGINE_FIELD(CharacterBodyComponent, pushForce, "pushForce"),
-    }));
+    }).menu("Fizik", "Karakter Gövdesi", "capsule", "character karakter oyuncu move slide yürüme platform"));
     {
         using T = JointComponent::Type;
         out.push_back(describe<JointComponent>("Joint", order += 10, {
@@ -712,7 +725,7 @@ std::vector<ComponentInfo> builtins() {
             MYENGINE_FIELD(JointComponent, stiffness, "stiffness"),
             MYENGINE_FIELD(JointComponent, damping, "damping"),
             MYENGINE_FIELD(JointComponent, axis, "axis"),
-        }));
+        }).menu("Fizik", "Eklem", "joint", "joint eklem menteşe yay ip ray tekerlek kaynak"));
     }
     {
         // Aralık dışı değerler düzeltilir: tek bir alan bütün sahneyi açılmaz yapmasın.
@@ -729,14 +742,15 @@ std::vector<ComponentInfo> builtins() {
             auto& a = *static_cast<SpriteAnimationComponent*>(c);
             a.currentFrame = std::clamp(a.currentFrame, 0, a.frameCount - 1);
         };
+        info.menu("Görünüm", "Animasyon", "play", "animation sprite sheet kare");
         out.push_back(std::move(info));
     }
     {
-        ComponentInfo info;   // özel kancalar: ad zorunlu, özellikler türünü dosyadan alır
-        info.key = "Script";
-        info.order = order += 10;
+        // Özel kancalar: ad zorunlu, özellikler türünü dosyadan alır.
+        ComponentInfo info = describe<NativeScriptComponent>("Script", order += 10, {});
         info.write = &writeScript;
         info.read = &readScript;
+        info.menu("Davranış", "Script", "code", "script kod davranış");
         out.push_back(std::move(info));
     }
     {
@@ -776,6 +790,7 @@ std::vector<ComponentInfo> builtins() {
             if (!tm.tilesetPath.empty())
                 tm.tilesetTexture = AssetManager::loadTexture(tm.tilesetPath);
         };
+        info.menu("Efekt ve harita", "Tilemap", "grid", "tilemap karo harita").entityIcon(70);
         out.push_back(std::move(info));
     }
     {
@@ -805,6 +820,7 @@ std::vector<ComponentInfo> builtins() {
             p.lifeMax = std::max(p.lifeMin, p.lifeMax);
             if (!p.texturePath.empty()) p.textureID = AssetManager::loadTexture(p.texturePath);
         };
+        info.menu("Efekt ve harita", "Parçacık Yayıcı", "spark", "particle efekt ateş").entityIcon(50);
         out.push_back(std::move(info));
     }
     return out;

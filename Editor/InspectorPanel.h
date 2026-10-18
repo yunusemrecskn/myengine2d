@@ -46,6 +46,8 @@ public:
 
     // Projenin çarpışma katmanı adları (Ayarlar > Fizik katmanları).
     void setLayerNames(const PhysicsLayerSettings& layers) { m_layers = layers; }
+    // "Bileşen ekle" menüsünü bir sonraki çizimde açar (görsel doğrulama kancası).
+    void openAddComponentMenu() { m_openAddMenu = true; }
 
 private:
     void drawScriptProperties(NativeScriptComponent& ns);
@@ -53,6 +55,7 @@ private:
     void drawAddComponent(Scene& scene, entt::entity e);
 
     char m_addFilter[64] = "";
+    bool m_openAddMenu = false;
     char m_newGroup[64] = "";
     PhysicsLayerSettings m_layers;
 };

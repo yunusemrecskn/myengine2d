@@ -35,6 +35,37 @@ struct ComponentInfo {
     void (*afterRead)(Scene& scene, Entity e, void* component, const nlohmann::json& object) = nullptr;
     // Yazmadan sonra: alanlara sığmayan anahtarlar (out = bileşenin JSON nesnesi).
     void (*afterWrite)(const void* component, nlohmann::json& out) = nullptr;
+
+    // ── Tür ve varlık sorguları (describe<T> doldurur) ─────────────────────
+    entt::id_type type = 0;   // entt::type_hash<T>
+    bool (*has)(const entt::registry& reg, entt::entity e) = nullptr;
+    void (*remove)(entt::registry& reg, entt::entity e) = nullptr;
+
+    // ── Editör bilgisi (Faz B8c) ───────────────────────────────────────────
+    // Unity'nin [AddComponentMenu]'sü gibi bileşenin tanımıyla birlikte durur:
+    // "Bileşen ekle" menüsü, Inspector kart başlığı ve simgeler buradan gelir.
+    // Simge bir addır ("box", "ui-button"); editör kendi çizimine eşler.
+    // name boşsa bileşen menüde görünmez.
+    std::string name;            // "Kutu Çarpıştırıcı"
+    std::string category;        // menü başlığı: "Fizik"
+    std::string icon;            // "box"
+    std::string keywords;        // menüde arama: "box collider çarpışma"
+    // Nesnenin simgesi (hiyerarşi, Inspector başlığı): bileşenleri arasında en
+    // yüksek öncelikli olanın simgesi. 0 = nesnenin simgesini belirlemez.
+    int iconPriority = 0;
+
+    ComponentInfo& menu(std::string category_, std::string name_, std::string icon_,
+                        std::string keywords_ = {}) {
+        category = std::move(category_);
+        name = std::move(name_);
+        icon = std::move(icon_);
+        keywords = std::move(keywords_);
+        return *this;
+    }
+    ComponentInfo& entityIcon(int priority) {
+        iconPriority = priority;
+        return *this;
+    }
 };
 
 // Alan listesiyle tanımlanan bileşen: kayıt ve yükleme genel kodla yapılır.
@@ -48,6 +79,9 @@ ComponentInfo describe(std::string key, int order, std::vector<FieldInfo> fields
     info.emplace = [](entt::registry& reg, entt::entity e) -> void* { return &reg.emplace<C>(e); };
     static const C defaults{};
     info.defaults = &defaults;
+    info.type = entt::type_hash<C>::value();
+    info.has = [](const entt::registry& reg, entt::entity e) { return reg.all_of<C>(e); };
+    info.remove = [](entt::registry& reg, entt::entity e) { reg.remove<C>(e); };
     return info;
 }
 
@@ -57,6 +91,8 @@ void add(ComponentInfo info);
 // order'a göre sıralı.
 const std::vector<ComponentInfo>& all();
 const ComponentInfo* find(const std::string& key);
+const ComponentInfo* findType(entt::id_type type);
+template <typename C> const ComponentInfo* find() { return findType(entt::type_hash<C>::value()); }
 // Motorun kendi bileşenleri (Scene/Reflection/BuiltinComponents.cpp); kayıt
 // ilk kullanımda bunları kendisi ekler.
 std::vector<ComponentInfo> builtins();

@@ -42,4 +42,10 @@ const ComponentInfo* find(const std::string& key) {
     return nullptr;
 }
 
+const ComponentInfo* findType(entt::id_type type) {
+    for (const ComponentInfo& c : entries())
+        if (c.type == type) return &c;
+    return nullptr;
+}
+
 } // namespace ComponentRegistry

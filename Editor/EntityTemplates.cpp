@@ -108,19 +108,6 @@ entt::entity createFor(Scene& scene, Kind kind, const glm::vec2& position, entt:
     return e;
 }
 
-bool uiIcon(const entt::registry& reg, entt::entity e, EditorUI::Icon& out) {
-    if (!reg.all_of<UIRectComponent>(e)) return false;
-    if (reg.all_of<UIButtonComponent>(e))           out = Icon::UIButton;
-    else if (reg.all_of<UISliderComponent>(e))      out = Icon::UISlider;
-    else if (reg.all_of<UICheckBoxComponent>(e))    out = Icon::UICheck;
-    else if (reg.all_of<UIProgressBarComponent>(e)) out = Icon::UIProgress;
-    else if (reg.all_of<UIContainerComponent>(e))   out = Icon::UILayout;
-    else if (reg.all_of<UIImageComponent>(e))       out = Icon::UIImage;
-    else if (reg.all_of<UILabelComponent>(e))       out = Icon::Text;
-    else                                            out = Icon::UIPanel;
-    return true;
-}
-
 namespace {
 entt::entity createRaw(Scene& scene, Kind kind, const glm::vec2& at);
 } // namespace
