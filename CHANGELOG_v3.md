@@ -25,6 +25,10 @@
   değiştirilmemiş alanlar örneklere yine gelir. Inspector'da değişen bileşenler ve
   "Prefab'a döndür".
 
+## Script'ler
+- `scriptOf<T>(nesne)` / `scriptOf<T>("ad")`: başka nesnenin script'ine doğrudan erişim
+  (henüz başlamadıysa o anda başlatılır; tür uymazsa nullptr).
+
 ## Düzeltmeler
 - Windows: derleme (`std::max` ile `windows.h` makrosu) ve 400 seviye iç içe bozuk
   sahne dosyasında yığın taşması (derinlik artık inmeden ölçülür; sınır 128).

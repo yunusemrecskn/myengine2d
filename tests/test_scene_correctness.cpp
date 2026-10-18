@@ -57,6 +57,25 @@ int failures = 0;
     }                                                                    \
 } while (false)
 
+// ── C0-4: başka nesnenin script'i ───────────────────────────────────────
+struct DoorScript final : Script {
+    bool created = false;
+    int opened = 0;
+    void onCreate() override { created = true; }
+    void open() { ++opened; }
+};
+struct PlateScript final : Script {
+    bool doorWasReady = false, wrongTypeIsNull = false, missingIsNull = false;
+    void onCreate() override {
+        if (auto* door = scriptOf<DoorScript>("Kapi")) {
+            doorWasReady = door->created;   // henüz başlamamıştı: burada başlatıldı
+            door->open();
+        }
+        wrongTypeIsNull = scriptOf<PlateScript>("Kapi") == nullptr;
+        missingIsNull = scriptOf<DoorScript>("Yok") == nullptr && scriptOf<DoorScript>(Entity{}) == nullptr;
+    }
+};
+
 // ── A2: script yaşam döngüsü ve olaylar ─────────────────────────────────
 int g_triggerHits = 0;
 struct TriggerWatcher final : Script {
@@ -1922,6 +1941,24 @@ int main() {
 
         fs::current_path(startDir, ec);
         fs::remove_all(dir, ec);
+    }
+
+    std::printf("\n[C0-4] Cross-script access\n");
+    {
+        ScriptRegistry::registerScript<DoorScript>("CorrectnessDoor");
+        ScriptRegistry::registerScript<PlateScript>("CorrectnessPlate");
+        Scene scene("Bulmaca");
+        Entity plate = scene.createEntity("Plaka");   // önce plaka: kapı ondan sonra başlar
+        Entity door = scene.createEntity("Kapi");
+        ScriptRegistry::bindTo(scene.getRegistry(), plate.getHandle(), "CorrectnessPlate");
+        ScriptRegistry::bindTo(scene.getRegistry(), door.getHandle(), "CorrectnessDoor");
+        scene.onUpdate(1.f / 60.f);
+        auto* p = dynamic_cast<PlateScript*>(plate.getComponent<NativeScriptComponent>().instance);
+        auto* d = dynamic_cast<DoorScript*>(door.getComponent<NativeScriptComponent>().instance);
+        CHECK(p && d && p->doorWasReady && d->opened == 1,
+              "a script reaches another object's script, starting it first if needed");
+        CHECK(p && p->wrongTypeIsNull && p->missingIsNull, "wrong type or missing object gives nullptr");
+        CHECK(d && d->opened == 1, "the started script is not created twice");
     }
 
     std::printf("\n[A7] Editor\n");

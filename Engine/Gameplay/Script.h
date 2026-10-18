@@ -188,6 +188,24 @@ struct Script : NativeScriptComponent::ScriptBase {
         return scene ? scene->findAllInGroup(group) : std::vector<Entity>{};
     }
 
+    // ── Başka nesnenin script'i ─────────────────────────────────────────
+    // Nesnenin script'i T türündeyse ona erişilir; değişkenleri ve işlevleri
+    // doğrudan kullanılır:  if (auto* o = scriptOf<OyuncuScript>(diger)) o->hasarAl(1);
+    // Script henüz başlamadıysa (sahnenin ilk karesi) burada başlatılır. Yoksa,
+    // türü başkaysa ya da nesne silinmişse nullptr. İşaretçiyi saklamayın, her
+    // seferinde sorun: nesne silinince ve hot reload'da geçersiz olur.
+    template <typename T> T* scriptOf(Entity other) const {
+        if (!registry || !other || !registry->valid(other.getHandle())) return nullptr;
+        const entt::entity e = other.getHandle();
+        const auto* ns = registry->try_get<NativeScriptComponent>(e);
+        if (!ns) return nullptr;
+        if (!ns->instance && scene) ScriptSystem::start(*scene, e);
+        ns = registry->try_get<NativeScriptComponent>(e);
+        return ns && ns->instance ? dynamic_cast<T*>(ns->instance) : nullptr;
+    }
+    // Adıyla bulunan ilk nesnenin script'i:  scriptOf<KapiScript>("Kapi2")
+    template <typename T> T* scriptOf(const std::string& tag) const { return scriptOf<T>(find(tag)); }
+
     // ── Gruplar ─────────────────────────────────────────────────────────
     void addToGroup(const std::string& group) {
         if (scene) scene->addToGroup(entity, group);

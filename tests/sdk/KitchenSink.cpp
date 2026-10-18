@@ -136,7 +136,8 @@ struct KitchenSink : Script {
     void onUpdate(float dt) override {
         ++frames;
         translate({ speed * dt * 0.01f, 0.f });
-        if (frames == 3 && timerFired > 0 && eventValue == 7 && valid() && has<TransformComponent>())
+        if (frames == 3 && timerFired > 0 && eventValue == 7 && valid() && has<TransformComponent>() &&
+            scriptOf<KitchenSink>(self()) == this)   // modülde dynamic_cast
             GameData::setInt("kitchen_sink", 1);
     }
 
