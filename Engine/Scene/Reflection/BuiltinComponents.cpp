@@ -408,6 +408,10 @@ std::vector<ComponentInfo> builtins() {
         MYENGINE_FIELD(CameraComponent, followTag, "followTag"),
         MYENGINE_FIELD(CameraComponent, followOffset, "followOffset").animatable("Kamera kayması"),
         MYENGINE_FIELD(CameraComponent, followSmoothing, "followSmoothing"),
+        MYENGINE_FIELD(CameraComponent, lookAhead, "lookAhead").ifNotDefault(),
+        MYENGINE_FIELD(CameraComponent, lookAheadSpeed, "lookAheadSpeed").clampOnLoad(1.f).ifNotDefault(),
+        MYENGINE_FIELD(CameraComponent, lookAheadSmoothing, "lookAheadSmoothing").clampOnLoad(0.f).ifNotDefault(),
+        MYENGINE_FIELD(CameraComponent, deadZone, "deadZone").clampOnLoad(0.f).ifNotDefault(),
         MYENGINE_FIELD(CameraComponent, useLimits, "useLimits"),
         MYENGINE_FIELD(CameraComponent, limits, "limits"),
     }).menu("Görünüm", "Kamera", "camera", "camera").entityIcon(80).animation("camera", "Kamera"));

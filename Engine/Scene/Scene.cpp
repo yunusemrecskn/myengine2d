@@ -344,9 +344,30 @@ void Scene::updateCameras(float dt) {
                 !Hierarchy::isAncestorOrSelf(m_registry, target, e)) {
                 // Konumlar dünya uzayındadır: hedef ya da kamera bir ağacın
                 // içinde olsa da doğru takip edilir.
-                const glm::vec2 desired =
-                    Hierarchy::world(m_registry, target).position + cam.followOffset;
+                const glm::vec2 targetPos = Hierarchy::world(m_registry, target).position;
+                // Öne bakma: hız hedefin konum farkından (CharacterBody, fizik,
+                // tween ya da script; hangi yoldan hareket ederse etsin).
+                if (dt > 0.f) {
+                    const glm::vec2 velocity = cam.runtimeHasTarget
+                        ? (targetPos - cam.runtimeLastTarget) / dt : glm::vec2(0.f);
+                    const float full = std::max(1.f, cam.lookAheadSpeed);
+                    const glm::vec2 look = glm::clamp(velocity / full, -1.f, 1.f) * cam.lookAhead;
+                    cam.runtimeLookAhead = cam.lookAheadSmoothing > 0.f
+                        ? Math::damp(cam.runtimeLookAhead, look, cam.lookAheadSmoothing, dt) : look;
+                    cam.runtimeLastTarget = targetPos;
+                    cam.runtimeHasTarget = true;
+                }
+                const glm::vec2 focus = targetPos + cam.followOffset + cam.runtimeLookAhead;
                 const glm::vec2 current = Hierarchy::world(m_registry, e).position;
+                // Ölü bölge: odak bölgenin içindeyse o eksende kamera yerinde kalır.
+                glm::vec2 desired = focus;
+                for (int axis = 0; axis < 2; ++axis) {
+                    const float margin = cam.deadZone[axis];
+                    if (margin <= 0.f) continue;
+                    if (focus[axis] > current[axis] + margin) desired[axis] = focus[axis] - margin;
+                    else if (focus[axis] < current[axis] - margin) desired[axis] = focus[axis] + margin;
+                    else desired[axis] = current[axis];
+                }
                 // damp: kare hızından bağımsız yumuşatma. Sabit katsayılı
                 // lerp 30 ve 144 FPS'te farklı hızda takip ederdi.
                 const glm::vec2 next =

@@ -208,6 +208,19 @@ struct CameraComponent {
     glm::vec2   followOffset = { 0.f, 0.f };
     // Yumuşatma süresi (saniye). 0 = anında yapış. Kare hızından bağımsızdır.
     float       followSmoothing = 0.15f;
+    // Öne bakma (C0-8): hedefin hareket yönünde bu kadar ilerisi gösterilir
+    // (px; x ve y ayrı, 0 kapalı). Hız lookAheadSpeed'e varınca tam değer;
+    // öne bakmanın kendisi lookAheadSmoothing saniyede yumuşar.
+    glm::vec2   lookAhead = { 0.f, 0.f };
+    float       lookAheadSpeed = 300.f;    // px/sn
+    float       lookAheadSmoothing = 0.4f; // sn
+    // Ölü bölge (Godot drag margin): hedef kamera merkezinden bu yarı boyut
+    // (px) içinde kaldıkça kamera kımıldamaz; dışına çıkınca kenarından çekilir.
+    glm::vec2   deadZone = { 0.f, 0.f };
+    // Çalışma zamanı: hedefin son konumu (hız için) ve o anki öne bakma.
+    glm::vec2   runtimeLastTarget = { 0.f, 0.f };
+    bool        runtimeHasTarget = false;
+    glm::vec2   runtimeLookAhead = { 0.f, 0.f };
 
     // ── Sınırlar ─────────────────────────────────────────────────────────
     // Kameranın GÖRDÜĞÜ alan bu dikdörtgenin dışına taşmaz (minX, minY, maxX,

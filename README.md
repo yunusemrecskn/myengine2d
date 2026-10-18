@@ -349,6 +349,15 @@ Diğer işlevler `Scene/Autotile.h`'tadır:
 - `paintCells` / `eraseCells`: hücre listesi.
 - `refresh`: terrain değiştikten sonra bütün haritayı yeniden seçer.
 
+## Kamera
+
+Oyun **Ana kamera** işaretli kameradan görünür. Kameranın yakınlaştırması, konumu ve açısı Inspector'dan ayarlanır.
+- **Takip et:** bir nesnenin adı ya da grubu; kamera script'siz izler. **Takip kayması** ve **Yumuşaklık** (saniye, kare hızından bağımsız) ayarlanır.
+- **Öne bakma:** hedefin gittiği yönde ilerisi gösterilir (px; x ve y ayrı). Hedef **Bakış hızı**'na varınca tam değere ulaşır; hız hedefin hareketinden ölçülür, hedef nasıl hareket ederse etsin çalışır.
+- **Ölü bölge:** hedef kamera merkezinden bu yarı boyut içinde kaldıkça kamera kımıldamaz. Zıplamada ekran sallanmaz, dışına çıkınca kamera kenarından çekilir. Editörde kamera çerçevesinin içinde gösterilir.
+- **Sınırlar:** kameranın gördüğü alan seviyenin dikdörtgeninin dışına taşmaz.
+- Script'ten `shakeCamera(guc, sure)` kamerayı sarsar; `tween(kamera).propertyTo("camera.zoom", ...)` yakınlaşır.
+
 ## Fizik
 
 Fizik Box2D v3 ile çalışır (1 metre = 32 piksel; editörde ve script'lerde her şey piksel cinsindendir). Bir nesneye **Fizik Gövdesi** (sabit, dinamik ya da kinematik) ve bir ya da daha çok çarpıştırıcı eklenir:

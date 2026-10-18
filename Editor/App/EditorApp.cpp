@@ -1212,6 +1212,9 @@ void EditorApp::onRender() {
                 (void)ct;
                 DebugDraw::drawRect(camWorld, { gw, gh },
                     0.f, { a.x, a.y, a.z, 0.55f }, 1.5f / m_zoom);
+                // Takipteki ölü bölge: hedef bu kutunun içinde kaldıkça kamera durur.
+                if (!cam.followTag.empty() && (cam.deadZone.x > 0.f || cam.deadZone.y > 0.f))
+                    DebugDraw::drawRect(camWorld, cam.deadZone * 2.f, 0.f, { a.x, a.y, a.z, 0.35f }, 1.f / m_zoom);
             }
         }
 

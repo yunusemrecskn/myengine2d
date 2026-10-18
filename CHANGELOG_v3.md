@@ -36,6 +36,10 @@
 - Üst katman sahne (Görüntü > Üst katman): üstüne açıldığı sahne donuk olarak görünmeye
   devam eder; yarı saydam duraklatma menüsü, envanter. Son Fener'in duraklatması böyle.
 
+## Kamera
+- Takipte öne bakma (hedefin hızına göre) ve ölü bölge (küçük hareketlerde kamera durur);
+  editörde ölü bölge kamera çerçevesinin içinde görünür.
+
 ## Fizik
 - Zincir / ip köprü bileşeni: tek nesneden halkalar ve eklemler oyun başlarken kurulur;
   gevşeklik, uçların bir nesneye bağlanması, serbest uç, halka görseli ya da prefab'ı, ip çizgisi.

@@ -1098,6 +1098,18 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
                 Property("Takip kayması"); EditorUI::DragVec2("##foff", &c.followOffset.x, 1.f);
                 Property("Yumuşaklık", "0 = anında. Büyüdükçe daha yumuşak (saniye).");
                 ImGui::DragFloat("##smooth", &c.followSmoothing, 0.01f, 0.f, 2.f, "%.2f sn");
+                Property("Öne bakma", "Hedefin gittiği yönde bu kadar ilerisi gösterilir (px; x ve y ayrı).\n"
+                                      "Hızlı platform oyununda önünü görmek için. 0 = kapalı.");
+                EditorUI::DragVec2("##look", &c.lookAhead.x, 1.f, 0.f, 2000.f);
+                if (c.lookAhead.x != 0.f || c.lookAhead.y != 0.f) {
+                    Property("Bakış hızı", "Hedef bu hıza varınca öne bakma tam değerine ulaşır.");
+                    ImGui::DragFloat("##lookspd", &c.lookAheadSpeed, 1.f, 1.f, 5000.f, "%.0f px/sn");
+                    Property("Bakış süresi", "Öne bakmanın yeni yöne geçme süresi (yumuşatma).");
+                    ImGui::DragFloat("##looksm", &c.lookAheadSmoothing, 0.01f, 0.f, 3.f, "%.2f sn");
+                }
+                Property("Ölü bölge", "Hedef kamera merkezinden bu yarı boyut içinde kaldıkça kamera\n"
+                                      "kımıldamaz (px; x ve y ayrı). Küçük zıplamalarda ekran sallanmaz.");
+                EditorUI::DragVec2("##dead", &c.deadZone.x, 1.f, 0.f, 2000.f);
             }
             Property("Sınırlar", "Seviyenin sınırları: kameranın gördüğü alan bu dikdörtgenin dışına taşmaz.");
             ImGui::Checkbox("##limits", &c.useLimits);

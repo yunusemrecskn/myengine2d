@@ -2074,6 +2074,40 @@ int main() {
               "the line follows the links");
     }
 
+    std::printf("\n[C0-8] Camera look-ahead and dead zone\n");
+    {
+        Scene scene("Kamera");
+        Entity target = scene.createEntity("Hedef");
+        Entity camEntity = scene.createEntity("Kamera");
+        auto& cam = camEntity.addComponent<CameraComponent>();
+        cam.followTag = "Hedef";
+        cam.followSmoothing = 0.f;
+        cam.lookAhead = { 100.f, 0.f };
+        cam.lookAheadSpeed = 200.f;
+        cam.lookAheadSmoothing = 0.f;
+        auto& tp = target.getComponent<TransformComponent>().position;
+        for (int i = 0; i < 10; ++i) {   // 200 px/sn sağa
+            tp.x += 200.f / 60.f;
+            scene.onUpdate(1.f / 60.f);
+        }
+        const float camX = camEntity.getComponent<TransformComponent>().position.x;
+        CHECK(std::abs(camX - (tp.x + 100.f)) < 0.5f, "at full speed the camera looks ahead by the set amount");
+        for (int i = 0; i < 3; ++i) scene.onUpdate(1.f / 60.f);   // durdu
+        CHECK(std::abs(camEntity.getComponent<TransformComponent>().position.x - tp.x) < 0.5f,
+              "the look-ahead goes away when the target stops");
+
+        cam.lookAhead = { 0.f, 0.f };
+        cam.deadZone = { 50.f, 0.f };
+        const float start = camEntity.getComponent<TransformComponent>().position.x;
+        tp.x += 30.f;
+        scene.onUpdate(1.f / 60.f);
+        CHECK(camEntity.getComponent<TransformComponent>().position.x == start, "moving inside the dead zone keeps the camera still");
+        tp.x += 50.f;   // merkezden 80 px: bölgenin 30 px dışında
+        scene.onUpdate(1.f / 60.f);
+        CHECK(std::abs(camEntity.getComponent<TransformComponent>().position.x - (start + 30.f)) < 0.01f,
+              "leaving the dead zone drags the camera by the overshoot");
+    }
+
     std::printf("\n[A7] Editor\n");
     {   // B10c: sahne görünümünde seçim (saf işlev).
         Scene scene("Secim");
