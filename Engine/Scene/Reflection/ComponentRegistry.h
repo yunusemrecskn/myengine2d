@@ -54,6 +54,17 @@ struct ComponentInfo {
     // yüksek öncelikli olanın simgesi. 0 = nesnenin simgesini belirlemez.
     int iconPriority = 0;
 
+    // ── Animasyon (Faz B8d) ────────────────────────────────────────────────
+    // Canlandırılabilir alanların iz kimliği "<animPrefix>.<alan anahtarı>"
+    // ("light.energy"); animGroup editörün "İz ekle" menüsündeki gruptur.
+    std::string animPrefix;
+    std::string animGroup;
+
+    ComponentInfo& animation(std::string prefix, std::string group) {
+        animPrefix = std::move(prefix);
+        animGroup = std::move(group);
+        return *this;
+    }
     ComponentInfo& menu(std::string category_, std::string name_, std::string icon_,
                         std::string keywords_ = {}) {
         category = std::move(category_);

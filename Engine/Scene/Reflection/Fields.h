@@ -41,11 +41,21 @@ struct FieldInfo {
     // Yükleme sınırı: okunan sayı (vektörde her bileşen) bu aralığa çekilir.
     float loadMin = -std::numeric_limits<float>::infinity();
     float loadMax = std::numeric_limits<float>::infinity();
+    // Animasyon hedefi (Faz B8d): AnimationPlayer izi bu alanı sürebilir. Ad
+    // editörün "İz ekle" menüsündedir; yazılan değer [max(animMin, loadMin),
+    // loadMax] aralığına çekilir.
+    const char* animLabel = nullptr;   // nullptr: canlandırılamaz
+    float animMin = -std::numeric_limits<float>::infinity();
 
     FieldInfo& ifNotDefault() { write = FieldWrite::IfNotDefault; return *this; }
     FieldInfo& clampOnLoad(float lo, float hi = std::numeric_limits<float>::infinity()) {
         loadMin = lo;
         loadMax = hi;
+        return *this;
+    }
+    FieldInfo& animatable(const char* label, float min = -std::numeric_limits<float>::infinity()) {
+        animLabel = label;
+        animMin = min;
         return *this;
     }
     FieldInfo& names(std::vector<EnumName> table, const char* what) {

@@ -277,13 +277,13 @@ std::vector<ComponentInfo> builtins() {
     {
         ComponentInfo info = describe<SpriteComponent>("Sprite", order += 10, {
             MYENGINE_FIELD(SpriteComponent, texturePath, "texturePath"),
-            MYENGINE_FIELD(SpriteComponent, color, "color"),
+            MYENGINE_FIELD(SpriteComponent, color, "color").animatable("Sprite rengi"),
             MYENGINE_FIELD(SpriteComponent, size, "size"),
             MYENGINE_FIELD(SpriteComponent, uvOffset, "uvOffset"),
             MYENGINE_FIELD(SpriteComponent, uvSize, "uvSize"),
             MYENGINE_FIELD(SpriteComponent, layer, "layer"),
-            MYENGINE_FIELD(SpriteComponent, flipX, "flipX"),
-            MYENGINE_FIELD(SpriteComponent, flipY, "flipY"),
+            MYENGINE_FIELD(SpriteComponent, flipX, "flipX").animatable("Yatay çevir"),
+            MYENGINE_FIELD(SpriteComponent, flipY, "flipY").animatable("Dikey çevir"),
             // Malzeme ayarları yalnız varsayılandan farklıysa yazılır: eski sahne
             // dosyaları kaydedilince değişmez.
             MYENGINE_FIELD(SpriteComponent, blend, "blend").names(blendNames(), "blend mode").ifNotDefault(),
@@ -308,18 +308,20 @@ std::vector<ComponentInfo> builtins() {
             if (!s.normalMapPath.empty()) s.normalMapID = AssetManager::loadTexture(s.normalMapPath);
         };
         info.menu("Görünüm", "Sprite", "sprite", "sprite görsel resim image").entityIcon(30);
+        info.animation("sprite", "Sprite");
         out.push_back(std::move(info));
     }
     out.push_back(describe<Light2DComponent>("Light2D", order += 10, {
-        MYENGINE_FIELD(Light2DComponent, color, "color"),
-        MYENGINE_FIELD(Light2DComponent, energy, "energy").clampOnLoad(0.f),
-        MYENGINE_FIELD(Light2DComponent, radius, "radius").clampOnLoad(0.f),
+        MYENGINE_FIELD(Light2DComponent, color, "color").animatable("Işık rengi"),
+        MYENGINE_FIELD(Light2DComponent, energy, "energy").clampOnLoad(0.f).animatable("Işık gücü"),
+        MYENGINE_FIELD(Light2DComponent, radius, "radius").clampOnLoad(0.f).animatable("Işık yarıçapı"),
         MYENGINE_FIELD(Light2DComponent, falloff, "falloff").clampOnLoad(0.01f),
         MYENGINE_FIELD(Light2DComponent, height, "height").clampOnLoad(0.f),
         MYENGINE_FIELD(Light2DComponent, shadows, "shadows"),
         MYENGINE_FIELD(Light2DComponent, shadowSoftness, "shadowSoftness").clampOnLoad(0.f),
-        MYENGINE_FIELD(Light2DComponent, enabled, "enabled"),
-    }).menu("Işık", "Işık 2D", "light", "light ışık lamba aydınlatma gölge").entityIcon(60));
+        MYENGINE_FIELD(Light2DComponent, enabled, "enabled").animatable("Işık açık"),
+    }).menu("Işık", "Işık 2D", "light", "light ışık lamba aydınlatma gölge").entityIcon(60)
+      .animation("light", "Işık"));
     out.push_back(describe<ParallaxComponent>("Parallax", order += 10, {
         MYENGINE_FIELD(ParallaxComponent, scrollScale, "scrollScale"),
         MYENGINE_FIELD(ParallaxComponent, repeatSize, "repeatSize").clampOnLoad(0.f),
@@ -341,7 +343,7 @@ std::vector<ComponentInfo> builtins() {
     {
         ComponentInfo info = describe<Polygon2DComponent>("Polygon2D", order += 10, {
             MYENGINE_FIELD(Polygon2DComponent, points, "points"),
-            MYENGINE_FIELD(Polygon2DComponent, color, "color"),
+            MYENGINE_FIELD(Polygon2DComponent, color, "color").animatable("Çokgen rengi"),
             MYENGINE_FIELD(Polygon2DComponent, texturePath, "texturePath"),
             MYENGINE_FIELD(Polygon2DComponent, textureOffset, "textureOffset"),
             MYENGINE_FIELD(Polygon2DComponent, textureScale, "textureScale"),
@@ -357,6 +359,7 @@ std::vector<ComponentInfo> builtins() {
             if (!p.texturePath.empty()) p.textureID = AssetManager::loadTexture(p.texturePath);
         };
         info.menu("Görünüm", "Çokgen", "polygon", "polygon çokgen şekil arazi").entityIcon(20);
+        info.animation("polygon", "Şekil");
         out.push_back(std::move(info));
     }
     {
@@ -366,8 +369,8 @@ std::vector<ComponentInfo> builtins() {
                                              { int(Cap::Round), "round" } };
         ComponentInfo info = describe<Line2DComponent>("Line2D", order += 10, {
             MYENGINE_FIELD(Line2DComponent, points, "points"),
-            MYENGINE_FIELD(Line2DComponent, width, "width").clampOnLoad(0.f),
-            MYENGINE_FIELD(Line2DComponent, color, "color"),
+            MYENGINE_FIELD(Line2DComponent, width, "width").clampOnLoad(0.f).animatable("Çizgi kalınlığı"),
+            MYENGINE_FIELD(Line2DComponent, color, "color").animatable("Çizgi rengi"),
             MYENGINE_FIELD(Line2DComponent, gradient, "gradient"),
             MYENGINE_FIELD(Line2DComponent, endColor, "endColor"),
             MYENGINE_FIELD(Line2DComponent, joint, "joint").names({ { int(Joint::Sharp), "sharp" },
@@ -389,6 +392,7 @@ std::vector<ComponentInfo> builtins() {
             if (!l.texturePath.empty()) l.textureID = AssetManager::loadTexture(l.texturePath);
         };
         info.menu("Görünüm", "Çizgi", "line", "line çizgi yol ip lazer").entityIcon(10);
+        info.animation("line", "Şekil");
         out.push_back(std::move(info));
     }
     out.push_back(describe<LightOccluder2DComponent>("LightOccluder2D", order += 10, {
@@ -397,7 +401,7 @@ std::vector<ComponentInfo> builtins() {
         MYENGINE_FIELD(LightOccluder2DComponent, frontLit, "frontLit"),
     }).menu("Işık", "Işık Engelleyici", "box", "occluder gölge engel duvar"));
     out.push_back(describe<CameraComponent>("Camera", order += 10, {
-        MYENGINE_FIELD(CameraComponent, zoom, "zoom"),
+        MYENGINE_FIELD(CameraComponent, zoom, "zoom").animatable("Kamera yakınlığı", 0.01f),
         MYENGINE_FIELD(CameraComponent, nearPlane, "near"),
         MYENGINE_FIELD(CameraComponent, farPlane, "far"),
         MYENGINE_FIELD(CameraComponent, primary, "primary"),
@@ -406,14 +410,14 @@ std::vector<ComponentInfo> builtins() {
         MYENGINE_FIELD(CameraComponent, followSmoothing, "followSmoothing"),
         MYENGINE_FIELD(CameraComponent, useLimits, "useLimits"),
         MYENGINE_FIELD(CameraComponent, limits, "limits"),
-    }).menu("Görünüm", "Kamera", "camera", "camera").entityIcon(80));
+    }).menu("Görünüm", "Kamera", "camera", "camera").entityIcon(80).animation("camera", "Kamera"));
     {
         ComponentInfo info = describe<TextComponent>("Text", order += 10, {
             MYENGINE_FIELD(TextComponent, text, "text"),
             MYENGINE_FIELD(TextComponent, fontPath, "fontPath"),
             MYENGINE_FIELD(TextComponent, fontSize, "fontSize"),
-            MYENGINE_FIELD(TextComponent, color, "color"),
-            MYENGINE_FIELD(TextComponent, scale, "scale"),
+            MYENGINE_FIELD(TextComponent, color, "color").animatable("Metin rengi"),
+            MYENGINE_FIELD(TextComponent, scale, "scale").animatable("Metin ölçeği"),
             MYENGINE_FIELD(TextComponent, layer, "layer"),
             MYENGINE_FIELD(TextComponent, centered, "centered"),
             MYENGINE_FIELD(TextComponent, screenSpace, "screenSpace"),
@@ -425,6 +429,7 @@ std::vector<ComponentInfo> builtins() {
             if (!t.fontPath.empty()) t.font = AssetManager::loadFont(t.fontPath, t.fontSize);
         };
         info.menu("Görünüm", "Metin", "text", "text yazı font").entityIcon(40);
+        info.animation("text", "Metin");
         out.push_back(std::move(info));
     }
     // ── Arayüz. Kutu stilleri (UIStyle) iç içe nesnedir: kancayla yazılır. ──
@@ -623,10 +628,10 @@ std::vector<ComponentInfo> builtins() {
     }
     out.push_back(describe<AudioSourceComponent>("AudioSource", order += 10, {
         MYENGINE_FIELD(AudioSourceComponent, filePath, "filePath"),
-        MYENGINE_FIELD(AudioSourceComponent, volume, "volume"),
+        MYENGINE_FIELD(AudioSourceComponent, volume, "volume").animatable("Ses düzeyi", 0.f),
         MYENGINE_FIELD(AudioSourceComponent, loop, "loop"),
         MYENGINE_FIELD(AudioSourceComponent, playOnStart, "playOnStart"),
-    }).menu("Ses", "Ses Kaynağı", "sound", "audio sound müzik").entityIcon(5));
+    }).menu("Ses", "Ses Kaynağı", "sound", "audio sound müzik").entityIcon(5).animation("audio", "Ses"));
     out.push_back(describe<RigidBodyComponent>("RigidBody", order += 10, {
         MYENGINE_FIELD(RigidBodyComponent, type, "type").names({
             { int(RigidBodyComponent::BodyType::Static), "Static" },

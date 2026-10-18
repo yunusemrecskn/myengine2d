@@ -1,11 +1,14 @@
 #include "Systems/AnimationSystem.h"
 #include "Scene/Components/Components.h"
+#include "Scene/Reflection/ComponentRegistry.h"
 #include "Scene/Scene.h"
 #include "Scene/Hierarchy.h"
 #include "Audio/AudioEngine.h"
 #include "Core/Tween.h"
 #include <algorithm>
 #include <cmath>
+#include <deque>
+#include <unordered_map>
 
 namespace Animation {
 namespace {
@@ -22,39 +25,120 @@ const std::string& tagOf(const entt::registry& reg, entt::entity e) {
     return t ? t->name : empty;
 }
 
+// ── Alan izleri (Faz B8d) ────────────────────────────────────────────────────
+// Bileşen kaydındaki canlandırılabilir alanlar ("light.energy"): kimlik →
+// bileşen + alan. Kayıt değişirse (oyun bileşen eklerse) yeniden kurulur.
+struct FieldTrack {
+    const ComponentInfo* component = nullptr;
+    const FieldInfo*     field = nullptr;
+};
+
+struct FieldTracks {
+    std::size_t builtFrom = 0;
+    std::unordered_map<std::string, FieldTrack> byId;
+    std::vector<PropertyInfo> list;     // properties() sırasıyla
+    std::deque<std::string>   strings;  // list'teki kimlik ve grup adlarının sahibi
+};
+
+ValueType valueTypeOf(FieldType type) {
+    switch (type) {
+    case FieldType::Bool:  return VT::Bool;
+    case FieldType::Int:   return VT::Int;
+    case FieldType::Vec2:  return VT::Vec2;
+    case FieldType::Vec3:
+    case FieldType::Vec4:  return VT::Color;
+    default:               return VT::Float;
+    }
+}
+
+const char* keep(FieldTracks& t, std::string text) {
+    t.strings.push_back(std::move(text));
+    return t.strings.back().c_str();
+}
+
+// Özel izler: birden çok bileşene ya da yan etkiye dokunanlar (dönüşüm,
+// sprite karesinin UV'si, arayüz) alan tanımına sığmaz.
+void addCustom(FieldTracks& t, const char* group) {
+    const std::string g = group;
+    if (g == "Dönüşüm") {
+        t.list.push_back({ "position", "Konum", "Dönüşüm", VT::Vec2 });
+        t.list.push_back({ "rotation", "Açı", "Dönüşüm", VT::Float });
+        t.list.push_back({ "scale", "Ölçek", "Dönüşüm", VT::Vec2 });
+    } else if (g == "Sprite") {
+        t.list.push_back({ "sprite.frame", "Sprite karesi", "Sprite", VT::Int });
+    } else if (g == "Arayüz") {
+        t.list.push_back({ "ui.position", "Arayüz konumu", "Arayüz", VT::Vec2 });
+        t.list.push_back({ "ui.size", "Arayüz boyutu", "Arayüz", VT::Vec2 });
+        t.list.push_back({ "ui.visible", "Arayüz görünür", "Arayüz", VT::Bool });
+        t.list.push_back({ "ui.color", "Arayüz rengi", "Arayüz", VT::Color });
+        t.list.push_back({ "ui.value", "Arayüz değeri", "Arayüz", VT::Float });
+    }
+}
+
+FieldTracks& fieldTracks() {
+    static FieldTracks tracks;
+    const auto& all = ComponentRegistry::all();
+    if (tracks.builtFrom == all.size() && !tracks.list.empty()) return tracks;
+    tracks = {};
+    tracks.builtFrom = all.size();
+    addCustom(tracks, "Dönüşüm");
+    for (const ComponentInfo& info : all) {
+        if (info.animPrefix.empty()) continue;
+        const char* group = keep(tracks, info.animGroup);
+        for (const FieldInfo& f : info.fields) {
+            if (!f.animLabel) continue;
+            std::string id = info.animPrefix + "." + f.key;
+            tracks.byId[id] = { &info, &f };
+            tracks.list.push_back({ keep(tracks, std::move(id)), f.animLabel, group, valueTypeOf(f.type) });
+        }
+        if (info.animPrefix == "sprite") addCustom(tracks, "Sprite");
+    }
+    addCustom(tracks, "Arayüz");
+    return tracks;
+}
+
+const FieldTrack* findFieldTrack(const std::string& id) {
+    const FieldTracks& tracks = fieldTracks();
+    const auto it = tracks.byId.find(id);
+    return it == tracks.byId.end() ? nullptr : &it->second;
+}
+
+bool readField(const FieldInfo& f, const void* component, glm::vec4& out) {
+    const void* p = f.access(const_cast<void*>(component));
+    switch (f.type) {
+    case FieldType::Bool:  out.x = *static_cast<const bool*>(p) ? 1.f : 0.f; return true;
+    case FieldType::Int:   out.x = static_cast<float>(*static_cast<const int*>(p)); return true;
+    case FieldType::Float: out.x = *static_cast<const float*>(p); return true;
+    case FieldType::Vec2:  out = glm::vec4(*static_cast<const glm::vec2*>(p), 0.f, 0.f); return true;
+    case FieldType::Vec3:  out = glm::vec4(*static_cast<const glm::vec3*>(p), 1.f); return true;
+    case FieldType::Vec4:  out = *static_cast<const glm::vec4*>(p); return true;
+    default:               return false;
+    }
+}
+
+bool writeField(const FieldInfo& f, void* component, const glm::vec4& v) {
+    void* p = f.access(component);
+    const float lo = std::max(f.animMin, f.loadMin);
+    auto clampValue = [&](float x) { return std::clamp(x, lo, f.loadMax); };
+    switch (f.type) {
+    case FieldType::Bool:  *static_cast<bool*>(p) = v.x > 0.5f; return true;
+    case FieldType::Int:   *static_cast<int*>(p) = static_cast<int>(clampValue(v.x)); return true;
+    case FieldType::Float: *static_cast<float*>(p) = clampValue(v.x); return true;
+    case FieldType::Vec2:  *static_cast<glm::vec2*>(p) = glm::vec2(v); return true;
+    case FieldType::Vec3:  *static_cast<glm::vec3*>(p) = glm::vec3(v); return true;
+    case FieldType::Vec4:  *static_cast<glm::vec4*>(p) = v; return true;
+    default:               return false;
+    }
+}
+
 }  // namespace
 
 // ══════════════════════════════════════════════════════════════════════════════
 //  Özellikler
 // ══════════════════════════════════════════════════════════════════════════════
-const std::vector<PropertyInfo>& properties() {
-    static const std::vector<PropertyInfo> list = {
-        { "position",       "Konum",            "Dönüşüm",   VT::Vec2 },
-        { "rotation",       "Açı",              "Dönüşüm",   VT::Float },
-        { "scale",          "Ölçek",            "Dönüşüm",   VT::Vec2 },
-        { "sprite.color",   "Sprite rengi",     "Sprite",    VT::Color },
-        { "sprite.frame",   "Sprite karesi",    "Sprite",    VT::Int },
-        { "sprite.flipX",   "Yatay çevir",      "Sprite",    VT::Bool },
-        { "sprite.flipY",   "Dikey çevir",      "Sprite",    VT::Bool },
-        { "text.color",     "Metin rengi",      "Metin",     VT::Color },
-        { "text.scale",     "Metin ölçeği",     "Metin",     VT::Float },
-        { "light.color",    "Işık rengi",       "Işık",      VT::Color },
-        { "light.energy",   "Işık gücü",        "Işık",      VT::Float },
-        { "light.radius",   "Işık yarıçapı",    "Işık",      VT::Float },
-        { "light.enabled",  "Işık açık",        "Işık",      VT::Bool },
-        { "polygon.color",  "Çokgen rengi",     "Şekil",     VT::Color },
-        { "line.color",     "Çizgi rengi",      "Şekil",     VT::Color },
-        { "line.width",     "Çizgi kalınlığı",  "Şekil",     VT::Float },
-        { "ui.position",    "Arayüz konumu",    "Arayüz",    VT::Vec2 },
-        { "ui.size",        "Arayüz boyutu",    "Arayüz",    VT::Vec2 },
-        { "ui.visible",     "Arayüz görünür",   "Arayüz",    VT::Bool },
-        { "ui.color",       "Arayüz rengi",     "Arayüz",    VT::Color },
-        { "ui.value",       "Arayüz değeri",    "Arayüz",    VT::Float },
-        { "audio.volume",   "Ses düzeyi",       "Ses",       VT::Float },
-        { "camera.zoom",    "Kamera yakınlığı", "Kamera",    VT::Float },
-    };
-    return list;
-}
+// Alan izleri bileşen kaydından (ComponentInfo::animPrefix, FieldInfo::animLabel);
+// dönüşüm, sprite karesi ve arayüz özel izlerdir.
+const std::vector<PropertyInfo>& properties() { return fieldTracks().list; }
 
 bool propertyType(const std::string& id, ValueType& out) {
     if (isShader(id)) { out = VT::Color; return true; }
@@ -78,6 +162,10 @@ bool hasProperty(const entt::registry& reg, entt::entity e, const std::string& i
 bool getProperty(const entt::registry& reg, entt::entity e, const std::string& id, glm::vec4& out) {
     if (!reg.valid(e)) return false;
     out = glm::vec4(0.f);
+    if (const FieldTrack* track = findFieldTrack(id)) {
+        const void* component = track->component->find(const_cast<entt::registry&>(reg), e);
+        return component && readField(*track->field, component, out);
+    }
     if (id == "position" || id == "rotation" || id == "scale") {
         const auto* t = reg.try_get<TransformComponent>(e);
         if (!t || reg.all_of<UIRectComponent>(e)) return false;   // arayüzün yeri UIRect'te
@@ -86,46 +174,10 @@ bool getProperty(const entt::registry& reg, entt::entity e, const std::string& i
         else out = { t->scale.x, t->scale.y, 0.f, 0.f };
         return true;
     }
-    if (id.rfind("sprite.", 0) == 0) {
-        const auto* s = reg.try_get<SpriteComponent>(e);
-        if (!s) return false;
-        if (id == "sprite.color") { out = s->color; return true; }
-        if (id == "sprite.flipX") { out.x = s->flipX ? 1.f : 0.f; return true; }
-        if (id == "sprite.flipY") { out.x = s->flipY ? 1.f : 0.f; return true; }
-        if (id == "sprite.frame") {
-            const auto* a = reg.try_get<SpriteAnimationComponent>(e);
-            if (!a) return false;
-            out.x = static_cast<float>(a->currentFrame);
-            return true;
-        }
-        return false;
-    }
-    if (id.rfind("text.", 0) == 0) {
-        const auto* t = reg.try_get<TextComponent>(e);
-        if (!t) return false;
-        if (id == "text.color") { out = t->color; return true; }
-        if (id == "text.scale") { out.x = t->scale; return true; }
-        return false;
-    }
-    if (id.rfind("light.", 0) == 0) {
-        const auto* l = reg.try_get<Light2DComponent>(e);
-        if (!l) return false;
-        if (id == "light.color") { out = glm::vec4(l->color, 1.f); return true; }
-        if (id == "light.energy") { out.x = l->energy; return true; }
-        if (id == "light.radius") { out.x = l->radius; return true; }
-        if (id == "light.enabled") { out.x = l->enabled ? 1.f : 0.f; return true; }
-        return false;
-    }
-    if (id == "polygon.color") {
-        const auto* p = reg.try_get<Polygon2DComponent>(e);
-        if (!p) return false;
-        out = p->color;
-        return true;
-    }
-    if (id == "line.color" || id == "line.width") {
-        const auto* l = reg.try_get<Line2DComponent>(e);
-        if (!l) return false;
-        if (id == "line.color") out = l->color; else out.x = l->width;
+    if (id == "sprite.frame") {
+        const auto* a = reg.try_get<SpriteAnimationComponent>(e);
+        if (!a || !reg.all_of<SpriteComponent>(e)) return false;
+        out.x = static_cast<float>(a->currentFrame);
         return true;
     }
     if (id.rfind("ui.", 0) == 0) {
@@ -152,18 +204,6 @@ bool getProperty(const entt::registry& reg, entt::entity e, const std::string& i
         }
         return false;
     }
-    if (id == "audio.volume") {
-        const auto* a = reg.try_get<AudioSourceComponent>(e);
-        if (!a) return false;
-        out.x = a->volume;
-        return true;
-    }
-    if (id == "camera.zoom") {
-        const auto* c = reg.try_get<CameraComponent>(e);
-        if (!c) return false;
-        out.x = c->zoom;
-        return true;
-    }
     if (isShader(id)) {
         const auto* m = reg.try_get<ShaderMaterialComponent>(e);
         if (!m) return false;
@@ -177,6 +217,10 @@ bool getProperty(const entt::registry& reg, entt::entity e, const std::string& i
 bool setProperty(entt::registry& reg, entt::entity e, const std::string& id, const glm::vec4& v) {
     if (!reg.valid(e)) return false;
     const bool on = v.x > 0.5f;
+    if (const FieldTrack* track = findFieldTrack(id)) {
+        void* component = track->component->find(reg, e);
+        return component && writeField(*track->field, component, v);
+    }
     if (id == "position" || id == "rotation" || id == "scale") {
         auto* t = reg.try_get<TransformComponent>(e);
         if (!t || reg.all_of<UIRectComponent>(e)) return false;
@@ -185,49 +229,13 @@ bool setProperty(entt::registry& reg, entt::entity e, const std::string& id, con
         else { t->scale.x = v.x; t->scale.y = v.y; }
         return true;
     }
-    if (id.rfind("sprite.", 0) == 0) {
+    if (id == "sprite.frame") {
         auto* s = reg.try_get<SpriteComponent>(e);
-        if (!s) return false;
-        if (id == "sprite.color") s->color = v;
-        else if (id == "sprite.flipX") s->flipX = on;
-        else if (id == "sprite.flipY") s->flipY = on;
-        else if (id == "sprite.frame") {
-            auto* a = reg.try_get<SpriteAnimationComponent>(e);
-            if (!a) return false;
-            a->currentFrame = std::clamp(static_cast<int>(v.x), 0, std::max(0, a->frameCount - 1));
-            // UV hemen güncellensin (sprite animasyon adımı bu karede geçti).
-            if (a->columns > 0 && a->rows > 0) a->frameUV(a->currentFrame, s->uvOffset, s->uvSize);
-        } else return false;
-        return true;
-    }
-    if (id.rfind("text.", 0) == 0) {
-        auto* t = reg.try_get<TextComponent>(e);
-        if (!t) return false;
-        if (id == "text.color") t->color = v;
-        else if (id == "text.scale") t->scale = v.x;
-        else return false;
-        return true;
-    }
-    if (id.rfind("light.", 0) == 0) {
-        auto* l = reg.try_get<Light2DComponent>(e);
-        if (!l) return false;
-        if (id == "light.color") l->color = glm::vec3(v);
-        else if (id == "light.energy") l->energy = std::max(0.f, v.x);
-        else if (id == "light.radius") l->radius = std::max(0.f, v.x);
-        else if (id == "light.enabled") l->enabled = on;
-        else return false;
-        return true;
-    }
-    if (id == "polygon.color") {
-        auto* p = reg.try_get<Polygon2DComponent>(e);
-        if (!p) return false;
-        p->color = v;
-        return true;
-    }
-    if (id == "line.color" || id == "line.width") {
-        auto* l = reg.try_get<Line2DComponent>(e);
-        if (!l) return false;
-        if (id == "line.color") l->color = v; else l->width = std::max(0.f, v.x);
+        auto* a = reg.try_get<SpriteAnimationComponent>(e);
+        if (!s || !a) return false;
+        a->currentFrame = std::clamp(static_cast<int>(v.x), 0, std::max(0, a->frameCount - 1));
+        // UV hemen güncellensin (sprite animasyon adımı bu karede geçti).
+        if (a->columns > 0 && a->rows > 0) a->frameUV(a->currentFrame, s->uvOffset, s->uvSize);
         return true;
     }
     if (id.rfind("ui.", 0) == 0) {
@@ -254,18 +262,6 @@ bool setProperty(entt::registry& reg, entt::entity e, const std::string& id, con
         } else {
             return false;
         }
-        return true;
-    }
-    if (id == "audio.volume") {
-        auto* a = reg.try_get<AudioSourceComponent>(e);
-        if (!a) return false;
-        a->volume = std::max(0.f, v.x);
-        return true;
-    }
-    if (id == "camera.zoom") {
-        auto* c = reg.try_get<CameraComponent>(e);
-        if (!c) return false;
-        c->zoom = std::max(0.01f, v.x);
         return true;
     }
     if (isShader(id)) {

@@ -1264,6 +1264,35 @@ int main() {
         CHECK(Animation::propertyType("light.energy", type) && type == ValueType::Float &&
               !Animation::propertyType("bilinmeyen", type), "ozellik tipleri");
 
+        // B8d: alan izleri bileşen kaydından; kimlikler ve sınırlar eskisiyle aynı.
+        {
+            std::vector<std::string> ids;
+            for (const Animation::PropertyInfo& p : Animation::properties()) ids.push_back(p.id);
+            const std::vector<std::string> expected = {
+                "position", "rotation", "scale", "sprite.color", "sprite.frame", "sprite.flipX",
+                "sprite.flipY", "text.color", "text.scale", "light.color", "light.energy",
+                "light.radius", "light.enabled", "polygon.color", "line.color", "line.width",
+                "ui.position", "ui.size", "ui.visible", "ui.color", "ui.value", "audio.volume",
+                "camera.zoom" };
+            bool all = ids.size() == expected.size();
+            for (const std::string& id : expected)
+                all = all && std::find(ids.begin(), ids.end(), id) != ids.end();
+            CHECK(all, "animasyon ozellik kimlikleri degismedi (kayitli animasyonlar bozulmaz)");
+            Entity lamp = scene.createEntity("Lamba");
+            auto& light = lamp.addComponent<Light2DComponent>();
+            auto& cam = lamp.addComponent<CameraComponent>();
+            glm::vec4 got;
+            Animation::setProperty(reg, lamp.getHandle(), "light.energy", { -2.f, 0, 0, 0 });
+            Animation::setProperty(reg, lamp.getHandle(), "camera.zoom", { 0.f, 0, 0, 0 });
+            Animation::setProperty(reg, lamp.getHandle(), "light.color", { 0.2f, 0.4f, 0.6f, 0.1f });
+            CHECK(light.energy == 0.f && nearly(cam.zoom, 0.01f) && nearly(light.color.y, 0.4f) &&
+                  Animation::getProperty(reg, lamp.getHandle(), "light.color", got) && got.w == 1.f,
+                  "alan izleri sinirlari korur (enerji >= 0, yakinlik >= 0.01, renk alfasi 1)");
+            CHECK(!Animation::hasProperty(reg, lamp.getHandle(), "sprite.color") &&
+                  Animation::propertyLabel("light.radius") == "Işık yarıçapı",
+                  "bileseni olmayan nesnede alan izi yok; ad alan tanimindan");
+        }
+
         // Kayıt gidiş-dönüşü
         ap.animations[0].tracks[0].keys[0].ease = AnimEase::Bounce;
         std::string text;
