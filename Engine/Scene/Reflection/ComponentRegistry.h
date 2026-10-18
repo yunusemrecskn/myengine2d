@@ -30,8 +30,9 @@ struct ComponentInfo {
     void* (*find)(entt::registry& reg, entt::entity e) = nullptr;      // yoksa nullptr
     void* (*emplace)(entt::registry& reg, entt::entity e) = nullptr;
     const void* defaults = nullptr;   // varsayılan kurulmuş örnek (IfNotDefault)
-    // Okumadan sonra: alanlar arası düzeltmeler ve yan etkiler (doku yükleme).
-    void (*afterRead)(Scene& scene, Entity e, void* component) = nullptr;
+    // Okumadan sonra: alanlar arası düzeltmeler, alanlara sığmayan anahtarlar ve
+    // yan etkiler (doku yükleme). object = bileşenin JSON nesnesi.
+    void (*afterRead)(Scene& scene, Entity e, void* component, const nlohmann::json& object) = nullptr;
     // Yazmadan sonra: alanlara sığmayan anahtarlar (out = bileşenin JSON nesnesi).
     void (*afterWrite)(const void* component, nlohmann::json& out) = nullptr;
 };

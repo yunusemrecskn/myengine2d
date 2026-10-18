@@ -469,66 +469,6 @@ static bool prefabRootHasGroups(const std::string& source);
 // ══════════════════════════════════════════════════════════════════════════════
 namespace {
 
-// Sprite
-void writeSprite([[maybe_unused]] entt::registry& reg, entt::entity e, json& ej) {
-    // Sprite
-    if (reg.all_of<SpriteComponent>(e)) {
-        auto& s = reg.get<SpriteComponent>(e);
-        ej["Sprite"] = {
-            {"texturePath", s.texturePath},
-            {"color",    vec4ToJson(s.color)},
-            {"size",     vec2ToJson(s.size)},
-            {"uvOffset", vec2ToJson(s.uvOffset)},
-            {"uvSize",   vec2ToJson(s.uvSize)},
-            {"layer",    s.layer},
-            {"flipX",    s.flipX},
-            {"flipY",    s.flipY},
-        };
-        // Malzeme ayarları yalnız varsayılandan farklıysa yazılır: eski sahne
-        // dosyaları kaydedilince değişmez.
-        json& js = ej["Sprite"];
-        if (s.blend != BlendMode::Mix)              js["blend"]  = blendName(s.blend);
-        if (s.filter != SamplerFilter::Default)     js["filter"] = filterName(s.filter);
-        if (s.wrap != TextureWrap::Clamp)           js["wrap"]   = wrapName(s.wrap);
-        if (s.tiling != glm::vec2(1.f, 1.f))        js["tiling"] = vec2ToJson(s.tiling);
-        if (!s.normalMapPath.empty())               js["normalMap"] = s.normalMapPath;
-        if (s.nineSlice)                            js["nineSlice"] = vec4ToJson(s.sliceMargins);
-        if (s.unshaded)                             js["unshaded"] = true;
-    }
-}
-void readSprite([[maybe_unused]] Scene& scene, Entity e, const json& ej) {
-    [[maybe_unused]] auto& reg = scene.getRegistry();
-    // Sprite
-    if (const auto* js = optionalObject(ej, "Sprite", "entity")) {
-        auto& s = e.addComponent<SpriteComponent>();
-        s.texturePath = readString(*js, "texturePath", s.texturePath,
-                                   "entity.Sprite");
-        s.color = readOptionalVector<4>(*js, "color", s.color, "entity.Sprite");
-        s.size = readOptionalVector<2>(*js, "size", s.size, "entity.Sprite");
-        s.uvOffset = readOptionalVector<2>(*js, "uvOffset", s.uvOffset,
-                                           "entity.Sprite");
-        s.uvSize = readOptionalVector<2>(*js, "uvSize", s.uvSize,
-                                         "entity.Sprite");
-        s.layer = readInt(*js, "layer", s.layer, "entity.Sprite");
-        s.flipX = readBool(*js, "flipX", s.flipX, "entity.Sprite");
-        s.flipY = readBool(*js, "flipY", s.flipY, "entity.Sprite");
-        s.blend  = readBlend(*js, "blend", s.blend, "entity.Sprite");
-        s.filter = readFilter(*js, "filter", s.filter, "entity.Sprite");
-        s.wrap   = readWrap(*js, "wrap", s.wrap, "entity.Sprite");
-        s.tiling = readOptionalVector<2>(*js, "tiling", s.tiling, "entity.Sprite");
-        s.normalMapPath = readString(*js, "normalMap", s.normalMapPath, "entity.Sprite");
-        s.unshaded = readBool(*js, "unshaded", s.unshaded, "entity.Sprite");
-        if (js->contains("nineSlice")) {
-            s.nineSlice = true;
-            s.sliceMargins = readOptionalVector<4>(*js, "nineSlice", s.sliceMargins, "entity.Sprite");
-        }
-        if (!s.texturePath.empty())
-            s.textureID = AssetManager::loadTexture(s.texturePath);
-        if (!s.normalMapPath.empty())
-            s.normalMapID = AssetManager::loadTexture(s.normalMapPath);
-    }
-}
-
 // ShaderMaterial
 void writeShaderMaterial([[maybe_unused]] entt::registry& reg, entt::entity e, json& ej) {
     // Shader materyali: parametre yalnız x ise tek sayı, değilse 4'lü dizi.
@@ -579,138 +519,6 @@ void readShaderMaterial([[maybe_unused]] Scene& scene, Entity e, const json& ej)
             }
         }
         ++m.revision;
-    }
-}
-
-// Polygon2D
-void writePolygon2D([[maybe_unused]] entt::registry& reg, entt::entity e, json& ej) {
-    // Polygon2D
-    if (reg.all_of<Polygon2DComponent>(e)) {
-        const auto& p = reg.get<Polygon2DComponent>(e);
-        ej["Polygon2D"] = {
-            {"points",          pointsToJson(p.points)},
-            {"color",           vec4ToJson(p.color)},
-            {"texturePath",     p.texturePath},
-            {"textureOffset",   vec2ToJson(p.textureOffset)},
-            {"textureScale",    vec2ToJson(p.textureScale)},
-            {"textureRotation", p.textureRotation},
-            {"layer",           p.layer},
-            {"blend",           blendName(p.blend)},
-            {"filter",          filterName(p.filter)},
-            {"wrap",            wrapName(p.wrap)},
-            {"unshaded",        p.unshaded},
-        };
-    }
-}
-void readPolygon2D([[maybe_unused]] Scene& scene, Entity e, const json& ej) {
-    [[maybe_unused]] auto& reg = scene.getRegistry();
-    // Polygon2D
-    if (const auto* jp = optionalObject(ej, "Polygon2D", "entity")) {
-        auto& p = e.addComponent<Polygon2DComponent>();
-        const std::string ctx = "entity.Polygon2D";
-        readPoints(*jp, "points", p.points, ctx);
-        p.color = readOptionalVector<4>(*jp, "color", p.color, ctx);
-        p.texturePath = readString(*jp, "texturePath", p.texturePath, ctx);
-        p.textureOffset = readOptionalVector<2>(*jp, "textureOffset", p.textureOffset, ctx);
-        p.textureScale = readOptionalVector<2>(*jp, "textureScale", p.textureScale, ctx);
-        p.textureRotation = readFloat(*jp, "textureRotation", p.textureRotation, ctx);
-        p.layer = readInt(*jp, "layer", p.layer, ctx);
-        p.blend = readBlend(*jp, "blend", p.blend, ctx);
-        p.filter = readFilter(*jp, "filter", p.filter, ctx);
-        p.wrap = readWrap(*jp, "wrap", p.wrap, ctx);
-        p.unshaded = readBool(*jp, "unshaded", p.unshaded, ctx);
-        if (!p.texturePath.empty()) p.textureID = AssetManager::loadTexture(p.texturePath);
-    }
-}
-
-// Line2D
-void writeLine2D([[maybe_unused]] entt::registry& reg, entt::entity e, json& ej) {
-    // Line2D
-    if (reg.all_of<Line2DComponent>(e)) {
-        const auto& l = reg.get<Line2DComponent>(e);
-        ej["Line2D"] = {
-            {"points",      pointsToJson(l.points)},
-            {"width",       l.width},
-            {"color",       vec4ToJson(l.color)},
-            {"gradient",    l.gradient},
-            {"endColor",    vec4ToJson(l.endColor)},
-            {"joint",       jointName(l.joint)},
-            {"beginCap",    capName(l.beginCap)},
-            {"endCap",      capName(l.endCap)},
-            {"closed",      l.closed},
-            {"sharpLimit",  l.sharpLimit},
-            {"texturePath", l.texturePath},
-            {"textureMode", l.textureMode == Line2DComponent::TextureMode::Tile ? "tile" : "stretch"},
-            {"layer",       l.layer},
-            {"blend",       blendName(l.blend)},
-            {"unshaded",    l.unshaded},
-        };
-    }
-}
-void readLine2D([[maybe_unused]] Scene& scene, Entity e, const json& ej) {
-    [[maybe_unused]] auto& reg = scene.getRegistry();
-    // Line2D
-    if (const auto* jl = optionalObject(ej, "Line2D", "entity")) {
-        auto& l = e.addComponent<Line2DComponent>();
-        const std::string ctx = "entity.Line2D";
-        readPoints(*jl, "points", l.points, ctx);
-        l.width = std::max(0.f, readFloat(*jl, "width", l.width, ctx));
-        l.color = readOptionalVector<4>(*jl, "color", l.color, ctx);
-        l.gradient = readBool(*jl, "gradient", l.gradient, ctx);
-        l.endColor = readOptionalVector<4>(*jl, "endColor", l.endColor, ctx);
-        l.joint = readJoint(*jl, "joint", l.joint, ctx);
-        l.beginCap = readCap(*jl, "beginCap", l.beginCap, ctx);
-        l.endCap = readCap(*jl, "endCap", l.endCap, ctx);
-        l.closed = readBool(*jl, "closed", l.closed, ctx);
-        l.sharpLimit = std::max(1.f, readFloat(*jl, "sharpLimit", l.sharpLimit, ctx));
-        l.texturePath = readString(*jl, "texturePath", l.texturePath, ctx);
-        const std::string mode = readString(*jl, "textureMode", "stretch", ctx);
-        if (sameName(mode, "tile")) l.textureMode = Line2DComponent::TextureMode::Tile;
-        else if (sameName(mode, "stretch")) l.textureMode = Line2DComponent::TextureMode::Stretch;
-        else schemaError(ctx + ".textureMode", "unknown texture mode '" + mode + "'");
-        l.layer = readInt(*jl, "layer", l.layer, ctx);
-        l.blend = readBlend(*jl, "blend", l.blend, ctx);
-        l.unshaded = readBool(*jl, "unshaded", l.unshaded, ctx);
-        if (!l.texturePath.empty()) l.textureID = AssetManager::loadTexture(l.texturePath);
-    }
-}
-
-// Text
-void writeText([[maybe_unused]] entt::registry& reg, entt::entity e, json& ej) {
-    // Text
-    if (reg.all_of<TextComponent>(e)) {
-        auto& t = reg.get<TextComponent>(e);
-        ej["Text"] = {
-            {"text",     t.text},
-            {"fontPath", t.fontPath},
-            {"fontSize", t.fontSize},
-            {"color",    vec4ToJson(t.color)},
-            {"scale",    t.scale},
-            {"layer",    t.layer},
-            {"centered", t.centered},
-            {"screenSpace", t.screenSpace},
-            {"anchor",   {t.anchor.x, t.anchor.y}},
-        };
-        if (t.unshaded) ej["Text"]["unshaded"] = true;
-    }
-}
-void readText([[maybe_unused]] Scene& scene, Entity e, const json& ej) {
-    [[maybe_unused]] auto& reg = scene.getRegistry();
-    // Text
-    if (const auto* jt = optionalObject(ej, "Text", "entity")) {
-        auto& t = e.addComponent<TextComponent>();
-        t.text = readString(*jt, "text", t.text, "entity.Text");
-        t.fontPath = readString(*jt, "fontPath", t.fontPath, "entity.Text");
-        t.fontSize = readFloat(*jt, "fontSize", t.fontSize, "entity.Text");
-        t.color = readOptionalVector<4>(*jt, "color", t.color, "entity.Text");
-        t.scale = readFloat(*jt, "scale", t.scale, "entity.Text");
-        t.layer = readInt(*jt, "layer", t.layer, "entity.Text");
-        t.centered = readBool(*jt, "centered", t.centered, "entity.Text");
-        t.screenSpace = readBool(*jt, "screenSpace", t.screenSpace, "entity.Text");
-        t.anchor = readOptionalVector<2>(*jt, "anchor", t.anchor, "entity.Text");
-        t.unshaded = readBool(*jt, "unshaded", t.unshaded, "entity.Text");
-        if (!t.fontPath.empty())
-            t.font = AssetManager::loadFont(t.fontPath, t.fontSize);
     }
 }
 
@@ -1103,45 +911,6 @@ void readUIContainer([[maybe_unused]] Scene& scene, Entity e, const json& ej) {
     }
 }
 
-// Joint
-void writeJoint([[maybe_unused]] entt::registry& reg, entt::entity e, json& ej) {
-    // Joint
-    if (const auto* j = reg.try_get<JointComponent>(e)) {
-        ej["Joint"] = {
-            {"type", physicsJointName(j->type)}, {"connectedTo", j->connectedTo},
-            {"anchor", vec2ToJson(j->anchor)}, {"connectedAnchor", vec2ToJson(j->connectedAnchor)},
-            {"collideConnected", j->collideConnected}, {"useLimits", j->useLimits},
-            {"lower", j->lower}, {"upper", j->upper}, {"motor", j->motor},
-            {"motorSpeed", j->motorSpeed}, {"maxMotorForce", j->maxMotorForce},
-            {"length", j->length}, {"stiffness", j->stiffness}, {"damping", j->damping},
-            {"axis", vec2ToJson(j->axis)},
-        };
-    }
-}
-void readJoint([[maybe_unused]] Scene& scene, Entity e, const json& ej) {
-    [[maybe_unused]] auto& reg = scene.getRegistry();
-    // Joint
-    if (const auto* jj = optionalObject(ej, "Joint", "entity")) {
-        auto& j = e.addComponent<JointComponent>();
-        const std::string ctx = "entity.Joint";
-        j.type = readPhysicsJoint(*jj, "type", j.type, ctx);
-        j.connectedTo = readString(*jj, "connectedTo", j.connectedTo, ctx);
-        j.anchor = readOptionalVector<2>(*jj, "anchor", j.anchor, ctx);
-        j.connectedAnchor = readOptionalVector<2>(*jj, "connectedAnchor", j.connectedAnchor, ctx);
-        j.collideConnected = readBool(*jj, "collideConnected", j.collideConnected, ctx);
-        j.useLimits = readBool(*jj, "useLimits", j.useLimits, ctx);
-        j.lower = readFloat(*jj, "lower", j.lower, ctx);
-        j.upper = readFloat(*jj, "upper", j.upper, ctx);
-        j.motor = readBool(*jj, "motor", j.motor, ctx);
-        j.motorSpeed = readFloat(*jj, "motorSpeed", j.motorSpeed, ctx);
-        j.maxMotorForce = readFloat(*jj, "maxMotorForce", j.maxMotorForce, ctx);
-        j.length = readFloat(*jj, "length", j.length, ctx);
-        j.stiffness = readFloat(*jj, "stiffness", j.stiffness, ctx);
-        j.damping = readFloat(*jj, "damping", j.damping, ctx);
-        j.axis = readOptionalVector<2>(*jj, "axis", j.axis, ctx);
-    }
-}
-
 // Script
 void writeScript([[maybe_unused]] entt::registry& reg, entt::entity e, json& ej) {
     // NativeScript — ad ve nesneye özel ayarlar (script henüz seçilmemişse ad boş)
@@ -1404,7 +1173,7 @@ void readFields(const ComponentInfo& info, Scene& scene, Entity e, const json& e
     void* component = info.emplace(scene.getRegistry(), e.getHandle());
     const std::string ctx = "entity." + info.key;
     for (const FieldInfo& f : info.fields) readField(f, *object, component, ctx);
-    if (info.afterRead) info.afterRead(scene, e, component);
+    if (info.afterRead) info.afterRead(scene, e, component, *object);
 }
 
 // Sahne dosyasındaki ad tabloları (genel alanların enum'ları).
@@ -1413,11 +1182,54 @@ std::vector<EnumName> blendNames() {
              { int(BlendMode::Subtract), "subtract" }, { int(BlendMode::Multiply), "multiply" } };
 }
 
+std::vector<EnumName> filterNames() {
+    return { { int(SamplerFilter::Default), "default" }, { int(SamplerFilter::Nearest), "nearest" },
+             { int(SamplerFilter::Linear), "linear" } };
+}
+std::vector<EnumName> wrapNames() {
+    return { { int(TextureWrap::Clamp), "clamp" }, { int(TextureWrap::Repeat), "repeat" },
+             { int(TextureWrap::Mirror), "mirror" } };
+}
+
 void registerBuiltinComponents() {
     // Sıra yükleme sırasıdır: fizik gövdesi çarpıştırıcılardan önce kurulur,
     // script en sona yakın bağlanır. Yazılan JSON'da anahtarlar sıralıdır.
     int order = 0;
-    ComponentRegistry::add({ "Sprite", order += 10, &writeSprite, &readSprite });
+    {
+        ComponentInfo info = describe<SpriteComponent>("Sprite", order += 10, {
+            MYENGINE_FIELD(SpriteComponent, texturePath, "texturePath"),
+            MYENGINE_FIELD(SpriteComponent, color, "color"),
+            MYENGINE_FIELD(SpriteComponent, size, "size"),
+            MYENGINE_FIELD(SpriteComponent, uvOffset, "uvOffset"),
+            MYENGINE_FIELD(SpriteComponent, uvSize, "uvSize"),
+            MYENGINE_FIELD(SpriteComponent, layer, "layer"),
+            MYENGINE_FIELD(SpriteComponent, flipX, "flipX"),
+            MYENGINE_FIELD(SpriteComponent, flipY, "flipY"),
+            // Malzeme ayarları yalnız varsayılandan farklıysa yazılır: eski sahne
+            // dosyaları kaydedilince değişmez.
+            MYENGINE_FIELD(SpriteComponent, blend, "blend").names(blendNames(), "blend mode").ifNotDefault(),
+            MYENGINE_FIELD(SpriteComponent, filter, "filter").names(filterNames(), "texture filter").ifNotDefault(),
+            MYENGINE_FIELD(SpriteComponent, wrap, "wrap").names(wrapNames(), "texture wrap").ifNotDefault(),
+            MYENGINE_FIELD(SpriteComponent, tiling, "tiling").ifNotDefault(),
+            MYENGINE_FIELD(SpriteComponent, normalMapPath, "normalMap").ifNotDefault(),
+            MYENGINE_FIELD(SpriteComponent, unshaded, "unshaded").ifNotDefault(),
+        });
+        // "nineSlice" iki alanı taşır: anahtar varsa dokuz parça açık, değeri kenar payları.
+        info.afterWrite = [](const void* c, json& out) {
+            const auto& s = *static_cast<const SpriteComponent*>(c);
+            if (s.nineSlice) out["nineSlice"] = vec4ToJson(s.sliceMargins);
+        };
+        info.afterRead = [](Scene&, Entity, void* c, const json& object) {
+            auto& s = *static_cast<SpriteComponent*>(c);
+            if (object.contains("nineSlice")) {
+                s.nineSlice = true;
+                s.sliceMargins = readOptionalVector<4>(object, "nineSlice", s.sliceMargins, "entity.Sprite");
+            }
+            if (!s.texturePath.empty()) s.textureID = AssetManager::loadTexture(s.texturePath);
+            if (!s.normalMapPath.empty()) s.normalMapID = AssetManager::loadTexture(s.normalMapPath);
+        };
+        ComponentRegistry::add(std::move(info));
+    }
     ComponentRegistry::add(describe<Light2DComponent>("Light2D", order += 10, {
         MYENGINE_FIELD(Light2DComponent, color, "color"),
         MYENGINE_FIELD(Light2DComponent, energy, "energy").clampOnLoad(0.f),
@@ -1434,8 +1246,57 @@ void registerBuiltinComponents() {
         MYENGINE_FIELD(ParallaxComponent, autoScroll, "autoScroll"),
     }));
     ComponentRegistry::add({ "ShaderMaterial", order += 10, &writeShaderMaterial, &readShaderMaterial });
-    ComponentRegistry::add({ "Polygon2D", order += 10, &writePolygon2D, &readPolygon2D });
-    ComponentRegistry::add({ "Line2D", order += 10, &writeLine2D, &readLine2D });
+    {
+        ComponentInfo info = describe<Polygon2DComponent>("Polygon2D", order += 10, {
+            MYENGINE_FIELD(Polygon2DComponent, points, "points"),
+            MYENGINE_FIELD(Polygon2DComponent, color, "color"),
+            MYENGINE_FIELD(Polygon2DComponent, texturePath, "texturePath"),
+            MYENGINE_FIELD(Polygon2DComponent, textureOffset, "textureOffset"),
+            MYENGINE_FIELD(Polygon2DComponent, textureScale, "textureScale"),
+            MYENGINE_FIELD(Polygon2DComponent, textureRotation, "textureRotation"),
+            MYENGINE_FIELD(Polygon2DComponent, layer, "layer"),
+            MYENGINE_FIELD(Polygon2DComponent, blend, "blend").names(blendNames(), "blend mode"),
+            MYENGINE_FIELD(Polygon2DComponent, filter, "filter").names(filterNames(), "texture filter"),
+            MYENGINE_FIELD(Polygon2DComponent, wrap, "wrap").names(wrapNames(), "texture wrap"),
+            MYENGINE_FIELD(Polygon2DComponent, unshaded, "unshaded"),
+        });
+        info.afterRead = [](Scene&, Entity, void* c, const json&) {
+            auto& p = *static_cast<Polygon2DComponent*>(c);
+            if (!p.texturePath.empty()) p.textureID = AssetManager::loadTexture(p.texturePath);
+        };
+        ComponentRegistry::add(std::move(info));
+    }
+    {
+        using Joint = Line2DComponent::Joint;
+        using Cap = Line2DComponent::Cap;
+        const std::vector<EnumName> caps = { { int(Cap::None), "none" }, { int(Cap::Box), "box" },
+                                             { int(Cap::Round), "round" } };
+        ComponentInfo info = describe<Line2DComponent>("Line2D", order += 10, {
+            MYENGINE_FIELD(Line2DComponent, points, "points"),
+            MYENGINE_FIELD(Line2DComponent, width, "width").clampOnLoad(0.f),
+            MYENGINE_FIELD(Line2DComponent, color, "color"),
+            MYENGINE_FIELD(Line2DComponent, gradient, "gradient"),
+            MYENGINE_FIELD(Line2DComponent, endColor, "endColor"),
+            MYENGINE_FIELD(Line2DComponent, joint, "joint").names({ { int(Joint::Sharp), "sharp" },
+                { int(Joint::Bevel), "bevel" }, { int(Joint::Round), "round" } }, "joint"),
+            MYENGINE_FIELD(Line2DComponent, beginCap, "beginCap").names(caps, "cap"),
+            MYENGINE_FIELD(Line2DComponent, endCap, "endCap").names(caps, "cap"),
+            MYENGINE_FIELD(Line2DComponent, closed, "closed"),
+            MYENGINE_FIELD(Line2DComponent, sharpLimit, "sharpLimit").clampOnLoad(1.f),
+            MYENGINE_FIELD(Line2DComponent, texturePath, "texturePath"),
+            MYENGINE_FIELD(Line2DComponent, textureMode, "textureMode").names({
+                { int(Line2DComponent::TextureMode::Stretch), "stretch" },
+                { int(Line2DComponent::TextureMode::Tile), "tile" } }, "texture mode"),
+            MYENGINE_FIELD(Line2DComponent, layer, "layer"),
+            MYENGINE_FIELD(Line2DComponent, blend, "blend").names(blendNames(), "blend mode"),
+            MYENGINE_FIELD(Line2DComponent, unshaded, "unshaded"),
+        });
+        info.afterRead = [](Scene&, Entity, void* c, const json&) {
+            auto& l = *static_cast<Line2DComponent*>(c);
+            if (!l.texturePath.empty()) l.textureID = AssetManager::loadTexture(l.texturePath);
+        };
+        ComponentRegistry::add(std::move(info));
+    }
     ComponentRegistry::add(describe<LightOccluder2DComponent>("LightOccluder2D", order += 10, {
         MYENGINE_FIELD(LightOccluder2DComponent, points, "points"),
         MYENGINE_FIELD(LightOccluder2DComponent, closed, "closed"),
@@ -1452,7 +1313,25 @@ void registerBuiltinComponents() {
         MYENGINE_FIELD(CameraComponent, useLimits, "useLimits"),
         MYENGINE_FIELD(CameraComponent, limits, "limits"),
     }));
-    ComponentRegistry::add({ "Text", order += 10, &writeText, &readText });
+    {
+        ComponentInfo info = describe<TextComponent>("Text", order += 10, {
+            MYENGINE_FIELD(TextComponent, text, "text"),
+            MYENGINE_FIELD(TextComponent, fontPath, "fontPath"),
+            MYENGINE_FIELD(TextComponent, fontSize, "fontSize"),
+            MYENGINE_FIELD(TextComponent, color, "color"),
+            MYENGINE_FIELD(TextComponent, scale, "scale"),
+            MYENGINE_FIELD(TextComponent, layer, "layer"),
+            MYENGINE_FIELD(TextComponent, centered, "centered"),
+            MYENGINE_FIELD(TextComponent, screenSpace, "screenSpace"),
+            MYENGINE_FIELD(TextComponent, anchor, "anchor"),
+            MYENGINE_FIELD(TextComponent, unshaded, "unshaded").ifNotDefault(),
+        });
+        info.afterRead = [](Scene&, Entity, void* c, const json&) {
+            auto& t = *static_cast<TextComponent*>(c);
+            if (!t.fontPath.empty()) t.font = AssetManager::loadFont(t.fontPath, t.fontSize);
+        };
+        ComponentRegistry::add(std::move(info));
+    }
     ComponentRegistry::add({ "UIRect", order += 10, &writeUIRect, &readUIRect });
     ComponentRegistry::add({ "UIPanel", order += 10, &writeUIPanel, &readUIPanel });
     ComponentRegistry::add({ "UILabel", order += 10, &writeUILabel, &readUILabel });
@@ -1548,7 +1427,28 @@ void registerBuiltinComponents() {
         MYENGINE_FIELD(CharacterBodyComponent, stopOnSlope, "stopOnSlope"),
         MYENGINE_FIELD(CharacterBodyComponent, pushForce, "pushForce"),
     }));
-    ComponentRegistry::add({ "Joint", order += 10, &writeJoint, &readJoint });
+    {
+        using T = JointComponent::Type;
+        ComponentRegistry::add(describe<JointComponent>("Joint", order += 10, {
+            MYENGINE_FIELD(JointComponent, type, "type").names({ { int(T::Pin), "pin" },
+                { int(T::Spring), "spring" }, { int(T::Rope), "rope" }, { int(T::Slider), "slider" },
+                { int(T::Weld), "weld" }, { int(T::Wheel), "wheel" } }, "joint type"),
+            MYENGINE_FIELD(JointComponent, connectedTo, "connectedTo"),
+            MYENGINE_FIELD(JointComponent, anchor, "anchor"),
+            MYENGINE_FIELD(JointComponent, connectedAnchor, "connectedAnchor"),
+            MYENGINE_FIELD(JointComponent, collideConnected, "collideConnected"),
+            MYENGINE_FIELD(JointComponent, useLimits, "useLimits"),
+            MYENGINE_FIELD(JointComponent, lower, "lower"),
+            MYENGINE_FIELD(JointComponent, upper, "upper"),
+            MYENGINE_FIELD(JointComponent, motor, "motor"),
+            MYENGINE_FIELD(JointComponent, motorSpeed, "motorSpeed"),
+            MYENGINE_FIELD(JointComponent, maxMotorForce, "maxMotorForce"),
+            MYENGINE_FIELD(JointComponent, length, "length"),
+            MYENGINE_FIELD(JointComponent, stiffness, "stiffness"),
+            MYENGINE_FIELD(JointComponent, damping, "damping"),
+            MYENGINE_FIELD(JointComponent, axis, "axis"),
+        }));
+    }
     {
         // Aralık dışı değerler düzeltilir: tek bir alan bütün sahneyi açılmaz yapmasın.
         ComponentInfo info = describe<SpriteAnimationComponent>("SpriteAnimation", order += 10, {
@@ -1560,7 +1460,7 @@ void registerBuiltinComponents() {
             MYENGINE_FIELD(SpriteAnimationComponent, columns, "columns").clampOnLoad(1.f),
             MYENGINE_FIELD(SpriteAnimationComponent, rows, "rows").clampOnLoad(1.f),
         });
-        info.afterRead = [](Scene&, Entity, void* c) {
+        info.afterRead = [](Scene&, Entity, void* c, const json&) {
             auto& a = *static_cast<SpriteAnimationComponent*>(c);
             a.currentFrame = std::clamp(a.currentFrame, 0, a.frameCount - 1);
         };
@@ -1590,7 +1490,7 @@ void registerBuiltinComponents() {
             MYENGINE_FIELD(ParticleEmitterComponent, blend, "blend").names(blendNames(), "blend mode").ifNotDefault(),
             MYENGINE_FIELD(ParticleEmitterComponent, unshaded, "unshaded").ifNotDefault(),
         });
-        info.afterRead = [](Scene&, Entity, void* c) {
+        info.afterRead = [](Scene&, Entity, void* c, const json&) {
             auto& p = *static_cast<ParticleEmitterComponent*>(c);
             p.lifeMax = std::max(p.lifeMin, p.lifeMax);
             if (!p.texturePath.empty()) p.textureID = AssetManager::loadTexture(p.texturePath);

@@ -28,7 +28,7 @@
 | B6 SystemPipeline (+ ScriptSystem, serializer bağlama kancası, profiler) | ✅ Bitti, 5 test | (bu commit) |
 | B7 Döngüleri kır (B7a–e) | ✅ Bitti: 0 ihlal, `check_layers --strict` zorunlu | 3badf4e…(bu commit) |
 | B8a ComponentRegistry; bileşen blokları kanca olarak (çıktı bayt bayt aynı) | ✅ Bitti | (bu commit) |
-| B8b Genel alan tanımları | ⏳ SIRADAKİ | — |
+| B8b Genel alan tanımları | 🔶 Sürüyor: 20 bileşen tanımda (Light2D, Parallax, LightOccluder2D, Camera, ses, fizik, yol bulma, SpriteAnimation, ParticleEmitter, Sprite, Polygon2D, Line2D, Text, Joint). Kalan: UI*, GPUParticles, AnimationPlayer, ShaderMaterial, Script, Tilemap (özel kanca kalabilir). Kullanılmayan eski ad işlevleri (wrapName, readJoint…) silinecek (yalnız uyarı). | (bu commit) |
 | Faz B (B6–B11), Faz C | ⬜ | — |
 
 **Test temposu (kullanıcı kararı, 2026-10-17):** adım içinde yalnız ana hatalar için az sayıda
