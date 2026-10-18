@@ -181,13 +181,35 @@ static json entityToJson(entt::registry& reg, entt::entity e) {
 static Entity instantiateSource(Scene& scene, const std::string& source,
                                 const std::string& fallbackName);
 
+// İç içe "Children" sınırı. Windows'ta yığın 1 MB'tır ve Debug çerçeveleri
+// büyüktür: sınır, yüklemenin özyinelemesi bu yığına rahat sığacak kadardır.
+constexpr int kMaxHierarchyDepth = 128;
+
+// Nesnenin "Children" derinliği, özyinelemesiz (sınırı aşınca bırakır).
+static int childrenDepth(const json& root) {
+    int deepest = 0;
+    std::vector<std::pair<const json*, int>> stack{ { &root, 1 } };
+    while (!stack.empty() && deepest <= kMaxHierarchyDepth) {
+        const auto [node, level] = stack.back();
+        stack.pop_back();
+        deepest = std::max(deepest, level);
+        if (!node->is_object()) continue;
+        const auto it = node->find("Children");
+        if (it == node->end() || !it->is_array()) continue;
+        for (const json& child : *it) stack.push_back({ &child, level + 1 });
+    }
+    return deepest;
+}
+
 static Entity entityFromJson(Scene& scene, const json& ej) {
     requireObject(ej, "entity");
     // İç içe "Children" derinliği sınırlı: bozuk/kötü niyetli bir dosya
-    // özyinelemeyle yığını taşırıp editörü kapatmasın.
+    // özyinelemeyle yığını taşırıp editörü kapatmasın. Dosyadaki ağaç inmeden
+    // önce ölçülür; prefab içindekiler inerken sayılır.
     static thread_local int depth = 0;
     struct DepthGuard { DepthGuard() { ++depth; } ~DepthGuard() { --depth; } } guard;
-    if (depth > 256) schemaError("entity.Children", "hierarchy is nested too deeply");
+    if (depth > kMaxHierarchyDepth || (depth == 1 && childrenDepth(ej) > kMaxHierarchyDepth))
+        schemaError("entity.Children", "hierarchy is nested too deeply");
 
     std::string name = "Entity";
     if (const auto* tag = optionalObject(ej, "Tag", "entity"))
