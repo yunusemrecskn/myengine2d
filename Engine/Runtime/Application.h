@@ -4,6 +4,7 @@
 #include <glm/glm.hpp>
 #include "Platform/Window.h"
 #include "Platform/AppConfig.h"
+#include "Runtime/EngineContext.h"
 #include "Scene/Scene.h"
 
 union SDL_Event;   // SDL başlığı Window.h üzerinden zaten gelir; netlik için
@@ -47,7 +48,7 @@ public:
     virtual void onQuitRequested() { quit(); }
 
     static Application* get();
-    Window&           getWindow()  { return m_window; }
+    Window&           getWindow()  { return m_engine.window(); }
     const AppConfig&  getConfig() const { return m_config; }
 
     // Çarpıştırıcı çizimi: F1 ile aç/kapanır; editör de değiştirebilir.
@@ -69,8 +70,10 @@ public:
     int   getEntityCount() const;
 
 protected:
-    Window    m_window;
-    AppConfig m_config;
+    // Süreç düzeyindeki sistemler (pencere, cihaz, Renderer2D, ses...): run() açar ve kapatır.
+    EngineContext m_engine;
+    Window&       m_window = m_engine.window();
+    AppConfig     m_config;
 
     // false → run() varsayılan sahne çizimini atlar (editör FBO'ya kendi çizer)
     bool m_useDefaultSceneRender = true;

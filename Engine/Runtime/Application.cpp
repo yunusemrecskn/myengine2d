@@ -42,18 +42,7 @@ int Application::getEntityCount() const {
 
 void Application::run() {
     // ── Başlatma ─────────────────────────────────────────────────────────
-    if (!m_window.init(m_config.title, m_config.width, m_config.height,
-                       m_config.vsync, m_config.fullscreen,
-                       m_config.backend, m_config.allowBackendFallback)) {
-        LOG_ERROR("Window could not be created!");
-        return;
-    }
-    if (m_config.minWidth > 0 || m_config.minHeight > 0)
-        m_window.setMinimumSize(m_config.minWidth, m_config.minHeight);
-
-    Renderer2D::init();
-    AssetManager::init();
-    AudioEngine::init();
+    if (!m_engine.start(m_config)) return;
 
     // Girdi eylemleri: önce oyuncunun kaydettiği tuş ayarları, yoksa makul
     // varsayılanlar. setupDefaults var olan eylemleri ezmez, bu yüzden
@@ -165,11 +154,7 @@ void Application::run() {
     onShutdown();
     SceneManager::clear();
     SceneManager::processPending();
-    AudioEngine::shutdown();
-    AssetManager::shutdown();
-    Input::shutdown();
-    Renderer2D::shutdown();
-    m_window.shutdown();
+    m_engine.stop();
     LOG_INFO("Engine shut down.");
 }
 
