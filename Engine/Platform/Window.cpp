@@ -1,4 +1,5 @@
 #include "Platform/Window.h"
+#include "Core/Localization.h"
 #include <algorithm>
 #include "Core/Log.h"
 #include <SDL2/SDL_metal.h>
@@ -71,6 +72,16 @@ bool Window::init(const std::string& title, int width, int height, bool vsync,
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMECONTROLLER) != 0) {
         LOG_ERROR("SDL_Init başarısız: " << SDL_GetError());
         return false;
+    }
+    // Sistem dili ("auto" çeviri dili için): Core SDL bilmez, buradan verilir.
+    if (SDL_Locale* locales = SDL_GetPreferredLocales()) {
+        std::string code;
+        if (locales[0].language) {
+            code = locales[0].language;
+            if (locales[0].country) code += std::string("_") + locales[0].country;
+        }
+        SDL_free(locales);
+        Localization::setSystemLanguage(code);
     }
 
     // Öncelik: ortam değişkeni > çağıranın isteği > platform varsayılanı.

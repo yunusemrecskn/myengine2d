@@ -35,6 +35,9 @@ std::vector<std::string> languages();             // tablolardaki diller (ilk g�
 void setLanguage(const std::string& code);
 std::string language();                            // etkin dil ("auto" çözülmüş)
 std::string systemLanguage();                      // "tr", "en_US"... (bilinmiyorsa boş)
+// İşletim sisteminin tercih ettiği dil. Platform katmanı (pencere açılırken) verir;
+// Core SDL'siz kalır. Verilmemişse "auto" ilk dile düşer.
+void setSystemLanguage(const std::string& code);
 
 bool has(const std::string& key);
 // Çeviri; bu dilde yoksa ana dile ("pt_BR" → "pt"), sonra ilk dile düşer;

@@ -52,7 +52,7 @@
 //              if (isNear(oyuncu, 300.f)) moveToward(oyuncu, hiz * dt);
 //              if (hasar) { shakeCamera(5.f, 0.2f); tween().shake(4.f, 0.2f); }
 //          }
-//          // Inspector'da nesne başına ayarlanır (Gameplay/ScriptProperties.h):
+//          // Inspector'da nesne başına ayarlanır (Scene/ScriptProperties.h):
 //          void properties(ScriptProperties& p) override { p.add("hiz", hiz, 0.f, 400.f); }
 //      };
 //

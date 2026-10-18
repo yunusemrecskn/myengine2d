@@ -2,7 +2,7 @@
 #include "Renderer/Framebuffer.h"
 #include "Renderer/Renderer2D.h"
 #include "RHI/GraphicsDevice.h"
-#include "Scene/Scene.h"
+#include "Renderer/RenderSettings.h"
 #include <algorithm>
 #include <cstdint>
 #include <memory>

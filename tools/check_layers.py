@@ -5,14 +5,17 @@ Motorun kaynakları katmanlara ayrılır; bir dosya yalnız kendi katmanını ve
 ALTINDAKİLERİ include edebilir:
 
     Core < Platform < RHI < Renderer, Audio < Assets < Scene < Physics
-         < Systems < SceneRender < Gameplay < Runtime < Editor < Apps
+         < Systems < SceneRender < Gameplay < Runtime < Api < Editor < Apps
+
+Api = kullanıcı script'lerinin cephesi: Engine/Engine.h ve Engine/Gameplay/Script.h.
+Her katmanı görür (sahne geçişi, fizik, ses…); motor kodu onları include etmez.
 
 Renderer ile Audio aynı seviyededir ama birbirini bilmez. Üçüncü taraf:
 ImGui yalnız Editor/Apps'te, SDL Core'da ve Platform'un altındaki hiçbir
 katmanda kullanılmaz.
 
-Klasör = katman: Engine/<Katman>/ (B5). Engine/Engine.h toplayıcı başlığı
-Runtime sayılır; Editor/ ve main.cpp (Apps) motorun üstündedir. Eski yollardaki
+Klasör = katman: Engine/<Katman>/ (B5). Cephe başlıkları (Engine.h, Script.h)
+Api katmanıdır; Editor/ ve main.cpp (Apps) motorun üstündedir. Eski yollardaki
 yönlendirici başlıklar (COMPAT) denetlenmez, motor ve editör kodu onları
 include edemez.
 
@@ -33,7 +36,7 @@ BASELINE = os.path.join(ROOT, "tools", "layers_baseline.txt")
 RANK = {
     "Core": 0, "Platform": 1, "RHI": 2, "Renderer": 3, "Audio": 3, "Assets": 4,
     "Scene": 5, "Physics": 6, "Systems": 7, "SceneRender": 8, "Gameplay": 9,
-    "Runtime": 10, "Editor": 11, "Apps": 12,
+    "Runtime": 10, "Api": 11, "Editor": 12, "Apps": 13,
 }
 
 # Sıralamanın izin verdiği ama planın yasakladığı bağımlılıklar (B7):
@@ -42,6 +45,7 @@ FORBIDDEN = {("Physics", "Renderer"), ("Physics", "RHI")}
 
 ENGINE = os.path.join(ROOT, "Engine")
 # v5.0 yönlendiricileri: yalnız kullanıcı script'leri için (5.x boyunca).
+API_FILES = {"Engine/Engine.h", "Engine/Gameplay/Script.h"}
 COMPAT = {"Engine/ECS/Script.h", "Engine/ECS/Components.h", "Engine/Core/Input.h",
           "Engine/Scene/SceneManager.h"}
 EXTENSIONS = (".h", ".hpp", ".cpp", ".mm", ".inl")
@@ -51,6 +55,8 @@ def layer_of(rel):
     """Depo köküne göreli yol ('/' ayraçlı) → katman adı; motor dışıysa None."""
     if rel in COMPAT:
         return None
+    if rel in API_FILES:
+        return "Api"
     parts = rel.split("/")
     if rel == "main.cpp":
         return "Apps"
@@ -59,7 +65,7 @@ def layer_of(rel):
     if parts[0] != "Engine" or len(parts) < 2:
         return None
     if len(parts) == 2:
-        return "Runtime" if parts[1] == "Engine.h" else None
+        return None
     return parts[1] if parts[1] in RANK else None
 
 

@@ -112,7 +112,7 @@ public:
     // Ertelenmiş silmeleri hemen yapar (modül kapanmadan önce).
     static void flushDeferred();
 
-    // ── Script ayarları (Gameplay/ScriptProperties.h) ────────────────────────
+    // ── Script ayarları (Scene/ScriptProperties.h) ────────────────────────
     // Script'in bildirdiği ayarlar ve varsayılanları. Script kayıtlı değilse
     // ya da ayar bildirmiyorsa boş. Sonuç modül yeniden yüklenene dek saklanır.
     static const std::vector<ScriptProperties::Info>& describe(const std::string& name);

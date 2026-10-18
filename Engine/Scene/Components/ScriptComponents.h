@@ -1,6 +1,6 @@
 #pragma once
 // C++ script bağlama bileşenleri. Toplayıcı: Scene/Components/Components.h
-#include "Gameplay/ScriptProperties.h"
+#include "Scene/ScriptProperties.h"
 #include <glm/glm.hpp>
 #include <string>
 #include <vector>
@@ -26,7 +26,7 @@ struct NativeScriptComponent {
         virtual void onUpdate(float /*dt*/) {}
         virtual void onDestroy() {}
         virtual ~ScriptBase() = default;
-        // Inspector'da düzenlenen değişkenler (Gameplay/ScriptProperties.h).
+        // Inspector'da düzenlenen değişkenler (Scene/ScriptProperties.h).
         virtual void properties(ScriptProperties& /*p*/) {}
     };
 

@@ -1,7 +1,6 @@
 #include "Core/Localization.h"
 #include "Core/Log.h"
 #include "Core/VirtualFS.h"
-#include <SDL2/SDL.h>
 #include <algorithm>
 #include <cctype>
 #include <mutex>
@@ -16,6 +15,7 @@ struct State {
     std::vector<std::string> languages;                              // sütun sırası
     std::unordered_map<std::string, std::unordered_map<std::string, std::string>> table;   // anahtar → dil → metin
     std::string requested = "auto";
+    std::string system;                                              // setSystemLanguage
     std::string active;
     std::uint64_t revision = 1;
 };
@@ -74,7 +74,7 @@ std::vector<std::vector<std::string>> parseCsv(const std::string& textIn) {
 // Etkin dili çözer ("auto" → sistem dili; tablolarda yoksa ana dil, ilk dil).
 void resolveLocked(State& s) {
     std::string want = s.requested;
-    if (want.empty() || want == "auto") want = lower(systemLanguage());
+    if (want.empty() || want == "auto") want = lower(s.system);   // kilit tutuluyken: alan doğrudan
     auto known = [&](const std::string& code) {
         return std::find(s.languages.begin(), s.languages.end(), code) != s.languages.end();
     };
@@ -182,15 +182,17 @@ std::string language() {
 }
 
 std::string systemLanguage() {
-    std::string out;
-    if (SDL_Locale* locales = SDL_GetPreferredLocales()) {
-        if (locales[0].language) {
-            out = locales[0].language;
-            if (locales[0].country) out += std::string("_") + locales[0].country;
-        }
-        SDL_free(locales);
-    }
-    return out;
+    State& s = state();
+    std::lock_guard<std::mutex> lock(s.mutex);
+    return s.system;
+}
+
+void setSystemLanguage(const std::string& code) {
+    State& s = state();
+    std::lock_guard<std::mutex> lock(s.mutex);
+    if (s.system == code) return;
+    s.system = code;
+    if (s.requested == "auto") { s.active.clear(); ++s.revision; }   // "auto" yeniden çözülsün
 }
 
 bool has(const std::string& key) {
