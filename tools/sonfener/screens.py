@@ -125,7 +125,7 @@ def menu():
         ui("BtnDil", rect(min_size=(440, 50)), UIButton=button("AYAR_DIL", 24)),
         ui("BtnGeri", rect(min_size=(440, 50)), UIButton=button("AYAR_GERI", 24)),
     ]
-    ents.append(ui("AyarPanel", anchored((0.5, 0.5), (520, 480), (0, -40)), children=[
+    ents.append(ui("AyarPanel", anchored((0.5, 0.5), (520, 480), (0, -40), visible=False), children=[
         ui("AyarKutu", full_rect(28), children=settings, UIContainer=container("vbox", 10))
     ], UIPanel={"style": style()}))
     ents.append(ui("Kontroller", anchored((0.5, 0), (1200, 36), (0, 34), mouse="ignore"),
@@ -184,7 +184,7 @@ def ending():
         ui("SonOlum", rect(min_size=(420, 34)), UILabel=label("", 24)),
         ui("BtnSonMenu", rect(min_size=(300, 54)), UIButton=button("SON_MENU")),
     ]
-    ents.append(ui("SonPanel", anchored((0.5, 0.5), (480, 270), (300, 40)), children=[
+    ents.append(ui("SonPanel", anchored((0.5, 0.5), (480, 270), (300, 40), visible=False), children=[
         ui("SonKutu", full_rect(22), children=items, UIContainer=container("vbox", 12))
     ], UIPanel={"style": style()}))
     ents.append(entity("SonYonetici", Script=script("Ending")))

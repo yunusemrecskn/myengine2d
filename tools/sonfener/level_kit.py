@@ -119,23 +119,50 @@ class Level:
         self.items.append((kind, x, y, kw))
 
     # ── Sahne ──────────────────────────────────────────────────────────
+    # Hiyerarşi klasörleri: editörde 150+ nesnelik düz liste yerine.
+    FOLDERS = {
+        "spark": "Kivilcimlar", "ember": "Kivilcimlar", "torch": "Mesaleler",
+        "shade": "Dusmanlar", "beetle": "Dusmanlar",
+        "spikes": "Tuzaklar", "water": "Tuzaklar", "lava": "Tuzaklar", "pendulum": "Tuzaklar",
+        "rising_lava": "Tuzaklar",
+        "oneway": "Platformlar", "mover": "Platformlar", "falling": "Platformlar",
+        "spring": "Platformlar", "crate": "Bulmaca", "plate": "Bulmaca", "door": "Bulmaca",
+        "hint": "Ipuclari", "trigger": "Ipuclari", "shaft": "ArkaPlan",
+    }
+
     def build(self):
         self._apply_roughen()
-        ents = []
-        ents.append(self.camera())
-        ents.extend(self.backgrounds())
-        ents.append(self.tilemap_solid())
-        ents.append(self.tilemap_decor())
+        folders = {}
+
+        def put(folder, e):
+            folders.setdefault(folder, []).append(e)
+
+        ents = [self.camera()]
+        for e in self.backgrounds():
+            put("ArkaPlan", e)
+        put("Harita", self.tilemap_solid())
+        put("Harita", self.tilemap_decor())
         if self.theme == "temple":
-            ents.append(self.tilemap_backwall())
-        ents.extend(self.dust())
-        ents.extend(self.extra)
+            put("Harita", self.tilemap_backwall())
+        for e in self.dust():
+            put("Ortam", e)
+        for e in self.extra:
+            put("Ortam", e)
+        roots = []
         for kind, x, y, kw in self.items:
             built = getattr(self, "make_" + kind)(x, y, **kw)
-            if isinstance(built, list):
-                ents.extend(built)
-            elif built:
-                ents.append(built)
+            if kind == "bridge":   # her köprü kendi klasöründe
+                name = built[0]["Tag"]["name"].split("_")[0]
+                put("Platformlar", entity(name, children=built))
+            elif kind in self.FOLDERS:
+                put(self.FOLDERS[kind], built)
+            else:
+                roots.append(built)
+        for name in ("ArkaPlan", "Harita", "Ortam", "Mesaleler", "Kivilcimlar", "Dusmanlar",
+                     "Tuzaklar", "Platformlar", "Bulmaca", "Ipuclari"):
+            if name in folders:
+                ents.append(entity(name, children=folders[name]))
+        ents.extend(roots)
         ents.append(entity("Seviye", Script=script("Level", next=self.next, killY=-48.0)))
         ents.extend(hud(self.title_key, self.sub_key))
         nav = {"cellSize": 16.0, "agentRadius": 14.0, "diagonal": True}
@@ -594,7 +621,7 @@ def hud(title_key, sub_key):
     toast = ui("Bildirim", anchored((0.5, 0), (900, 40), (0, 80), mouse="ignore"),
                UILabel=label("", 24, (1.0, 0.9, 0.7, 0)))
     curtain = ui("Perde", full_rect(mouse="ignore"),
-                 UIPanel={"style": style((0, 0, 0, 1), (0, 0, 0, 0), 0, 0)})
+                 UIPanel={"style": style((0, 0, 0, 0), (0, 0, 0, 0), 0, 0)})
     result_items = [
         ui("SonucBaslik", rect(min_size=(460, 56)), UILabel=label("SONUC_BASLIK", 38, (1.0, 0.85, 0.5, 1))),
         ui("SonucSure", rect(min_size=(460, 34)), UILabel=label("", 24)),
@@ -602,7 +629,7 @@ def hud(title_key, sub_key):
         ui("SonucOlum", rect(min_size=(460, 34)), UILabel=label("", 24)),
         ui("SonucDevam", rect(min_size=(260, 54), autofocus=True), UIButton=button("DEVAM")),
     ]
-    results = ui("SonucPanel", anchored((0.5, 0.5), (560, 380)), children=[
+    results = ui("SonucPanel", anchored((0.5, 0.5), (560, 380), visible=False), children=[
         ui("SonucKutu", full_rect(24), children=result_items, UIContainer=container("vbox", 14))
     ], UIPanel={"style": style()})
     root = ui("HUD", full_rect(mouse="ignore"), children=[flame_box, spark_box, title, sub, toast])

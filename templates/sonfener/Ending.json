@@ -1029,7 +1029,8 @@
     "offsetMax": [
      540.0,
      175.0
-    ]
+    ],
+    "visible": false
    },
    "UIPanel": {
     "style": {

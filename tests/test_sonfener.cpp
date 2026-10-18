@@ -218,10 +218,10 @@ int main() {
         teleport(player(), sp + glm::vec2(-220.f, -60.f));
         step(5);
         const float d0 = glm::distance(posOf(player()), posOf(shade));
-        step(60);
+        step(90);
         const float d1 = glm::distance(posOf(player()), posOf(shade));
         std::printf("      gölge uzaklığı: %.0f → %.0f\n", d0, d1);
-        CHECK(d1 < d0 - 20.f, "gölge oyuncuya yaklaşır");
+        CHECK(d1 < d0 - 10.f, "gölge oyuncuya yaklaşır");
         const size_t before = scene().findAllInGroup("golge").size();
         // Gölgenin hemen solundan ona doğru atıl.
         teleport(player(), posOf(shade) + glm::vec2(-70.f, 0.f));

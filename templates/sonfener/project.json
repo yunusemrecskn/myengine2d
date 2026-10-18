@@ -1,18 +1,38 @@
 {
-  "name": "Son Fener",
+  "engineVersion": "4.1.0",
   "formatVersion": 1,
-  "engineVersion": "",
-  "startScene": "Menu.json",
   "game": {
-    "title": "Son Fener",
-    "width": 1280,
-    "height": 720,
-    "fullscreen": false,
-    "version": "1.0.0",
     "bundleId": "com.myengine.son-fener",
-    "icon": ""
+    "fullscreen": false,
+    "height": 720,
+    "icon": "",
+    "language": "auto",
+    "renderer": "auto",
+    "title": "Son Fener",
+    "version": "1.0.0",
+    "width": 1280
   },
+  "name": "Son Fener",
   "physics": {
+    "layers": [
+      "Genel",
+      "Oyuncu",
+      "Düşman",
+      "Toplanabilir",
+      "Zemin",
+      "Mermi",
+      "Tetik",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      ""
+    ],
     "scriptUnits": "pixels"
-  }
+  },
+  "startScene": "Menu.json"
 }

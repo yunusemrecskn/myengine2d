@@ -99,6 +99,7 @@ Sonra öncelik sırasına konup motora (Faz C) iş olarak aktarılır.
 | 21 ✔ | **Negatif katman sessizce 0'a sıkıştırılır** (çizim 0–15; Inspector zaten sınırlıyor, kod/dosya sınırlamıyor) | Koddan `layer = -1` verilen arka plan öndekilerle karışır, neden anlaşılmaz | Katmanlar 0–15 | Okurken/atarken uyarı ya da katman aralığını genişlet |
 | 22 ✔ **HATA, düzeltildi** | **Kinematik gövde script'ten ışınlanamıyordu**: Transform'a yazılan konuma gövde hızla sürülür (A1); büyük sıçrama Box2D hız sınırına takılıp kesiliyor, gövdenin konumu Transform'a geri yazılınca hedef kayboluyordu (kare başına ~200 px'ten fazlası sessizce kesilir) | Platformu yerine sıfırlamak, yeniden doğurmak çalışmaz | `PhysicsWorld`: adım başına 4 m'den uzun yol ışınlamadır | — |
 | 23 ✔ | **Nesne başına tek script** (Godot gibi) | İki davranışı (yükselme + öldürücü temas) bir nesneye takamaz; nedenini sahne açılınca değil, oyun çalışmayınca anlar | Çocuk nesneye ikinci script | Belgede "çocuk nesne" kalıbı; Inspector ikinci script eklenmek istenince öneri |
+| 24 ✔ | **Eklem zinciri elle kurulur**: köprü = 20+ nesne, her eklemin bağlandığı nesne adla yazılır | İp köprü/zincir yapmak çok uzun sürer | Betikle üretim | "Zincir" yardımcı bileşeni ya da çoğaltınca eklemi otomatik bağlama |
 | 13 ? | Kinematik karakter ↔ kinematik düşman temasında `onCollision` gelmeyebilir (Box2D kinematik-kinematik temas üretmez) | "Düşman bana değince" kodu sessizce çalışmaz | Kutu örtüşmesi | Doğrula; gerekirse Area (tetik bölgesi) API'si |
 
 ## İlerleme
@@ -106,9 +107,46 @@ Sonra öncelik sırasına konup motora (Faz C) iş olarak aktarılır.
 | Adım | Durum |
 |---|---|
 | G0 Tasarım belgesi | ✅ |
-| G1 Görsel üretimi (karakter, düşmanlar, tileset + normal map, arka planlar, arayüz) | ⬜ |
-| G2 Script'ler + prefab'lar + deneme bölümü (his ayarı, ekran görüntüsü) | ⬜ |
-| G3 Bölümler (ASCII → sahne), menü/ayarlar/HUD/duraklatma/sonuç/son | ⬜ |
-| G4 Ses ve müzik | ⬜ |
-| G5 Uçtan uca test, ekran görüntüleri, ayar | ⬜ |
-| G6 Eski platform örneğinin kaldırılması (şablon, testler, altın dosyalar, paketleme, README) | ⬜ |
+| G1 Görsel üretimi (karakter, düşmanlar, tileset + derin karolar, arka planlar, arayüz) | ✅ |
+| G2 Script'ler + prefab'lar | ✅ |
+| G3 Üç bölüm + menü/ayarlar/HUD/duraklatma/sonuç/son | ✅ |
+| G4 Ses (20 efekt) ve müzik (5 döngü) | ✅ |
+| G5 Uçtan uca test (`ctest sonfener`, 52 denetim), ekran görüntüleri, editörde erişim taraması | ✅ |
+| G6 Eski platform örneğinin kaldırılması | ⏳ SIRADAKİ (aşağıda) |
+
+### G6 — sıradaki iş (kod yazılmadı)
+Eski `templates/platformer` şu yerlere bağlı; hepsi Son Fener'e çevrilip sonra klasör silinir:
+- CMake: `MYENGINE_DEMO_PROJECT_DIR` (demo_game testi, Windows paketine gömülen örnek, `MYENGINE_GAME_SCRIPTS`),
+  `demo_game` testi → `sonfener` testiyle değiştirilir (aynı rol).
+- `tests/golden/templates/platformer` (baseline testi şablon sahnelerini altın dosyayla karşılaştırır) →
+  `MYENGINE_UPDATE_GOLDEN=1` ile sonfener sahneleri.
+- `tools/package_mac.sh` (şablonun hazır derlenmiş script'leri), Windows paket betiği, `cmake/THIRD_PARTY.txt`
+  (Inter → Pixelify Sans OFL ekle), README "Örnek oyun" ve "Özel shader'lar" bölümleri (platformer/shaders,
+  ornekler/shader_vitrini.json ve Tiled örneği — gerekiyorsa sonfener'e taşınır), template.json sırası.
+- test_exporter / test_scripts şablon yolları (grep "platformer").
+
+## Değerlendirme özeti (kullanıcı sorusu: "bir kullanıcı bu oyunu yapabilir miydi, editör özellikleri rahat sunuyor mu?")
+
+**Motor hataları (oyun yazılırken bulundu, düzeltildi):** tilemap ışık görmüyordu (#18), kinematik
+gövde script'ten ışınlanamıyordu (#22). İkisi de kullanıcının aşamayacağı türdendi.
+**Motora eklenenler:** dünya yazısına "ışıktan etkilenmez" (#20); otomasyon kancaları
+`MYENGINE_START_SCENE`, `MYENGINE_MUTE`.
+
+**Editör iyi sunuyor:** sahne ayarları (fizik, yol bulma, müzik, ışık/parlama/vinyet), tilemap'in bütün
+ayarları (gölge, çarpışma, filtre), sprite/ışık/parçacık/shader kartları, Animasyon Oynatıcı zaman
+çizelgesi (izler, olay izi), arayüz yerleşimi ve kontrolleri, script ayarları (properties), prefab örnekleri.
+
+**Kullanıcının takılacağı yerler (öncelik sırasıyla):**
+1. Karo boyamada otomatik kenar yok (#11) — büyük bölümü elle boyamak saatler sürer.
+2. Adlı sprite animasyonu yok (#2) ve çok satırlı sayfa ters (#1, hata) — karakter animasyonu zor.
+3. Script'ler arası erişim yok (#3), tween UI/ışık/kamerayı canlandıramıyor (#4) — oyun mantığı ve
+   efektler için ileri seviye kod gerekiyor.
+4. Prefab örneğinde script ayarı değiştirilemiyor (#10); eklem zincirleri (köprü) elle 20+ nesne (#24).
+5. Üste açılan sahne altını çizmiyor (#15) — yarı saydam duraklatma menüsü yapılamıyor.
+6. Parallax kökene göre kayıyor (#16), negatif katman sessizce 0 (#21), geçiş eğrisi adı büyük/küçük
+   harf duyarlı (#17) — "neden böyle görünüyor" sorunları.
+7. Ayar deposu ayrı değil (#8), güvenli çıkış yok (#5), harici IDE desteği yok (#14), yalnız Inter yazı tipi (#19).
+
+Bu oyunun üretim yolu (betikle görsel/bölüm/ses) bir kullanıcının izleyeceği yol değil; aynı içerik
+editörde ancak #11 (autotile), #2 (sprite kareleri) ve #10 (prefab geçersiz kılma) çözülünce makul sürede yapılır.
+Öneri: bunlar Faz C'nin başına (C2/C3) alınsın.
