@@ -1,5 +1,5 @@
-#include "Editor/ConsolePanel.h"
-#include "Editor/EditorWidgets.h"
+#include "Editor/Panels/ConsolePanel.h"
+#include "Editor/UI/EditorWidgets.h"
 #include <imgui.h>
 #include <SDL2/SDL.h>
 #include <algorithm>

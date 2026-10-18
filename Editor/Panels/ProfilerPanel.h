@@ -1,6 +1,6 @@
 #pragma once
 #include <imgui.h>
-#include "Editor/EditorWidgets.h"
+#include "Editor/UI/EditorWidgets.h"
 #include <algorithm>
 #include <cfloat>
 #include <cmath>

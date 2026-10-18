@@ -1,6 +1,6 @@
 #pragma once
-#include "Editor/CodeTheme.h"
-#include "Editor/CodeCompletion.h"
+#include "Editor/UI/CodeTheme.h"
+#include "Editor/Tools/CodeCompletion.h"
 #include <atomic>
 #include <cstdint>
 #include <string>

@@ -1,4 +1,4 @@
-#include "Editor/NativeFileDialog.h"
+#include "Editor/Tools/NativeFileDialog.h"
 
 #import <AppKit/AppKit.h>
 

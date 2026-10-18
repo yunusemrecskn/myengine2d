@@ -864,9 +864,15 @@ MyEngine --build-scripts "<proje klasörü>" [--release]
 │   ├── Systems/      Yol bulma, animasyon, parçacıklar, arayüz
 │   ├── SceneRender/  Sahne, tilemap, arayüz ve hata ayıklama çizimi, parallax
 │   ├── Gameplay/     Script tabanı (Script.h), script kaydı, hot reload modülü
-│   ├── Runtime/      Application, SceneManager
+│   ├── Runtime/      Application, EngineContext, GameSession, SceneManager
 │   └── Engine.h      Script'lerin tek include'u (<Engine.h>)
-├── Editor/           Editör uygulaması ve paneller (oyuna girmez)
+├── Editor/           Editör (oyuna girmez):
+│   ├── App/          EditorApp kabuğu, eylem kaydı (EditorActions), geri alma geçmişi
+│   ├── Panels/       Hiyerarşi, Inspector, Proje, Kod, Konsol, Animasyon, Profiler, Ayarlar...
+│   ├── Tools/        Script derleyici, hot reload, dışa aktarma, kod tamamlama, güncelleme denetimi
+│   ├── UI/           Widget'lar, tema, gizmo, bileşen simgeleri
+│   ├── Content/      Hazır nesne/sahne şablonları, script şablonları, dosya türleri
+│   └── ImGuiBackend/ Dear ImGui'nin OpenGL/Metal/Vulkan arka uçları
 ├── main.cpp          Editör ve oyun çalıştırıcısının giriş noktası
 ├── Assets/fonts/     Editör fontları (motor verisi)
 ├── templates/        Proje şablonları: sonfener/ (örnek oyun: sahneler, prefab'lar, varlıklar, Scripts/), empty/

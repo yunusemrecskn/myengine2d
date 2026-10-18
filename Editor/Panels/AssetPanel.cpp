@@ -1,10 +1,10 @@
-#include "Editor/AssetPanel.h"
-#include "Editor/AssetTypes.h"
-#include "Editor/ScriptTemplates.h"
+#include "Editor/Panels/AssetPanel.h"
+#include "Editor/Content/AssetTypes.h"
+#include "Editor/Content/ScriptTemplates.h"
 #include "Renderer/ShaderCompiler.h"
-#include "Editor/EditorTheme.h"
-#include "Editor/EditorWidgets.h"
-#include "Editor/NativeFileDialog.h"
+#include "Editor/UI/EditorTheme.h"
+#include "Editor/UI/EditorWidgets.h"
+#include "Editor/Tools/NativeFileDialog.h"
 
 #include <imgui.h>
 #include "nlohmann/json.hpp"

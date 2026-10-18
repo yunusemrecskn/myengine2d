@@ -1,5 +1,5 @@
-#include "Editor/CodeEditorPanel.h"
-#include "Editor/EditorWidgets.h"
+#include "Editor/Panels/CodeEditorPanel.h"
+#include "Editor/UI/EditorWidgets.h"
 #include "Core/Log.h"
 
 #include <imgui.h>

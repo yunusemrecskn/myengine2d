@@ -1,4 +1,4 @@
-#include "Editor/ScriptTemplates.h"
+#include "Editor/Content/ScriptTemplates.h"
 #include <cctype>
 #include <fstream>
 #include <regex>

@@ -1,12 +1,12 @@
-#include "Editor/GameExporter.h"
-#include "Editor/AssetTypes.h"
+#include "Editor/Tools/GameExporter.h"
+#include "Editor/Content/AssetTypes.h"
 #include "Core/FileUtil.h"
 #include "Core/Log.h"
 #include "Platform/PlatformPaths.h"
 #include "Platform/Process.h"
 #include "Core/VirtualFS.h"
 #include "Gameplay/ScriptModule.h"
-#include "Editor/ScriptBuilder.h"
+#include "Editor/Tools/ScriptBuilder.h"
 #include "Scene/ProjectSettings.h"
 #include "nlohmann/json.hpp"
 #include "stb/stb_image.h"
@@ -65,7 +65,7 @@ namespace {
 bool isAssetExt(std::string ext) {
     std::transform(ext.begin(), ext.end(), ext.begin(),
                    [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    // Editörün tanıdığı türlerle aynı liste (Editor/AssetTypes.h): editörde
+    // Editörün tanıdığı türlerle aynı liste (Editor/Content/AssetTypes.h): editörde
     // çalışan dosya dışa aktarılan oyunda da bulunur.
     return AssetTypes::isGameAsset(ext);
 }

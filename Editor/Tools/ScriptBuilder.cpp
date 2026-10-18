@@ -1,4 +1,4 @@
-#include "Editor/ScriptBuilder.h"
+#include "Editor/Tools/ScriptBuilder.h"
 #include "Core/FileUtil.h"
 #include "Platform/PlatformPaths.h"
 #include "Platform/Process.h"

@@ -1,5 +1,5 @@
 #pragma once
-#include "Editor/EditorWidgets.h"
+#include "Editor/UI/EditorWidgets.h"
 #include <imgui.h>
 #include <functional>
 #include <string>

@@ -1,4 +1,4 @@
-#include "Editor/ScriptHotReload.h"
+#include "Editor/Tools/ScriptHotReload.h"
 #include "Gameplay/ScriptModule.h"
 #include "Core/Log.h"
 #include <system_error>

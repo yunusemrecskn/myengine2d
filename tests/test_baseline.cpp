@@ -17,7 +17,7 @@
 // ══════════════════════════════════════════════════════════════════════════════
 #include "Scene/Components/Components.h"
 #include "Runtime/DefaultSystems.h"
-#include "Editor/EntityTemplates.h"
+#include "Editor/Content/EntityTemplates.h"
 #include "Scene/Scene.h"
 #include "Scene/SceneSerializer.h"
 #include "Core/FileUtil.h"

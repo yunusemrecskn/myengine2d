@@ -35,6 +35,7 @@
 | B9c EngineContext (Runtime) | ✅ Bitti: pencere+cihaz → Renderer2D → AssetManager → AudioEngine → JobSystem açılışı ve ters kapanışı tek yerde; Application bir EngineContext'e sahip (`m_engine`). | (bu commit) |
 | B9d Script modülü ABI denetimi + satır içi statik yasağı | ✅ Bitti: ScriptBuilder her modüle `myengine_module_abi()` ekler (üretilmiş kaynak); ScriptModule yükledikten sonra tür boyutu özetini ve motor işlevi adresini karşılaştırır, uyuşmazsa kayıtları silip modülü kapatır (eski modül "yeniden derleyin" iletisiyle reddedildi, yeniden derlenen yüklendi). `check_layers` motor başlıklarında değiştirilebilir statiği (static/inline değişken, yerel statik) reddeder; 0 ihlal. | (bu commit) |
 | B10a EditorActions — tek eylem kaydı | ✅ Bitti: `Editor/App/EditorActions` (kimlik, ad, menü adı, arama, simge, kısayollar, koşul, çalıştır) + `EditorAppActions.cpp` (36 eylem). Başlık menüleri, dişli menüsü, sağ tık menüsü, sahne listesi, Hızlı Komut, kısayollar ve Hakkında tablosu kayıttan; 4 ayrı "başlangıç sahnesi yap" kodu tek `makeStartScene`. | (bu commit) |
+| B10b Editör klasörleri | ✅ Bitti: Editor/{App, Panels, Tools, UI, Content, ImGuiBackend}; 50 dosya `git mv`, include'lar betikle (scratchpad b10b_move.py). | (bu commit) |
 | Faz B (B6–B11), Faz C | ⬜ | — |
 
 **Test temposu (kullanıcı kararı, 2026-10-17):** adım içinde yalnız ana hatalar için az sayıda
@@ -576,7 +577,7 @@ Sıra, en görünür kazancı (editörsüz, ImGui'siz oyun) küçük diff'lerle 
 - Yönlendirici başlıklar eklenir; `.git-blame-ignore-revs` eklenir.
 - Güncellenecekler:
   - `script_sdk.txt` üretimi, `make_script_sdk.py`'deki `ENGINE_DIRS`, `ScriptBuilder` SDK yolları;
-  - **`Editor/CodeCompletion.cpp:277-307`'deki sabit başlık yolları ve `"class MYENGINE_API Input"` deseni**;
+  - **`Editor/Tools/CodeCompletion.cpp:277-307`'deki sabit başlık yolları ve `"class MYENGINE_API Input"` deseni**;
   - README "Depo yapısı".
 - Include'ları yeniden yazan betik scratchpad'de tutulur. Taşıma tek commit'tir, sonraki adımlar yalnız kod değiştirir; `git log --follow` çalışmaya devam eder.
 
@@ -784,17 +785,17 @@ altındaki mekanizmanın nasıl çalıştığını anlatan** bir belge hazırlan
   - Script ve sahne: `ECS/Script.h`, `Scene/Scene.cpp`, `Scene/SceneManager.cpp`, `Scene/Timers.cpp`, `Core/Signal.h`, `Scene/SceneSerializer.cpp`, `Scene/Hierarchy.cpp`.
   - Yol bulma ve ses: `Systems/Navigation.cpp`, `Audio/AudioEngine.cpp`.
   - Çizim: `Renderer/RHI/VulkanDevice.cpp`, `Renderer/PostProcess.cpp`, `Renderer/Renderer2D.cpp`.
-  - Editör: `Editor/EditorApp.cpp`, `Editor/EditorWidgets.cpp`, `Editor/CodeEditorPanel.cpp`.
+  - Editör: `Editor/App/EditorApp.cpp`, `Editor/UI/EditorWidgets.cpp`, `Editor/Panels/CodeEditorPanel.cpp`.
 - **Faz B:**
-  - Derleme ve araçlar: `CMakeLists.txt` (runtime / editör / uygulamalar), `tools/make_script_sdk.py`, `Editor/ScriptBuilder.cpp` (SDK yolları), `Editor/CodeCompletion.cpp` (sabit yollar), yeni `tools/check_layers.py`.
+  - Derleme ve araçlar: `CMakeLists.txt` (runtime / editör / uygulamalar), `tools/make_script_sdk.py`, `Editor/Tools/ScriptBuilder.cpp` (SDK yolları), `Editor/Tools/CodeCompletion.cpp` (sabit yollar), yeni `tools/check_layers.py`.
   - DLL ve hot reload: `Core/Random.h`, `ECS/ScriptRegistry.h`, `ECS/ScriptModule.cpp`.
   - Çekirdek arayüzler: `Renderer/RHI/GraphicsDevice.h`, `Core/Window.*`, `Scene/Scene.*`, `ECS/Components.h`.
-  - Bölünecek büyük dosyalar: `Scene/SceneSerializer.cpp`, `Editor/InspectorPanel.cpp`, `Editor/EditorApp.*`, `main.cpp`.
+  - Bölünecek büyük dosyalar: `Scene/SceneSerializer.cpp`, `Editor/Panels/InspectorPanel.cpp`, `Editor/EditorApp.*`, `main.cpp`.
   - Belgeler: `docs/MIMARI.md`.
 - **Yeniden kullanılacaklar:**
   - `SceneSerializer::duplicateEntity` (pano için).
   - `ECS/ScriptProperties.h` alan türleri (yansıma için).
-  - `Editor/AssetTypes.h` (sahne algılama).
+  - `Editor/Content/AssetTypes.h` (sahne algılama).
   - `Core/SafeCall.h` (geri çağrı koruması).
   - Vulkan'daki kare yuvası erteleme deseni (`VulkanDevice.cpp:2403`, doku silme için).
   - `Hierarchy::world/setWorldPose`.

@@ -276,7 +276,7 @@ endif()
 # biçimi). Boşsa editör güncelleme denetlemez.
 set(MYENGINE_UPDATE_URL "https://api.github.com/repos/MemoryHearth/MyEngine2D/releases/latest"
     CACHE STRING "Yeni sürüm denetimi için yayın JSON adresi (boş = kapalı)")
-set_property(SOURCE Editor/UpdateChecker.cpp APPEND PROPERTY COMPILE_DEFINITIONS
+set_property(SOURCE Editor/Tools/UpdateChecker.cpp APPEND PROPERTY COMPILE_DEFINITIONS
     MYENGINE_UPDATE_URL="${MYENGINE_UPDATE_URL}")
 
 # Dağıtım derlemesi (paketlenmiş uygulama): motor verileri yalnız uygulamanın
@@ -359,7 +359,7 @@ if(MYENGINE_ENABLE_METAL)
 endif()
 
 if(APPLE)
-    set_source_files_properties(Editor/NativeFileDialogMac.mm
+    set_source_files_properties(Editor/Tools/NativeFileDialogMac.mm
         PROPERTIES COMPILE_OPTIONS
         "-fobjc-arc;${MYENGINE_OBJCXX_SYSTEM_WARNING_FLAGS}")
     # miniaudio'nun CoreAudio sistem başlıkları C++ pedantic modunda yüzlerce
@@ -411,13 +411,13 @@ endif()
 # kalır. Windows'ta motoru MyEngineCore.dll'den kullanır.
 add_library(myengine_editor STATIC ${MYENGINE_EDITOR_CPP})
 if(APPLE)
-    target_sources(myengine_editor PRIVATE Editor/NativeFileDialogMac.mm)
+    target_sources(myengine_editor PRIVATE Editor/Tools/NativeFileDialogMac.mm)
 endif()
 if(MYENGINE_ENABLE_METAL)
     target_sources(myengine_editor PRIVATE Editor/ImGuiBackend/ImGuiBackendMetal.mm)
 endif()
 target_link_libraries(myengine_editor PUBLIC myengine_imgui)
-# Editör başlıkları depo kökünden: "Editor/EditorApp.h".
+# Editör başlıkları depo kökünden: "Editor/App/EditorApp.h".
 target_include_directories(myengine_editor PUBLIC ${CMAKE_SOURCE_DIR})
 if(APPLE AND MYENGINE_SCRIPT_HOST)
     # Çalıştırıcılar runtime'ı WHOLE_ARCHIVE ile bağlar ve CMake aynı
@@ -517,7 +517,7 @@ if(MYENGINE_SCRIPT_HOST)
         set_property(TARGET MyEnginePlayer PROPERTY INTERPROCEDURAL_OPTIMIZATION_RELEASE TRUE)
     endif()
     if(NOT MYENGINE_DIST)
-        set_property(SOURCE Editor/GameExporter.cpp APPEND PROPERTY COMPILE_DEFINITIONS
+        set_property(SOURCE Editor/Tools/GameExporter.cpp APPEND PROPERTY COMPILE_DEFINITIONS
             MYENGINE_DEV_PLAYER="${_player_location}")
     endif()
     add_dependencies(MyEngine MyEnginePlayer)
@@ -556,7 +556,7 @@ link $<JOIN:$<TARGET_PROPERTY:MyEngineRuntime,INTERFACE_LINK_OPTIONS>,\nlink >
 ${_sdk_platform}
 ")
     if(NOT MYENGINE_DIST)
-        set_property(SOURCE Editor/ScriptBuilder.cpp APPEND PROPERTY COMPILE_DEFINITIONS
+        set_property(SOURCE Editor/Tools/ScriptBuilder.cpp APPEND PROPERTY COMPILE_DEFINITIONS
             MYENGINE_DEV_SCRIPT_SDK="${MYENGINE_SCRIPT_SDK_FILE}")
     endif()
 else()

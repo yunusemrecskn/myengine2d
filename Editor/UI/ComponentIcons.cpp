@@ -1,4 +1,4 @@
-#include "Editor/ComponentIcons.h"
+#include "Editor/UI/ComponentIcons.h"
 #include "Scene/Reflection/ComponentRegistry.h"
 #include <algorithm>
 #include <vector>

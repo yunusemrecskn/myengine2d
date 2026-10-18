@@ -2,7 +2,7 @@
 // Amaç: yeniden çizilen ikon setini gözle doğrulamak.
 #include <imgui.h>
 #include <imgui_internal.h>
-#include "Editor/EditorWidgets.h"
+#include "Editor/UI/EditorWidgets.h"
 #include <cstdio>
 #include <cstring>
 #include <vector>

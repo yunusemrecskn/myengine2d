@@ -43,9 +43,9 @@
 #include "Gameplay/ScriptModule.h"
 
 #if EDITOR_BUILD
-#include "Editor/EditorApp.h"
-#include "Editor/GameExporter.h"
-#include "Editor/ScriptBuilder.h"
+#include "Editor/App/EditorApp.h"
+#include "Editor/Tools/GameExporter.h"
+#include "Editor/Tools/ScriptBuilder.h"
 #endif
 
 namespace fs = std::filesystem;

@@ -1,7 +1,7 @@
 // ScriptBuilder testi: SDK tanımı, kaynak bulma ve (script host
 // platformlarında) gerçek derleme — artımlı derleme, başlık bağımlılığı,
 // hata satırlarının proje köküne göre yazılması.
-#include "Editor/ScriptBuilder.h"
+#include "Editor/Tools/ScriptBuilder.h"
 #include "Runtime/DefaultSystems.h"
 #include "Core/FileUtil.h"
 #include "Scene/Components/Components.h"

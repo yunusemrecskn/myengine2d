@@ -1,5 +1,5 @@
-#include "Editor/CodeCompletion.h"
-#include "Editor/ScriptBuilder.h"
+#include "Editor/Tools/CodeCompletion.h"
+#include "Editor/Tools/ScriptBuilder.h"
 #include "Platform/PlatformPaths.h"
 #include "Core/FileUtil.h"
 #include <algorithm>

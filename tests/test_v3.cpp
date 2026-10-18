@@ -8,7 +8,7 @@
 #include "Scene/SceneSerializer.h"
 #include "Scene/Components/Components.h"
 #include "Gameplay/ScriptRegistry.h"
-#include "Editor/EditorHistory.h"
+#include "Editor/App/EditorHistory.h"
 #include "SceneRender/TilemapRenderer.h"
 #include "Renderer/QuadMath.h"
 #include "RHI/RHITypes.h"

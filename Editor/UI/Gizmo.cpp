@@ -1,4 +1,4 @@
-#include "Editor/Gizmo.h"
+#include "Editor/UI/Gizmo.h"
 #include "Scene/Components/Components.h"
 #include "SceneRender/DebugDraw.h"
 #include <glm/glm.hpp>

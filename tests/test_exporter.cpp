@@ -1,5 +1,5 @@
 // GameExporter dosya-sistemi testi (GL'siz, kendi gecici projesini kurar)
-#include "Editor/GameExporter.h"
+#include "Editor/Tools/GameExporter.h"
 #include "Core/VirtualFS.h"
 #include "Platform/Process.h"
 #include <iterator>

@@ -1,5 +1,5 @@
-#include "Editor/EntityTemplates.h"
-#include "Editor/EditorTheme.h"
+#include "Editor/Content/EntityTemplates.h"
+#include "Editor/UI/EditorTheme.h"
 #include "Scene/Scene.h"
 #include "Scene/Hierarchy.h"
 #include "Scene/Components/Components.h"

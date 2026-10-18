@@ -1,6 +1,6 @@
 #include "Editor/ImGuiBackend/ImGuiBackend.h"
-#include "Editor/TilePalettePanel.h"
-#include "Editor/EditorWidgets.h"
+#include "Editor/Panels/TilePalettePanel.h"
+#include "Editor/UI/EditorWidgets.h"
 #include "RHI/GraphicsDevice.h"
 #include "Scene/Scene.h"
 #include "Scene/Components/Components.h"

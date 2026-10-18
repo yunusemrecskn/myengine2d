@@ -1,5 +1,5 @@
 #pragma once
-#include "Editor/ScriptBuilder.h"
+#include "Editor/Tools/ScriptBuilder.h"
 #include <atomic>
 #include <cstdint>
 #include <chrono>
