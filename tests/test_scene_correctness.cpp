@@ -31,6 +31,7 @@
 #include "Scene/Hierarchy.h"
 #include "Scene/Settings.h"
 #include "Assets/AssetMeta.h"
+#include "Assets/AssetManager.h"
 #include "Scene/GameData.h"
 #include "Core/FileUtil.h"
 #include "SceneRender/TilemapRenderer.h"
@@ -42,6 +43,7 @@
 #include "Systems/ParticleSystem.h"
 
 #include <chrono>
+#include <thread>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
@@ -2425,6 +2427,57 @@ int main() {
         CHECK(AssetMeta::newUuid() != AssetMeta::newUuid(), "UUIDs are unique");
         FileUtil::writeFileAtomically(fs::u8path(AssetMeta::metaPath(image)), "{bozuk");
         CHECK(!AssetMeta::load(image, again) && again.isDefault(), "a corrupt side file falls back to defaults");
+        fs::remove_all(dir, ec);
+    }
+
+    std::printf("\n[C1.3] Async loading and texture release\n");
+    {
+        namespace fs = std::filesystem;
+        std::error_code ec;
+        const fs::path startDir = fs::current_path();
+        const fs::path dir = fs::temp_directory_path() / "myengine_async_load";
+        fs::remove_all(dir, ec);
+        fs::create_directories(dir / "art");
+        fs::current_path(dir, ec);
+        // 1×1 PNG (gerçek bir dosya: arka planda çözülür).
+        static const unsigned char kPng[] = {
+            0x89,0x50,0x4E,0x47,0x0D,0x0A,0x1A,0x0A,0x00,0x00,0x00,0x0D,0x49,0x48,0x44,0x52,0x00,0x00,0x00,0x01,
+            0x00,0x00,0x00,0x01,0x08,0x06,0x00,0x00,0x00,0x1F,0x15,0xC4,0x89,0x00,0x00,0x00,0x0D,0x49,0x44,0x41,
+            0x54,0x78,0x9C,0x63,0xF8,0xCF,0xC0,0xF0,0x1F,0x00,0x05,0x00,0x01,0xFF,0x89,0x99,0x3D,0x1D,0x00,0x00,
+            0x00,0x00,0x49,0x45,0x4E,0x44,0xAE,0x42,0x60,0x82 };
+        FileUtil::writeFileAtomically(dir / "art" / "a.png", std::string(reinterpret_cast<const char*>(kPng), sizeof(kPng)));
+        FileUtil::writeFileAtomically(dir / "art" / "b.png", std::string(reinterpret_cast<const char*>(kPng), sizeof(kPng)));
+        FileUtil::writeFileAtomically(dir / "kutu.prefab.json",
+            R"({"entities":[{"Tag":{"name":"Kutu"},"Sprite":{"texturePath":"art/b.png"}}]})");
+        FileUtil::writeFileAtomically(dir / "Bolum.json",
+            R"({"name":"Bolum","entities":[{"Tag":{"name":"A"},"Sprite":{"texturePath":"art/a.png"}},)"
+            R"({"Tag":{"name":"K"},"Prefab":{"source":"kutu.prefab.json"}},{"Tag":{"name":"Not"},"Text":{"text":"resim.png değil"}}]})");
+        std::vector<std::string> images = SceneSerializer::referencedImages("Bolum.json");
+        std::sort(images.begin(), images.end());
+        CHECK(images == std::vector<std::string>({ "art/a.png", "art/b.png" }),
+              "a scene's images include those inside its prefabs");
+
+        AssetPrefetch missing({ "yok/olmayan.png" });
+        for (int i = 0; i < 200 && !missing.done(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        CHECK(missing.done() && missing.progress() == 1.f, "a missing image does not hang the prefetch");
+
+        SceneManager::clear();
+        SceneManager::processPending();
+        CHECK(SceneManager::loadingProgress() == -1.f, "no load: progress is -1");
+        SceneManager::loadSceneAsync("Bolum.json", 0.f);
+        CHECK(SceneManager::isLoading() && SceneManager::loadingProgress() >= 0.f, "async load starts and reports progress");
+        bool opened = false;
+        for (int i = 0; i < 400 && !opened; ++i) {
+            SceneManager::update(1.f / 60.f);
+            SceneManager::processPending();
+            opened = SceneManager::currentScenePath() == "Bolum.json";
+            if (!opened) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        CHECK(opened && !SceneManager::isLoading() && SceneManager::loadingProgress() == -1.f,
+              "the scene opens once its images are ready");
+        SceneManager::clear();
+        SceneManager::processPending();
+        fs::current_path(startDir, ec);
         fs::remove_all(dir, ec);
     }
 

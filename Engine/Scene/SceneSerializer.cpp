@@ -1044,6 +1044,53 @@ entt::entity SceneSerializer::outermostInstance(const entt::registry& reg, entt:
     return e;
 }
 
+namespace {
+bool isImagePath(const std::string& s) {
+    const auto dot = s.find_last_of('.');
+    if (dot == std::string::npos || s.size() - dot > 5) return false;
+    std::string ext = s.substr(dot);
+    std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".bmp" || ext == ".tga" || ext == ".gif";
+}
+
+// JSON'daki görsel yolları; "Prefab": {"source": ...} kaynakları da okunup taranır.
+void scanImages(const json& root, std::unordered_set<std::string>& out, std::unordered_set<std::string>& prefabs) {
+    std::vector<const json*> stack{ &root };
+    while (!stack.empty()) {
+        const json* node = stack.back();
+        stack.pop_back();
+        if (node->is_string()) {
+            const std::string& s = node->get_ref<const std::string&>();
+            if (isImagePath(s)) out.insert(s);
+        } else if (node->is_object()) {
+            if (const auto p = node->find("Prefab"); p != node->end() && p->is_object()) {
+                const std::string source = p->value("source", std::string());
+                if (!source.empty() && prefabs.insert(source).second)
+                    if (const json* doc = prefabSource(source, /*checkStamp=*/false)) stack.push_back(doc);
+            }
+            for (auto it = node->begin(); it != node->end(); ++it) stack.push_back(&*it);
+        } else if (node->is_array()) {
+            for (const json& v : *node) stack.push_back(&v);
+        }
+    }
+}
+} // namespace
+
+std::vector<std::string> SceneSerializer::referencedImages(const std::string& scenePath) {
+    std::string text;
+    if (!VirtualFS::readFile(scenePath, text)) return {};
+    std::unordered_set<std::string> images, prefabs;
+    try { scanImages(json::parse(text), images, prefabs); }
+    catch (const std::exception&) { return {}; }   // bozuk sahne: yükleme normal yoldan hata verir
+    return { images.begin(), images.end() };
+}
+
+void SceneSerializer::collectImages(Scene& scene, std::unordered_set<std::string>& out) {
+    std::unordered_set<std::string> prefabs;
+    try { scanImages(sceneToJson(scene), out, prefabs); }
+    catch (const std::exception& ex) { LOG_WARN("Sahnenin görselleri toplanamadı: " << ex.what()); }
+}
+
 std::vector<std::string> SceneSerializer::prefabOverrides(Scene& scene, entt::entity instanceRoot) {
     auto& reg = scene.getRegistry();
     const auto* inst = reg.valid(instanceRoot) ? reg.try_get<PrefabInstanceComponent>(instanceRoot) : nullptr;

@@ -206,6 +206,9 @@ using namespace Picking;
 //  Yaşam döngüsü
 // ════════════════════════════════════════════════════════════════════════════
 void EditorApp::onInit() {
+    // Oynarken sahne değişince dokular bırakılmaz: düzenleme sahnesi (yığında
+    // değil) aynı dokuları kullanır, Durdur'dan sonra boş görünürdü (C1.3).
+    AssetManager::setUnloadOnSceneChange(false);
     // Konsol sink'ini EN BAŞTA bağla — içerik kaydının logları da yakalansın
     m_console.attach();
     setupActions();

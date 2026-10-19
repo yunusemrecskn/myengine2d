@@ -1,5 +1,6 @@
 #pragma once
 #include <string>
+#include <unordered_set>
 #include <vector>
 #include "Scene/Scene.h"
 
@@ -59,6 +60,11 @@ public:
     // Örneğin bağlantısını koparır: alt ağaç sıradan nesnelere döner ve
     // bundan sonra sahneye olduğu gibi yazılır. İç içe örnekler örnek kalır.
     static bool unpackPrefab(Scene& scene, entt::entity instanceRoot);
+
+    // Asenkron yükleme ve doku boşaltma (C1.3): sahnenin başvurduğu görsel
+    // dosyaları; prefab örneklerinin içindekiler de (kaynakları okunarak).
+    static std::vector<std::string> referencedImages(const std::string& scenePath);
+    static void collectImages(Scene& scene, std::unordered_set<std::string>& out);
 
     // Bir nesnenin ait olduğu en dıştaki örnek kökü (parça değilse kendisi).
     static entt::entity outermostInstance(const entt::registry& reg, entt::entity e);

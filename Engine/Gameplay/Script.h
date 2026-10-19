@@ -634,6 +634,10 @@ struct Script : NativeScriptComponent::ScriptBase {
     void loadScene(const std::string& path, float fade = 0.35f) {
         SceneManager::loadScene(path, fade);
     }
+    // Görselleri arka planda yükleyip açar; bu arada oyun akar (yükleme ekranı):
+    //   loadSceneAsync("Bolum2.json");  ...  bar->value = loadingProgress();
+    void loadSceneAsync(const std::string& path, float fade = 0.35f) { SceneManager::loadSceneAsync(path, fade); }
+    float loadingProgress() const { return SceneManager::loadingProgress(); }   // 0..1, yoksa -1
     void pushScene(const std::string& path) { SceneManager::pushSceneFile(path); }
     void popScene() { SceneManager::pop(); }
     void reloadScene(float fade = 0.35f) { SceneManager::reloadScene(fade); }

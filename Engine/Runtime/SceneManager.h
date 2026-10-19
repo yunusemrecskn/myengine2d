@@ -70,6 +70,13 @@ public:
     // ekran kararır, sahne değişir, ekran açılır (toplam süre). Dosya
     // açılamazsa mevcut sahne olduğu gibi kalır.
     static void loadScene(const std::string& path, float fadeSeconds = 0.f);
+    // Asenkron yükleme (C1.3): sahnenin görselleri arka planda çözülür, oyun
+    // akmaya devam eder; hepsi yüklenince sahne loadScene gibi açılır. Bu
+    // arada loadingProgress() ilerlemeyi verir (yükleme ekranı). Süren bir
+    // asenkron yükleme varken gelen ikinci istek yok sayılır.
+    static void  loadSceneAsync(const std::string& path, float fadeSeconds = 0.f);
+    static float loadingProgress();   // 0..1; yükleme yoksa -1
+    static bool  isLoading();
     // Dosyadaki sahneyi mevcut sahnenin ÜSTÜNE açar (duraklatma menüsü,
     // envanter...). Alttaki sahne donar; pop() ile kaldığı yerden sürer.
     static void pushSceneFile(const std::string& path);

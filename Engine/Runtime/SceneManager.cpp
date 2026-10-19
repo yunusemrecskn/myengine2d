@@ -1,6 +1,8 @@
 #include "Runtime/SceneManager.h"
 #include "Core/SessionScope.h"
 #include "Runtime/RuntimeScene.h"
+#include "Assets/AssetManager.h"
+#include "Scene/SceneSerializer.h"
 #include "Gameplay/ScriptRegistry.h"
 #include "Core/Types.h"
 #include <algorithm>
@@ -43,6 +45,35 @@ std::vector<std::shared_ptr<Scene>>           s_stack;   // alttan üste
 std::vector<PendingAction>                    s_pending;
 Transition                                    s_transition;
 int                                           s_teardownDepth = 0;
+
+// Süren asenkron yükleme (C1.3).
+struct AsyncLoad {
+    std::string                    path;
+    float                          fade = 0.f;
+    std::shared_ptr<AssetPrefetch> prefetch;
+};
+AsyncLoad s_async;
+
+// Yığın tamamen değişince: yaşayan sahnelerin kullanmadığı dokular bırakılır
+// (yolu sahnede geçen ya da tanıtıcısı bir bileşende duran kalır).
+void releaseUnusedTextures(const std::vector<std::shared_ptr<Scene>>& stack) {
+    if (!AssetManager::unloadOnSceneChange()) return;
+    std::unordered_set<std::string> paths;
+    std::unordered_set<unsigned int> ids;
+    for (const auto& scene : stack) {
+        SceneSerializer::collectImages(*scene, paths);
+        auto& reg = scene->getRegistry();
+        for (auto [e, c] : reg.view<SpriteComponent>().each()) ids.insert(c.textureID);
+        for (auto [e, c] : reg.view<Polygon2DComponent>().each()) ids.insert(c.textureID);
+        for (auto [e, c] : reg.view<Line2DComponent>().each()) ids.insert(c.textureID);
+        for (auto [e, c] : reg.view<TilemapComponent>().each()) ids.insert(c.tilesetTexture);
+        for (auto [e, c] : reg.view<ParticleEmitterComponent>().each()) ids.insert(c.textureID);
+        for (auto [e, c] : reg.view<GPUParticlesComponent>().each()) ids.insert(c.textureID);
+        for (auto [e, c] : reg.view<UIImageComponent>().each()) ids.insert(c.textureID);
+        for (auto [e, c] : reg.view<UIPanelComponent>().each()) ids.insert(c.style.textureID);
+    }
+    AssetManager::unloadUnused(paths, ids);
+}
 } // namespace
 
 struct SceneManager::TeardownScope {
@@ -145,6 +176,7 @@ void SceneManager::clear() {
     // sahne (ve müziğini) başlatırdı.
     s_pending.clear();
     s_transition = {};
+    s_async = {};
     s_pending.push_back(makeAction(ActionType::Clear, {}));
 }
 
@@ -161,7 +193,9 @@ SessionScope SceneManager::beginSession() {
     s_pending.clear();
     s_transition = {};
     s_quitRequested = false;
+    s_async = {};   // oturumlar arasında asenkron yükleme taşınmaz
     return SessionScope([saved] {
+        s_async = {};
         // Oturumun sahneleri şimdi kapanır; bekleyen geçişleri uygulanmaz.
         s_pending.clear();
         s_transition = {};
@@ -214,7 +248,33 @@ std::string SceneManager::currentScenePath() {
     return {};
 }
 
+void SceneManager::loadSceneAsync(const std::string& path, float fadeSeconds) {
+    if (rejectDuringTeardown("loadSceneAsync")) return;
+    if (path.empty()) {
+        LOG_WARN("SceneManager::loadSceneAsync: boş yol");
+        return;
+    }
+    if (s_async.prefetch) {
+        LOG_WARN("Asenkron yükleme sürüyor; yeni istek yok sayıldı: " << path);
+        return;
+    }
+    s_async = { path, fadeSeconds, std::make_shared<AssetPrefetch>(SceneSerializer::referencedImages(path)) };
+    LOG_INFO("Asenkron yükleme başladı: " << path);
+}
+
+float SceneManager::loadingProgress() { return s_async.prefetch ? s_async.prefetch->progress() : -1.f; }
+bool SceneManager::isLoading() { return s_async.prefetch != nullptr; }
+
 void SceneManager::update(float dt) {
+    // Asenkron yükleme: çözülen görseller GPU'ya; hepsi hazırsa sahne açılır.
+    if (s_async.prefetch) {
+        s_async.prefetch->update();
+        if (s_async.prefetch->done()) {
+            const AsyncLoad finished = std::move(s_async);
+            s_async = {};
+            loadScene(finished.path, finished.fade);
+        }
+    }
     Transition& tr = s_transition;
     if (tr.phase == Transition::Phase::None) return;
     tr.t += dt;
@@ -326,6 +386,7 @@ void SceneManager::processPending() {
             while (!s_stack.empty()) popAndDestroy(/*reveal=*/false);
             s_stack.push_back(std::move(scene));
             activateTop();
+            releaseUnusedTextures(s_stack);
             LOG_INFO("Sahne açıldı: " << action.sceneName);
             break;
         }

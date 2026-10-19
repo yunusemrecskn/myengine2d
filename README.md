@@ -679,6 +679,10 @@ quitGame();                      // oyundan çık (editörde yalnız oynatma dur
 
 Üste açılan sahne normalde alttakini örter. Yarı saydam bir duraklatma menüsü ya da envanter için o sahnenin ayarlarında (**Görüntü > Üst katman**) işaret konur. Böylece alttaki sahne donuk olarak görünmeye devam eder. Üst katman sahnenin arka planı ve ekran efektleri çizilmez, ekranı alttaki sahne temizler. Yarı saydam bir arayüz paneli karartma olarak kullanılır. Son Fener'in duraklatma ekranı (`Pause.json`) böyledir.
 
+**Yükleme ekranı:** `loadSceneAsync("Bolum2.json")` sahnenin ve içindeki prefab'ların görsellerini arka planda yükler. Bu sırada oyun akmaya devam eder; hepsi hazır olunca sahne açılır. `loadingProgress()` 0..1 arası ilerlemeyi verir, yükleme yoksa -1 döner. Bir yükleme sahnesi açıp onun script'inde `loadSceneAsync` çağırmak ve ilerleme çubuğunu güncellemek yeterlidir.
+
+Dışa aktarılan oyunda bütün sahne yığını değişince (loadScene) yeni sahnelerin kullanmadığı dokular bellekten bırakılır; geri dönülünce yeniden yüklenir. Bileşenlerde duran dokular korunur. Bir dokunun tanıtıcısını yalnız script değişkeninde sahneler arası taşımak yerine yolunu saklayıp `AssetManager::loadTexture` ile yeniden alın.
+
 Sahne değişince sahnedeki her şey silinir; skor, can gibi değerler **GameData** ile taşınır:
 
 ```cpp

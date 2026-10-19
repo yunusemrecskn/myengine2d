@@ -7,7 +7,9 @@
 #include "Core/VirtualFS.h"
 #include <filesystem>
 #include <algorithm>
+#include <atomic>
 #include <chrono>
+#include <thread>
 
 static std::unordered_map<std::string, unsigned int>         s_textures;
 static std::unordered_map<std::string, long long>            s_textureStamps;
@@ -83,6 +85,97 @@ int AssetManager::reloadChanged() {
     }
     return reloaded;
 }
+
+int AssetManager::unloadUnused(const std::unordered_set<std::string>& keepPaths,
+                               const std::unordered_set<unsigned int>& keepIds) {
+    int released = 0;
+    for (auto it = s_textures.begin(); it != s_textures.end();) {
+        if (keepPaths.count(it->first) || keepIds.count(it->second)) { ++it; continue; }
+        if (it->second != 0 && it->second != Renderer2D::getWhiteTextureID())
+            Renderer2D::destroyTexture(it->second);
+        s_textureStamps.erase(it->first);
+        it = s_textures.erase(it);
+        ++released;
+    }
+    if (released) LOG_INFO("Kullanılmayan " << released << " doku bırakıldı.");
+    return released;
+}
+
+namespace { bool s_unloadOnSceneChange = true; }
+void AssetManager::setUnloadOnSceneChange(bool on) { s_unloadOnSceneChange = on; }
+bool AssetManager::unloadOnSceneChange() { return s_unloadOnSceneChange; }
+
+// ─── Ön yükleme ─────────────────────────────────────────────────────────────
+struct AssetPrefetch::State {
+    struct Item {
+        std::string       path;
+        unsigned char*    pixels = nullptr;
+        int               w = 0, h = 0, ch = 0;
+        std::atomic<int>  state{ 0 };   // 0 bekliyor, 1 çözüldü, 2 yüklendi, 3 açılamadı
+    };
+    std::vector<std::unique_ptr<Item>> items;
+    std::atomic<bool> stop{ false };
+    std::thread worker;
+};
+
+AssetPrefetch::AssetPrefetch(std::vector<std::string> paths) : m_state(std::make_unique<State>()) {
+    std::unordered_set<std::string> seen;
+    for (std::string& p : paths) {
+        if (p.empty() || s_textures.count(p) || !seen.insert(p).second) continue;   // zaten yüklü
+        auto item = std::make_unique<State::Item>();
+        item->path = std::move(p);
+        m_state->items.push_back(std::move(item));
+    }
+    if (m_state->items.empty()) return;
+    State* state = m_state.get();
+    state->worker = std::thread([state] {
+        for (auto& item : state->items) {
+            if (state->stop.load()) break;
+            item->pixels = Renderer2D::decodeImageFile(item->path, item->w, item->h, item->ch);
+            item->state.store(item->pixels ? 1 : 3);
+        }
+    });
+}
+
+AssetPrefetch::~AssetPrefetch() {
+    if (!m_state) return;
+    m_state->stop.store(true);
+    if (m_state->worker.joinable()) m_state->worker.join();
+    for (auto& item : m_state->items)
+        if (item->state.load() == 1) Renderer2D::freeDecodedImage(item->pixels);
+}
+
+void AssetPrefetch::update(int maxUploads) {
+    int uploaded = 0;
+    for (auto& item : m_state->items) {
+        if (uploaded >= maxUploads) break;
+        if (item->state.load() != 1) continue;
+        if (!s_textures.count(item->path)) {   // bu arada eşzamanlı yüklenmemişse
+            TextureFilter filter;
+            bool mipmaps;
+            importSettings(item->path, filter, mipmaps);
+            const unsigned int id = Renderer2D::createTextureFromImage(item->pixels, item->w, item->h, item->ch,
+                                                                       item->path, filter, mipmaps);
+            if (id != 0 && id != Renderer2D::getWhiteTextureID()) {
+                s_textures[item->path] = id;
+                s_textureStamps[item->path] = fileStamp(item->path) ^ (fileStamp(AssetMeta::metaPath(item->path)) * 31);
+            }
+        }
+        Renderer2D::freeDecodedImage(item->pixels);
+        item->pixels = nullptr;
+        item->state.store(2);
+        ++uploaded;
+    }
+}
+
+float AssetPrefetch::progress() const {
+    if (m_state->items.empty()) return 1.f;
+    int finished = 0;
+    for (const auto& item : m_state->items) finished += item->state.load() >= 2;
+    return static_cast<float>(finished) / static_cast<float>(m_state->items.size());
+}
+
+bool AssetPrefetch::done() const { return progress() >= 1.f; }
 
 bool AssetManager::reimport(const std::string& path) {
     const auto it = s_textures.find(path);

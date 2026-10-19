@@ -703,6 +703,24 @@ unsigned int Renderer2D::loadTexture(const std::string& path, TextureFilter filt
     return id;
 }
 
+unsigned char* Renderer2D::decodeImageFile(const std::string& path, int& w, int& h, int& ch) {
+    return decodeImage(path, w, h, ch);
+}
+
+void Renderer2D::freeDecodedImage(unsigned char* pixels) {
+    if (pixels) stbi_image_free(pixels);
+}
+
+unsigned int Renderer2D::createTextureFromImage(const unsigned char* pixels, int w, int h, int ch,
+                                                const std::string& path, TextureFilter filter, bool mipmaps) {
+    GraphicsDevice* dev = RHI::device();
+    if (!dev || !pixels) return kInvalidTexture;
+    const TextureHandle id = dev->createTexture(fileTextureDesc(pixels, w, h, ch, path, filter, mipmaps));
+    if (id == kInvalidTexture) LOG_ERROR("GPU dokusu ayrılamadı: " << path);
+    else LOG_INFO("Texture loaded (async): " << path << " (" << w << "x" << h << ")");
+    return id;
+}
+
 bool Renderer2D::reloadTexture(unsigned int textureID, const std::string& path, TextureFilter filter,
                                bool mipmaps) {
     GraphicsDevice* dev = RHI::device();

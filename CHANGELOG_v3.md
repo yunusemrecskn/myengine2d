@@ -36,6 +36,8 @@
 - Doku içe aktarma ayarı (Proje paneli > sağ tık > İçe aktarma: Varsayılan, Piksel sanatı,
   Yumuşak) `resim.png.meta` yan dosyasında; dosya kalıcı bir UUID taşır.
 - Editör, başka programda kaydedilen resimleri bir saniye içinde yeniler.
+- `loadSceneAsync` + `loadingProgress`: görseller arka planda yüklenir (yükleme ekranı).
+- Oyunda sahne yığını değişince kullanılmayan dokular bırakılır.
 
 ## Script yaşam döngüsü ve fizik
 - `onFixedUpdate` (sabit fizik adımında; kuvvetler o adıma), `onReady`, `onLateUpdate`.

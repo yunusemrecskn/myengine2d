@@ -176,6 +176,14 @@ public:
     static bool reloadTexture(unsigned int textureID, const std::string& path,
                               TextureFilter filter = TextureFilter::LinearMipmap, bool mipmaps = true);
 
+    // Asenkron yükleme (C1.3): dosyayı çözer (her iş parçacığından çağrılabilir,
+    // GPU'ya dokunmaz); bellek freeDecodedImage ile bırakılır. Başarısızsa nullptr.
+    static unsigned char* decodeImageFile(const std::string& path, int& w, int& h, int& ch);
+    static void           freeDecodedImage(unsigned char* pixels);
+    // Çözülmüş dosya resminden doku (ana iş parçacığında; loadTexture'ın ikinci yarısı).
+    static unsigned int   createTextureFromImage(const unsigned char* pixels, int w, int h, int ch,
+                                                 const std::string& path, TextureFilter filter, bool mipmaps);
+
     // Ham piksel verisinden doku oluşturur (Font atlası, prosedürel dokular).
     static unsigned int createTexture(const void* pixels, int width, int height,
                                       int channels,

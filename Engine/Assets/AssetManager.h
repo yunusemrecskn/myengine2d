@@ -4,8 +4,27 @@
 #include <unordered_map>
 #include <memory>
 #include "Core/Types.h"
+#include <unordered_set>
+#include <vector>
 
 class Font;
+
+// Arka planda ön yükleme (C1.3): dokular bir iş parçacığında çözülür, update()
+// ana iş parçacığında GPU'ya yükler. Nesne bırakılınca iş parçacığı durur.
+class MYENGINE_API AssetPrefetch {
+public:
+    explicit AssetPrefetch(std::vector<std::string> paths);
+    ~AssetPrefetch();
+    AssetPrefetch(const AssetPrefetch&) = delete;
+    AssetPrefetch& operator=(const AssetPrefetch&) = delete;
+    // Ana iş parçacığı: çözülenlerden en çok maxUploads tanesini yükler.
+    void  update(int maxUploads = 8);
+    float progress() const;   // 0..1 (yüklenen ya da açılamayan / toplam)
+    bool  done() const;
+private:
+    struct State;
+    std::unique_ptr<State> m_state;
+};
 
 // ══════════════════════════════════════════════════════════════════════════════
 //  Asset Manager
@@ -29,6 +48,14 @@ public:
     // İçe aktarma ayarı (Assets/AssetMeta) değişince yüklü dokuyu yeniden kurar
     // (tanıtıcı aynı kalır). Doku yüklü değilse false.
     static bool         reimport(const std::string& path);
+    // Kullanılmayan dokuları bırakır: yolu keepPaths'te ya da tanıtıcısı
+    // keepIds'te olanlar kalır. Dönen değer: bırakılan doku sayısı.
+    static int          unloadUnused(const std::unordered_set<std::string>& keepPaths,
+                                     const std::unordered_set<unsigned int>& keepIds);
+    // Sahne yığını tamamen değişince kullanılmayan dokular bırakılsın mı (oyunda
+    // açık; editör oynarken kapatır: düzenleme sahnesinin dokuları korunur).
+    static void         setUnloadOnSceneChange(bool on);
+    static bool         unloadOnSceneChange();
 
     // ── Font ─────────────────────────────────────────────────────────────
     // Key: path + "@" + pixelSize. Aynı font iki boyutta ayrı ayrı cache'lenir.
