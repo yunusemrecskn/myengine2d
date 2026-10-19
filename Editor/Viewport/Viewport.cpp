@@ -111,7 +111,10 @@ void EditorApp::drawViewport() {
     m_viewportTopLeft = { rmin.x, rmin.y };
     m_viewportHovered = ImGui::IsItemHovered();
     // Oynarken fare bu görüntüye göre çevrilir (arayüz tıklamaları).
-    if (m_playing) Input::setGameView({ rmin.x, rmin.y }, m_viewportSize);
+    // Ekran ölçeklemede (C1.6) yalnız oyunun dikdörtgeni; kamera mantıksal çözünürlüğü görür.
+    if (m_playing)
+        Input::setGameView({ rmin.x + m_playLayout.x, rmin.y + m_playLayout.y },
+                           { m_playLayout.w, m_playLayout.h }, { m_playLayout.viewW, m_playLayout.viewH });
     else Input::clearGameView();
     // Katmanların (araç kutusu, görünüm, ipucu kartı) ve açık listelerin
     // altındaki tıklamalar sahneye geçmez.

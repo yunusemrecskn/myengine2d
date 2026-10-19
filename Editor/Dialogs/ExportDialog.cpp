@@ -254,10 +254,10 @@ void EditorApp::drawExportPopup() {
         {
             const float half = (ImGui::GetContentRegionAvail().x - 4.f) * 0.5f;
             ImGui::SetNextItemWidth(half);
-            ImGui::DragInt("##expw", &m_expW, 4, 320, 7680, "Genişlik %d");
+            ImGui::DragInt("##expw", &m_expW, 4, kMinGameSize, 7680, "Genişlik %d");
             ImGui::SameLine(0.f, 4.f);
             ImGui::SetNextItemWidth(half);
-            ImGui::DragInt("##exph", &m_expH, 4, 240, 4320, "Yükseklik %d");
+            ImGui::DragInt("##exph", &m_expH, 4, kMinGameSize, 4320, "Yükseklik %d");
         }
         label("Tam ekran");
         ImGui::Checkbox("##exp_full", &m_expFull);
@@ -366,6 +366,9 @@ void EditorApp::startExport() {
     o.scriptUnits = info.layers.scriptUnits;
     o.interpolation = info.layers.interpolation;
     o.audio = info.audio;
+    o.screen = info.game.screenScaling();
+    o.windowWidth = info.game.windowWidth;
+    o.windowHeight = info.game.windowHeight;
     o.zip      = m_expZip;
 
     m_exportJob = std::make_unique<ExportJob>();

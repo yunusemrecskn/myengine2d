@@ -27,7 +27,12 @@ static float     s_scrollY    = 0.f;
 static glm::vec2 s_windowSize   = {0.f, 0.f};
 static glm::vec2 s_gameViewMin  = {0.f, 0.f};
 static glm::vec2 s_gameViewSize = {0.f, 0.f};
+static glm::vec2 s_gameLogical  = {0.f, 0.f};   // 0 = görüntünün kendi boyutu
 static bool      s_gameViewSet  = false;
+// Editörsüz oyunun ölçekli penceresi (setWindowGameView); editörün paneli önceliklidir.
+static glm::vec2 s_windowViewMin  = {0.f, 0.f};
+static glm::vec2 s_windowViewSize = {0.f, 0.f};
+static glm::vec2 s_windowLogical  = {0.f, 0.f};
 
 // Kenar olaylarını ayrı kümelerde tutmak, aynı kare içinde basılıp bırakılan
 // bir tuşun hem pressed hem released olarak doğru raporlanmasını sağlar.
@@ -193,10 +198,37 @@ glm::vec2 Input::getMousePosition() { return s_mousePos;   }
 void Input::setWindowSize(const glm::vec2& size) { s_windowSize = size; }
 
 void Input::setGameView(const glm::vec2& topLeft, const glm::vec2& size) {
+    setGameView(topLeft, size, size);
+}
+
+void Input::setGameView(const glm::vec2& topLeft, const glm::vec2& size, const glm::vec2& logicalSize) {
     s_gameViewMin = topLeft;
     s_gameViewSize = size;
+    s_gameLogical = logicalSize;
     s_gameViewSet = size.x > 0.f && size.y > 0.f;
 }
+
+void Input::setWindowGameView(const glm::vec2& topLeft, const glm::vec2& size, const glm::vec2& logicalSize) {
+    s_windowViewMin = topLeft;
+    s_windowViewSize = size;
+    s_windowLogical = logicalSize;
+}
+
+namespace {
+// Farenin çevrildiği dikdörtgen: editörün paneli, yoksa ölçekli pencere, yoksa pencere.
+void gameRect(glm::vec2& origin, glm::vec2& size) {
+    if (s_gameViewSet) {
+        origin = s_gameViewMin;
+        size = s_gameViewSize;
+    } else if (s_windowViewSize.x > 0.f && s_windowViewSize.y > 0.f) {
+        origin = s_windowViewMin;
+        size = s_windowViewSize;
+    } else {
+        origin = { 0.f, 0.f };
+        size = s_windowSize;
+    }
+}
+} // namespace
 
 void Input::clearGameView() { s_gameViewSet = false; }
 
@@ -208,11 +240,16 @@ int Input::anyPadButtonPressed() {
     return s_pressedPadBtns.empty() ? -1 : *s_pressedPadBtns.begin();
 }
 
-glm::vec2 Input::getGameViewSize() { return s_gameViewSet ? s_gameViewSize : s_windowSize; }
+glm::vec2 Input::getGameViewSize() {
+    if (s_gameViewSet)
+        return s_gameLogical.x > 0.f && s_gameLogical.y > 0.f ? s_gameLogical : s_gameViewSize;
+    if (s_windowViewSize.x > 0.f && s_windowLogical.x > 0.f && s_windowLogical.y > 0.f) return s_windowLogical;
+    return s_windowSize;
+}
 
 glm::vec2 Input::getGameMouse() {
-    const glm::vec2 origin = s_gameViewSet ? s_gameViewMin : glm::vec2(0.f);
-    const glm::vec2 size = s_gameViewSet ? s_gameViewSize : s_windowSize;
+    glm::vec2 origin, size;
+    gameRect(origin, size);
     if (size.x <= 0.f || size.y <= 0.f) return { -1.f, -1.f };
     const glm::vec2 local = (s_mousePos - origin) / size;
     return { local.x, 1.f - local.y };

@@ -341,6 +341,8 @@ private:
     bool        m_gameViewVisible = false; // gizli dock sekmesi için pahalı FBO'yu atla
     Framebuffer m_gameFbo;
     glm::vec2   m_gameViewSize  = { 640.f, 360.f };
+    ScreenLayout m_playLayout;     // Oynat görüntüsünde oyunun yerleşimi (ekran ölçekleme; fare)
+    ScreenLayout m_previewLayout;  // Oyun önizlemesinin yerleşimi
 
     // v3.5: dışa aktarma iletişim kutusu durumu
     bool m_openExportPopup = false;

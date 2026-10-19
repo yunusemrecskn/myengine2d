@@ -567,8 +567,12 @@ void EditorApp::drawGameView() {
 
     // köşe: çözünürlük etiketi
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    char res[48];
-    std::snprintf(res, sizeof(res), "%dx%d", (int)avail.x, (int)avail.y);
+    char res[64];
+    if (Application::screenScaling().mode == StretchMode::Disabled)
+        std::snprintf(res, sizeof(res), "%dx%d", (int)avail.x, (int)avail.y);
+    else   // ölçeklemede oyunun gördüğü (mantıksal) çözünürlük de
+        std::snprintf(res, sizeof(res), "%dx%d · oyun %dx%d", (int)avail.x, (int)avail.y,
+                      (int)std::lround(m_previewLayout.viewW), (int)std::lround(m_previewLayout.viewH));
     ImVec2 p(ImGui::GetItemRectMin().x + 8.f, ImGui::GetItemRectMax().y - 24.f);
     dl->AddRectFilled(p, ImVec2(p.x + ImGui::CalcTextSize(res).x + 12.f, p.y + 18.f),
                       IM_COL32(0, 0, 0, 140), 4.f);

@@ -1,7 +1,10 @@
 #pragma once
 #include "Core/Export.h"
+#include <functional>
 #include <memory>
 #include <glm/glm.hpp>
+#include "Core/ScreenFit.h"
+#include "Renderer/Framebuffer.h"
 #include "Platform/Window.h"
 #include "Platform/AppConfig.h"
 #include "Runtime/EngineContext.h"
@@ -51,6 +54,12 @@ public:
     Window&           getWindow()  { return m_engine.window(); }
     const AppConfig&  getConfig() const { return m_config; }
 
+    // Ekran ölçekleme (C1.6; Core/ScreenFit.h): oyunun taban çözünürlüğünün
+    // pencereye (editörde görüntü paneline) oturması. Oyun açılırken proje
+    // ayarından kurulur; taban = arayüzün referans boyutu.
+    static void setScreenScaling(const ScreenScaling& scaling);
+    static const ScreenScaling& screenScaling();
+
     // Çarpıştırıcı çizimi: F1 ile aç/kapanır; editör de değiştirebilir.
     static bool showColliders();
     static void setShowColliders(bool show);
@@ -87,11 +96,22 @@ protected:
     void renderSceneTo(Scene* scene, int width, int height,
                        const glm::mat4* overrideViewProj, bool applyParallax);
     // Oyunun görünen sahneleri (üst katman sahnenin altındakiler dahil).
-    void renderVisibleScenes(int width, int height);
+    // pixelSnap > 0: kamera piksel ızgarasına oturur (SceneRenderer::Options).
+    void renderVisibleScenes(int width, int height, float pixelSnap = 0.f);
+    // Ekran ölçeklemeli çizim: o an bağlı hedefe (width × height mantıksal
+    // boyut) oyunun görünen sahneleri / tek sahne (editörün Oyun önizlemesi).
+    // Gerekirse ara hedefe çizip en yakın komşu ile büyütür, artan yer siyah
+    // bant olur. Dönen yerleşim fare dikdörtgeni içindir (Input::setGameView).
+    ScreenLayout renderGameScaled(int width, int height);
+    ScreenLayout renderSceneScaled(Scene* scene, int width, int height);
 
 private:
     void processEvents();
     void renderScene();    // varsayılan yol: aktif sahneyi pencereye çiz
+    // draw(viewW, viewH, pixelSnap) oyunu mantıksal çözünürlükte çizer.
+    ScreenLayout renderScaled(int width, int height, const glm::vec4& background,
+                              const std::function<void(int, int, float)>& draw);
+    Framebuffer m_scaledTarget;   // ölçeklemenin ara hedefi (gerekince kurulur)
 
     bool  m_running   = false;
     float m_lastDt    = 0.f;

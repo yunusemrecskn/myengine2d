@@ -91,9 +91,9 @@ public:
     fs::path    scriptModule; // boşsa script modülü yok (script'ler gömülü ya da hiç yok)
 
     void onInit() override {
-        // Arayüz, oyunun tasarlandığı çözünürlüğe göre ölçeklenir.
-        UI::setReferenceSize({ static_cast<float>(getConfig().width),
-                               static_cast<float>(getConfig().height) });
+        // Arayüz, oyunun tasarlandığı (taban) çözünürlüğe göre ölçeklenir.
+        UI::setReferenceSize({ static_cast<float>(Application::screenScaling().baseWidth),
+                               static_cast<float>(Application::screenScaling().baseHeight) });
         // Script host derlemesinde oyunun script'leri ayrı modüldedir (dışa
         // aktarılan .app: Contents/Frameworks/GameScripts.dylib).
         if (ScriptModule::enabled() && !scriptModule.empty()) {
@@ -153,6 +153,8 @@ struct GameBoot {
     std::string scriptUnits = "meters";   // alanı olmayan eski dışa aktarımlar
     bool interpolation = true;
     AudioMix audio{};                     // ses veri yolları (project.json "audio")
+    ScreenScaling screen{};               // ekran ölçekleme (taban = width × height)
+    int  windowWidth = 0, windowHeight = 0;   // açılış penceresi; 0 = taban
 };
 
 // "auto" ya da tanınmayan ad → platformun varsayılanı (boş optional).
@@ -178,8 +180,17 @@ bool loadGameBoot(GameBoot& out) {
         out.height     = j.value("height", out.height);
         out.fullscreen = j.value("fullscreen", out.fullscreen);
         out.language   = j.value("language", out.language);
-        out.width      = std::clamp(out.width, 320, 16384);
-        out.height     = std::clamp(out.height, 240, 16384);
+        out.width      = std::clamp(out.width, kMinGameSize, kMaxGameSize);
+        out.height     = std::clamp(out.height, kMinGameSize, kMaxGameSize);
+        out.screen.mode = ScreenFit::parseMode(j.value("stretch", std::string("disabled")));
+        out.screen.aspect = ScreenFit::parseAspect(j.value("aspect", std::string("keep")));
+        out.screen.integerScale = j.value("integerScale", false);
+        out.screen.pixelSnap = j.value("pixelSnap", false);
+        out.screen.baseWidth = out.width;
+        out.screen.baseHeight = out.height;
+        const int ww = j.value("windowWidth", 0), wh = j.value("windowHeight", 0);
+        out.windowWidth  = ww > 0 ? std::clamp(ww, kMinGameSize, kMaxGameSize) : 0;
+        out.windowHeight = wh > 0 ? std::clamp(wh, kMinGameSize, kMaxGameSize) : 0;
         if (out.title.empty()) out.title = "Oyun";
         return true;
     } catch (...) { return false; }
@@ -288,8 +299,9 @@ bool runIfGame(int argc, char** argv, int& exitCode, const Options& options) {
         ProjectInfo info;
         ProjectSettings::load(root.string(), info);
         cfg.title      = info.game.title.empty() ? info.name : info.game.title;
-        cfg.width      = info.game.width;
-        cfg.height     = info.game.height;
+        cfg.width      = info.game.openWidth();
+        cfg.height     = info.game.openHeight();
+        Application::setScreenScaling(info.game.screenScaling());
         cfg.fullscreen = info.game.fullscreen;
         cfg.backend    = rendererFromSetting(info.game.renderer);
         PhysicsWorld::setScriptPixelUnits(info.layers.scriptUnits == "pixels");
@@ -310,8 +322,9 @@ bool runIfGame(int argc, char** argv, int& exitCode, const Options& options) {
     GameBoot boot;
     if (loadGameBoot(boot)) {
         cfg.title      = boot.title;
-        cfg.width      = boot.width;
-        cfg.height     = boot.height;
+        cfg.width      = boot.windowWidth > 0 ? boot.windowWidth : boot.width;
+        cfg.height     = boot.windowHeight > 0 ? boot.windowHeight : boot.height;
+        Application::setScreenScaling(boot.screen);
         cfg.fullscreen = boot.fullscreen;
         cfg.backend    = rendererFromSetting(boot.renderer);
         cfg.debugKeys  = false;   // oyuncunun F1/F12'si hata ayıklama yapmasın
@@ -342,6 +355,7 @@ int runWorkingDirectoryProject() {
     ProjectInfo info;
     ProjectSettings::load(".", info);
     cfg.backend = rendererFromSetting(info.game.renderer);
+    Application::setScreenScaling(info.game.screenScaling());
     PhysicsWorld::setScriptPixelUnits(info.layers.scriptUnits == "pixels");
     PhysicsWorld::setInterpolationEnabled(info.layers.interpolation);
     AudioEngine::applyMix(info.audio);

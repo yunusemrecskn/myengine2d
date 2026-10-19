@@ -142,7 +142,8 @@ float shapeRadius(const std::vector<glm::vec2>& points, float pad) {
 
 }  // namespace
 
-bool SceneRenderer::cameraViewProjection(Scene& scene, float width, float height, glm::mat4& out) {
+bool SceneRenderer::cameraViewProjection(Scene& scene, float width, float height, glm::mat4& out,
+                                         float pixelSnap) {
     auto& reg = scene.getRegistry();
     const entt::entity camEnt = scene.getPrimaryCamera();
     if (camEnt == entt::null) return false;
@@ -160,6 +161,11 @@ bool SceneRenderer::cameraViewProjection(Scene& scene, float width, float height
         glm::vec2(camTrans.position.x, camTrans.position.y) + cam.shakeOffset, width, height);
     camTrans.position.x = center.x;
     camTrans.position.y = center.y;
+    if (pixelSnap > 0.f) {
+        const float unit = pixelSnap / (cam.zoom > 0.f ? cam.zoom : 1.f);
+        camTrans.position.x = std::round(camTrans.position.x / unit) * unit;
+        camTrans.position.y = std::round(camTrans.position.y / unit) * unit;
+    }
     out = cam.getProjection(width, height) * glm::inverse(camTrans.getMatrix());
     return true;
 }
@@ -182,7 +188,7 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
     if (options.overrideViewProj) {
         viewProj = *options.overrideViewProj;
     } else if (!cameraViewProjection(scene, static_cast<float>(width), static_cast<float>(height),
-                                     viewProj)) {
+                                     viewProj, options.pixelSnap)) {
         return false;
     }
 

@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 #include "Audio/AudioMix.h"
+#include "Core/ScreenFit.h"
 
 // ══════════════════════════════════════════════════════════════════════════════
 //  GameExporter — "Oyunu Dışa Aktar" (tek dosya oyun)
@@ -44,6 +45,8 @@ struct ExportOptions {
     std::string scriptUnits = "pixels";      // Script hız birimi ("pixels" / "meters")
     bool interpolation = true;               // fizik interpolasyonu (proje ayarı)
     AudioMix audio{};                        // ses veri yolları (proje ayarı)
+    ScreenScaling screen{};                  // ekran ölçekleme (taban = width × height)
+    int  windowWidth = 0, windowHeight = 0;  // açılış penceresi; 0 = taban
     bool zip = true;                         // macOS: paylaşım için .zip de üret
     // İlerleme ve derleme çıktısı (arka plan iş parçacığından çağrılabilir).
     std::function<void(const std::string&)> onLine;

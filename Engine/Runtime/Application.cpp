@@ -19,12 +19,15 @@
 #include <cstdlib>
 #include <string>
 #include <algorithm>
+#include <cmath>
+#include <glm/gtc/matrix_transform.hpp>
 
 static Application* s_instance = nullptr;
 
 // Fizik collider debug görselleştirme (F1). Editör de doğrudan yazar.
 static bool s_showColliders = false;
 static int  s_lastCulled   = 0;
+static ScreenScaling s_screen;   // proje ayarı (ekran ölçekleme)
 
 Application::Application() : Application(AppConfig{}) {}
 
@@ -155,6 +158,7 @@ void Application::run() {
     }
 
     onShutdown();
+    m_scaledTarget.destroy();   // cihaz kapanmadan
     Settings::flush();
     SceneManager::clear();
     SceneManager::processPending();
@@ -224,13 +228,16 @@ void Application::processEvents() {
 }
 
 void Application::renderScene() {
-    renderVisibleScenes(m_window.getWidth(), m_window.getHeight());
+    const ScreenLayout layout = renderGameScaled(m_window.getWidth(), m_window.getHeight());
+    // Fare oyun dikdörtgenine göre çevrilir; kamera mantıksal çözünürlüğü görür.
+    if (s_screen.mode == StretchMode::Disabled) Input::setWindowGameView({}, {}, {});
+    else Input::setWindowGameView({ layout.x, layout.y }, { layout.w, layout.h }, { layout.viewW, layout.viewH });
     SceneRenderer::drawFadeOverlay(SceneManager::transitionAlpha());
 }
 
 // Oyunun görünen sahneleri alttan üste (SceneManager::visibleScenes): üst
 // katman sahne alttakinin üstüne, ekranı silmeden ve ekran efektsiz çizilir.
-void Application::renderVisibleScenes(int width, int height) {
+void Application::renderVisibleScenes(int width, int height, float pixelSnap) {
     const std::vector<Scene*> visible = SceneManager::visibleScenes();
     for (std::size_t i = 0; i < visible.size(); ++i) {
         SceneRenderer::Options options;
@@ -238,9 +245,64 @@ void Application::renderVisibleScenes(int width, int height) {
         options.drawColliders = s_showColliders && i + 1 == visible.size();
         options.culledOut     = &s_lastCulled;
         options.overlay       = i > 0;
+        options.pixelSnap     = pixelSnap;
         SceneRenderer::render(*visible[i], width, height, options);
     }
 }
+
+// ── Ekran ölçekleme ──────────────────────────────────────────────────────────
+ScreenLayout Application::renderScaled(int width, int height, const glm::vec4& background,
+                                       const std::function<void(int, int, float)>& draw) {
+    GraphicsDevice* dev = RHI::device();
+    const RenderTargetHandle outer = dev ? dev->currentRenderTarget() : kDefaultRenderTarget;
+    int pxW = width, pxH = height;
+    if (dev) dev->targetSize(outer, pxW, pxH);
+    const float ratio = width > 0 && pxW > 0 ? static_cast<float>(pxW) / static_cast<float>(width) : 1.f;
+    const ScreenLayout layout = ScreenFit::fit(s_screen, static_cast<float>(width), static_cast<float>(height), ratio);
+    const float snap = s_screen.pixelSnap ? layout.pixelUnit : 0.f;
+    const int viewW = std::max(1, static_cast<int>(std::lround(layout.viewW)));
+    const int viewH = std::max(1, static_cast<int>(std::lround(layout.viewH)));
+    if (layout.targetW <= 0 || layout.targetH <= 0 || !dev) {
+        draw(viewW, viewH, snap);   // doğrudan: kamera çıkışın tamamına oturur
+        return layout;
+    }
+    if (!m_scaledTarget.isValid()) m_scaledTarget.create(layout.targetW, layout.targetH);
+    else m_scaledTarget.resize(layout.targetW, layout.targetH);
+    m_scaledTarget.bind();
+    Renderer2D::clear(background.r, background.g, background.b, background.a);
+    draw(viewW, viewH, snap);
+    // Çıkışa dön (pencere ya da editörün paneli): bantlar siyah, oyun en yakın komşuyla.
+    dev->bindRenderTarget(outer);
+    Renderer2D::clear(0.f, 0.f, 0.f, 1.f);
+    Renderer2D::beginScene(glm::ortho(0.f, static_cast<float>(width), 0.f, static_cast<float>(height), -1.f, 1.f));
+    Renderer2D::setSampler(makeSamplerCode(SamplerFilter::Nearest, TextureWrap::Clamp));
+    Renderer2D::drawSpriteFast({ layout.x + layout.w * 0.5f, static_cast<float>(height) - (layout.y + layout.h * 0.5f), 0.f },
+                               { layout.w, layout.h }, m_scaledTarget.getColorTexture());
+    Renderer2D::endScene();
+    return layout;
+}
+
+ScreenLayout Application::renderGameScaled(int width, int height) {
+    const std::vector<Scene*> visible = SceneManager::visibleScenes();
+    const glm::vec4 bg = visible.empty() ? EnvironmentSettings{}.background
+                                         : visible.front()->settings().environment.background;
+    return renderScaled(width, height, bg, [this](int w, int h, float snap) { renderVisibleScenes(w, h, snap); });
+}
+
+ScreenLayout Application::renderSceneScaled(Scene* scene, int width, int height) {
+    const glm::vec4 bg = scene ? scene->settings().environment.background : EnvironmentSettings{}.background;
+    return renderScaled(width, height, bg, [this, scene](int w, int h, float snap) {
+        if (!scene) return;
+        SceneRenderer::Options options;
+        options.drawColliders = s_showColliders;
+        options.culledOut     = &s_lastCulled;
+        options.pixelSnap     = snap;
+        SceneRenderer::render(*scene, w, h, options);
+    });
+}
+
+void Application::setScreenScaling(const ScreenScaling& scaling) { s_screen = scaling; }
+const ScreenScaling& Application::screenScaling() { return s_screen; }
 
 // ── Sahneyi verilen boyuttaki hedefe çiz ─────────────────────────────────────
 // overrideViewProj == nullptr → sahnenin primary kamerası kullanılır.

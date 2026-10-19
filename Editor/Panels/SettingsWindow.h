@@ -41,6 +41,7 @@ private:
     void drawFooter();
     void drawGeneral();
     void drawDisplay();
+    void drawScreenScaling();
     void drawInput();
     void drawPhysics();
     void drawAudio();

@@ -53,6 +53,12 @@
 - Üst katman sahne (Görüntü > Üst katman): üstüne açıldığı sahne donuk olarak görünmeye
   devam eder; yarı saydam duraklatma menüsü, envanter. Son Fener'in duraklatması böyle.
 
+## Ekran ölçekleme
+- Ayarlar > Görüntü > Ekran ölçekleme: Kapalı / Tuval / Görüntü alanı; en-boy oranı Koru /
+  Genişlet / Ger; tam sayı ölçek, piksele oturtma, açılış penceresi. Pixel-art tabanı
+  (320×180 gibi) artık seçilebilir. Oyun, editörün Oynat görüntüsü ve Oyun önizlemesi aynı
+  kuralla çizilir; fare ve `mouseWorldPosition()` bantları hesaba katar.
+
 ## Ses
 - Veri yolları (Ayarlar > Ses): Ana, Müzik, Efekt, Arayüz, Ortam; ses düzeyi, sessiz, solo.
   Yol başına alçak geçiren süzgeç ve yankı. Ses Kaynağı yolunu seçer; müzik, `playSound` ve

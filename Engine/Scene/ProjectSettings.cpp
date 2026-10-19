@@ -138,8 +138,8 @@ void fromJson(const nlohmann::json& j, const std::string& projectRoot, ProjectIn
     const auto game = j.find("game");
     if (game != j.end() && game->is_object()) {
         info.game.title      = str(*game, "title", "");
-        info.game.width      = std::clamp(num(*game, "width", info.game.width), 320, 16384);
-        info.game.height     = std::clamp(num(*game, "height", info.game.height), 240, 16384);
+        info.game.width      = std::clamp(num(*game, "width", info.game.width), kMinGameSize, kMaxGameSize);
+        info.game.height     = std::clamp(num(*game, "height", info.game.height), kMinGameSize, kMaxGameSize);
         const auto full = game->find("fullscreen");
         info.game.fullscreen = full != game->end() && full->is_boolean() && full->get<bool>();
         info.game.version    = str(*game, "version", info.game.version);
@@ -147,6 +147,17 @@ void fromJson(const nlohmann::json& j, const std::string& projectRoot, ProjectIn
         info.game.icon       = str(*game, "icon", "");
         info.game.language   = str(*game, "language", "auto");
         info.game.renderer   = str(*game, "renderer", "auto");
+        info.game.stretch    = ScreenFit::parseMode(str(*game, "stretch", "disabled"));
+        info.game.aspect     = ScreenFit::parseAspect(str(*game, "aspect", "keep"));
+        auto flag = [&](const char* key) {
+            const auto it = game->find(key);
+            return it != game->end() && it->is_boolean() && it->get<bool>();
+        };
+        info.game.integerScale = flag("integerScale");
+        info.game.pixelSnap    = flag("pixelSnap");
+        const int ww = num(*game, "windowWidth", 0), wh = num(*game, "windowHeight", 0);
+        info.game.windowWidth  = ww > 0 ? std::clamp(ww, kMinGameSize, kMaxGameSize) : 0;
+        info.game.windowHeight = wh > 0 ? std::clamp(wh, kMinGameSize, kMaxGameSize) : 0;
     }
     const auto physics = j.find("physics");
     // Ayardan önceki projeler metre/sn ile yazıldı: davranışları korunur.
@@ -180,6 +191,17 @@ void toJson(const ProjectInfo& info, nlohmann::json& j) {
     game["icon"]       = info.game.icon;
     game["language"]   = info.game.language;
     game["renderer"]   = info.game.renderer;
+    // Ekran ölçekleme: yalnız varsayılan dışındaki alanlar (eski projeler aynı kalır).
+    auto setOrErase = [&game](const char* key, bool keep, const nlohmann::json& value) {
+        if (keep) game[key] = value;
+        else game.erase(key);
+    };
+    setOrErase("stretch", info.game.stretch != StretchMode::Disabled, ScreenFit::modeKey(info.game.stretch));
+    setOrErase("aspect", info.game.aspect != StretchAspect::Keep, ScreenFit::aspectKey(info.game.aspect));
+    setOrErase("integerScale", info.game.integerScale, true);
+    setOrErase("pixelSnap", info.game.pixelSnap, true);
+    setOrErase("windowWidth", info.game.windowWidth > 0, info.game.windowWidth);
+    setOrErase("windowHeight", info.game.windowHeight > 0, info.game.windowHeight);
     nlohmann::json& physics = j["physics"];
     if (!physics.is_object()) physics = nlohmann::json::object();
     physics["layers"] = info.layers.names;

@@ -3,6 +3,7 @@
 #include <string>
 #include <vector>
 #include "Audio/AudioMix.h"
+#include "Core/ScreenFit.h"
 
 // ══════════════════════════════════════════════════════════════════════════════
 //  ProjectSettings — Oyun projesinin ayarları (proje kökündeki project.json)
@@ -15,7 +16,8 @@
 //        "game": {                      // dışa aktarılan oyunun ayarları
 //          "title": "Uzay Macerası", "width": 1280, "height": 720,
 //          "fullscreen": false, "version": "1.0.0",
-//          "bundleId": "com.myengine.uzay-macerasi", "icon": "ikon.png"
+//          "bundleId": "com.myengine.uzay-macerasi", "icon": "ikon.png",
+//          "stretch": "viewport", "aspect": "keep", "integerScale": true   // yalnız varsayılan dışıysa
 //        },
 //        "audio": {                     // ses veri yolları (yalnız varsayılandan farklılar)
 //          "music": { "volume": 0.8 }, "ambient": { "lowPass": 900, "echoAmount": 0.3 }
@@ -39,7 +41,32 @@ struct GameSettings {
     // Çizim arka ucu: "auto" (platformun en iyisi), "metal", "opengl", "vulkan".
     // Oyunun çalıştığı makinede yoksa ya da açılamazsa diğerleri denenir.
     std::string renderer = "auto";
+    // Ekran ölçekleme (C1.6; Core/ScreenFit.h). width × height taban çözünürlüktür.
+    StretchMode   stretch = StretchMode::Disabled;
+    StretchAspect aspect = StretchAspect::Keep;
+    bool          integerScale = false;
+    bool          pixelSnap = false;
+    // Açılış penceresi; 0 = taban çözünürlük (küçük pixel-art tabanı büyük pencerede açmak için).
+    int           windowWidth = 0;
+    int           windowHeight = 0;
+
+    ScreenScaling screenScaling() const {
+        ScreenScaling s;
+        s.mode = stretch;
+        s.aspect = aspect;
+        s.integerScale = integerScale;
+        s.pixelSnap = pixelSnap;
+        s.baseWidth = width;
+        s.baseHeight = height;
+        return s;
+    }
+    int openWidth() const { return windowWidth > 0 ? windowWidth : width; }
+    int openHeight() const { return windowHeight > 0 ? windowHeight : height; }
 };
+
+// Taban çözünürlüğün ve açılış penceresinin sınırları (pixel-art tabanları küçük olabilir).
+inline constexpr int kMinGameSize = 64;
+inline constexpr int kMaxGameSize = 16384;
 
 // Çarpışma katmanlarının adları (Inspector'daki onay kutuları). Fizik yalnız
 // bitleri kullanır; adlar editör içindir. Boş ad "Katman N" gösterilir.

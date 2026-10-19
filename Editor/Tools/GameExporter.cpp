@@ -519,9 +519,9 @@ bool GameExporter::run(const ExportOptions& opt, std::string& summary, std::stri
         err = "Uygulama adı boş ya da geçersiz karakter içeriyor ( / \\ : * ? \" < > | ).";
         return false;
     }
-    if (opt.width < 320 || opt.height < 240 ||
-        opt.width > 16384 || opt.height > 16384) {
-        err = "Çözünürlük 320x240 ile 16384x16384 arasında olmalı.";
+    if (opt.width < kMinGameSize || opt.height < kMinGameSize ||
+        opt.width > kMaxGameSize || opt.height > kMaxGameSize) {
+        err = "Çözünürlük " + std::to_string(kMinGameSize) + "x" + std::to_string(kMinGameSize) + " ile 16384x16384 arasında olmalı.";
         return false;
     }
 
@@ -613,6 +613,14 @@ bool GameExporter::run(const ExportOptions& opt, std::string& summary, std::stri
         boot["interpolation"] = opt.interpolation;
         if (const json audio = json::parse(ProjectSettings::audioMixJson(opt.audio)); !audio.empty())
             boot["audio"] = audio;
+        if (opt.screen.mode != StretchMode::Disabled) boot["stretch"] = ScreenFit::modeKey(opt.screen.mode);
+        if (opt.screen.aspect != StretchAspect::Keep) boot["aspect"] = ScreenFit::aspectKey(opt.screen.aspect);
+        if (opt.screen.integerScale) boot["integerScale"] = true;
+        if (opt.screen.pixelSnap) boot["pixelSnap"] = true;
+        if (opt.windowWidth > 0 && opt.windowHeight > 0) {
+            boot["windowWidth"] = opt.windowWidth;
+            boot["windowHeight"] = opt.windowHeight;
+        }
         entries.push_back(PakWriter::Entry{ "game_boot.json", {}, boot.dump(2, ' ', false, nlohmann::json::error_handler_t::replace) });
     }
 

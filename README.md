@@ -389,6 +389,23 @@ Oyun **Ana kamera** işaretli kameradan görünür. Kameranın yakınlaştırmas
 - **Sınırlar:** kameranın gördüğü alan seviyenin dikdörtgeninin dışına taşmaz.
 - Script'ten `shakeCamera(guc, sure)` kamerayı sarsar; `tween(kamera).propertyTo("camera.zoom", ...)` yakınlaşır.
 
+### Ekran ölçekleme
+
+*Ayarlar → Görüntü*'deki genişlik × yükseklik oyunun **taban çözünürlüğüdür**: arayüz bu boyuta göre tasarlanır, oyun penceresi bu boyutta açılır. Pencere farklı boyuttayken ne olacağını **Ekran ölçekleme** kartı belirler:
+
+| Kip | Ne olur | Ne zaman |
+|---|---|---|
+| Kapalı | Kamera pencereyi doğrudan izler; pencere büyüyünce dünyanın daha çoğu görünür | Bu ayardan önceki projeler (varsayılan) |
+| Tuval | Dünya ve arayüz pencereye ölçeklenir, pencerenin kendi çözünürlüğünde keskin çizilir | Çizim ya da yüksek çözünürlüklü görseller |
+| Görüntü alanı | Oyun taban çözünürlükte çizilir, sonra en yakın komşuyla büyütülür | Pixel-art (ör. 320×180 taban) |
+
+- **En-boy oranı:** *Koru* (artan yer siyah bant), *Genişlet* (uzun kenarda daha çok dünya görünür), *Ger* (pencereye gerilir).
+- **Tam sayı ölçek:** yalnız 2×, 3×… büyütür; her oyun pikseli eşit boyda kalır.
+- **Piksele oturt:** kamera ekran pikseline yuvarlanır; yavaş kayan sahne titremez.
+- **Açılış penceresi:** küçük bir tabanı (320×180) büyük pencerede açmak için (0 = taban).
+
+Kart, 1440×900'lük bir pencerede oyunun nereye oturacağını ve ne kadar dünya görüneceğini gösterir. Editörün Oynat görüntüsü ve Oyun önizlemesi de aynı kuralla çizilir; fare tıklamaları ve `mouseWorldPosition()` bantları hesaba katar.
+
 ## Fizik
 
 Fizik Box2D v3 ile çalışır (1 metre = 32 piksel; editörde ve script'lerde her şey piksel cinsindendir). Bir nesneye **Fizik Gövdesi** (sabit, dinamik ya da kinematik) ve bir ya da daha çok çarpıştırıcı eklenir:

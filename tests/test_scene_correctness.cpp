@@ -41,6 +41,7 @@
 #include "Gameplay/Script.h"
 #include "Core/Signal.h"
 #include "Systems/ParticleSystem.h"
+#include "Core/ScreenFit.h"
 
 #include <chrono>
 #include <thread>
@@ -2617,6 +2618,92 @@ int main() {
         } else {
             std::puts("  [SKIP] no audio device: positional playback checks skipped");
         }
+    }
+
+    std::printf("\n[C1.6] Screen scaling\n");
+    {
+        auto near = [](float a, float b) { return std::abs(a - b) < 0.01f; };
+        ScreenScaling sc;
+        sc.baseWidth = 1280;
+        sc.baseHeight = 720;
+        ScreenLayout L = ScreenFit::fit(sc, 1600.f, 900.f);
+        CHECK(near(L.viewW, 1600.f) && near(L.viewH, 900.f) && L.targetW == 0 && near(L.w, 1600.f),
+              "disabled: the camera sees the whole window (old behaviour)");
+        sc.mode = StretchMode::Canvas;
+        L = ScreenFit::fit(sc, 1440.f, 900.f);
+        CHECK(near(L.viewW, 1280.f) && near(L.viewH, 720.f) && near(L.w, 1440.f) && near(L.h, 810.f) &&
+              near(L.y, 45.f) && L.targetW == 1440 && L.targetH == 810,
+              "canvas keep: base view, letterbox bars, target at output resolution");
+        L = ScreenFit::fit(sc, 1920.f, 1080.f);
+        CHECK(L.targetW == 0 && near(L.viewW, 1280.f) && near(L.pixelUnit, 1280.f / 1920.f),
+              "canvas keep with the base aspect draws directly");
+        sc.aspect = StretchAspect::Expand;
+        L = ScreenFit::fit(sc, 1440.f, 900.f);
+        CHECK(near(L.viewW, 1280.f) && near(L.viewH, 800.f) && L.targetW == 0,
+              "canvas expand: the long side shows more world");
+        sc.aspect = StretchAspect::Ignore;
+        L = ScreenFit::fit(sc, 1440.f, 900.f);
+        CHECK(near(L.viewW, 1280.f) && near(L.viewH, 720.f) && L.targetW == 0 && near(L.h, 900.f),
+              "canvas ignore: stretched to the window");
+        sc.mode = StretchMode::Viewport;
+        sc.aspect = StretchAspect::Keep;
+        sc.baseWidth = 320;
+        sc.baseHeight = 180;
+        sc.integerScale = true;
+        L = ScreenFit::fit(sc, 1440.f, 900.f);
+        CHECK(L.targetW == 320 && L.targetH == 180 && near(L.w, 1280.f) && near(L.h, 720.f) &&
+              near(L.x, 80.f) && near(L.y, 90.f) && near(L.pixelUnit, 1.f),
+              "viewport keep + integer: 4x, centered, base-size target");
+        sc.integerScale = false;
+        sc.aspect = StretchAspect::Expand;
+        L = ScreenFit::fit(sc, 1440.f, 900.f);
+        CHECK(L.targetW == 320 && L.targetH == 200 && near(L.viewH, 200.f) && near(L.w, 1440.f) && near(L.h, 900.f),
+              "viewport expand: the target grows along the long side");
+        sc.mode = StretchMode::Canvas;
+        sc.aspect = StretchAspect::Keep;
+        sc.baseWidth = 1280;
+        sc.baseHeight = 720;
+        L = ScreenFit::fit(sc, 720.f, 450.f, 2.f);
+        CHECK(near(L.w, 720.f) && near(L.h, 405.f) && L.targetW == 1440 && L.targetH == 810,
+              "Retina: layout in points, target in pixels");
+
+        // project.json: varsayılanlar yazılmaz; ayarlar geri okunur.
+        namespace fs = std::filesystem;
+        const fs::path dir = fs::temp_directory_path() / "myengine_c16_screen";
+        fs::remove_all(dir);
+        fs::create_directories(dir);
+        ProjectInfo info;
+        info.name = "Ekran";
+        ProjectSettings::save(dir.string(), info);
+        std::string text;
+        FileUtil::readFile(dir / "project.json", text);
+        CHECK(text.find("stretch") == std::string::npos && text.find("windowWidth") == std::string::npos,
+              "default scaling writes no extra keys");
+        info.game.width = 320;
+        info.game.height = 180;
+        info.game.stretch = StretchMode::Viewport;
+        info.game.aspect = StretchAspect::Expand;
+        info.game.integerScale = true;
+        info.game.pixelSnap = true;
+        info.game.windowWidth = 1280;
+        info.game.windowHeight = 720;
+        ProjectSettings::save(dir.string(), info);
+        ProjectInfo loaded;
+        ProjectSettings::load(dir.string(), loaded);
+        CHECK(loaded.game.width == 320 && loaded.game.height == 180 && loaded.game.stretch == StretchMode::Viewport &&
+              loaded.game.aspect == StretchAspect::Expand && loaded.game.integerScale && loaded.game.pixelSnap &&
+              loaded.game.openWidth() == 1280 && loaded.game.screenScaling().baseHeight == 180,
+              "scaling settings and a small pixel-art base round-trip");
+        fs::remove_all(dir);
+
+        // Fare dikdörtgene göre, kamera mantıksal boyuta göre.
+        Input::setGameView({ 100.f, 50.f }, { 400.f, 200.f }, { 320.f, 180.f });
+        const glm::vec2 view = Input::getGameViewSize();
+        CHECK(near(view.x, 320.f) && near(view.y, 180.f), "the camera sees the logical resolution");
+        Input::clearGameView();
+        Input::setWindowGameView({ 80.f, 90.f }, { 1280.f, 720.f }, { 320.f, 180.f });
+        CHECK(near(Input::getGameViewSize().x, 320.f), "a scaled standalone window reports its logical size");
+        Input::setWindowGameView({}, {}, {});
     }
 
     std::printf("\n[A7] Editor\n");

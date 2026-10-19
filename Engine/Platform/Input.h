@@ -67,12 +67,19 @@ public:
     // görüntü panelini verir, durunca clearGameView ile bırakır.
     static void setWindowSize(const glm::vec2& size);
     static void setGameView(const glm::vec2& topLeft, const glm::vec2& size);
+    // Ekran ölçeklemeyle (C1.6): fare yine dikdörtgene göre çevrilir, ama
+    // kameranın gördüğü boyut oyunun mantıksal çözünürlüğüdür (logicalSize).
+    static void setGameView(const glm::vec2& topLeft, const glm::vec2& size, const glm::vec2& logicalSize);
+    // Pencerenin tamamına çizen oyun (editörsüz) ölçeklenince: fare dikdörtgeni
+    // ve mantıksal boyut; size 0 ise ölçekleme yok (pencerenin tamamı).
+    static void setWindowGameView(const glm::vec2& topLeft, const glm::vec2& size, const glm::vec2& logicalSize);
     static void clearGameView();
     // Farenin oyun görüntüsündeki yeri: 0..1, sol ALT köken (dışarıdaysa
     // aralığın dışında). Arayüz ve dünya tıklamaları buradan hesaplanır.
     static glm::vec2 getGameMouse();
     static bool      isMouseInGameView();
-    // Oyun görüntüsünün boyutu (pencere noktası): dünya dönüşümleri için.
+    // Oyunun mantıksal boyutu (kamera 1× yakınlıkta bu kadar dünya görür):
+    // ölçekleme yoksa oyun görüntüsünün boyutu (pencere noktası).
     static glm::vec2 getGameViewSize();
 
     // ── Oyun kolu (gamepad) ──────────────────────────────────────────────

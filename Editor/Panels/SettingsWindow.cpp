@@ -494,7 +494,8 @@ void SettingsWindow::drawGeneral() {
 // ── Görüntü ─────────────────────────────────────────────────────────────────
 void SettingsWindow::drawDisplay() {
     if (beginCard("##disp_window", "Oyun penceresi",
-                  "Arayüz (UI) bu boyuta göre tasarlanır; oyun penceresi büyüyünce orantılı ölçeklenir.")) {
+                  "Taban çözünürlük: arayüz (UI) bu boyuta göre tasarlanır, oyun penceresi bu boyutta açılır. "
+                  "Pencere farklı boyuttayken ne olacağı aşağıdaki Ekran ölçekleme kartında.")) {
         if (EditorUI::BeginProperties("##disp_props")) {
             Property("Hazır boyutlar");
             static const char* const kLabels[] = { "640×360", "1280×720", "1920×1080", "800×600" };
@@ -509,22 +510,98 @@ void SettingsWindow::drawDisplay() {
             }
             Property("Genişlik");
             ImGui::SetNextItemWidth(-FLT_MIN);
-            m_dirty |= ImGui::DragInt("##w", &m_info.game.width, 4.f, 320, 7680, "%d px");
+            m_dirty |= ImGui::DragInt("##w", &m_info.game.width, 4.f, kMinGameSize, 7680, "%d px");
             Property("Yükseklik");
             ImGui::SetNextItemWidth(-FLT_MIN);
-            m_dirty |= ImGui::DragInt("##h", &m_info.game.height, 4.f, 240, 4320, "%d px");
+            m_dirty |= ImGui::DragInt("##h", &m_info.game.height, 4.f, kMinGameSize, 4320, "%d px");
             Property("Tam ekran", "Oyun ekranın tamamını kaplayarak açılır (masaüstü çözünürlüğü).");
             m_dirty |= ImGui::Checkbox("##full", &m_info.game.fullscreen);
             EditorUI::EndProperties();
         }
         endCard();
     }
+    drawScreenScaling();
     if (beginCard("##disp_renderer", "Oyunun çizim arka ucu",
                   "Dışa aktarılan oyun ve \"Ayrı pencerede oyna\" bunu kullanır. Oyuncunun bilgisayarında "
                   "açılamazsa oyun kendiliğinden diğerini dener.")) {
         m_dirty |= rendererCards("##game_renderer", m_info.game.renderer, /*editor=*/false);
         endCard();
     }
+}
+
+// Ekran ölçekleme (C1.6): taban çözünürlük pencereye nasıl oturur.
+void SettingsWindow::drawScreenScaling() {
+    const auto& pal = EditorTheme::pal();
+    if (!beginCard("##disp_scaling", "Ekran ölçekleme",
+                   "Pencere taban çözünürlükten (yukarıdaki genişlik × yükseklik) farklıyken oyun nasıl "
+                   "görünsün. Kapalı: pencere büyüyünce dünyanın daha çoğu görünür. Tuval: her şey pencereye "
+                   "ölçeklenir, keskin çizilir. Görüntü alanı: oyun taban çözünürlükte çizilip büyütülür "
+                   "(pixel-art: pikseller kare kalır).")) {
+        endCard();
+        return;
+    }
+    GameSettings& g = m_info.game;
+    static const char* const kModes[] = { "Kapalı", "Tuval", "Görüntü alanı" };
+    const int mode = static_cast<int>(g.stretch);
+    if (const int picked = EditorUI::Segmented("##stretch", kModes, 3, mode); picked >= 0 && picked != mode) {
+        g.stretch = static_cast<StretchMode>(picked);
+        m_dirty = true;
+    }
+    if (g.stretch != StretchMode::Disabled) {
+        ImGui::Dummy(ImVec2(0.f, 6.f));
+        if (EditorUI::BeginProperties("##scale_props")) {
+            Property("En-boy oranı", "Koru: oran korunur, artan yer siyah bant olur.\n"
+                                     "Genişlet: kısa kenar tabana oturur, uzun kenarda daha çok dünya görünür.\n"
+                                     "Ger: pencereye gerilir (oran bozulabilir).");
+            static const char* const kAspects[] = { "Koru", "Genişlet", "Ger" };
+            const int aspect = static_cast<int>(g.aspect);
+            if (const int picked = EditorUI::Segmented("##aspect", kAspects, 3, aspect); picked >= 0 && picked != aspect) {
+                g.aspect = static_cast<StretchAspect>(picked);
+                m_dirty = true;
+            }
+            Property("Tam sayı ölçek", "Yalnız 2×, 3×... büyütür: her oyun pikseli eşit boyda kalır\n"
+                                       "(kenarda biraz daha geniş bant kalabilir).");
+            m_dirty |= ImGui::Checkbox("##intscale", &g.integerScale);
+            Property("Piksele oturt", "Kamera konumu ekran pikseline yuvarlanır: yavaş kayan pixel-art\n"
+                                      "sahnede titreşme olmaz.");
+            m_dirty |= ImGui::Checkbox("##pixsnap", &g.pixelSnap);
+            Property("Açılış penceresi", "Oyun penceresinin açılış boyutu. 0 = taban çözünürlük.\n"
+                                         "Küçük bir pixel-art tabanını (ör. 320×180) büyük pencerede açmak için.");
+            int win[2] = { g.windowWidth, g.windowHeight };
+            ImGui::SetNextItemWidth(-FLT_MIN);
+            if (ImGui::DragInt2("##winsize", win, 4.f, 0, 7680, "%d px")) {
+                g.windowWidth = win[0] > 0 ? std::max(win[0], kMinGameSize) : 0;
+                g.windowHeight = win[1] > 0 ? std::max(win[1], kMinGameSize) : 0;
+                m_dirty = true;
+            }
+            EditorUI::EndProperties();
+        }
+    }
+
+    // Önizleme: 16:10 bir pencerede oyunun kapladığı alan ve görünen dünya.
+    ImGui::Dummy(ImVec2(0.f, 8.f));
+    const float boxW = 220.f, boxH = 137.5f;
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    const ScreenLayout L = ScreenFit::fit(g.screenScaling(), 1440.f, 900.f, 1.f);
+    const float k = boxW / 1440.f;
+    dl->AddRectFilled(p, ImVec2(p.x + boxW, p.y + boxH), IM_COL32(0, 0, 0, 255), 6.f);
+    const ImVec2 a(p.x + L.x * k, p.y + L.y * k), b(p.x + (L.x + L.w) * k, p.y + (L.y + L.h) * k);
+    dl->AddRectFilled(a, b, EditorTheme::U32(EditorTheme::alpha(pal.accent, 0.35f)), 3.f);
+    dl->AddRect(a, b, EditorTheme::U32(pal.accent), 3.f, 0, 1.5f);
+    ImGui::Dummy(ImVec2(boxW, boxH));
+    ImGui::SameLine(0.f, 14.f);
+    ImGui::BeginGroup();
+    ImGui::TextColored(pal.textDim, "1440 × 900 pencerede:");
+    ImGui::Text("Görünen dünya: %.0f × %.0f", L.viewW, L.viewH);
+    if (g.stretch == StretchMode::Viewport)
+        ImGui::Text("Çizim: %d × %d, %.2f× büyütülür", L.targetW, L.targetH, L.w / std::max(1.f, L.viewW));
+    else if (g.stretch == StretchMode::Canvas)
+        ImGui::Text("Ölçek: %.2f×", L.w / std::max(1.f, L.viewW));
+    else
+        ImGui::TextUnformatted("Ölçek yok (1 dünya birimi = 1 nokta)");
+    ImGui::EndGroup();
+    endCard();
 }
 
 bool SettingsWindow::rendererCards(const char* id, std::string& value, bool editor) {

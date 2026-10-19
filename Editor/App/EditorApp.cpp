@@ -1157,7 +1157,7 @@ void EditorApp::onRender() {
     }
 
     if (m_playing) {
-        renderVisibleScenes(vw, vh);
+        m_playLayout = renderGameScaled(vw, vh);
         SceneRenderer::drawFadeOverlay(SceneManager::transitionAlpha());
     } else if (active) {
         // ── Edit modu: animasyonlu sprite'ların ÖNİZLEME karesini ayarla ──
@@ -1221,8 +1221,11 @@ void EditorApp::onRender() {
                 auto& reg = m_editScene->getRegistry();
                 auto& cam = reg.get<CameraComponent>(camEnt);
                 auto& ct  = reg.get<TransformComponent>(camEnt);
-                float gw = (float)m_window.getWidth()  / std::max(cam.zoom, 0.01f);
-                float gh = (float)m_window.getHeight() / std::max(cam.zoom, 0.01f);
+                // Oyunun taban çözünürlüğü (ekran ölçeklemede kameranın gördüğü alan;
+                // kapalıyken oyun penceresinin açılış boyutu).
+                const ScreenScaling& screen = Application::screenScaling();
+                float gw = static_cast<float>(screen.baseWidth)  / std::max(cam.zoom, 0.01f);
+                float gh = static_cast<float>(screen.baseHeight) / std::max(cam.zoom, 0.01f);
                 const ImVec4 a = EditorTheme::pal().accent;
                 const glm::vec2 camWorld = Hierarchy::world(reg, camEnt).position;
                 (void)ct;
@@ -1289,7 +1292,7 @@ void EditorApp::onRender() {
         m_gameFbo.bind();
         const glm::vec4 bg = m_editScene->settings().environment.background;
         Renderer2D::clear(bg.r, bg.g, bg.b, bg.a);
-        renderSceneTo(m_editScene.get(), gw, gh, nullptr);  // nullptr = primary kamera
+        m_previewLayout = renderSceneScaled(m_editScene.get(), gw, gh);   // ana kamera, ekran ölçeklemeli
         m_gameFbo.unbind();
     }
     // ImGui pencerenin tamamına çizer: hedefi backbuffer'a geri al.

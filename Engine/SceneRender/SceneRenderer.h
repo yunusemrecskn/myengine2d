@@ -34,6 +34,8 @@ public:
         // çizilir; ekranı silen ara hedef (ekran efektleri, ekran okuyan
         // materyal) kullanılmaz.
         bool overlay = false;
+        // > 0: kamera piksel ızgarasına oturur (bir ekran pikselinin dünya birimi, 1× yakınlıkta).
+        float pixelSnap = 0.f;
         // Parallax kaydırması uygulansın mı (editörün düzenleme görünümünde
         // kapalı: nesneler yazıldıkları yerde görünür).
         bool applyParallax = true;
@@ -49,7 +51,10 @@ public:
 
     // Sahnenin ana kamerasının görüntü-izdüşüm matrisi (sarsıntı dahil) —
     // çizimle aynı hesap. Kamera yoksa false.
-    static bool cameraViewProjection(Scene& scene, float width, float height, glm::mat4& out);
+    // pixelSnap > 0: kamera konumu bu adımın (1× yakınlıkta bir ekran
+    // pikselinin dünya birimi) ızgarasına yuvarlanır (ekran ölçekleme, C1.6).
+    static bool cameraViewProjection(Scene& scene, float width, float height, glm::mat4& out,
+                                     float pixelSnap = 0.f);
 
     // Sahne geçişinin kararma perdesi: hedefin tamamını alpha opaklıkta siyahla
     // örter (SceneManager::transitionAlpha). alpha <= 0 ise hiçbir şey yapmaz.
