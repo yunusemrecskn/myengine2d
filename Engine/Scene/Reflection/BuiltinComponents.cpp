@@ -649,6 +649,9 @@ std::vector<ComponentInfo> builtins() {
         MYENGINE_FIELD(UILineEditComponent, secret, "secret").ifNotDefault(),
         MYENGINE_FIELD(UILineEditComponent, disabled, "disabled").ifNotDefault(),
     }).menu("Arayüz", "Metin Kutusu", "text", "ui line edit input metin kutusu yazı girişi isim parola").entityIcon(98));
+    out.push_back(describe<UIThemeComponent>("UITheme", order += 10, {
+        MYENGINE_FIELD(UIThemeComponent, themePath, "themePath"),
+    }).menu("Arayüz", "Arayüz Teması", "ui-panel", "ui theme tema stil görünüm yazı tipi renk").entityIcon(91));
     out.push_back(describe<UIDropdownComponent>("UIDropdown", order += 10, {
         MYENGINE_FIELD(UIDropdownComponent, items, "items"),
         MYENGINE_FIELD(UIDropdownComponent, selected, "selected"),

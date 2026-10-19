@@ -1512,8 +1512,18 @@ bool kindMatches(AssetKind kind, std::string ext) {
         case AssetKind::Audio:  return AssetTypes::isAudio(ext);
         case AssetKind::Font:   return AssetTypes::isFont(ext);
         case AssetKind::Shader: return ext == ".shader";
+        case AssetKind::Theme:  return false;   // adın sonuna bakılır (ProjectFiles)
     }
     return false;
+}
+
+bool fileMatches(AssetKind kind, const std::filesystem::path& file) {
+    if (kind == AssetKind::Theme) {
+        const std::string name = file.filename().string();
+        const std::string suffix = ".theme.json";
+        return name.size() > suffix.size() && name.compare(name.size() - suffix.size(), suffix.size(), suffix) == 0;
+    }
+    return kindMatches(kind, file.extension().string());
 }
 
 // Mutlak ya da göreli bir yolu proje köküne (çalışma dizini) göreli yazar.
@@ -1542,6 +1552,7 @@ Icon kindIcon(AssetKind kind) {
         case AssetKind::Audio: return Icon::Sound;
         case AssetKind::Font:  return Icon::Text;
         case AssetKind::Shader: return Icon::Shader;
+        case AssetKind::Theme: return Icon::UIPanel;
         default:               return Icon::Scene;
     }
 }
@@ -1576,7 +1587,7 @@ const std::vector<std::string>& ProjectFiles(AssetKind kind) {
     // std::chrono'dan okunur: şablonlar (EntityTemplates) arayüzsüz de çalışır.
     namespace fs = std::filesystem;
     struct Cache { std::vector<std::string> files; double stamp = -100.0; fs::path root; };
-    static Cache caches[4];
+    static Cache caches[5];
     Cache& cache = caches[static_cast<int>(kind)];
     const double now = std::chrono::duration<double>(
         std::chrono::steady_clock::now().time_since_epoch()).count();
@@ -1600,7 +1611,7 @@ const std::vector<std::string>& ProjectFiles(AssetKind kind) {
             continue;
         }
         if (!it->is_regular_file(typeEc) || name.empty() || name[0] == '.') continue;
-        if (kindMatches(kind, it->path().extension().string()))
+        if (fileMatches(kind, it->path()))
             cache.files.push_back(it->path().lexically_relative(root).generic_string());
     }
     std::sort(cache.files.begin(), cache.files.end());
@@ -1630,7 +1641,7 @@ bool AssetField(const char* id, std::string& path, AssetKind kind, const char* e
     if (ImGui::BeginDragDropTarget()) {
         if (const ImGuiPayload* pl = ImGui::AcceptDragDropPayload("ASSET_PATH")) {
             const std::string dropped(static_cast<const char*>(pl->Data));
-            if (kindMatches(kind, std::filesystem::path(dropped).extension().string())) {
+            if (fileMatches(kind, std::filesystem::path(dropped))) {
                 path = toProjectRelative(dropped);
                 changed = true;
             }

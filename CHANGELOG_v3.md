@@ -61,6 +61,8 @@
   `isTypingText`.
 - Açılır liste ve sekmeler (fare ve klavye). Script'te `onItemSelected`, `onTabChanged`,
   `uiSelected`, `setUISelected`.
+- Arayüz teması (`.theme.json`): alt nesnelere geçer; kontrolde değiştirilmemiş alanlar
+  temadan gelir. Inspector'da oluşturma ve düzenleme.
 
 ## Yazı
 - Yazı tipindeki her harf çizilir: atlasta olmayan harfler (Kiril, Yunan, CJK…) ilk

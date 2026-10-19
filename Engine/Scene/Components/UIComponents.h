@@ -96,6 +96,12 @@ struct UIStyle {
     glm::vec4   slice{ 0.f };       // 9 dilim payları (resim pikseli): sol, alt, sağ, üst
     unsigned    textureID = 0;      // çalışma zamanı
 
+    bool operator==(const UIStyle& o) const {
+        return color == o.color && borderColor == o.borderColor && borderWidth == o.borderWidth &&
+               cornerRadius == o.cornerRadius && texturePath == o.texturePath && slice == o.slice;
+    }
+    bool operator!=(const UIStyle& o) const { return !(*this == o); }
+
     static UIStyle flat(const glm::vec4& color, float radius = 10.f) {
         UIStyle s;
         s.color = color;
@@ -211,6 +217,16 @@ struct UICheckBoxComponent {
     // Çalışma zamanı
     bool hovered = false;
     bool justToggled = false;
+};
+
+// ─── Tema (Godot Theme) ────────────────────────────────────────────────────
+//  Bu nesneye ve bütün alt arayüz nesnelerine bir tema dosyası (.theme.json)
+//  uygular: yazı tipi, punto, yazı rengi, vurgu rengi, panel ve düğme
+//  görünümü, kutu renkleri. Kontrolün kendisinde değiştirilmiş (varsayılandan
+//  farklı) alanlar temayı ezer; değiştirilmemiş alanlar temadan gelir. Alt
+//  nesnede başka bir tema varsa o dalda o geçerlidir.
+struct UIThemeComponent {
+    std::string themePath;
 };
 
 // ─── Metin kutusu (Godot LineEdit) ─────────────────────────────────────────

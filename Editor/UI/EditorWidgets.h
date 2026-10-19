@@ -212,7 +212,7 @@ bool BeginPanel(const char* name, bool* open, ImGuiWindowFlags flags = 0);
 //  tıklayınca projedeki uygun dosyalar aranabilir bir listede açılır.
 //  Proje panelinden sürükle-bırak da kabul eder. Yollar proje köküne
 //  (çalışma dizini) görelidir. Dönen değer: yol değişti mi.
-enum class AssetKind { Image, Audio, Font, Shader };
+enum class AssetKind { Image, Audio, Font, Shader, Theme };   // Theme: *.theme.json (arayüz teması)
 bool AssetField(const char* id, std::string& path, AssetKind kind,
                 const char* emptyLabel = "Yok");
 

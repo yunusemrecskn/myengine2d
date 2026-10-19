@@ -1,4 +1,5 @@
 #include "Systems/UISystem.h"
+#include "Systems/UITheme.h"
 #include "Renderer/RichText.h"
 #include "RHI/GraphicsDevice.h"
 #include "Scene/Components/Components.h"
@@ -93,13 +94,15 @@ void arrangeTabs(entt::registry& reg, entt::entity e, const UIRectComponent& r, 
     if (!pages.empty()) tabs.current = std::clamp(tabs.current, 0, static_cast<int>(pages.size()) - 1);
     tabs.titles.clear();
     tabs.tabRects.clear();
-    Font* font = fontFor(tabs.fontPath, tabs.fontSize, scale);
+    UITabsComponent themedTabs;
+    const UITabsComponent& look = UIThemes::themed(reg, e, tabs, themedTabs);
+    Font* font = fontFor(look.fontPath, look.fontSize, scale);
     float x = r.rectMin.x;
     const float top = r.rectMax.y, bottom = r.rectMax.y - tabs.tabHeight;
     for (entt::entity page : pages) {
         const auto* tag = reg.try_get<TagComponent>(page);
         const std::string title = Localization::translate(tag ? tag->name : std::string("Sayfa"));
-        const float w = (font ? font->measureWidth(title) / scale : tabs.fontSize * 0.6f * static_cast<float>(title.size())) +
+        const float w = (font ? font->measureWidth(title) / scale : look.fontSize * 0.6f * static_cast<float>(title.size())) +
                         kTabPadding * 2.f;
         tabs.titles.push_back(title);
         tabs.tabRects.push_back({ x, bottom, x + w, top });
@@ -458,7 +461,13 @@ glm::vec2 minimumSize(const entt::registry& reg, entt::entity e, float scale) {
     const auto* r = rectOf(reg, e);
     if (!r) return { 0.f, 0.f };
     glm::vec2 content{ 0.f, 0.f };
-    if (const auto* l = reg.try_get<UILabelComponent>(e)) {
+    UILabelComponent labelT;
+    UIButtonComponent buttonT;
+    UICheckBoxComponent checkT;
+    UIDropdownComponent dropT;
+    UILineEditComponent editT;
+    if (const auto* l0 = reg.try_get<UILabelComponent>(e)) {
+        const UILabelComponent* l = &UIThemes::themed(reg, e, *l0, labelT);
         if (l->fit) {
             // Sığdırılan yazı kutuyu büyütmez: kutuya göre küçülür.
         } else if (l->rich) {
@@ -481,20 +490,26 @@ glm::vec2 minimumSize(const entt::registry& reg, entt::entity e, float scale) {
             content = textMin(l->fontPath, l->fontSize, l->text, scale);
         }
     }
-    if (const auto* b = reg.try_get<UIButtonComponent>(e))
+    if (const auto* b0 = reg.try_get<UIButtonComponent>(e)) {
+        const UIButtonComponent* b = &UIThemes::themed(reg, e, *b0, buttonT);
         content = glm::max(content, textMin(b->fontPath, b->fontSize, b->text, scale) + kButtonPadding * 2.f);
-    if (const auto* cb = reg.try_get<UICheckBoxComponent>(e)) {
+    }
+    if (const auto* cb0 = reg.try_get<UICheckBoxComponent>(e)) {
+        const UICheckBoxComponent* cb = &UIThemes::themed(reg, e, *cb0, checkT);
         const glm::vec2 t = textMin(cb->fontPath, cb->fontSize, cb->text, scale);
         const float box = cb->fontSize;
         content = glm::max(content, glm::vec2(box + (t.x > 0.f ? kCheckGap + t.x : 0.f),
                                               std::max(box, t.y)));
     }
     if (reg.all_of<UISliderComponent>(e)) content = glm::max(content, kSliderMin);
-    if (const auto* le = reg.try_get<UILineEditComponent>(e))
+    if (const auto* le0 = reg.try_get<UILineEditComponent>(e)) {
+        const UILineEditComponent* le = &UIThemes::themed(reg, e, *le0, editT);
         content = glm::max(content, glm::vec2(kEditPadding * 2.f + 80.f, le->fontSize + 14.f));
+    }
     if (const auto* p = reg.try_get<UIProgressBarComponent>(e))
         content = glm::max(content, p->vertical ? glm::vec2(12.f, 60.f) : glm::vec2(60.f, 12.f));
-    if (const auto* d = reg.try_get<UIDropdownComponent>(e)) {
+    if (const auto* d0 = reg.try_get<UIDropdownComponent>(e)) {
+        const UIDropdownComponent* d = &UIThemes::themed(reg, e, *d0, dropT);
         float widest = 0.f;
         for (const std::string& item : d->itemList())
             widest = std::max(widest, textMin(d->fontPath, d->fontSize, item, scale).x);
@@ -606,6 +621,10 @@ void scrollIntoView(entt::registry& reg, entt::entity e) {
 }
 
 std::string tooltipFont(const entt::registry& reg, entt::entity e, float& fontSize) {
+    if (const UITheme* theme = UIThemes::forEntity(reg, e); theme && !theme->font.empty()) {
+        fontSize = theme->fontSize > 0.f ? theme->fontSize : fontSize;
+        return theme->font;
+    }
     auto fromEntity = [&](entt::entity x) -> std::string {
         if (const auto* l = reg.try_get<UILabelComponent>(x); l && !l->fontPath.empty()) { fontSize = l->fontSize; return l->fontPath; }
         if (const auto* b = reg.try_get<UIButtonComponent>(x); b && !b->fontPath.empty()) { fontSize = b->fontSize; return b->fontPath; }
@@ -941,7 +960,9 @@ void update(Scene& scene) {
     if (down && st.editing != entt::null && hoveredControl != st.editing) stopEditing(reg);
     if (down && !barTaken && hoveredControl != entt::null && reg.all_of<UILineEditComponent>(hoveredControl)) {
         auto& le = reg.get<UILineEditComponent>(hoveredControl);
-        if (Font* font = fontFor(le.fontPath, le.fontSize, st.scale))
+        UILineEditComponent look;
+        const UILineEditComponent& themedLe = UIThemes::themed(reg, hoveredControl, le, look);
+        if (Font* font = fontFor(themedLe.fontPath, themedLe.fontSize, st.scale))
             le.caret = caretFromPoint(*font, le, reg.get<UIRectComponent>(hoveredControl), st.scale, pointer.x);
         beginEditing(hoveredControl);
     }
@@ -1066,7 +1087,9 @@ void update(Scene& scene) {
             le.justChanged = true;
             textEvents.push_back({ st.editing, t });
         }
-        Font* font = fontFor(le.fontPath, le.fontSize, st.scale);
+        UILineEditComponent look;
+        const UILineEditComponent& themedLe = UIThemes::themed(reg, st.editing, le, look);
+        Font* font = fontFor(themedLe.fontPath, themedLe.fontSize, st.scale);
         if (font) keepCaretVisible(*font, le, er, st.scale);
         // IME penceresi imlecin altında açılsın (pencere noktası).
         const glm::vec4 view = Input::getGameViewRect();

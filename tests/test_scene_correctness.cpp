@@ -42,6 +42,7 @@
 #include "Core/Signal.h"
 #include "Systems/ParticleSystem.h"
 #include "Systems/UISystem.h"
+#include "Systems/UITheme.h"
 #include "Core/ScreenFit.h"
 
 #include <chrono>
@@ -2946,6 +2947,68 @@ int main() {
         SceneSerializer::serializeToString(scene, saved);
         CHECK(saved.find("\"UIDropdown\"") != std::string::npos && saved.find("\"UITabs\"") != std::string::npos,
               "dropdown and tabs are saved");
+    }
+
+    std::printf("\n[C1.8d] UI theme\n");
+    {
+        namespace fs = std::filesystem;
+        const fs::path dir = fs::temp_directory_path() / "myengine_c18d_theme";
+        fs::remove_all(dir);
+        fs::create_directories(dir);
+        const std::string path = (dir / "oyun.theme.json").string();
+        UITheme t;
+        t.font = "fonts/Tema.ttf";
+        t.fontSize = 40.f;
+        t.textColor = { 1.f, 0.9f, 0.6f, 1.f };
+        t.hasTextColor = true;
+        t.accent = { 1.f, 0.5f, 0.f, 1.f };
+        t.hasAccent = true;
+        t.hasButton = true;
+        t.buttonNormal = UIStyle::flat({ 0.5f, 0.1f, 0.1f, 1.f }, 4.f);
+        t.buttonHover = UIStyle::flat({ 0.6f, 0.2f, 0.2f, 1.f }, 4.f);
+        t.buttonPressed = UIStyle::flat({ 0.3f, 0.0f, 0.0f, 1.f }, 4.f);
+        FileUtil::writeFileAtomically(path, UIThemes::toJson(t));
+        const UITheme* loaded = UIThemes::load(path);
+        CHECK(loaded && loaded->font == t.font && loaded->fontSize == 40.f && loaded->hasAccent && !loaded->hasPanel &&
+              loaded->buttonNormal == t.buttonNormal,
+              "a theme file round-trips (missing sections stay unset)");
+
+        Scene scene("Tema");
+        auto& reg = scene.getRegistry();
+        Entity root = scene.createEntity("Kok");
+        root.addComponent<UIRectComponent>().setFullRect();
+        root.addComponent<UIThemeComponent>().themePath = path;
+        Entity label = scene.createEntity("Etiket");
+        label.addComponent<UIRectComponent>();
+        auto& lc = label.addComponent<UILabelComponent>();
+        Hierarchy::setParent(reg, label.getHandle(), root.getHandle());
+        Entity button = scene.createEntity("Dugme");
+        button.addComponent<UIRectComponent>();
+        auto& bc = button.addComponent<UIButtonComponent>();
+        bc.textColor = { 0.f, 1.f, 0.f, 1.f };   // kontrolde değiştirilmiş: tema ezmez
+        Hierarchy::setParent(reg, button.getHandle(), root.getHandle());
+        Entity outside = scene.createEntity("Disarida");
+        outside.addComponent<UIRectComponent>();
+        outside.addComponent<UILabelComponent>();
+
+        UILabelComponent lt;
+        const UILabelComponent& themedLabel = UIThemes::themed(reg, label.getHandle(), lc, lt);
+        CHECK(themedLabel.fontPath == "fonts/Tema.ttf" && themedLabel.fontSize == 40.f && themedLabel.color == t.textColor,
+              "a child label in its default state takes the theme's font, size and color");
+        UIButtonComponent bt;
+        const UIButtonComponent& themedButton = UIThemes::themed(reg, button.getHandle(), bc, bt);
+        CHECK(themedButton.normal == t.buttonNormal && themedButton.textColor == glm::vec4(0.f, 1.f, 0.f, 1.f) &&
+              themedButton.focusColor == t.accent,
+              "untouched button styles come from the theme; a changed text color is kept");
+        CHECK(!UIThemes::forEntity(reg, outside.getHandle()) && lc.fontPath.empty(),
+              "outside the themed branch nothing changes; the component itself is not modified");
+        CHECK(std::abs(UI::minimumSize(reg, label.getHandle(), 1.f).y - 40.f) < 0.01f,
+              "layout measures with the theme's font size");
+        std::string saved;
+        SceneSerializer::serializeToString(scene, saved);
+        CHECK(saved.find("\"UITheme\"") != std::string::npos && saved.find("oyun.theme.json") != std::string::npos,
+              "the theme reference is saved");
+        fs::remove_all(dir);
     }
 
     std::printf("\n[A7] Editor\n");

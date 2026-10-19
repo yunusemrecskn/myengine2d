@@ -1,6 +1,7 @@
 #include "SceneRender/UIRenderer.h"
 #include "Scene/Components/Components.h"
 #include "Systems/UISystem.h"
+#include "Systems/UITheme.h"
 #include "Assets/AssetManager.h"
 #include "Core/Localization.h"
 #include "Renderer/Font.h"
@@ -264,8 +265,26 @@ bool UIRenderer::render(entt::registry& reg, int width, int height) {
         applyClip(r);
         const glm::vec2 mn = r.rectMin * scale, mx = r.rectMax * scale;
         const bool focused = st.keyboardFocus && st.focused == e;
+        // Tema (C1.8d): kontrolün varsayılanda kalan alanları temadan gelen bir kopyada.
+        const UITheme* theme = UIThemes::forEntity(reg, e);
+        const glm::vec4 accent = theme && theme->hasAccent ? theme->accent : kFocusDefault;
+        auto themed = [&](auto* component, auto& storage) -> decltype(component) {
+            if (!component || !theme) return component;
+            storage = *component;
+            UIThemes::apply(storage, *theme);
+            return &storage;
+        };
+        UIPanelComponent panelT;
+        UIProgressBarComponent progressT;
+        UISliderComponent sliderT;
+        UICheckBoxComponent checkT;
+        UIButtonComponent buttonT;
+        UILabelComponent labelT;
+        UIDropdownComponent dropT;
+        UITabsComponent tabsT;
+        UILineEditComponent editT;
 
-        if (auto* p = reg.try_get<UIPanelComponent>(e)) styledBox(p->style, mn, mx, scale);
+        if (auto* p = themed(reg.try_get<UIPanelComponent>(e), panelT)) styledBox(p->style, mn, mx, scale);
 
         if (auto* img = reg.try_get<UIImageComponent>(e)) {
             if (!img->texturePath.empty() && img->textureID == 0)
@@ -282,7 +301,7 @@ bool UIRenderer::render(entt::registry& reg, int width, int height) {
             }
         }
 
-        if (auto* pb = reg.try_get<UIProgressBarComponent>(e)) {
+        if (auto* pb = themed(reg.try_get<UIProgressBarComponent>(e), progressT)) {
             styledBox(pb->background, mn, mx, scale);
             const float inset = std::max(2.f * scale, pb->background.borderWidth * scale);
             const glm::vec2 imn = mn + inset, imx = mx - inset;
@@ -301,7 +320,7 @@ bool UIRenderer::render(entt::registry& reg, int width, int height) {
             }
         }
 
-        if (auto* s = reg.try_get<UISliderComponent>(e)) {
+        if (auto* s = themed(reg.try_get<UISliderComponent>(e), sliderT)) {
             const float alpha = s->disabled ? 0.45f : 1.f;
             const float h = mx.y - mn.y;
             const float knobR = std::min(h * 0.5f, 11.f * scale);
@@ -317,12 +336,12 @@ bool UIRenderer::render(entt::registry& reg, int width, int height) {
                            withAlpha(s->fillColor));
             const float kr = knobR * (s->hovered && !s->disabled ? 1.12f : 1.f);
             if (focused) outline({ kx - kr, cy - kr }, { kx + kr, cy + kr }, kr, 2.f * scale,
-                                 2.f * scale, kFocusDefault);
+                                 2.f * scale, accent);
             roundedBox({ kx - kr, cy - kr }, { kx + kr, cy + kr }, kr, withAlpha(s->knobColor),
                        1.f * scale, withAlpha({ 0.f, 0.f, 0.f, 0.25f }));
         }
 
-        if (auto* c = reg.try_get<UICheckBoxComponent>(e)) {
+        if (auto* c = themed(reg.try_get<UICheckBoxComponent>(e), checkT)) {
             const float alpha = c->disabled ? 0.45f : 1.f;
             const float box = std::min(c->fontSize * scale, mx.y - mn.y);
             const float cy = (mn.y + mx.y) * 0.5f;
@@ -332,7 +351,7 @@ bool UIRenderer::render(entt::registry& reg, int width, int height) {
             frame.a *= alpha;
             glm::vec4 fill = c->checked ? c->checkColor : c->boxColor;
             fill.a *= alpha;
-            if (focused) outline(bmn, bmx, radius, 2.f * scale, 2.f * scale, kFocusDefault);
+            if (focused) outline(bmn, bmx, radius, 2.f * scale, 2.f * scale, accent);
             roundedBox(bmn, bmx, radius, fill, c->checked ? 0.f : 1.5f * scale, frame);
             if (c->checked) {
                 flush();
@@ -350,7 +369,7 @@ bool UIRenderer::render(entt::registry& reg, int width, int height) {
                         { bmx.x + 10.f * scale, mn.y }, mx, UIAlign::Begin, UIAlign::Center, tc);
         }
 
-        if (auto* b = reg.try_get<UIButtonComponent>(e)) {
+        if (auto* b = themed(reg.try_get<UIButtonComponent>(e), buttonT)) {
             UIStyle* style = &b->normal;
             if (b->disabled) style = &b->disabledStyle;
             else if (b->held || (b->toggleMode && b->toggled)) style = &b->pressed;
@@ -366,16 +385,16 @@ bool UIRenderer::render(entt::registry& reg, int width, int height) {
                         UIAlign::Center, UIAlign::Center, tc);
         }
 
-        if (auto* l = reg.try_get<UILabelComponent>(e))
+        if (auto* l = themed(reg.try_get<UILabelComponent>(e), labelT))
             alignedText(l->fontPath, l->fontSize, scale, l->text, mn, mx, l->hAlign, l->vAlign,
                         l->color, l->wrap, l->rich, l->fit);
 
-        if (auto* d = reg.try_get<UIDropdownComponent>(e)) {
+        if (auto* d = themed(reg.try_get<UIDropdownComponent>(e), dropT)) {
             const float alpha = d->disabled ? 0.45f : 1.f;
             glm::vec4 box = (d->hovered || d->open) && !d->disabled ? d->hoverColor : d->boxColor;
             box.a *= alpha;
             const float radius = d->cornerRadius * scale;
-            if (focused) outline(mn, mx, radius, 2.f * scale, 2.f * scale, kFocusDefault);
+            if (focused) outline(mn, mx, radius, 2.f * scale, 2.f * scale, accent);
             roundedBox(mn, mx, radius, box, 1.f * scale, { 1.f, 1.f, 1.f, 0.12f * alpha });
             const std::vector<std::string> items = d->itemList();
             glm::vec4 tc = d->textColor;
@@ -394,7 +413,7 @@ bool UIRenderer::render(entt::registry& reg, int width, int height) {
             thickLine({ c.x, c.y - dy }, { c.x + arrow, c.y + dy }, w, tc);
         }
 
-        if (auto* tabs = reg.try_get<UITabsComponent>(e)) {
+        if (auto* tabs = themed(reg.try_get<UITabsComponent>(e), tabsT)) {
             const float radius = 6.f * scale;
             for (std::size_t i = 0; i < tabs->tabRects.size(); ++i) {
                 const glm::vec4& t = tabs->tabRects[i];
@@ -404,8 +423,8 @@ bool UIRenderer::render(entt::registry& reg, int width, int height) {
                 const glm::vec2 tmn = glm::vec2(t.x, t.y) * scale, tmx = glm::vec2(t.z, t.w) * scale;
                 roundedBox(tmn, { tmx.x, tmx.y }, radius, col);
                 if (active) roundedBox({ tmn.x + radius, tmn.y }, { tmx.x - radius, tmn.y + std::max(2.f, 2.5f * scale) }, 0.f,
-                                       kFocusDefault);
-                if (focused && active) outline(tmn, tmx, radius, 2.f * scale, 2.f * scale, kFocusDefault);
+                                       accent);
+                if (focused && active) outline(tmn, tmx, radius, 2.f * scale, 2.f * scale, accent);
                 glm::vec4 tc = tabs->textColor;
                 if (!active) tc.a *= 0.7f;
                 alignedText(tabs->fontPath, tabs->fontSize, scale, tabs->titles[i], tmn, tmx, UIAlign::Center,
@@ -417,7 +436,7 @@ bool UIRenderer::render(entt::registry& reg, int width, int height) {
             roundedBox({ mn.x, barBottom - 1.f * scale }, { mx.x, barBottom }, 0.f, { 1.f, 1.f, 1.f, 0.10f });
         }
 
-        if (auto* le = reg.try_get<UILineEditComponent>(e)) {
+        if (auto* le = themed(reg.try_get<UILineEditComponent>(e), editT)) {
             const float alpha = le->disabled ? 0.45f : 1.f;
             const float radius = le->cornerRadius * scale;
             glm::vec4 box = le->boxColor, border = le->editing ? le->focusColor : le->borderColor;
@@ -509,7 +528,9 @@ bool UIRenderer::render(entt::registry& reg, int width, int height) {
 
     // ── Açık açılır liste: en üstte, kırpılmadan ─────────────────────────
     if (st.openDropdown != entt::null && reg.valid(st.openDropdown)) {
-        const auto* d = reg.try_get<UIDropdownComponent>(st.openDropdown);
+        UIDropdownComponent dropTheme;
+        const auto* d0 = reg.try_get<UIDropdownComponent>(st.openDropdown);
+        const auto* d = d0 ? &UIThemes::themed(reg, st.openDropdown, *d0, dropTheme) : nullptr;
         const auto* dr = reg.try_get<UIRectComponent>(st.openDropdown);
         if (d && dr && dr->shown) {
             glm::vec2 lmn, lmx;
@@ -524,7 +545,7 @@ bool UIRenderer::render(entt::registry& reg, int width, int height) {
                 if (static_cast<int>(i) == d->highlighted)
                     roundedBox(rmn * scale, rmx * scale, std::max(0.f, radius - 2.f * scale), d->highlightColor);
                 glm::vec4 tc = d->textColor;
-                if (static_cast<int>(i) == d->selected) tc = glm::mix(tc, kFocusDefault, 0.5f);
+                if (static_cast<int>(i) == d->selected) tc = glm::mix(tc, glm::vec4(glm::vec3(d->highlightColor), 1.f), 0.5f);
                 alignedText(d->fontPath, d->fontSize, scale, items[i], { (rmn.x + 10.f) * scale, rmn.y * scale },
                             rmx * scale, UIAlign::Begin, UIAlign::Center, tc);
             }

@@ -1,6 +1,8 @@
 #include "Editor/Panels/InspectorPanel.h"
 #include "Editor/ImGuiBackend/ImGuiBackend.h"
 #include "Editor/Content/EntityTemplates.h"
+#include "Systems/UITheme.h"
+#include "Core/FileUtil.h"
 #include "Editor/UI/ComponentIcons.h"
 #include "Scene/Reflection/ComponentRegistry.h"
 #include "Editor/UI/EditorWidgets.h"
@@ -1039,6 +1041,60 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
             Property("Parola", "Harfler • olarak görünür (kopyalanamaz).");
             ImGui::Checkbox("##esecret", &le.secret);
             Property("Devre dışı"); ImGui::Checkbox("##edis", &le.disabled);
+        });
+
+    componentCard<UIThemeComponent>(reg, e, "uitheme", true,
+        [](UIThemeComponent& tc) {
+            Property("Tema dosyası", "Bu nesneye ve bütün alt arayüz nesnelerine uygulanır. Kontrolde\n"
+                                     "değiştirilmiş alanlar temayı ezer; varsayılanda kalanlar temadan gelir.");
+            if (EditorUI::AssetField("##theme", tc.themePath, EditorUI::AssetKind::Theme, "Tema seç"))
+                UIThemes::forget(tc.themePath);
+            Property("");
+            if (ImGui::Button("Yeni tema dosyası")) {
+                // Varsayılan görünümle doldurulmuş bir tema: alanları buradan değiştirilir.
+                namespace fs = std::filesystem;
+                std::string path = "arayuz.theme.json";
+                for (int i = 2; fs::exists(fs::u8path(path)); ++i) path = "arayuz" + std::to_string(i) + ".theme.json";
+                UITheme t;
+                t.font = EntityTemplates::defaultFontPath();
+                t.fontSize = 24.f;
+                t.hasTextColor = t.hasAccent = t.hasPanel = t.hasButton = t.hasButtonText = t.hasField = true;
+                t.panel = UIPanelComponent{}.style;
+                const UIButtonComponent b;
+                t.buttonNormal = b.normal;
+                t.buttonHover = b.hover;
+                t.buttonPressed = b.pressed;
+                if (FileUtil::writeFileAtomically(fs::u8path(path), UIThemes::toJson(t))) tc.themePath = path;
+            }
+            const UITheme* loaded = UIThemes::load(tc.themePath);
+            if (!loaded) return;
+            // Temanın temel alanları yerinde düzenlenir; her değişiklik dosyaya yazılır.
+            UITheme t = *loaded;
+            bool changed = false;
+            Property("Yazı tipi");
+            changed |= EditorUI::AssetField("##thfont", t.font, EditorUI::AssetKind::Font, "Yok");
+            Property("Punto");
+            changed |= ImGui::DragFloat("##thsize", &t.fontSize, 0.5f, 0.f, 200.f, t.fontSize > 0.f ? "%.0f" : "kontrolünki");
+            Property("Yazı rengi");   if (EditorUI::ColorField("##thtext", &t.textColor.x)) { t.hasTextColor = true; changed = true; }
+            Property("Vurgu", "Odak çerçevesi, onay işareti, kaydırıcı dolgusu, seçili sekme.");
+            if (EditorUI::ColorField("##thaccent", &t.accent.x)) { t.hasAccent = true; changed = true; }
+            Property("Panel");        if (EditorUI::ColorField("##thpanel", &t.panel.color.x)) { t.hasPanel = true; changed = true; }
+            Property("Panel köşesi"); if (ImGui::DragFloat("##thprad", &t.panel.cornerRadius, 0.25f, 0.f, 60.f, "%.1f")) { t.hasPanel = true; changed = true; }
+            Property("Düğme");        if (EditorUI::ColorField("##thbn", &t.buttonNormal.color.x)) { t.hasButton = true; changed = true; }
+            Property("Düğme (üzeri)"); if (EditorUI::ColorField("##thbh", &t.buttonHover.color.x)) { t.hasButton = true; changed = true; }
+            Property("Düğme (basılı)"); if (EditorUI::ColorField("##thbp", &t.buttonPressed.color.x)) { t.hasButton = true; changed = true; }
+            Property("Düğme köşesi");
+            if (ImGui::DragFloat("##thbrad", &t.buttonNormal.cornerRadius, 0.25f, 0.f, 60.f, "%.1f")) {
+                t.buttonHover.cornerRadius = t.buttonPressed.cornerRadius = t.buttonNormal.cornerRadius;
+                t.hasButton = true;
+                changed = true;
+            }
+            Property("Düğme yazısı"); if (EditorUI::ColorField("##thbt", &t.buttonText.x)) { t.hasButtonText = true; changed = true; }
+            Property("Kutu", "Metin kutusu, onay kutusu ve kaydırıcı yolu, açık liste zemini.");
+            if (EditorUI::ColorField("##thfield", &t.fieldColor.x)) { t.hasField = true; changed = true; }
+            Property("Kutu çerçevesi"); if (EditorUI::ColorField("##thfb", &t.fieldBorder.x)) { t.hasField = true; changed = true; }
+            if (changed && FileUtil::writeFileAtomically(std::filesystem::u8path(tc.themePath), UIThemes::toJson(t)))
+                UIThemes::forget(tc.themePath);
         });
 
     componentCard<UIDropdownComponent>(reg, e, "uidrop", true,
