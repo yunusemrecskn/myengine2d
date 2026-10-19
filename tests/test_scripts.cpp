@@ -196,10 +196,9 @@ int main() {
                 std::string clangd;
                 CHECK(FileUtil::readFile(root / ".clangd", clangd) && clangd.find("CompilationDatabase: .myengine") != std::string::npos,
                       "kökte .clangd veritabanını gösterir");
+                // Kullanıcının dosyası: aşağıdaki ikinci derleme dokunmamalı (ayrı
+                // bir derleme çağrısı Windows'ta MSVC ortamı yüzünden pahalı).
                 writeFile(root / ".clangd", "# kullanıcının\n");
-                ScriptBuilder::build(request);
-                FileUtil::readFile(root / ".clangd", clangd);
-                CHECK(clangd == "# kullanıcının\n", "kullanıcının .clangd dosyasına dokunulmaz");
             }
             CHECK(ScriptBuilder::moduleCompatible(first.module) &&
                   ScriptBuilder::moduleEngineVersion(first.module) == ProjectSettings::engineVersion(),
@@ -215,6 +214,11 @@ int main() {
             const ScriptBuilder::Result second = ScriptBuilder::build(request);
             CHECK(second.ok && second.compiled == 0 && !second.linked,
                   "ikinci derleme hiçbir şey derlemez");
+            {
+                std::string clangd;
+                FileUtil::readFile(root / ".clangd", clangd);
+                CHECK(clangd == "# kullanıcının\n", "kullanıcının .clangd dosyasına dokunulmaz");
+            }
 
             touchLater(root / "Scripts" / "Yardimci.h",
                        "#pragma once\ninline int carp(int x) { return x * 3; }\n");

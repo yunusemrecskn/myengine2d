@@ -773,10 +773,13 @@ if(BUILD_TESTING)
     endif()
 
     set_tests_properties(engine_core game_exporter gameplay_layer scene_correctness
-        script_builder baseline PROPERTIES
+        baseline PROPERTIES
         TIMEOUT 60
         LABELS "headless"
     )
+    # Gerçek derleyiciyle birkaç derleme yapar; Windows'ta MSVC ortamının
+    # kurulması her derlemeye saniyeler ekler (60 sn sınırına dayanıyordu).
+    set_tests_properties(script_builder PROPERTIES TIMEOUT 180 LABELS "headless")
 
     if(WIN32)
         # Uygulamalarla aynı UTF-8 kod sayfası (Türkçe karakterli yollar) ve
