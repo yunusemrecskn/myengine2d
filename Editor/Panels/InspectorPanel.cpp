@@ -23,6 +23,9 @@
 #include "Systems/ParticleSystem.h"
 #include "SceneRender/SubViewports.h"
 #include "Systems/Persist.h"
+#include "Editor/App/Selection.h"
+#include "Scene/Reflection/JsonFields.h"
+#include <imgui_internal.h>   // ImGuiItemFlags_MixedValue (çoklu seçim)
 #include <imgui.h>
 #include <algorithm>
 #include <cstdint>
@@ -635,7 +638,7 @@ void WrapField(const char* id, TextureWrap& wrap) {
 } // namespace
 
 void InspectorPanel::draw(Scene* scene, entt::entity& selected,
-                          const SceneInspectorInfo* sceneInfo) {
+                          const SceneInspectorInfo* sceneInfo, const Selection* selection) {
     ImGui::Begin("Inspector");
 
     if (!scene) {
@@ -647,6 +650,11 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
     auto& reg = scene->getRegistry();
     if (selected == entt::null || !reg.valid(selected)) {
         drawScene(*scene, sceneInfo);
+        ImGui::End();
+        return;
+    }
+    if (selection && selection->multiple()) {
+        drawMulti(*scene, selected, selection->items());
         ImGui::End();
         return;
     }
@@ -2245,6 +2253,232 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
 // Script'in properties() içinde bildirdiği değişkenler. Düzenlemede değer
 // nesneye özel kaydedilir; oynarken çalışan script'in o anki değeri görünür
 // ve değişiklik ona hemen uygulanır. Sağdaki düğme varsayılana döndürür.
+// ════════════════════════════════════════════════════════════════════════════
+//  Çoklu düzenleme (C2.1): yansımaya dayalı genel alan çizici
+// ════════════════════════════════════════════════════════════════════════════
+namespace {
+
+// Alanın Inspector etiketi: animasyon adı, sık anahtarların Türkçesi ya da anahtar.
+const char* fieldLabel(const FieldInfo& f) {
+    if (f.animLabel) return f.animLabel;
+    static const std::pair<const char*, const char*> kNames[] = {
+        { "texturePath", "Görsel" }, { "texture", "Görsel" }, { "size", "Boyut" }, { "layer", "Katman" },
+        { "color", "Renk" }, { "offset", "Kayma" }, { "radius", "Yarıçap" }, { "speed", "Hız" },
+        { "enabled", "Etkin" }, { "text", "Yazı" }, { "fontPath", "Font" }, { "fontSize", "Punto" },
+        { "density", "Yoğunluk" }, { "friction", "Sürtünme" }, { "restitution", "Sekme" },
+        { "isSensor", "Algılayıcı" }, { "gravityScale", "Yerçekimi çarpanı" }, { "volume", "Ses düzeyi" },
+        { "loop", "Döngü" }, { "zoom", "Yakınlık" }, { "points", "Noktalar" }, { "width", "Genişlik" },
+        { "height", "Yükseklik" }, { "mask", "Çarpışma maskesi" }, { "category", "Çarpışma katmanı" },
+        { "type", "Tür" }, { "uvOffset", "Sayfa parçası" }, { "uvSize", "Parça boyutu" },
+        { "flipX", "Yatay çevir" }, { "flipY", "Dikey çevir" }, { "blend", "Karışım" }, { "filter", "Filtre" },
+        { "unshaded", "Işıktan etkilenmez" }, { "energy", "Güç" }, { "shadows", "Gölge" },
+        { "closed", "Kapalı" }, { "smooth", "Yumuşak" }, { "progress", "İlerleme" }, { "rotate", "Yöne dön" },
+        { "path", "Yol" }, { "fixedRotation", "Dönmesin" }, { "linearDamping", "Hız sönümü" },
+        { "angularDamping", "Dönüş sönümü" }, { "bullet", "Hızlı nesne" }, { "canSleep", "Uyuyabilir" },
+    };
+    for (const auto& [key, name] : kNames)
+        if (std::strcmp(f.key, key) == 0) return name;
+    return f.key;
+}
+
+// Farklı değerli alan "—" gösterir; sürüklenince birincilin değerinden başlar.
+const char* mixedFormat(bool mixed, const char* format) { return mixed ? "—" : format; }
+
+// Alanın düzenleyicisi; değişince true. Bilinmeyen/çok değerli alanlar salt okunur.
+bool reflectedField(const FieldInfo& f, void* component, bool mixed) {
+    void* p = f.access(component);
+    const float lo = std::isfinite(f.loadMin) ? f.loadMin : 0.f;
+    const float hi = std::isfinite(f.loadMax) ? f.loadMax : 0.f;
+    const std::string key = f.key;
+    switch (f.type) {
+    case FieldType::Bool: {
+        ImGui::PushItemFlag(ImGuiItemFlags_MixedValue, mixed);
+        const bool changed = ImGui::Checkbox("##v", static_cast<bool*>(p));
+        ImGui::PopItemFlag();
+        return changed;
+    }
+    case FieldType::Int:
+        return ImGui::DragInt("##v", static_cast<int*>(p), 0.2f, static_cast<int>(lo), static_cast<int>(hi),
+                              mixedFormat(mixed, "%d"));
+    case FieldType::UInt16: {
+        int v = *static_cast<std::uint16_t*>(p);
+        if (!ImGui::DragInt("##v", &v, 1.f, 0, 65535, mixedFormat(mixed, "%d"))) return false;
+        *static_cast<std::uint16_t*>(p) = static_cast<std::uint16_t>(std::clamp(v, 0, 65535));
+        return true;
+    }
+    case FieldType::Float:
+        return ImGui::DragFloat("##v", static_cast<float*>(p), 0.05f, lo, hi, mixedFormat(mixed, "%.3g"));
+    case FieldType::Vec2:
+        return ImGui::DragFloat2("##v", &static_cast<glm::vec2*>(p)->x, 0.1f, lo, hi, mixedFormat(mixed, "%.2f"));
+    case FieldType::Vec3:
+        return ImGui::DragFloat3("##v", &static_cast<glm::vec3*>(p)->x, 0.1f, lo, hi, mixedFormat(mixed, "%.2f"));
+    case FieldType::Vec4: {
+        const bool color = key.find("olor") != std::string::npos || key == "tint";
+        if (color && !mixed) return EditorUI::ColorField("##v", &static_cast<glm::vec4*>(p)->x);
+        return ImGui::DragFloat4("##v", &static_cast<glm::vec4*>(p)->x, 0.01f, lo, hi, mixedFormat(mixed, "%.2f"));
+    }
+    case FieldType::String:
+        if (mixed) ImGui::TextDisabled("— (farklı)");
+        return InputTextStd("##v", *static_cast<std::string*>(p));
+    case FieldType::Enum: {
+        const int current = f.getEnum(component);
+        const char* preview = mixed ? "—" : "?";
+        for (const EnumName& n : f.enums)
+            if (!mixed && n.value == current) preview = n.name;
+        bool changed = false;
+        if (EditorUI::BeginCombo("##v", preview)) {
+            for (const EnumName& n : f.enums)
+                if (ImGui::Selectable(n.name, !mixed && n.value == current)) {
+                    f.setEnum(component, n.value);
+                    changed = true;
+                }
+            ImGui::EndCombo();
+        }
+        return changed;
+    }
+    case FieldType::Points:
+        ImGui::TextDisabled(mixed ? "farklı noktalar" : "%zu nokta", static_cast<const std::vector<glm::vec2>*>(p)->size());
+        return false;
+    }
+    return false;
+}
+
+} // namespace
+
+void InspectorPanel::drawMulti(Scene& scene, entt::entity primary, const std::vector<entt::entity>& items) {
+    auto& reg = scene.getRegistry();
+    const auto& pal = EditorTheme::pal();
+    std::vector<entt::entity> others;
+    for (const entt::entity e : items)
+        if (e != primary && reg.valid(e)) others.push_back(e);
+
+    // ── Başlık: kaç nesne, adları ───────────────────────────────────────
+    ImGui::TextColored(pal.accent, "%zu nesne seçili", others.size() + 1);
+    {
+        std::string names;
+        int listed = 0;
+        for (const entt::entity e : items) {
+            if (!reg.valid(e)) continue;
+            if (listed++ == 5) { names += ", …"; break; }
+            if (!names.empty()) names += ", ";
+            names += reg.all_of<TagComponent>(e) ? reg.get<TagComponent>(e).name : "?";
+        }
+        ImGui::PushTextWrapPos(0.f);
+        ImGui::TextColored(pal.textDim, "%s", names.c_str());
+        ImGui::PopTextWrapPos();
+    }
+    ImGui::PushTextWrapPos(0.f);
+    ImGui::TextColored(pal.textDim, "Farklı değerler \"—\" görünür; değiştirilen alan hepsine yazılır.");
+    ImGui::PopTextWrapPos();
+    ImGui::Spacing();
+
+    // ── Etkin / görünür ─────────────────────────────────────────────────
+    auto state = [&](entt::entity e) {
+        const auto* s = reg.try_get<EntityStateComponent>(e);
+        return std::pair<bool, bool>(!s || s->enabled, !s || s->visible);
+    };
+    if (EditorUI::BeginProperties("##multi_state")) {
+        const auto [en, vis] = state(primary);
+        bool mixedEn = false, mixedVis = false;
+        for (const entt::entity e : others) {
+            mixedEn = mixedEn || state(e).first != en;
+            mixedVis = mixedVis || state(e).second != vis;
+        }
+        Property("Etkin");
+        bool enabled = en;
+        ImGui::PushItemFlag(ImGuiItemFlags_MixedValue, mixedEn);
+        if (ImGui::Checkbox("##men", &enabled))
+            for (const entt::entity e : items) scene.setEnabled(e, enabled);
+        ImGui::PopItemFlag();
+        Property("Görünür");
+        bool visible = vis;
+        ImGui::PushItemFlag(ImGuiItemFlags_MixedValue, mixedVis);
+        if (ImGui::Checkbox("##mvis", &visible))
+            for (const entt::entity e : items) scene.setVisible(e, visible);
+        ImGui::PopItemFlag();
+        EditorUI::EndProperties();
+    }
+
+    // ── Dönüşüm (yerel): eksen başına; değişen eksen hepsine ────────────
+    if (reg.all_of<TransformComponent>(primary) &&
+        EditorUI::ComponentHeader("multi_transform", Icon::Move, "Dönüşüm")) {
+        if (EditorUI::BeginProperties("##multi_tr")) {
+            auto axisRow = [&](const char* label, const char* id, auto member, int n, float speed, const char* fmt) {
+                Property(label);
+                float* pv = &(reg.get<TransformComponent>(primary).*member).x;
+                bool mixed = false;
+                for (const entt::entity e : others)
+                    if (const auto* t = reg.try_get<TransformComponent>(e))
+                        for (int i = 0; i < n; ++i) mixed = mixed || (&(t->*member).x)[i] != pv[i];
+                float v[3] = { pv[0], pv[1], pv[2] };
+                if (ImGui::DragScalarN(id, ImGuiDataType_Float, v, n, speed, nullptr, nullptr, mixedFormat(mixed, fmt)))
+                    for (int i = 0; i < n; ++i)
+                        if (v[i] != pv[i])
+                            for (const entt::entity e : items)
+                                if (auto* t = reg.try_get<TransformComponent>(e)) (&(t->*member).x)[i] = v[i];
+            };
+            axisRow("Konum", "##mpos", &TransformComponent::position, 2, 1.f, "%.1f");
+            // Açı: yalnız Z.
+            Property("Açı");
+            float& rz = reg.get<TransformComponent>(primary).rotation.z;
+            bool mixedRot = false;
+            for (const entt::entity e : others)
+                if (const auto* t = reg.try_get<TransformComponent>(e)) mixedRot = mixedRot || t->rotation.z != rz;
+            float angle = rz;
+            if (ImGui::DragFloat("##mrot", &angle, 0.5f, 0.f, 0.f, mixedFormat(mixedRot, "%.1f°")))
+                for (const entt::entity e : items)
+                    if (auto* t = reg.try_get<TransformComponent>(e)) t->rotation.z = angle;
+            axisRow("Ölçek", "##mscale", &TransformComponent::scale, 2, 0.01f, "%.2f");
+            EditorUI::EndProperties();
+        }
+    }
+
+    // ── Hepsinde olan bileşenler: yansıma alanları ──────────────────────
+    std::string partial;
+    for (const ComponentInfo& info : ComponentRegistry::all()) {
+        if (!info.has || info.key == "State") continue;
+        int count = 0;
+        for (const entt::entity e : items) count += info.has(reg, e) ? 1 : 0;
+        if (count == 0) continue;
+        const std::string name = info.name.empty() ? info.key : info.name;
+        if (count < static_cast<int>(items.size())) {
+            partial += (partial.empty() ? "" : ", ") + name + " (" + std::to_string(count) + "/" +
+                       std::to_string(items.size()) + ")";
+            continue;
+        }
+        bool remove = false;
+        const std::string id = "multi_" + info.key;
+        if (!EditorUI::ComponentHeader(id.c_str(), ComponentIcons::of(info), name.c_str(), &remove)) {
+            if (remove) for (const entt::entity e : items) info.remove(reg, e);
+            continue;
+        }
+        if (info.fields.empty() || !info.find) {
+            ImGui::TextDisabled("Bu bileşen birlikte düzenlenemez; nesneleri tek tek seç.");
+        } else if (EditorUI::BeginProperties(("##" + id).c_str())) {
+            void* mine = info.find(reg, primary);
+            for (const FieldInfo& f : info.fields) {
+                ImGui::PushID(f.key);
+                bool mixed = false;
+                for (const entt::entity e : others)
+                    if (const void* theirs = info.find(reg, e)) mixed = mixed || !SceneJson::fieldEquals(f, mine, theirs);
+                Property(fieldLabel(f));
+                if (reflectedField(f, mine, mixed))
+                    for (const entt::entity e : others)
+                        if (void* theirs = info.find(reg, e)) SceneJson::copyField(f, theirs, mine);
+                ImGui::PopID();
+            }
+            EditorUI::EndProperties();
+        }
+        if (remove) for (const entt::entity e : items) info.remove(reg, e);
+        ImGui::Spacing();
+    }
+    if (!partial.empty()) {
+        ImGui::PushTextWrapPos(0.f);
+        ImGui::TextColored(pal.textDim, "Yalnız bazılarında: %s", partial.c_str());
+        ImGui::PopTextWrapPos();
+    }
+}
+
 void InspectorPanel::drawScriptProperties(NativeScriptComponent& ns) {
     if (ns.scriptName.empty() || !ScriptRegistry::has(ns.scriptName)) return;
     const auto& declared = ScriptRegistry::describe(ns.scriptName);

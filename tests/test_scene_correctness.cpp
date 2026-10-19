@@ -13,6 +13,7 @@
 #include "Editor/App/EditorActions.h"
 #include "Scene/Autotile.h"
 #include "Editor/Viewport/Picking.h"
+#include "Editor/App/Selection.h"
 #include "Runtime/GameSession.h"
 #include "Core/Localization.h"
 #include "Editor/Content/EntityTemplates.h"
@@ -3523,6 +3524,42 @@ int main() {
               "a rotated sprite is hit inside its rotated box only");
         CHECK(at({ 5.f, 405.f }) == cam.getHandle() && at({ 30.f, 430.f }) == entt::null,
               "an invisible object is picked by its marker radius");
+    }
+    {   // C2.1: çoklu seçim modeli ve kutu seçimi.
+        Scene scene("Coklu");
+        auto& reg = scene.getRegistry();
+        auto box = [&](const char* name, glm::vec2 at, entt::entity parent = entt::null) {
+            Entity e = parent == entt::null ? scene.createEntity(name) : scene.createChild(parent, name);
+            e.getComponent<TransformComponent>().position = { at.x, at.y, 0.f };
+            e.addComponent<SpriteComponent>().size = { 20.f, 20.f };
+            return e.getHandle();
+        };
+        const entt::entity a = box("A", { 0.f, 0.f }), b = box("B", { 100.f, 0.f }), c = box("C", { 300.f, 0.f });
+        const entt::entity child = box("Cocuk", { 10.f, 0.f }, a);
+        Selection sel;
+        entt::entity primary = a;
+        sel.sync(primary, reg);
+        sel.add(primary, b);
+        sel.add(primary, child);
+        CHECK(sel.size() == 3 && primary == child && sel.contains(a) && sel.roots(reg).size() == 2,
+              "selection adds with the last as primary; roots skip children of selected parents");
+        primary = c;   // başka kod birincili değiştirdi
+        sel.sync(primary, reg);
+        CHECK(sel.size() == 1 && sel.contains(c), "setting an unselected primary makes the selection single");
+        sel.set(primary, { a, b });
+        sel.toggle(primary, b);
+        CHECK(sel.size() == 1 && primary == a, "toggling the primary off moves primary to the remaining one");
+        sel.set(primary, { a, b });
+        scene.destroyEntity(Entity(a, &scene));   // birincil silindi
+        sel.sync(primary, reg);
+        const bool kept = primary == b && sel.size() == 1;
+        primary = entt::null;   // elle boşaltıldı
+        sel.sync(primary, reg);
+        CHECK(kept && sel.size() == 0, "a destroyed primary falls back to the rest; clearing it clears the selection");
+        const auto inside = Picking::pickBox(reg, { 80.f, -50.f }, { 320.f, 50.f });
+        CHECK(inside.size() == 2 && std::find(inside.begin(), inside.end(), b) != inside.end() &&
+              std::find(inside.begin(), inside.end(), c) != inside.end(),
+              "box selection takes the objects it touches");
     }
     {   // B10: editör eylem kaydı — tek tanım, koşul, kısayol yazısı.
         EditorActions actions;

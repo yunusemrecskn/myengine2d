@@ -249,4 +249,32 @@ entt::entity pick(const entt::registry& reg, const glm::vec2& world, const glm::
     return best == entt::null ? best : SceneSerializer::outermostInstance(reg, best);
 }
 
+std::vector<entt::entity> pickBox(const entt::registry& reg, const glm::vec2& a, const glm::vec2& b) {
+    const glm::vec2 mn = glm::min(a, b), mx = glm::max(a, b);
+    std::vector<entt::entity> out;
+    auto add = [&](entt::entity e) {
+        e = SceneSerializer::outermostInstance(reg, e);
+        if (std::find(out.begin(), out.end(), e) == out.end()) out.push_back(e);
+    };
+    const auto view = reg.view<const TransformComponent>();
+    for (const entt::entity e : view) {
+        if (reg.all_of<HiddenTag>(e) || isScreenSpace(reg, e)) continue;
+        VisualBounds vb;
+        if (visualBounds(reg, e, vb)) {
+            // Döndürülmüş kutunun eksen hizalı sınırı dikdörtgenle kesişiyor mu?
+            const float r = glm::radians(vb.rotationDeg);
+            const glm::vec2 ax = glm::vec2(std::cos(r), std::sin(r)) * (vb.size.x * 0.5f);
+            const glm::vec2 ay = glm::vec2(-std::sin(r), std::cos(r)) * (vb.size.y * 0.5f);
+            const glm::vec2 ext = glm::abs(ax) + glm::abs(ay);
+            if (vb.center.x + ext.x >= mn.x && vb.center.x - ext.x <= mx.x &&
+                vb.center.y + ext.y >= mn.y && vb.center.y - ext.y <= mx.y)
+                add(e);
+        } else {
+            const glm::vec2 p = poseOf(reg, e, view.get<const TransformComponent>(e)).position;
+            if (p.x >= mn.x && p.x <= mx.x && p.y >= mn.y && p.y <= mx.y) add(e);
+        }
+    }
+    return out;
+}
+
 } // namespace Picking

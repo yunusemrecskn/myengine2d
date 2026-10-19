@@ -141,24 +141,6 @@ json fieldToJson(const FieldInfo& f, const void* component) {
     return {};
 }
 
-bool fieldEquals(const FieldInfo& f, const void* a, const void* b) {
-    const void* pa = f.access(const_cast<void*>(a));
-    const void* pb = f.access(const_cast<void*>(b));
-    switch (f.type) {
-    case FieldType::Bool:   return *static_cast<const bool*>(pa) == *static_cast<const bool*>(pb);
-    case FieldType::Int:    return *static_cast<const int*>(pa) == *static_cast<const int*>(pb);
-    case FieldType::UInt16: return *static_cast<const std::uint16_t*>(pa) == *static_cast<const std::uint16_t*>(pb);
-    case FieldType::Float:  return *static_cast<const float*>(pa) == *static_cast<const float*>(pb);
-    case FieldType::Vec2:   return *static_cast<const glm::vec2*>(pa) == *static_cast<const glm::vec2*>(pb);
-    case FieldType::Vec3:   return *static_cast<const glm::vec3*>(pa) == *static_cast<const glm::vec3*>(pb);
-    case FieldType::Vec4:   return *static_cast<const glm::vec4*>(pa) == *static_cast<const glm::vec4*>(pb);
-    case FieldType::String: return *static_cast<const std::string*>(pa) == *static_cast<const std::string*>(pb);
-    case FieldType::Points:
-        return *static_cast<const std::vector<glm::vec2>*>(pa) == *static_cast<const std::vector<glm::vec2>*>(pb);
-    case FieldType::Enum:   return f.getEnum(a) == f.getEnum(b);
-    }
-    return false;
-}
 
 template <int N>
 void clampVector(glm::vec<N, float, glm::defaultp>& v, const FieldInfo& f) {
@@ -233,6 +215,44 @@ void readField(const FieldInfo& f, const json& object, void* component, const st
 }
 
 } // namespace
+
+bool fieldEquals(const FieldInfo& f, const void* a, const void* b) {
+    const void* pa = f.access(const_cast<void*>(a));
+    const void* pb = f.access(const_cast<void*>(b));
+    switch (f.type) {
+    case FieldType::Bool:   return *static_cast<const bool*>(pa) == *static_cast<const bool*>(pb);
+    case FieldType::Int:    return *static_cast<const int*>(pa) == *static_cast<const int*>(pb);
+    case FieldType::UInt16: return *static_cast<const std::uint16_t*>(pa) == *static_cast<const std::uint16_t*>(pb);
+    case FieldType::Float:  return *static_cast<const float*>(pa) == *static_cast<const float*>(pb);
+    case FieldType::Vec2:   return *static_cast<const glm::vec2*>(pa) == *static_cast<const glm::vec2*>(pb);
+    case FieldType::Vec3:   return *static_cast<const glm::vec3*>(pa) == *static_cast<const glm::vec3*>(pb);
+    case FieldType::Vec4:   return *static_cast<const glm::vec4*>(pa) == *static_cast<const glm::vec4*>(pb);
+    case FieldType::String: return *static_cast<const std::string*>(pa) == *static_cast<const std::string*>(pb);
+    case FieldType::Points:
+        return *static_cast<const std::vector<glm::vec2>*>(pa) == *static_cast<const std::vector<glm::vec2>*>(pb);
+    case FieldType::Enum:   return f.getEnum(a) == f.getEnum(b);
+    }
+    return false;
+}
+
+void copyField(const FieldInfo& f, void* dst, const void* src) {
+    void* pd = f.access(dst);
+    const void* ps = f.access(const_cast<void*>(src));
+    switch (f.type) {
+    case FieldType::Bool:   *static_cast<bool*>(pd) = *static_cast<const bool*>(ps); break;
+    case FieldType::Int:    *static_cast<int*>(pd) = *static_cast<const int*>(ps); break;
+    case FieldType::UInt16: *static_cast<std::uint16_t*>(pd) = *static_cast<const std::uint16_t*>(ps); break;
+    case FieldType::Float:  *static_cast<float*>(pd) = *static_cast<const float*>(ps); break;
+    case FieldType::Vec2:   *static_cast<glm::vec2*>(pd) = *static_cast<const glm::vec2*>(ps); break;
+    case FieldType::Vec3:   *static_cast<glm::vec3*>(pd) = *static_cast<const glm::vec3*>(ps); break;
+    case FieldType::Vec4:   *static_cast<glm::vec4*>(pd) = *static_cast<const glm::vec4*>(ps); break;
+    case FieldType::String: *static_cast<std::string*>(pd) = *static_cast<const std::string*>(ps); break;
+    case FieldType::Points:
+        *static_cast<std::vector<glm::vec2>*>(pd) = *static_cast<const std::vector<glm::vec2>*>(ps);
+        break;
+    case FieldType::Enum:   f.setEnum(dst, f.getEnum(src)); break;
+    }
+}
 
 void writeFields(const ComponentInfo& info, entt::registry& reg, entt::entity e, json& ej) {
     const void* component = info.find(reg, e);

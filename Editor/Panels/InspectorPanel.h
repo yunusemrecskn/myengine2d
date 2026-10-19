@@ -2,8 +2,10 @@
 #include <entt/entt.hpp>
 #include <functional>
 #include <string>
+#include <vector>
 #include "Scene/ProjectSettings.h"
 class Scene;
+class Selection;
 struct NativeScriptComponent;
 
 // Hiçbir nesne seçili değilken Inspector sahnenin KENDİSİNİ gösterir: adı,
@@ -28,11 +30,13 @@ struct SceneInspectorInfo {
 //  • "Bileşen ekle" aranabilir, kategorili bir liste açar
 //  • Seçim yokken sahne ayarları (yerçekimi, müzik, başlangıç sahnesi)
 //  • Prefab örneğinde kaynak bilgisi; içerik salt okunur (prefab açılarak düzenlenir)
+//  • Birden çok nesne seçiliyken ortak alanlar (C2.1): dönüşüm ve hepsinde olan
+//    bileşenlerin yansıma alanları; farklı değerler "—", değişiklik hepsine yazılır
 // ══════════════════════════════════════════════════════════════════════════════
 class InspectorPanel {
 public:
     void draw(Scene* scene, entt::entity& selected,
-              const SceneInspectorInfo* sceneInfo = nullptr);
+              const SceneInspectorInfo* sceneInfo = nullptr, const Selection* selection = nullptr);
 
     // Prefab örneği kartının eylemleri (editör bağlar).
     std::function<void(const std::string&)> onOpenPrefab;   // kaynak (projeye göreli)
@@ -55,6 +59,7 @@ public:
 
 private:
     void drawScriptProperties(NativeScriptComponent& ns);
+    void drawMulti(Scene& scene, entt::entity primary, const std::vector<entt::entity>& items);
     void drawScene(Scene& scene, const SceneInspectorInfo* info);
     // Seçilecek nesneyi döndürür (ikinci script için kurulan çocuk) ya da null.
     entt::entity drawAddComponent(Scene& scene, entt::entity e);

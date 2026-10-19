@@ -10,6 +10,7 @@
 #include "Editor/App/EditorHistory.h"
 #include "Editor/UI/Gizmo.h"
 #include "Editor/App/EditorActions.h"
+#include "Editor/App/Selection.h"
 #include "Editor/Panels/ConsolePanel.h"
 #include "Editor/Panels/ProfilerPanel.h"
 #include "Editor/Panels/TilePalettePanel.h"
@@ -178,6 +179,7 @@ private:
     void doRedo();
     void duplicateSelected();                 // Ctrl+D
     void deleteSelected();                    // Del
+    void selectByNames(const std::string& names);   // görsel doğrulama ("A|B")
     void focusSelected();                     // F — kamerayı seçiliye getir
     void saveScene();                         // Ctrl+S ortak yolu
     // force=false iken kaydedilmemiş değişiklik varsa açmaz; kullanıcıya
@@ -252,6 +254,7 @@ private:
     bool                m_hasProject = false;          // bir proje açık mı
     bool                m_showProjectManager = false;  // açılış ekranı görünüyor
     entt::entity        m_selected = entt::null;
+    Selection           m_selection;   // çoklu seçim (C2.1); m_selected birincildir
 
     // Ana çalışma panelleri (Sahne, Hiyerarşi, Inspector, Proje) her zaman
     // yerleşimdedir ve kapatılamaz: kaybolan bir Hiyerarşi'yi menüde aramak
@@ -315,6 +318,13 @@ private:
     bool  m_uiTouchesScene   = true;    // etkin öğe sahneyi değiştirebilen bir panelde
     bool  m_openSceneChangedPopup = false;
     glm::vec2 m_dragGrab{ 0.f, 0.f };   // serbest taşıma: nesne − imleç (dünya)
+    // Çoklu seçim (C2.1): kutu seçimi ve toplu taşıma.
+    bool      m_boxSelecting = false;
+    bool      m_boxAdd = false;          // Shift/⌘: kutudakiler seçime eklenir
+    glm::vec2 m_boxStart{ 0.f, 0.f }, m_boxEnd{ 0.f, 0.f };   // dünya
+    bool      m_clickedSelected = false; // seçili nesneye tıklandı: sürüklenmezse tekli seçim olur
+    std::vector<std::pair<entt::entity, glm::vec2>> m_groupStarts;   // toplu taşımada başlangıçlar
+    glm::vec2 m_dragOrigin{ 0.f, 0.f };  // birincilin sürükleme başındaki dünya konumu
     bool  m_dragMoved        = false;   // serbest sürükleme oldu → bırakınca push
     bool  m_paintedThisDrag  = false;   // tile boyandı → bırakınca push
     bool  m_tileDrag         = false;   // boyama sürüklemesi sahnede başladı

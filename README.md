@@ -961,6 +961,8 @@ $env:MYENGINE_RHI="vulkan"
 
 ## Editör kullanımı
 
+Birden çok nesne seçiliyken sahnede sürüklemek ya da gizmo hepsini birlikte taşır, birincil nesnenin etrafında döndürür ve ölçekler. Inspector ortak alanları gösterir: farklı değerler "—" görünür, değiştirilen alan hepsine yazılır (dönüşüm, etkin/görünür ve hepsinde olan bileşenler). Çoğalt ve sil bütün seçime uygulanır.
+
 ### Temel kısayollar
 
 | Kısayol | İşlem |
@@ -974,7 +976,10 @@ $env:MYENGINE_RHI="vulkan"
 | `Ctrl/⌘+Y` veya `Ctrl/⌘+Shift+Z` | Yinele |
 | `F5` | Play/Stop |
 | `F6` / `F7` | Oynarken duraklat / tek kare ilerlet |
-| `Delete` | Seçili nesneyi sil |
+| `Delete` | Seçili nesneleri sil |
+| Shift/⌘ + tık (sahnede), Ctrl/⌘ + tık (hiyerarşide) | Seçime ekle / çıkar |
+| Shift + tık (hiyerarşide) | Aralık seç |
+| Boş alandan sürükle (sahnede) | Kutu seçimi (Shift/⌘ ile seçime ekler) |
 | `Q`, `W`, `E`, `R` | Seç, taşı, döndür, ölçekle araçları |
 | Sağ tık (sahnede) | Tıklanan noktaya nesne ekle; nesnenin üstündeyse Çoğalt / Odaklan / Sil |
 | Sağ ya da orta tuşla sürükle | Sahne görünümünü kaydır |

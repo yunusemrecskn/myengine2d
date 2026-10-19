@@ -549,13 +549,8 @@ void EditorApp::onInit() {
     markDirty(false);
     if (m_hasProject) checkAutosave();
 
-    // Görsel doğrulama: adı verilen nesne seçili açılır.
-    if (const char* pick = std::getenv("MYENGINE_EDITOR_SELECT"); pick && pick[0]) {
-        m_editScene->getRegistry().view<TagComponent>().each(
-            [&](entt::entity e, const TagComponent& tag) {
-                if (tag.name == pick) m_selected = e;
-            });
-    }
+    // Görsel doğrulama: adı verilen nesne seçili açılır ("A|B|C": çoklu seçim).
+    if (const char* pick = std::getenv("MYENGINE_EDITOR_SELECT"); pick && pick[0]) selectByNames(pick);
 
     // ── Proje paneli ────────────────────────────────────────────────────
     // Proje paneli bir içerik çalışma alanıdır; motorun kaynak ağacını açan
@@ -1051,11 +1046,8 @@ void EditorApp::onUpdate(float) {
     // Görsel doğrulama: _SELECT seçimi script'ler derlendikten sonra da yinelenir
     // (açılırken pencereye denk gelen bir tıklama seçimi değiştirmiş olabilir).
     if (const char* pick = std::getenv("MYENGINE_EDITOR_SELECT");
-        pick && pick[0] && m_editScene && ImGui::GetFrameCount() % 300 == 0 && !m_playing) {
-        m_editScene->getRegistry().view<TagComponent>().each([&](entt::entity e, const TagComponent& tag) {
-            if (tag.name == pick) m_selected = e;
-        });
-    }
+        pick && pick[0] && m_editScene && ImGui::GetFrameCount() % 300 == 0 && !m_playing)
+        selectByNames(pick);
     // Görsel doğrulama: _FOCUS=settings[-general|-display|-input|-physics|-audio|-editor]
     static const std::string envSettings = [] {
         const char* focus = std::getenv("MYENGINE_EDITOR_FOCUS");
@@ -1414,7 +1406,9 @@ void EditorApp::onRender() {
         }
     };
     m_hierarchy.runtimeScene = m_playing;
-    m_hierarchy.draw(uiScene, m_selected, &structural);
+    if (uiScene) m_selection.sync(m_selected, uiScene->getRegistry());
+    m_hierarchy.draw(uiScene, m_selected, &structural, &m_selection);
+    if (uiScene) m_selection.sync(m_selected, uiScene->getRegistry());
     if (structural && !m_playing) pushHistory();
 
     // Seçim yokken Inspector sahnenin kendisini gösterir.
@@ -1435,7 +1429,7 @@ void EditorApp::onRender() {
                                                  m_camPos);
             pushHistory();
         };
-        m_inspector.draw(uiScene, m_selected, &info);
+        m_inspector.draw(uiScene, m_selected, &info, &m_selection);
     }
     drawViewport();
     m_assets.draw();
@@ -1537,4 +1531,24 @@ void EditorApp::onRender() {
     ImGui::Render();
     if (m_window.getDevice())
         ImGuiBackend::render(ImGui::GetDrawData());
+}
+
+// Görsel doğrulama: "A|B|C" adlı nesneler seçilir (sonuncusu birincil).
+void EditorApp::selectByNames(const std::string& names) {
+    if (!m_editScene) return;
+    auto& reg = m_editScene->getRegistry();
+    std::vector<entt::entity> found;
+    std::size_t start = 0;
+    while (start <= names.size()) {
+        const std::size_t end = std::min(names.find('|', start), names.size());
+        const std::string name = names.substr(start, end - start);
+        reg.view<TagComponent>().each([&](entt::entity e, const TagComponent& tag) {
+            if (!name.empty() && tag.name == name) found.push_back(e);
+        });
+        start = end + 1;
+    }
+    if (found.empty()) return;
+    m_selected = found.back();
+    m_selection.sync(m_selected, reg);
+    m_selection.set(m_selected, found);
 }

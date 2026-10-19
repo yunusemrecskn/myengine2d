@@ -117,22 +117,33 @@ void EditorApp::doRedo() {
 
 void EditorApp::duplicateSelected() {
     if (m_playing || m_selected == entt::null || !m_editScene) return;
-    entt::entity h = SceneSerializer::duplicateEntity(*m_editScene, m_selected);
-    if (h != entt::null) {
-        Hierarchy::makeNameUnique(m_editScene->getRegistry(), h);   // "Coin" → "Coin 2"
-        m_selected = h;
-        pushHistory();
-        m_status = "Çoğaltıldı";
+    auto& reg = m_editScene->getRegistry();
+    m_selection.sync(m_selected, reg);
+    // Çoklu seçimde her en üstteki nesne bir kez çoğaltılır; kopyalar seçili kalır.
+    std::vector<entt::entity> copies;
+    for (const entt::entity source : m_selection.roots(reg)) {
+        const entt::entity h = SceneSerializer::duplicateEntity(*m_editScene, source);
+        if (h == entt::null) continue;
+        Hierarchy::makeNameUnique(reg, h);   // "Coin" → "Coin 2"
+        copies.push_back(h);
     }
+    if (copies.empty()) return;
+    m_selected = copies.back();
+    m_selection.set(m_selected, copies);
+    pushHistory();
+    m_status = copies.size() > 1 ? std::to_string(copies.size()) + " nesne çoğaltıldı" : "Çoğaltıldı";
 }
 
 void EditorApp::deleteSelected() {
     if (m_playing || m_selected == entt::null || !m_editScene) return;
-    if (!m_editScene->getRegistry().valid(m_selected)) { m_selected = entt::null; return; }
-    m_editScene->destroyEntity(Entity(m_selected, m_editScene.get()));
-    m_selected = entt::null;
+    auto& reg = m_editScene->getRegistry();
+    m_selection.sync(m_selected, reg);
+    const std::vector<entt::entity> victims = m_selection.roots(reg);
+    for (const entt::entity e : victims)
+        if (reg.valid(e)) m_editScene->destroyEntity(Entity(e, m_editScene.get()));
+    m_selection.clear(m_selected);
     pushHistory();
-    m_status = "Silindi";
+    m_status = victims.size() > 1 ? std::to_string(victims.size()) + " nesne silindi" : "Silindi";
 }
 
 void EditorApp::focusSelected() {

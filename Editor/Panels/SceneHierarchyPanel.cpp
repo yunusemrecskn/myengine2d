@@ -3,6 +3,7 @@
 #include "Editor/UI/EditorWidgets.h"
 #include "Editor/UI/EditorTheme.h"
 #include "Editor/Content/EntityTemplates.h"
+#include "Editor/App/Selection.h"
 #include "Editor/UI/ComponentIcons.h"
 #include "Scene/Scene.h"
 #include "Scene/SceneSerializer.h"
@@ -63,6 +64,7 @@ struct SceneHierarchyPanel::Frame {
     Scene*          scene = nullptr;
     entt::registry* reg = nullptr;
     entt::entity*   selected = nullptr;
+    Selection*      selection = nullptr;   // çoklu seçim (yoksa tekli)
     std::string     needle;
     int             shown = 0;
     entt::entity    toDelete = entt::null;
@@ -108,8 +110,9 @@ void SceneHierarchyPanel::drawNode(Frame& f, entt::entity e, int depth) {
 
     if (matches) {
         ++f.shown;
+        m_order.push_back(e);
         ImGui::PushID(static_cast<int>(static_cast<std::uint32_t>(e)));
-        const bool isSel = (*f.selected == e);
+        const bool isSel = (*f.selected == e) || (f.selection && f.selection->contains(e));
         const float indent = filtering ? 0.f : static_cast<float>(depth) * kIndent + kIndent;
 
         if (m_renaming == e) {
@@ -200,7 +203,27 @@ void SceneHierarchyPanel::drawNode(Frame& f, entt::entity e, int depth) {
                 if (overEye && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
                     ImGui::SetTooltip(selfVisible ? "Gizle (yalnız çizim)" : "Göster");
             }
-            if (clicked && !arrowClicked && !eyeClicked) *f.selected = e;
+            if (clicked && !arrowClicked && !eyeClicked) {
+                const ImGuiIO& io = ImGui::GetIO();
+                if (f.selection && (io.KeyCtrl || io.KeySuper)) {
+                    f.selection->toggle(*f.selected, e);
+                    m_anchor = e;
+                } else if (f.selection && io.KeyShift && m_anchor != entt::null) {
+                    // Geçen karenin satır sırasında çapa ile bu satır arası.
+                    const auto a = std::find(m_prevOrder.begin(), m_prevOrder.end(), m_anchor);
+                    const auto b = std::find(m_prevOrder.begin(), m_prevOrder.end(), e);
+                    if (a != m_prevOrder.end() && b != m_prevOrder.end()) {
+                        std::vector<entt::entity> range(std::min(a, b), std::max(a, b) + 1);
+                        *f.selected = e;
+                        f.selection->set(*f.selected, range);
+                    } else {
+                        *f.selected = e;
+                    }
+                } else {
+                    *f.selected = e;
+                    m_anchor = e;
+                }
+            }
 
             const bool startRename =
                 (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) ||
@@ -320,7 +343,8 @@ void SceneHierarchyPanel::drawNode(Frame& f, entt::entity e, int depth) {
 }
 
 // ════════════════════════════════════════════════════════════════════════════
-void SceneHierarchyPanel::draw(Scene* scene, entt::entity& selected, bool* structuralChange) {
+void SceneHierarchyPanel::draw(Scene* scene, entt::entity& selected, bool* structuralChange,
+                               Selection* selection) {
     ImGui::Begin("Hiyerarşi");
 
     if (!scene) {
@@ -404,6 +428,8 @@ void SceneHierarchyPanel::draw(Scene* scene, entt::entity& selected, bool* struc
     f.scene = scene;
     f.reg = &reg;
     f.selected = &selected;
+    f.selection = selection;
+    m_order.clear();
     f.needle = m_filter;
     std::transform(f.needle.begin(), f.needle.end(), f.needle.begin(), ::tolower);
     m_renamed = false;
@@ -417,6 +443,7 @@ void SceneHierarchyPanel::draw(Scene* scene, entt::entity& selected, bool* struc
     m_lastSelected = selected;
 
     for (const entt::entity root : Hierarchy::roots(reg)) drawNode(f, root, 0);
+    m_prevOrder.swap(m_order);
     if (m_renamed) markChanged();
 
     if (f.shown == 0) {
@@ -480,18 +507,32 @@ void SceneHierarchyPanel::draw(Scene* scene, entt::entity& selected, bool* struc
         Hierarchy::makeNameUnique(reg, f.toUnparent);
         markChanged();
     }
+    // Çoklu seçimdeki bir satırda çoğalt/sil: bütün seçime (en üstteki nesnelere).
+    auto targets = [&](entt::entity e) {
+        if (selection && selection->multiple() && selection->contains(e)) return selection->roots(reg);
+        return std::vector<entt::entity>{ e };
+    };
     if (f.toDuplicate != entt::null) {
-        entt::entity h = SceneSerializer::duplicateEntity(*scene, f.toDuplicate);
-        if (h != entt::null) {
+        std::vector<entt::entity> copies;
+        for (const entt::entity source : targets(f.toDuplicate)) {
+            const entt::entity h = SceneSerializer::duplicateEntity(*scene, source);
+            if (h == entt::null) continue;
             Hierarchy::makeNameUnique(reg, h);   // "Coin" → "Coin 2"
-            selected = h;
+            copies.push_back(h);
+        }
+        if (!copies.empty()) {
+            selected = copies.back();
+            if (selection) selection->set(selected, copies);
             markChanged();
         }
     }
     if (f.toDelete != entt::null) {
-        if (selected != entt::null && Hierarchy::isAncestorOrSelf(reg, f.toDelete, selected))
-            selected = entt::null;
-        scene->destroyEntity(Entity(f.toDelete, scene));
+        for (const entt::entity victim : targets(f.toDelete)) {
+            if (!reg.valid(victim)) continue;
+            if (selected != entt::null && Hierarchy::isAncestorOrSelf(reg, victim, selected)) selected = entt::null;
+            scene->destroyEntity(Entity(victim, scene));
+        }
+        if (selection) selection->clear(selected);
         markChanged();
     }
 

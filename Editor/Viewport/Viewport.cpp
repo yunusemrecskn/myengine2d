@@ -135,7 +135,7 @@ void EditorApp::drawViewport() {
     const bool dragFromView = (ImGui::IsMouseDown(ImGuiMouseButton_Left) &&
                                (m_leftPressInView || m_gizmo.isDragging() || m_tileDrag)) ||
                               (ImGui::IsMouseDown(ImGuiMouseButton_Middle) && m_midPressInView) ||
-                              (m_tileDrag && ImGui::IsMouseReleased(ImGuiMouseButton_Left));
+                              ((m_tileDrag || m_boxSelecting) && ImGui::IsMouseReleased(ImGuiMouseButton_Left));
     if (!m_playing && (m_viewportHovered || dragFromView)) {
         // Tekerlek zoom (imleç altındaki nokta sabit kalacak şekilde)
         if (io.MouseWheel != 0.f && m_viewportHovered) {
@@ -174,12 +174,32 @@ void EditorApp::drawViewport() {
                 gc.snapMove  = m_snapMove;
                 gc.snapAngle = m_snapAngle;
 
+                const Hierarchy::World before = Hierarchy::world(reg, m_selected);
                 if (Hierarchy::hasParent(reg, m_selected)) {
                     TransformComponent proxy = worldProxy(reg, m_selected);
                     gizmoUsed = m_gizmo.update(proxy, gizmoHalfSize(reg, m_selected), gc);
                     if (gizmoUsed) applyWorldProxy(reg, m_selected, proxy);
                 } else {
                     gizmoUsed = m_gizmo.update(*t, gizmoHalfSize(reg, m_selected), gc);
+                }
+                // Çoklu seçim: birincilin değişimi (taşıma, birincilin etrafında dönme
+                // ve ölçek) diğer en üstteki seçililere de uygulanır.
+                if (gizmoUsed && m_selection.multiple()) {
+                    const Hierarchy::World after = Hierarchy::world(reg, m_selected);
+                    const float dr = after.rotationDegrees() - before.rotationDegrees();
+                    const glm::vec2 s0 = before.scale(), s1 = after.scale();
+                    const glm::vec2 ratio{ std::abs(s0.x) > 1e-6f ? s1.x / s0.x : 1.f,
+                                           std::abs(s0.y) > 1e-6f ? s1.y / s0.y : 1.f };
+                    const float c = std::cos(glm::radians(dr)), sn = std::sin(glm::radians(dr));
+                    for (const entt::entity o : m_selection.roots(reg)) {
+                        if (o == m_selected || Hierarchy::isAncestorOrSelf(reg, m_selected, o) ||
+                            isScreenSpace(reg, o) || !reg.all_of<TransformComponent>(o))
+                            continue;
+                        const Hierarchy::World w = Hierarchy::world(reg, o);
+                        const glm::vec2 rel = (w.position - before.position) * ratio;
+                        const glm::vec2 pos = after.position + glm::vec2(c * rel.x - sn * rel.y, sn * rel.x + c * rel.y);
+                        Hierarchy::setWorldTransform(reg, o, pos, w.rotationDegrees() + dr, w.scale() * ratio);
+                    }
                 }
                 if (m_gizmo.finishedDrag()) pushHistory();
             }
@@ -200,18 +220,51 @@ void EditorApp::drawViewport() {
             if (!ImGui::IsMouseDown(ImGuiMouseButton_Left) && !m_gizmo.isDragging())
                 hovered = under;
             if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && m_viewportHovered) {
-                m_selected = under;
+                // Shift/⌘ + tık seçime ekler/çıkarır; boş alandan sürükleme kutu seçer (C2.1).
+                const bool additive = io.KeyShift || io.KeySuper;
                 m_dragMoved = false;
                 m_leftPressInView = true;
-                // Tutulan nokta: nesne imlecin altında aynı yerde kalır (mutlak
-                // konum; kenetleme adımlara yuvarlayabilsin diye kayma toplanmaz).
-                if (under != entt::null && reg.all_of<TransformComponent>(under))
-                    m_dragGrab = Hierarchy::world(reg, under).position - mouseWorld;
+                m_clickedSelected = false;
+                m_groupStarts.clear();
+                if (additive && under != entt::null) {
+                    m_selection.toggle(m_selected, under);
+                    m_leftPressInView = false;   // ekleme tıklaması taşımaz
+                } else if (under == entt::null) {
+                    if (!additive) m_selection.clear(m_selected);
+                    m_boxSelecting = true;
+                    m_boxAdd = additive;
+                    m_boxStart = m_boxEnd = mouseWorld;
+                } else {
+                    m_clickedSelected = m_selection.multiple() && m_selection.contains(under);
+                    m_selected = under;
+                    m_selection.sync(m_selected, reg);
+                    // Tutulan nokta: nesne imlecin altında aynı yerde kalır (mutlak
+                    // konum; kenetleme adımlara yuvarlayabilsin diye kayma toplanmaz).
+                    if (reg.all_of<TransformComponent>(under)) {
+                        m_dragOrigin = Hierarchy::world(reg, under).position;
+                        m_dragGrab = m_dragOrigin - mouseWorld;
+                    }
+                    for (const entt::entity e : m_selection.roots(reg))
+                        if (e != under && reg.all_of<TransformComponent>(e) && !isScreenSpace(reg, e))
+                            m_groupStarts.emplace_back(e, Hierarchy::world(reg, e).position);
+                }
+            }
+            if (m_boxSelecting) {
+                m_boxEnd = mouseWorld;
+                if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+                    m_boxSelecting = false;
+                    const glm::vec2 span = glm::abs(m_boxEnd - m_boxStart) * m_zoom;
+                    if (span.x > 3.f || span.y > 3.f) {   // tıklama değil, kutu
+                        const std::vector<entt::entity> inside = Picking::pickBox(reg, m_boxStart, m_boxEnd);
+                        if (m_boxAdd) for (const entt::entity e : inside) m_selection.add(m_selected, e);
+                        else m_selection.set(m_selected, inside);
+                    }
+                }
             }
 
             // Seçili nesneyi sol-sürükle ile taşı (gizmo'suz hızlı yol).
             // Ekran metni piksel uzayındadır: yakınlaştırmadan bağımsız kayar.
-            if (m_leftPressInView && m_selected != entt::null && reg.valid(m_selected) &&
+            if (m_leftPressInView && !m_boxSelecting && m_selected != entt::null && reg.valid(m_selected) &&
                 ImGui::IsMouseDragging(ImGuiMouseButton_Left)) {
                 if (auto* t = reg.try_get<TransformComponent>(m_selected)) {
                     if (auto* ui = reg.try_get<UIRectComponent>(m_selected)) {
@@ -233,6 +286,9 @@ void EditorApp::drawViewport() {
                         if ((m_snap != io.KeyCtrl) && m_snapMove > 0.f)
                             target = glm::round(target / m_snapMove) * m_snapMove;
                         Hierarchy::setWorldPosition(reg, m_selected, target);
+                        // Diğer seçililer birincilin kaydığı kadar, kendi başlangıçlarından.
+                        for (const auto& [o, start] : m_groupStarts)
+                            if (reg.valid(o)) Hierarchy::setWorldPosition(reg, o, start + (target - m_dragOrigin));
                     }
                     m_dragMoved = true;
                 }
@@ -240,7 +296,10 @@ void EditorApp::drawViewport() {
             if (ImGui::IsMouseReleased(ImGuiMouseButton_Left) && m_dragMoved) {
                 m_dragMoved = false;
                 pushHistory();                      // sürükleme = tek undo adımı
+            } else if (ImGui::IsMouseReleased(ImGuiMouseButton_Left) && m_clickedSelected) {
+                m_selection.set(m_selected, { m_selected });   // sürüklenmeyen tık: yalnız o
             }
+            if (ImGui::IsMouseReleased(ImGuiMouseButton_Left)) m_clickedSelected = false;
         }
 
         if (ImGui::IsMouseClicked(ImGuiMouseButton_Right)) m_ctxPressed = true;
@@ -311,7 +370,7 @@ void EditorApp::drawViewport() {
             const auto& t = view.get<const TransformComponent>(e);
             const glm::vec2 s = worldToScreen(poseOf(reg, e, t).position);
             const ImVec2 c(s.x, s.y);
-            const bool sel = e == m_selected, hov = e == hovered;
+            const bool sel = e == m_selected || m_selection.contains(e), hov = e == hovered;
             dl->AddCircleFilled(c, 12.f, EditorTheme::U32(EditorTheme::alpha(pal.bg0, 0.88f)));
             dl->AddCircle(c, 12.f, EditorTheme::U32(sel ? pal.accent : (hov ? pal.text : pal.border)),
                           0, sel ? 2.f : 1.2f);
@@ -321,8 +380,16 @@ void EditorApp::drawViewport() {
 
         if (hovered != entt::null && hovered != m_selected && reg.valid(hovered))
             outline(hovered, EditorTheme::U32(EditorTheme::alpha(pal.accent, 0.55f)), 1.5f);
+        for (const entt::entity e : m_selection.items())   // çoklu seçimin diğerleri (C2.1)
+            if (e != m_selected && reg.valid(e)) outline(e, EditorTheme::U32(EditorTheme::alpha(pal.accent, 0.8f)), 1.5f);
         if (m_selected != entt::null && reg.valid(m_selected))
             outline(m_selected, EditorTheme::U32(pal.accent), 2.f);
+        if (m_boxSelecting) {   // kutu seçimi
+            const glm::vec2 a = worldToScreen(m_boxStart), b = worldToScreen(m_boxEnd);
+            const ImVec2 mn(std::min(a.x, b.x), std::min(a.y, b.y)), mx(std::max(a.x, b.x), std::max(a.y, b.y));
+            dl->AddRectFilled(mn, mx, EditorTheme::U32(EditorTheme::alpha(pal.accent, 0.10f)));
+            dl->AddRect(mn, mx, EditorTheme::U32(EditorTheme::alpha(pal.accent, 0.85f)), 0.f, 0, 1.f);
+        }
 
         // Zincirler: halkalar oyunda kurulur; burada planlanan halkalar ve uçlar.
         reg.view<const JointChainComponent>().each([&](entt::entity e, const JointChainComponent& c) {

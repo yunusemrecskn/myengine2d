@@ -56,4 +56,9 @@ void applyWorldProxy(entt::registry& reg, entt::entity e, const TransformCompone
 entt::entity pick(const entt::registry& reg, const glm::vec2& world, const glm::vec2& hud,
                   const glm::vec2& viewSize, float markerRadius);
 
+// Kutu seçimi (C2.1): dünya dikdörtgenine (iki köşe, sıra fark etmez) değen
+// nesneler — görseli olanın döndürülmüş kutusu, olmayanın konumu. Ekrana sabit
+// ve gizli nesneler alınmaz; prefab'ın iç parçası örneğin kökünü verir.
+std::vector<entt::entity> pickBox(const entt::registry& reg, const glm::vec2& a, const glm::vec2& b);
+
 } // namespace Picking

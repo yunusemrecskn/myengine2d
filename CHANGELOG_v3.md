@@ -73,6 +73,11 @@
 - Dokunmatik ekran: parmak listesi, oyun görünümü koordinatı.
 - Ekran düğmeleri: Düğme'nin "Girdi eylemi" alanı (çoklu dokunma), `Input::setVirtualAction`.
 
+## Editör
+- Çoklu seçim: hiyerarşide Ctrl/⌘ ve Shift, sahnede Shift/⌘ ve kutu seçimi; toplu taşıma,
+  döndürme, ölçekleme; Inspector'da ortak alanların birlikte düzenlenmesi (yansımadan);
+  çoğalt/sil bütün seçime.
+
 ## Kayıt
 - Kayıt sürümü: `GameData::setVersion`, `loadedVersion`, `saveVersion(yuva)`.
 - Kalıcı nesneler (Persist bileşeni): konum, seçilen bileşenler ve script ayarları kayda

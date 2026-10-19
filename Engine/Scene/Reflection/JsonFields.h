@@ -84,6 +84,9 @@ inline glm::vec<N, float, glm::defaultp> readOptionalVector(
 // Alan tanımlı bileşenin (describe<T>) genel kaydı ve yüklemesi: bileşen
 // varsa entityJson[info.key] yazılır / anahtar varsa bileşen kurulup okunur.
 void writeFields(const ComponentInfo& info, entt::registry& reg, entt::entity e, json& entityJson);
+// Aynı türden iki bileşenin bir alanı: eşit mi / kopyala (çoklu düzenleme, C2.1).
+bool fieldEquals(const FieldInfo& f, const void* a, const void* b);
+void copyField(const FieldInfo& f, void* dst, const void* src);
 void readFields(const ComponentInfo& info, Scene& scene, Entity e, const json& entityJson);
 
 } // namespace SceneJson
