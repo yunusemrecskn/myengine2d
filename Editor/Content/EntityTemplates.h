@@ -19,7 +19,7 @@ namespace EntityTemplates {
 enum class Kind {
     Empty, Sprite, Text, HudText, Camera,
     PhysicsBox, Platform, Trigger, Character, OneWayPlatform, MovingPlatform,
-    Particles, Tilemap, GPUFire, GPURain, GPUBurst,
+    Particles, Tilemap, GPUFire, GPURain, GPUBurst, MiniMap,
     Light, Occluder,
     Polygon, Line,
     // Arayüz (UI): ekrana sabit, çapalı kutular

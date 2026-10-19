@@ -3247,6 +3247,45 @@ int main() {
         CHECK(moved > 100.f && moved < 130.f, "a kinematic platform following a path carries what stands on it");
     }
 
+    std::printf("\n[C1.10d] SubViewport\n");
+    {
+        CHECK(AssetManager::isVirtualPath("viewport:Mini Harita") && !AssetManager::isVirtualPath("C:/oyun/a.png") &&
+              !AssetManager::isVirtualPath("art/a.png") && !AssetManager::isVirtualPath("art/x:y.png"),
+              "virtual texture paths are told apart from files (Windows drives too)");
+        CHECK(AssetManager::loadTexture("viewport:Yok") == 0 && !AssetManager::hasTexture("viewport:Yok"),
+              "an unregistered virtual texture resolves to 0 without loading a file");
+        AssetManager::setVirtualTexture("viewport:Test", 77);
+        const bool found = AssetManager::loadTexture("viewport:Test") == 77 && AssetManager::virtualTextureCount() == 1;
+        AssetManager::removeVirtualTexture("viewport:Test", 78);   // başka sahibin kaydı: dokunulmaz
+        const bool kept = AssetManager::getTexture("viewport:Test") == 77;
+        AssetManager::removeVirtualTexture("viewport:Test", 77);
+        CHECK(found && kept && AssetManager::virtualTextureCount() == 0,
+              "a virtual texture is registered and removed only by its owner");
+
+        Scene scene("Alt");
+        Entity view = scene.createEntity("Mini");
+        auto& v = view.addComponent<SubViewportComponent>();
+        v.width = 200;
+        v.height = 100;
+        v.camera = "Kamera 2";
+        v.update = SubViewportComponent::Update::Once;
+        v.background = SubViewportComponent::Background::Transparent;
+        v.drawUI = true;
+        Entity copy = scene.createEntity("Kopya");
+        copy.addComponent<SubViewportComponent>() = v;
+        std::string saved;
+        SceneSerializer::serializeToString(scene, saved);
+        Scene back("Geri");
+        SceneSerializer::deserializeFromString(back, saved);
+        const auto* bv = back.getRegistry().try_get<SubViewportComponent>(back.findByTag("Mini"));
+        CHECK(bv && bv->width == 200 && bv->height == 100 && bv->camera == "Kamera 2" &&
+              bv->update == SubViewportComponent::Update::Once &&
+              bv->background == SubViewportComponent::Background::Transparent && bv->drawUI && !bv->postEffects,
+              "a sub-viewport round-trips");
+        CHECK(!copy.getComponent<SubViewportComponent>().runtime.ptr, "a copied sub-viewport does not share the target");
+        scene.onUpdate(1.f / 60.f);   // cihaz yok: çizim atlanır, çökme olmaz
+    }
+
     std::printf("\n[A7] Editor\n");
     {   // B10c: sahne görünümünde seçim (saf işlev).
         Scene scene("Secim");

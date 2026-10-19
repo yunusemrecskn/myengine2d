@@ -841,6 +841,8 @@ void EditorApp::onInit() {
             m_focusProfilerPanel = true;
         } else if (target == "newscene") {
             m_openNewScenePopup = true;
+        } else if (target == "add-menu") {
+            m_openAddMenu = true;
         } else if (target == "game") {
             m_showGameView = true;
             m_focusRequest = kGameViewWindow;

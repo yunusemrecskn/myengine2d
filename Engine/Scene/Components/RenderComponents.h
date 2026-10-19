@@ -95,6 +95,46 @@ struct CanvasLayerComponent {
     bool followCamera = false;
 };
 
+// ─── Alt görüntü (Godot SubViewport) ──────────────────────────────────────
+//  Sahneyi kendi dokusuna çizer: mini harita, dikiz aynası, güvenlik kamerası
+//  ekranı, bölünmüş ekran. Ana sahneden önce çizilir; bir sprite, çokgen,
+//  arayüz resmi ya da materyal dokusu onu "viewport:<nesnenin adı>" yoluyla
+//  gösterir. Kamera adı verilmişse o kameranın konumundan ve yakınlığından,
+//  verilmemişse bu nesnenin konumundan zoom ile bakar (oyuncunun çocuğu
+//  yapılırsa onu izler). Kendi dokusunu gösteren çizimler kendi görüntüsünde
+//  saydam görünür (geri besleme olmaz); görüntünün içindeki başka görüntü bir
+//  önceki karesiyle görünür.
+struct SubViewportRuntime;   // hedef doku (SceneRender/SubViewports.cpp)
+// Çalışma zamanı yuvası: kopyalanmaz (çoğaltılan nesne kendi hedefini kurar).
+struct SubViewportSlot {
+    std::shared_ptr<SubViewportRuntime> ptr;
+    SubViewportSlot() = default;
+    SubViewportSlot(const SubViewportSlot&) {}
+    SubViewportSlot& operator=(const SubViewportSlot&) { ptr.reset(); return *this; }
+    SubViewportSlot(SubViewportSlot&&) noexcept = default;
+    SubViewportSlot& operator=(SubViewportSlot&&) noexcept = default;
+};
+
+struct SubViewportComponent {
+    enum class Update : std::uint8_t { Always, Once, Disabled };
+    enum class Background : std::uint8_t { Scene, Transparent, Color };
+
+    int        width = 320, height = 180;   // doku boyutu (piksel)
+    std::string camera;                     // kamera nesnesinin adı (boş = bu nesne + zoom)
+    float      zoom = 0.35f;                // kamera yoksa: küçük = daha geniş alan
+    Update     update = Update::Always;     // Once: bir kez (refresh() ile yeniden)
+    Background background = Background::Scene;
+    glm::vec4  clearColor{ 0.05f, 0.06f, 0.09f, 1.f };
+    bool       postEffects = false;         // sahnenin ekran efektleri
+    bool       drawUI = false;              // arayüz de çizilsin
+
+    // ── Durum (serileştirilmez) ─────────────────────────────────────────
+    SubViewportSlot runtime;
+    bool rendered = false;                  // Once: çizildi
+
+    void refresh() { rendered = false; }
+};
+
 // Çokgen/çizgi bileşenlerinin çalışma zamanı önbelleği: yerel uzay üçgenleri,
 // içerik (noktalar, renk, doku...) değişmedikçe yeniden üretilmez.
 struct ShapeMeshCache {

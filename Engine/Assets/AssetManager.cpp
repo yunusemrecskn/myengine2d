@@ -13,6 +13,7 @@
 
 static std::unordered_map<std::string, unsigned int>         s_textures;
 static std::unordered_map<std::string, long long>            s_textureStamps;
+static std::unordered_map<std::string, unsigned int>         s_virtualTextures;   // sahibi başka sistem
 
 namespace {
 // Varlığın içe aktarma ayarına göre doku örneklemesi (yan dosya yoksa varsayılan).
@@ -48,12 +49,17 @@ void AssetManager::shutdown() {
     }
     s_textures.clear();
     s_textureStamps.clear();
+    s_virtualTextures.clear();
     s_fonts.clear();    // unique_ptr otomatik temizler
     LOG_INFO("AssetManager shut down.");
 }
 
 // ─── Texture ────────────────────────────────────────────────────────────────
 unsigned int AssetManager::loadTexture(const std::string& path) {
+    if (isVirtualPath(path)) {
+        const auto v = s_virtualTextures.find(path);
+        return v == s_virtualTextures.end() ? 0u : v->second;
+    }
     auto it = s_textures.find(path);
     if (it != s_textures.end()) return it->second;
     TextureFilter filter;
@@ -188,6 +194,7 @@ bool AssetManager::reimport(const std::string& path) {
 }
 
 unsigned int AssetManager::getTexture(const std::string& path) {
+    if (isVirtualPath(path)) return loadTexture(path);
     auto it = s_textures.find(path);
     if (it == s_textures.end()) {
         LOG_WARN("Texture not in cache, loading: " << path);
@@ -197,6 +204,7 @@ unsigned int AssetManager::getTexture(const std::string& path) {
 }
 
 bool AssetManager::hasTexture(const std::string& path) {
+    if (isVirtualPath(path)) return loadTexture(path) != 0;
     auto it = s_textures.find(path);
     return it != s_textures.end() && it->second != 0;
 }
@@ -263,6 +271,24 @@ void AssetManager::printStats() {
 }
 
 // ── Texture boyut sorgusu (aktif RHI cihazından; ayrı cache gerekmez) ───────
+bool AssetManager::isVirtualPath(const std::string& path) {
+    // Şema en az iki harf ve ayraçtan önce: Windows'taki "C:/..." dosya yoludur.
+    const std::size_t colon = path.find(':');
+    return colon != std::string::npos && colon >= 2 && path.find_first_of("/\\") > colon;
+}
+
+void AssetManager::setVirtualTexture(const std::string& path, unsigned int id) {
+    if (id == 0) s_virtualTextures.erase(path);
+    else s_virtualTextures[path] = id;
+}
+
+void AssetManager::removeVirtualTexture(const std::string& path, unsigned int id) {
+    const auto it = s_virtualTextures.find(path);
+    if (it != s_virtualTextures.end() && it->second == id) s_virtualTextures.erase(it);
+}
+
+size_t AssetManager::virtualTextureCount() { return s_virtualTextures.size(); }
+
 bool AssetManager::getTextureSize(unsigned int id, int& w, int& h) {
     GraphicsDevice* dev = RHI::device();
     if (!id || !dev) return false;

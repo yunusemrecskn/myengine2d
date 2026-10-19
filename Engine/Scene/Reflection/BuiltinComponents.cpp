@@ -338,6 +338,25 @@ std::vector<ComponentInfo> builtins() {
         MYENGINE_FIELD(CanvasLayerComponent, layer, "layer"),
         MYENGINE_FIELD(CanvasLayerComponent, followCamera, "followCamera").ifNotDefault(),
     }).menu("Görünüm", "Tuval Katmanı", "layers", "canvas layer tuval katman hud ekran sabit ön plan"));
+    {
+        using Update = SubViewportComponent::Update;
+        using Background = SubViewportComponent::Background;
+        out.push_back(describe<SubViewportComponent>("SubViewport", order += 10, {
+            MYENGINE_FIELD(SubViewportComponent, width, "width").clampOnLoad(1.f, 4096.f),
+            MYENGINE_FIELD(SubViewportComponent, height, "height").clampOnLoad(1.f, 4096.f),
+            MYENGINE_FIELD(SubViewportComponent, camera, "camera").ifNotDefault(),
+            MYENGINE_FIELD(SubViewportComponent, zoom, "zoom").clampOnLoad(0.001f),
+            MYENGINE_FIELD(SubViewportComponent, update, "update").names({
+                { int(Update::Always), "always" }, { int(Update::Once), "once" },
+                { int(Update::Disabled), "disabled" } }, "viewport update").ifNotDefault(),
+            MYENGINE_FIELD(SubViewportComponent, background, "background").names({
+                { int(Background::Scene), "scene" }, { int(Background::Transparent), "transparent" },
+                { int(Background::Color), "color" } }, "viewport background").ifNotDefault(),
+            MYENGINE_FIELD(SubViewportComponent, clearColor, "clearColor").ifNotDefault(),
+            MYENGINE_FIELD(SubViewportComponent, postEffects, "postEffects").ifNotDefault(),
+            MYENGINE_FIELD(SubViewportComponent, drawUI, "drawUI").ifNotDefault(),
+        }).menu("Görünüm", "Alt Görüntü", "camera", "subviewport viewport alt görüntü mini harita ayna ekran render doku"));
+    }
     out.push_back(describe<ParallaxComponent>("Parallax", order += 10, {
         MYENGINE_FIELD(ParallaxComponent, scrollScale, "scrollScale"),
         MYENGINE_FIELD(ParallaxComponent, repeatSize, "repeatSize").clampOnLoad(0.f),

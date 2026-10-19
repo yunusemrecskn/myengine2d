@@ -405,6 +405,7 @@ private:
     bool        m_openSaveAsPopup = false;
     char        m_saveAsName[128] = "";
     bool        m_openNewScenePopup = false;
+    bool        m_openAddMenu = false;       // görsel doğrulama: "Ekle" listesi açık başlar
     char        m_newSceneName[128] = "";
     int         m_newSceneKind = 0;
 };

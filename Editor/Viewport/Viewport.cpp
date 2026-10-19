@@ -17,6 +17,7 @@
 #include "Scene/Hierarchy.h"
 #include "Scene/PathMath.h"
 #include "Systems/PathFollow.h"
+#include "SceneRender/SubViewports.h"
 #include "Scene/Components/Components.h"
 #include "Renderer/Renderer2D.h"
 #include "SceneRender/DebugDraw.h"
@@ -347,6 +348,23 @@ void EditorApp::drawViewport() {
             endDot(pts.front(), true);
             endDot(pts.back(), !c.endFree);
         });
+        // Alt görüntülerin baktığı bölge (seçiliyse belirgin).
+        {
+            auto& vreg = m_editScene->getRegistry();
+            for (const entt::entity e : vreg.view<SubViewportComponent>()) {
+                const glm::mat4 inv = glm::inverse(SubViewports::viewProjection(vreg, e));
+                const bool sel = e == m_selected;
+                ImVec2 quad[4];
+                const glm::vec2 ndc[4] = { { -1.f, -1.f }, { 1.f, -1.f }, { 1.f, 1.f }, { -1.f, 1.f } };
+                for (int i = 0; i < 4; ++i) {
+                    const glm::vec4 w = inv * glm::vec4(ndc[i], 0.f, 1.f);
+                    const glm::vec2 s = worldToScreen({ w.x, w.y });
+                    quad[i] = ImVec2(s.x, s.y);
+                }
+                dl->AddPolyline(quad, 4, EditorTheme::U32(EditorTheme::alpha(pal.accent2, sel ? 0.9f : 0.35f)),
+                                ImDrawFlags_Closed, sel ? 2.f : 1.f);
+            }
+        }
         // Yollar: düzleştirilmiş eğri, noktalar, yön oku; takipçilerin oyunda
         // duracağı yer küçük bir baklava.
         {
@@ -541,7 +559,8 @@ void EditorApp::drawSceneTools() {
     if (ToolButton("st_add", Icon::Plus, ImGui::IsPopupOpen("##viewport_add"), true,
                    "Nesne ekle\nGörünen alanın ortasına eklenir.\n"
                    "İpucu: sahnede sağ tıklayıp tam o noktaya da ekleyebilirsin.",
-                   ImVec2(addW, BTN.y), 0, "Ekle")) {
+                   ImVec2(addW, BTN.y), 0, "Ekle") ||
+        (m_openAddMenu && ImGui::GetFrameCount() > 20 && std::exchange(m_openAddMenu, false))) {   // açılış odağı geçsin
         ImGui::SetNextWindowPos(ImVec2(addX, ImGui::GetItemRectMax().y + 8.f));
         ImGui::OpenPopup("##viewport_add");
     }

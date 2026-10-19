@@ -20,6 +20,7 @@
 #include "Renderer/Font.h"
 #include "Renderer/ShaderLibrary.h"
 #include "Systems/ParticleSystem.h"
+#include "SceneRender/SubViewports.h"
 #include <imgui.h>
 #include <algorithm>
 #include <cstdint>
@@ -1334,6 +1335,64 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
                                       "Açık: dünyada kamerayla kayar ama dünyanın üstünde ayrı çizilir.");
             ImGui::Checkbox("##clfollow", &c.followCamera);
             ImGui::TextDisabled("Çocuklar: Sprite, Çokgen, Çizgi, Metin (ışıksız).");
+        });
+
+    // ── Alt görüntü ─────────────────────────────────────────────────────
+    const std::string viewName = reg.all_of<TagComponent>(e) ? reg.get<TagComponent>(e).name : std::string();
+    componentCard<SubViewportComponent>(reg, e, "subviewport", true,
+        [&reg](SubViewportComponent& v) {
+            Property("Boyut (px)", "Dokunun genişliği ve yüksekliği.");
+            int size[2] = { v.width, v.height };
+            if (ImGui::DragInt2("##svsize", size, 1.f, 1, 4096)) {
+                v.width = std::clamp(size[0], 1, 4096);
+                v.height = std::clamp(size[1], 1, 4096);
+            }
+            Property("Kamera", "Boş: bu nesnenin konumundan, aşağıdaki yakınlıkla bakar (nesneyi\n"
+                               "oyuncunun çocuğu yaparsan onu izler). Bir kameranın adı: o kameranın gözünden.");
+            if (EditorUI::BeginCombo("##svcam", v.camera.empty() ? "(bu nesne)" : v.camera.c_str())) {
+                if (ImGui::Selectable("(bu nesne)", v.camera.empty())) v.camera.clear();
+                reg.view<const CameraComponent, const TagComponent>().each(
+                    [&](const CameraComponent&, const TagComponent& tag) {
+                        if (ImGui::Selectable(tag.name.c_str(), tag.name == v.camera)) v.camera = tag.name;
+                    });
+                ImGui::EndCombo();
+            }
+            if (v.camera.empty()) {
+                Property("Yakınlık", "Küçük değer daha geniş alan gösterir (mini harita ~0.2).");
+                ImGui::DragFloat("##svzoom", &v.zoom, 0.005f, 0.01f, 10.f, "%.3f");
+            }
+            static const char* kUpdates[] = { "Her kare", "Bir kez", "Kapalı" };
+            Property("Güncelleme", "Bir kez: ilk karede çizilir, script refresh() ile yeniden çizdirir.");
+            if (const int k = EditorUI::Segmented("##svupd", kUpdates, 3, static_cast<int>(v.update)); k >= 0) {
+                v.update = static_cast<SubViewportComponent::Update>(k);
+                v.refresh();
+            }
+            static const char* kBackgrounds[] = { "Sahne", "Saydam", "Renk" };
+            Property("Arka plan");
+            if (const int k = EditorUI::Segmented("##svbg", kBackgrounds, 3, static_cast<int>(v.background)); k >= 0)
+                v.background = static_cast<SubViewportComponent::Background>(k);
+            if (v.background == SubViewportComponent::Background::Color) {
+                Property("Renk");
+                ImGui::ColorEdit4("##svclear", &v.clearColor.x, ImGuiColorEditFlags_NoInputs);
+            }
+            Property("Ekran efektleri", "Sahnenin parlama, renk ayarı ve vinyeti bu görüntüye de uygulanır.");
+            ImGui::Checkbox("##svpost", &v.postEffects);
+            Property("Arayüzü çiz", "Sahnenin arayüzü bu görüntüye de çizilir (mini haritada kapalı).");
+            ImGui::Checkbox("##svui", &v.drawUI);
+        },
+        [&viewName](SubViewportComponent& v) {
+            const std::string path = std::string(SubViewports::kPrefix) + viewName;
+            if (const unsigned tex = AssetManager::loadTexture(path)) {
+                const float w = ImGui::GetContentRegionAvail().x;
+                const float h = w * static_cast<float>(v.height) / static_cast<float>(std::max(1, v.width));
+                // Hedef dokular alt-sol kökenli: V ters.
+                ImGui::Image((ImTextureID)ImGuiBackend::textureId(tex), ImVec2(w, std::min(h, w)), ImVec2(0, 1), ImVec2(1, 0));
+            }
+            ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+            ImGui::TextWrapped("Göstermek için sprite, çokgen, arayüz resmi ya da materyal dokusunun görseli:");
+            ImGui::PopStyleColor();
+            ImGui::TextUnformatted(path.c_str());
+            if (v.update == SubViewportComponent::Update::Once && ImGui::SmallButton("Yeniden çiz")) v.refresh();
         });
 
     componentCard<Light2DComponent>(reg, e, "light", true,

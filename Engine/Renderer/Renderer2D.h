@@ -219,6 +219,11 @@ public:
 
     // Editör/araçlar: slot-0 beyaz doku (dokusuz renkli quad çizimi için)
     static unsigned int getWhiteTextureID();
+    // Geri besleme koruması (alt görüntü, C1.10d): o an çizilen hedefin renk
+    // dokusu. Bu dokuyu örnekleyecek her çizim (sprite, çokgen, tilemap,
+    // parçacık, materyal, normal map) yerine saydam bir doku alır: hedef
+    // kendini okumaz. 0 → koruma kapalı.
+    static void setFeedbackGuard(unsigned int texture);
 
     // Renderer başlatıldı mı? (Headless testler cihazsız çalışır.)
     static bool isInitialized();

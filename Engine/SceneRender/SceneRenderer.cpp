@@ -20,6 +20,7 @@
 #include "Renderer/ShaderLibrary.h"
 #include "RHI/GraphicsDevice.h"
 #include "SceneRender/TilemapRenderer.h"
+#include "SceneRender/SubViewports.h"
 #include "Scene/Scene.h"
 #include "Scene/Hierarchy.h"
 #include "Systems/ParticleSystem.h"
@@ -185,6 +186,10 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
         ~InterpolationScope() { if (world) world->endRenderInterpolation(); }
     } interpolation{ options.overrideViewProj ? nullptr : scene.getPhysicsWorld() };
     if (interpolation.world) interpolation.world->beginRenderInterpolation();
+    // Alt görüntüler (C1.10d) kendi hedeflerine, sonra bunları gösteren
+    // sprite/çokgen/arayüz resimlerine doku yazılır. Çağıranın hedefi geri bağlanır.
+    if (options.subViewports) SubViewports::renderAll(scene, options);
+    SubViewports::bindDisplays(reg);
 
     glm::mat4 viewProj;
     if (options.overrideViewProj) {
@@ -893,7 +898,7 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
     }
 
     // ── Arayüz (UI) — en üstte, ışıksız, hedefin piksel uzayında ─────────
-    UIRenderer::render(reg, width, height);
+    if (options.drawUI) UIRenderer::render(reg, width, height);
 
     const auto cpuEnd = std::chrono::steady_clock::now();
     const double waited = dev ? dev->drawableWaitMs() - waitBefore : 0.0;

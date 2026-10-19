@@ -27,8 +27,8 @@ trap 'rm -rf "$OUT"' EXIT
 status=0
 # Sahneler: düz batch yolu, ekran efektleri (HDR + parlama + renk ayarı +
 # vinyet), 2D aydınlatma (ışıklar, gölge, normal map, ışıksız quad), şekiller
-# (çokgen, çizgi, 9 dilim, parallax) ve kullanıcı shader'ları.
-for mode in batch post light shapes shader; do
+# (çokgen, çizgi, 9 dilim, parallax), kullanıcı shader'ları ve alt görüntü.
+for mode in batch post light shapes shader viewport; do
     echo "[$mode]"
     produced=()
     for backend in opengl metal vulkan; do

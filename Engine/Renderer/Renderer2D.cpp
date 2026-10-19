@@ -56,6 +56,9 @@ static LightingUniforms s_shaderBlock{};
 static LightingUniforms s_lastShaderBlock{};
 static std::uint64_t s_shaderBlockRevision = 0;
 static TextureHandle s_shadowTexture = kInvalidTexture;
+// Geri besleme koruması (C1.10d): o an çizilen hedefin dokusu yerine saydam doku örneklenir.
+static TextureHandle s_clearTexture = kInvalidTexture;
+static TextureHandle s_feedbackTexture = kInvalidTexture;
 
 static glm::mat4         s_viewProjection = glm::mat4(1.f);
 static glm::vec4         s_viewBounds{};   // minX, minY, maxX, maxY
@@ -88,6 +91,10 @@ void Renderer2D::init() {
     desc.generateMipmaps = false;
     desc.debugName = "renderer2d_white";
     s_whiteTexture = dev->createTexture(desc);
+    const std::uint32_t clear = 0u;
+    desc.pixels    = &clear;
+    desc.debugName = "renderer2d_clear";
+    s_clearTexture = dev->createTexture(desc);
 
     s_textureSlots.fill(s_whiteTexture);
     s_textureSlotCount = 1;
@@ -106,6 +113,11 @@ void Renderer2D::shutdown() {
         if (GraphicsDevice* dev = RHI::device()) dev->destroyTexture(s_whiteTexture);
         s_whiteTexture = kInvalidTexture;
     }
+    if (s_clearTexture != kInvalidTexture) {
+        if (GraphicsDevice* dev = RHI::device()) dev->destroyTexture(s_clearTexture);
+        s_clearTexture = kInvalidTexture;
+    }
+    s_feedbackTexture = kInvalidTexture;
     delete[] s_instanceBuffer;
     s_instanceBuffer = nullptr;
     s_instancePtr    = nullptr;
@@ -334,6 +346,7 @@ int Renderer2D::getTextureSlot(unsigned int textureID) {
 }
 
 int Renderer2D::getTextureSlot(unsigned int textureID, SamplerCode sampler) {
+    if (textureID != 0 && textureID == s_feedbackTexture) textureID = s_clearTexture;   // hedef kendini okumaz
     if (textureID == 0 || textureID == s_whiteTexture) return 0; // beyaz texture
     if (textureID == s_lastSlotTexture && sampler == s_lastSlotSampler) return s_lastSlot;
 
@@ -790,4 +803,11 @@ void Renderer2D::setShaderTime(float seconds) { s_shaderTime = seconds; }
 float Renderer2D::getShaderTime() { return s_shaderTime; }
 void Renderer2D::addSceneCpuTime(float ms) { s_stats.sceneCpuMs += ms; }
 unsigned int Renderer2D::getWhiteTextureID() { return s_whiteTexture; }
+
+void Renderer2D::setFeedbackGuard(unsigned int texture) {
+    if (texture == s_feedbackTexture) return;
+    flushBatch();                 // bekleyenler eski hedefe aittir
+    s_feedbackTexture = texture;
+    startBatch();                 // materyal dokuları korumayla yeniden yerleşir
+}
 bool Renderer2D::isInitialized() { return s_initialized; }

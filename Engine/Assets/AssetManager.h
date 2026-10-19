@@ -57,6 +57,16 @@ public:
     static void         setUnloadOnSceneChange(bool on);
     static bool         unloadOnSceneChange();
 
+    // ── Sanal dokular (C1.10d) ───────────────────────────────────────────
+    // "şema:ad" biçimli yol (ör. "viewport:Mini Harita") dosya değildir: bir
+    // sistemin çizdiği dokuya verilen addır. loadTexture/getTexture onu kayıttan
+    // çözer; kayıtlı değilse sessizce 0 döner. Sahibi dokuyu kendisi siler.
+    static bool         isVirtualPath(const std::string& path);
+    static void         setVirtualTexture(const std::string& path, unsigned int id);   // 0 → kaldır
+    // Kayıt hâlâ bu tanıtıcıyı gösteriyorsa kaldırır (başka sahibi yazdıysa dokunmaz).
+    static void         removeVirtualTexture(const std::string& path, unsigned int id);
+    static size_t       virtualTextureCount();
+
     // ── Font ─────────────────────────────────────────────────────────────
     // Key: path + "@" + pixelSize. Aynı font iki boyutta ayrı ayrı cache'lenir.
     static Font* loadFont(const std::string& path, float pixelHeight = 32.f);

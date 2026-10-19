@@ -1079,6 +1079,158 @@
    }
   },
   {
+   "SubViewport": {
+    "background": "color",
+    "height": 216,
+    "width": 384,
+    "zoom": 0.2199999988079071
+   },
+   "Tag": {
+    "name": "Mini Harita"
+   },
+   "Transform": {
+    "position": [
+     320.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   }
+  },
+  {
+   "Children": [
+    {
+     "Tag": {
+      "name": "Mini Harita Ekranı"
+     },
+     "Transform": {
+      "position": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "rotation": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "scale": [
+       1.0,
+       1.0,
+       1.0
+      ]
+     },
+     "UIImage": {
+      "color": [
+       1.0,
+       1.0,
+       1.0,
+       1.0
+      ],
+      "keepAspect": false,
+      "texturePath": "viewport:Mini Harita"
+     },
+     "UIRect": {
+      "anchorMax": [
+       0.5,
+       0.5
+      ],
+      "anchorMin": [
+       0.5,
+       0.5
+      ],
+      "mouseFilter": "ignore",
+      "offsetMax": [
+       0.0,
+       0.0
+      ],
+      "offsetMin": [
+       0.0,
+       0.0
+      ]
+     }
+    }
+   ],
+   "Tag": {
+    "name": "Mini Harita Çerçevesi"
+   },
+   "Transform": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   },
+   "UIContainer": {
+    "align": "begin",
+    "columns": 2,
+    "padding": [
+     6.0,
+     6.0,
+     6.0,
+     6.0
+    ],
+    "spacing": 10.0,
+    "type": "margin"
+   },
+   "UIPanel": {
+    "style": {
+     "borderColor": [
+      1.0,
+      1.0,
+      1.0,
+      0.3499999940395355
+     ],
+     "borderWidth": 2.0,
+     "color": [
+      0.10999999940395355,
+      0.12999999523162842,
+      0.18000000715255737,
+      0.9399999976158142
+     ],
+     "cornerRadius": 10.0
+    }
+   },
+   "UIRect": {
+    "anchorMax": [
+     1.0,
+     1.0
+    ],
+    "anchorMin": [
+     1.0,
+     1.0
+    ],
+    "mouseFilter": "ignore",
+    "offsetMax": [
+     -16.0,
+     -16.0
+    ],
+    "offsetMin": [
+     -328.0,
+     -197.0
+    ]
+   }
+  },
+  {
    "Light2D": {
     "color": [
      1.0,
@@ -1098,7 +1250,7 @@
    },
    "Transform": {
     "position": [
-     320.0,
+     340.0,
      0.0,
      0.0
     ],
@@ -1142,7 +1294,7 @@
    },
    "Transform": {
     "position": [
-     340.0,
+     360.0,
      0.0,
      0.0
     ],
@@ -1209,7 +1361,7 @@
    },
    "Transform": {
     "position": [
-     360.0,
+     380.0,
      0.0,
      0.0
     ],
@@ -1271,7 +1423,7 @@
    },
    "Transform": {
     "position": [
-     380.0,
+     400.0,
      0.0,
      0.0
     ],

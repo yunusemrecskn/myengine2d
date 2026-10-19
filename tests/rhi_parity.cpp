@@ -581,6 +581,56 @@ void drawShaders() {
     dev->destroyInstanceBuffer(retained);
 }
 
+// Alt görüntü (C1.10d): "Goz" sahnenin sol üstünü kendi hedefine çizer
+// (hedef değiştirip geri dönme). Sağdaki sprite ve alttaki çokgen o dokuyu
+// gösterir; görüntünün kendi bölgesindeki küçük "Ayna" onu gösterdiği için
+// kendi çiziminde saydamdır (geri besleme koruması), ana çizimde doludur.
+void drawViewports() {
+    const glm::mat4 vp = glm::ortho(0.f, static_cast<float>(kSize),
+                                    0.f, static_cast<float>(kHeight), -1.f, 1.f);
+    Scene scene("Alt goruntu");
+    const unsigned int texA = makeCheckerTexture(4, 230, 60, 60);
+    const unsigned int texB = makeCheckerTexture(8, 60, 200, 90);
+    auto sprite = [&](const char* name, glm::vec2 pos, glm::vec2 size, unsigned int tex, int layer = 0) {
+        Entity e = scene.createEntity(name);
+        e.getComponent<TransformComponent>().position = { pos.x, pos.y, 0.f };
+        auto& s = e.addComponent<SpriteComponent>();
+        s.textureID = tex;
+        s.size = size;
+        s.layer = layer;
+        return e;
+    };
+    sprite("Zemin", { 128.f, 168.f }, { 250.f, 330.f }, 0).getComponent<SpriteComponent>().color = { 0.16f, 0.18f, 0.26f, 1.f };
+    sprite("A", { 50.f, 260.f }, { 40.f, 40.f }, texA, 1);
+    sprite("B", { 96.f, 236.f }, { 32.f, 48.f }, texB, 1);
+    sprite("C", { 40.f, 120.f }, { 48.f, 48.f }, texB, 1);
+
+    Entity eye = scene.createEntity("Goz");
+    eye.getComponent<TransformComponent>().position = { 70.f, 250.f, 0.f };
+    auto& sv = eye.addComponent<SubViewportComponent>();
+    sv.width = 96;
+    sv.height = 64;
+    sv.zoom = 1.f;
+    sv.background = SubViewportComponent::Background::Color;
+    sv.clearColor = { 0.35f, 0.1f, 0.45f, 1.f };
+
+    Entity screen = sprite("Perde", { 184.f, 250.f }, { 96.f, 64.f }, 0, 2);
+    screen.getComponent<SpriteComponent>().texturePath = "viewport:Goz";
+    Entity mirror = sprite("Ayna", { 84.f, 262.f }, { 24.f, 16.f }, 0, 2);
+    mirror.getComponent<SpriteComponent>().texturePath = "viewport:Goz";
+    Entity board = scene.createEntity("Pano");
+    board.getComponent<TransformComponent>().position = { 170.f, 120.f, 0.f };
+    auto& poly = board.addComponent<Polygon2DComponent>();
+    poly.points = { { -48.f, -32.f }, { 48.f, -32.f }, { 48.f, 32.f }, { -48.f, 32.f } };
+    poly.texturePath = "viewport:Goz";
+
+    SceneRenderer::Options options;
+    options.overrideViewProj = &vp;
+    options.postProcess = false;
+    options.shaderTime = 0.f;
+    SceneRenderer::render(scene, kSize, kHeight, options);
+}
+
 }  // namespace
 
 // Doku yaşam döngüsü (ısınma karesinde, ölçülen görüntüyü etkilemez):
@@ -634,6 +684,7 @@ int main(int argc, char** argv) {
     const bool lightMode = argc > 3 && std::string(argv[3]) == "light";
     const bool shapeMode = argc > 3 && std::string(argv[3]) == "shapes";
     const bool shaderMode = argc > 3 && std::string(argv[3]) == "shader";
+    const bool viewportMode = argc > 3 && std::string(argv[3]) == "viewport";
 
     RenderBackend backend{};
     if (!RHI::parseBackend(backendName, backend)) {
@@ -694,6 +745,8 @@ int main(int argc, char** argv) {
             drawShapes();
         } else if (shaderMode) {
             drawShaders();
+        } else if (viewportMode) {
+            drawViewports();
         } else if (lightMode) {
             Scene scene("Isik");
             Lighting2D::Frame frame;

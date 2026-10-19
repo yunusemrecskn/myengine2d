@@ -5,7 +5,9 @@
 #include "Scene/Components/Components.h"
 #include "Assets/AssetManager.h"
 #include "Renderer/Renderer2D.h"
+#include "SceneRender/SubViewports.h"
 #include <imgui.h>
+#include <iterator>
 #include <string>
 
 namespace EntityTemplates {
@@ -200,6 +202,34 @@ entt::entity createRaw(Scene& scene, Kind kind, const glm::vec2& at) {
             f.speed = 80.f;
             f.endMode = PathFollow2DComponent::EndMode::PingPong;
             return rail.getHandle();
+        }
+        case Kind::MiniMap: {
+            // Alt görüntü (geniş bakış) + sağ üst köşede çerçeveli ekranı.
+            auto& reg = scene.getRegistry();
+            Entity view = placed("Mini Harita");
+            auto& v = view.addComponent<SubViewportComponent>();
+            v.width = 384;
+            v.height = 216;
+            v.zoom = 0.22f;
+            v.background = SubViewportComponent::Background::Color;
+            // Çerçeve 312 × 181 (16:9 + 6 birim kenar); sağ üstten 16 birim içeride.
+            const glm::vec2 frameSize{ 312.f, 181.f };
+            Entity frame = uiNode(scene, "Mini Harita Çerçevesi", frameSize, UIMouseFilter::Ignore);
+            frame.getComponent<UIRectComponent>().setAnchored(
+                { 1.f, 1.f }, frameSize, { -16.f - frameSize.x * 0.5f, -16.f - frameSize.y * 0.5f });
+            auto& panel = frame.addComponent<UIPanelComponent>().style;
+            panel.cornerRadius = 10.f;
+            panel.borderWidth = 2.f;
+            panel.borderColor = { 1.f, 1.f, 1.f, 0.35f };
+            auto& c = frame.addComponent<UIContainerComponent>();
+            c.type = UIContainerComponent::Type::Margin;
+            c.padding = { 6.f, 6.f, 6.f, 6.f };
+            Entity image = uiNode(scene, "Mini Harita Ekranı", { 0.f, 0.f }, UIMouseFilter::Ignore);
+            auto& im = image.addComponent<UIImageComponent>();
+            im.texturePath = std::string(SubViewports::kPrefix) + "Mini Harita";
+            im.keepAspect = false;
+            Hierarchy::setParent(reg, image.getHandle(), frame.getHandle());
+            return view.getHandle();
         }
         case Kind::Trigger: {
             // Görünmez alan: oyuncu girince script'te overlaps(...) ile yakalanır.
@@ -478,6 +508,8 @@ bool drawMenu(Kind& chosen) {
         { Kind::GPURain,   "GPU yağmur",      Icon::Spark, "Ekran boyu yağmur (6000 damla, dolu başlar)." },
         { Kind::GPUBurst,  "GPU patlama",     Icon::Spark, "Tek seferlik patlama; Inspector'da Baştan ile yeniden." },
         { Kind::Tilemap,   "Tilemap",         Icon::Grid,  "Karolarla boyanan harita (Tile Paleti)." },
+        { Kind::MiniMap,   "Mini harita",     Icon::Monitor, "Alt görüntü + sağ üst köşede ekranı. Görüntü nesnesini\n"
+                                                             "oyuncunun çocuğu yap: harita onu izler." },
     };
     static const Item kUI[] = {
         { Kind::UIMenu,     "Menü",          Icon::UIPanel,    "Ortada panel: başlık ve üç düğme alt alta.\n"
@@ -511,11 +543,12 @@ bool drawMenu(Kind& chosen) {
         for (int i = 0; i < count; ++i)
             if (iconItem(items[i])) { chosen = items[i].kind; picked = true; }
     };
-    group("Temel", kBasic, 7);
-    group("Fizik", kPhysics, 5);
-    group("Efekt ve harita", kEffects, 5);
-    group("Işık", kLights, 2);
-    group("Arayüz", kUI, 10);
+    // Sayılar dizilerden: yeni öğe menüde kendiliğinden görünür.
+    group("Temel", kBasic, static_cast<int>(std::size(kBasic)));
+    group("Fizik", kPhysics, static_cast<int>(std::size(kPhysics)));
+    group("Efekt ve harita", kEffects, static_cast<int>(std::size(kEffects)));
+    group("Işık", kLights, static_cast<int>(std::size(kLights)));
+    group("Arayüz", kUI, static_cast<int>(std::size(kUI)));
     return picked;
 }
 

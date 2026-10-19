@@ -388,6 +388,13 @@ Diğer işlevler `Scene/Autotile.h`'tadır:
 - **Tuval katmanı** (*Bileşen ekle → Görünüm → Tuval Katmanı*): nesnenin altındaki sprite, çokgen, çizgi ve metinler kameradan bağımsız, ekranın piksel uzayında (sol alt köken) ve nesnenin kendi konum/açı/ölçeğiyle çizilir: HUD'da canlı sprite'lar, ekrana yapışık ön plan, sinematik bantlar. Dünyanın ve ekran efektlerinin üstünde, arayüzün altındadır; *Sıra* birden çok katmanı dizer, *Kamerayla kay* içeriği dünyada tutar ama yine üstte çizer. Işıktan etkilenmez. Editörde içerik dünya kökenine yerleşmiş görünür.
 - Ekranda aynı anda en çok **32 ışık** etkilidir; daha fazlası varsa görüş merkezine en yakın 32'si seçilir.
 
+## Alt görüntü: mini harita, ayna, ekran
+
+- **Alt Görüntü** (*Bileşen ekle → Görünüm → Alt Görüntü*, Godot SubViewport): sahneyi ana çizimden önce kendi dokusuna çizer. *Kamera* boşsa nesnenin konumundan *Yakınlık* ile bakar (oyuncunun çocuğu yapılırsa onu izler); bir kameranın adı seçilirse o kameranın gözünden. *Güncelleme*: her kare, bir kez (script'te `refresh()` ile yeniden) ya da kapalı. Arka plan sahnenin rengi, saydam ya da seçilen renk; istenirse ekran efektleri ve arayüz de çizilir.
+- Dokuyu göstermek için bir sprite'ın, çokgenin, arayüz resminin ya da materyal dokusunun görseline `viewport:<nesnenin adı>` yazılır (ör. `viewport:Mini Harita`). Inspector kartı yolu ve canlı önizlemeyi gösterir; sahnede görüntünün baktığı bölge çerçeveyle çizilir.
+- **Mini harita** (*Ekle → Efekt ve harita → Mini harita*): geniş bakan bir alt görüntü + sağ üst köşede çerçeveli ekranı.
+- Kendi dokusunu gösteren bir çizim kendi görüntüsünde saydam görünür (geri besleme olmaz); bir görüntünün içinde görünen başka görüntü bir önceki karesiyle görünür. Parçacıklar ve tilemap `viewport:` dokusu kullanamaz.
+
 ## Yollar ve hareketli platformlar
 
 - **Yol** (*Bileşen ekle → Davranış → Yol*, Godot Path2D): nesneye göre noktalardan geçen bir rota. *Kapalı* son noktayı ilkine bağlar (tur atan devriye), *Yumuşak* noktalardan geçen bir eğri çizer. Editörde sahnede çizilir; noktalar Inspector'da düzenlenir.
