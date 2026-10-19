@@ -71,6 +71,10 @@ void EditorApp::setupActions() {
         .keys({ ImGuiKey_Y, true }).keys({ ImGuiKey_Z, true, true })
         .when([this] { return !m_playing && m_history.canRedo(); })
         .does([this] { doRedo(); });
+    a.add({ "scene.closeTab", "Sahne sekmesini kapat" }).menu("Sekmeyi kapat").search("close tab sekme kapat")
+        .icon(Icon::Scene).keys({ ImGuiKey_W, true })
+        .when([this] { return !m_playing && m_tabs.size() > 1; })
+        .does([this] { requestCloseSceneTab(m_activeTab); });
     // Pano (C2.2): sistem panosunda JSON; başka sahneye ve editör penceresine yapıştırılır.
     a.add({ "edit.copy", "Seçili nesneleri kopyala" }).menu("Kopyala").search("copy kopyala pano clipboard")
         .icon(Icon::Copy).keys({ ImGuiKey_C, true }).when(hasSelection)

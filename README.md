@@ -961,6 +961,8 @@ $env:MYENGINE_RHI="vulkan"
 
 ## Editör kullanımı
 
+**Sahne sekmeleri:** başka bir sahne ya da prefab açmak açık olanı kapatmaz, yeni bir sekmede açar (açıksa sekmesine geçer). Her sekmenin kendi geri alma geçmişi, seçimi ve görünümü vardır; kaydedilmemiş sekme noktayla işaretlenir ve kapatılırken sorulur. Çıkışta ve proje değişirken bütün sekmeler denetlenir.
+
 Birden çok nesne seçiliyken sahnede sürüklemek ya da gizmo hepsini birlikte taşır, birincil nesnenin etrafında döndürür ve ölçekler. Inspector ortak alanları gösterir: farklı değerler "—" görünür, değiştirilen alan hepsine yazılır (dönüşüm, etkin/görünür ve hepsinde olan bileşenler). Çoğalt ve sil bütün seçime uygulanır.
 
 ### Temel kısayollar
@@ -977,6 +979,7 @@ Birden çok nesne seçiliyken sahnede sürüklemek ya da gizmo hepsini birlikte 
 | `F5` | Play/Stop |
 | `F6` / `F7` | Oynarken duraklat / tek kare ilerlet |
 | `Delete` | Seçili nesneleri sil |
+| `Ctrl/⌘+W` | Sahne sekmesini kapat |
 | `Ctrl/⌘+C`, `Ctrl/⌘+X`, `Ctrl/⌘+V` | Seçili nesneleri kopyala / kes / yapıştır (başka sahneye ve başka editör penceresine de; sağ tık "Buraya yapıştır") |
 | Shift/⌘ + tık (sahnede), Ctrl/⌘ + tık (hiyerarşide) | Seçime ekle / çıkar |
 | Shift + tık (hiyerarşide) | Aralık seç |

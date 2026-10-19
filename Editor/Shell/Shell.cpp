@@ -316,7 +316,7 @@ void EditorApp::drawGradientBackground(float vw, float vh) {
 }
 
 void EditorApp::requestQuit() {
-    if (m_code.anyDirty() || m_dirty) { m_quitRequested = true; m_openQuitPopup = true; }
+    if (m_code.anyDirty() || anySceneDirty()) { m_quitRequested = true; m_openQuitPopup = true; }
     else quit();
 }
 
@@ -369,14 +369,17 @@ void EditorApp::drawQuitConfirmPopup() {
         ImGui::Separator();
         if (m_dirty)
             ImGui::BulletText("Sahne: %s", m_scenePath.c_str());
+        for (std::size_t i = 0; i < m_tabs.size(); ++i)   // diğer sekmeler
+            if (static_cast<int>(i) != m_activeTab && m_tabs[i].dirty)
+                ImGui::BulletText("Sahne: %s", m_tabs[i].path.c_str());
         for (auto& d : m_code.dirtyList())
             ImGui::BulletText("%s", d.c_str());
         ImGui::Separator();
 
         if (ImGui::Button("Kaydet ve Çık", ImVec2(130, 0))) {
             const bool codeSaved = m_code.saveAll();
-            if (m_dirty) saveScene();
-            if (codeSaved && !m_dirty) {
+            const bool scenesSaved = saveAllScenes();
+            if (codeSaved && scenesSaved) {
                 m_quitRequested = false;
                 ImGui::CloseCurrentPopup();
                 quit();
@@ -386,7 +389,7 @@ void EditorApp::drawQuitConfirmPopup() {
         }
         ImGui::SameLine();
         if (ImGui::Button("Kaydetmeden Çık", ImVec2(140, 0))) {
-            clearAutosave();   // değişiklikler bilerek atıldı: kurtarma önerilmesin
+            clearAllAutosaves();   // değişiklikler bilerek atıldı: kurtarma önerilmesin
             ImGui::CloseCurrentPopup();
             quit();
         }

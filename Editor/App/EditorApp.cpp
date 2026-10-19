@@ -518,9 +518,16 @@ void EditorApp::onInit() {
                 m_scenePath = (std::filesystem::path(m_projectRoot) / start).string();
         }
     }
-    // Görsel doğrulama: belirli bir sahneyle aç (proje köküne göreli ya da mutlak).
+    // Görsel doğrulama: belirli bir sahneyle aç (proje köküne göreli ya da mutlak);
+    // "A.json|B.json": diğerleri ek sekmelerde açılır.
+    std::vector<std::string> extraTabs;
     if (const char* scene = std::getenv("MYENGINE_EDITOR_SCENE"); scene && scene[0]) {
-        const std::filesystem::path p(scene);
+        std::string list = scene;
+        for (std::size_t bar = list.rfind('|'); bar != std::string::npos; bar = list.rfind('|')) {
+            extraTabs.insert(extraTabs.begin(), list.substr(bar + 1));
+            list.resize(bar);
+        }
+        const std::filesystem::path p(list);
         m_scenePath = (p.is_absolute() ? p : std::filesystem::path(m_projectRoot) / p).string();
     }
     m_animation.reset();   // önceki sahnenin (projenin) önizlemesi kalmasın
@@ -548,6 +555,10 @@ void EditorApp::onInit() {
     m_history.reset(*m_editScene);
     markDirty(false);
     if (m_hasProject) checkAutosave();
+    for (const std::string& extra : extraTabs) {
+        const std::filesystem::path p(extra);
+        openSceneTab((p.is_absolute() ? p : std::filesystem::path(m_projectRoot) / p).string());
+    }
 
     // Görsel doğrulama: adı verilen nesne seçili açılır ("A|B|C": çoklu seçim).
     if (const char* pick = std::getenv("MYENGINE_EDITOR_SELECT"); pick && pick[0]) selectByNames(pick);
@@ -589,7 +600,7 @@ void EditorApp::onInit() {
             return false;
         }
         // Kaydedilmemiş sahne sessizce atılmasın: sahne değiştirmedeki gibi sorulur.
-        if (m_dirty && !m_forceProjectSwitch) {
+        if (anySceneDirty() && !m_forceProjectSwitch) {
             m_pendingProjectRoot = root;
             m_pendingScenePath.clear();
             m_pendingNewScene = false;
@@ -629,6 +640,7 @@ void EditorApp::onInit() {
 
             m_startScene = ProjectSettings::startScene(nextRoot.string());
             m_sceneListDirty = true;
+            resetSceneTabs();   // eski projenin sekmeleri kapanır
             const std::string start = ProjectSettings::resolveStartScene(nextRoot.string());
             if (!start.empty()) {
                 openScene((nextRoot / start).string(), /*force=*/true);
@@ -895,7 +907,7 @@ bool EditorApp::onEvent(const SDL_Event& e) {
     bool isQuit = (e.type == SDL_QUIT) ||
         (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_CLOSE);
     if (isQuit) {
-        bool sceneDirty = m_dirty;   // v3: sahne kirliliği gerçekten izleniyor
+        bool sceneDirty = anySceneDirty();   // bütün sahne sekmeleri
         if (m_code.anyDirty() || sceneDirty) {
             m_quitRequested = true;
             m_openQuitPopup = true;
@@ -1043,6 +1055,10 @@ void EditorApp::onUpdate(float) {
     }();
     if (envAddComponent && ImGui::GetFrameCount() == 30)
         m_inspector.openAddComponentMenu(std::getenv("MYENGINE_EDITOR_ADD_FILTER"));
+    // Görsel doğrulama: _FOCUS=tab-N → 25. karede N. sahne sekmesine geçilir.
+    if (ImGui::GetFrameCount() == 25)
+        if (const char* focus = std::getenv("MYENGINE_EDITOR_FOCUS"); focus && std::strncmp(focus, "tab-", 4) == 0)
+            switchSceneTab(std::atoi(focus + 4));
     // Görsel doğrulama: _SELECT seçimi script'ler derlendikten sonra da yinelenir
     // (açılırken pencereye denk gelen bir tıklama seçimi değiştirmiş olabilir).
     if (const char* pick = std::getenv("MYENGINE_EDITOR_SELECT");
@@ -1473,6 +1489,7 @@ void EditorApp::onRender() {
     }
     drawImportTilemapPopup();
     drawSceneSwitchPopup();
+    drawCloseTabPopup();
     drawInstallCompilerPopup();
     drawSaveAsPopup();
     drawNewScenePopup();

@@ -278,7 +278,7 @@ bool EditorApp::createScene(const std::string& name, int templateKind) {
         return false;
     }
     m_sceneListDirty = true;
-    openScene(target.string(), /*force=*/true);
+    openSceneTab(target.string());
 
     // Projenin ilk sahnesi oyunun da başlangıç sahnesi olur.
     const std::string rel = relativeToProject(target.string());
@@ -415,13 +415,7 @@ void EditorApp::requestOpenScene(const std::string& path) {
         m_status = "Oynarken sahne değiştirilemez; önce Durdur'a basın.";
         return;
     }
-    if (m_dirty) {
-        m_pendingScenePath = path;
-        m_pendingNewScene = false;
-        m_openSceneSwitchPopup = true;
-        return;
-    }
-    openScene(path);
+    openSceneTab(path);   // sahne sekmeleri (C2.3): açık olanı kapatmaz
 }
 
 void EditorApp::openPrefab(const std::string& source) {
@@ -438,13 +432,7 @@ void EditorApp::openPrefab(const std::string& source) {
 
 void EditorApp::requestNewScene() {
     if (m_playing) return;
-    if (m_dirty) {
-        m_pendingScenePath.clear();
-        m_pendingNewScene = true;
-        m_openSceneSwitchPopup = true;
-        return;
-    }
-    newScene();
+    newScene(/*force=*/true);   // yeni sahne kendi sekmesinde açılır
 }
 
 void EditorApp::drawSceneSwitchPopup() {
@@ -454,8 +442,11 @@ void EditorApp::drawSceneSwitchPopup() {
                             ImVec2(0.5f, 0.5f));
     if (!ImGui::BeginPopupModal(kTitle, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
 
-    ImGui::Text("\"%s\" sahnesinde kaydedilmemiş değişiklikler var.",
-                std::filesystem::path(m_scenePath).filename().string().c_str());
+    if (!m_pendingProjectRoot.empty() && anySceneDirty() && !m_dirty)
+        ImGui::TextUnformatted("Açık sekmelerde kaydedilmemiş değişiklikler var.");
+    else
+        ImGui::Text("\"%s\" sahnesinde kaydedilmemiş değişiklikler var.",
+                    std::filesystem::path(m_scenePath).filename().string().c_str());
     if (!m_pendingProjectRoot.empty())
         ImGui::TextDisabled("\"%s\" projesi açılmadan önce ne yapılsın?",
                             std::filesystem::path(m_pendingProjectRoot).filename().u8string().c_str());
@@ -482,8 +473,10 @@ void EditorApp::drawSceneSwitchPopup() {
         m_pendingNewScene = false;
     };
     if (ImGui::Button("Kaydet ve geç", ImVec2(130, 0))) {
-        saveScene();
-        if (!m_dirty) { proceed(); ImGui::CloseCurrentPopup(); }
+        if (!m_pendingProjectRoot.empty() ? saveAllScenes() : (saveScene(), !m_dirty)) {
+            proceed();
+            ImGui::CloseCurrentPopup();
+        }
     }
     ImGui::SameLine();
     if (ImGui::Button("Kaydetmeden geç", ImVec2(140, 0))) {

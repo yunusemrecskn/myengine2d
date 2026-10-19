@@ -196,12 +196,49 @@ private:
     void loadBlankScene();
 
     // ── Sahne yönetimi (araç çubuğundaki sahne listesi) ─────────────────
-    void requestOpenScene(const std::string& path);  // gerekirse "kaydet?" sorar
+    void requestOpenScene(const std::string& path);  // açıksa sekmesine geçer, değilse yeni sekme
     void requestNewScene();
     void openPrefab(const std::string& source);      // prefab'ı düzenlemek için aç
     void refreshSceneList();
     std::string relativeToProject(const std::string& path) const;
     void drawSceneSwitchPopup();
+
+    // ── Sahne sekmeleri (C2.3, Editor/Document/SceneTabs.cpp) ──────────────
+    //  Etkin sekmenin durumu m_editScene/m_scenePath/m_history/m_dirty/
+    //  m_selected/m_selection/m_camPos/m_zoom üyelerindedir (kodun geri kalanı
+    //  değişmez); diğer sekmeler m_tabs'ta bekler, sekme değişince takas edilir.
+    struct SceneTab {
+        int                    id = 0;   // ImGui kimliği (sekme kapanınca kaymasın)
+        std::shared_ptr<Scene> scene;
+        std::string            path;
+        EditorHistory          history;
+        bool                   dirty = false;
+        entt::entity           selected = entt::null;
+        Selection              selection;
+        glm::vec2              camPos{ 0.f, 0.f };
+        float                  zoom = 1.f;
+    };
+    void ensureSceneTabs();
+    void stashActiveTab();
+    void restoreSceneTab(int index);
+    void switchSceneTab(int index);
+    void openSceneTab(const std::string& path);   // açıksa geçer; değilse yeni sekmede açar
+    void requestCloseSceneTab(int index);
+    void closeSceneTab(int index);
+    bool saveSceneTab(int index);
+    int  findSceneTab(const std::string& path) const;
+    bool anySceneDirty() const;
+    bool saveAllScenes();
+    void clearAllAutosaves();
+    void resetSceneTabs();
+    void drawSceneTabs();
+    void drawCloseTabPopup();
+    std::vector<SceneTab> m_tabs;
+    int  m_activeTab = 0;
+    int  m_nextTabId = 1;
+    bool m_tabSelectRequest = false;   // ImGui sekme çubuğunda etkin sekmeyi seçtir
+    int  m_closeTabId = 0;             // "kaydedilsin mi?" sorulan sekme
+    bool m_openCloseTabPopup = false;
     // Script derleyicisinin kurulumu: ne indirileceğini söyleyen onay penceresi.
     void drawInstallCompilerPopup();
     void startScriptCompilerInstall();

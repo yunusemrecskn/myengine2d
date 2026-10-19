@@ -99,6 +99,7 @@ void EditorApp::drawViewport() {
         ImGui::PopStyleVar();
         return;
     }
+    drawSceneTabs();   // iki ya da daha çok sahne açıkken (C2.3)
 
     ImVec2 avail = ImGui::GetContentRegionAvail();
     if (avail.x > 16 && avail.y > 16)

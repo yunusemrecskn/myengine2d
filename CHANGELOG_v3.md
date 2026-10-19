@@ -77,6 +77,8 @@
 - Çoklu seçim: hiyerarşide Ctrl/⌘ ve Shift, sahnede Shift/⌘ ve kutu seçimi; toplu taşıma,
   döndürme, ölçekleme; Inspector'da ortak alanların birlikte düzenlenmesi (yansımadan);
   çoğalt/sil bütün seçime.
+- Sahne sekmeleri: birden çok sahne/prefab açık, her birinin kendi geçmişi, seçimi ve
+  görünümü; kaydedilmemiş sekmede kapatırken soru, çıkışta bütün sekmeler.
 - Pano: kes/kopyala/yapıştır (sistem panosunda JSON; sahneler ve editör pencereleri
   arasında, dünya konumu ve alt ağaçla); sağ tıkta "Buraya yapıştır".
 
