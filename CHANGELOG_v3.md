@@ -32,6 +32,11 @@
 - Tween her canlandırılabilir özelliğe uygulanır: `tween(fener).propertyTo("light.energy", 0.f, 1.f)`
   (arayüz rengi/konumu/boyutu, ışık, kamera yakınlığı ve kayması, ses düzeyi, shader parametreleri).
 
+## Script yaşam döngüsü ve fizik
+- `onFixedUpdate` (sabit fizik adımında; kuvvetler o adıma), `onReady`, `onLateUpdate`.
+- Fizik interpolasyonu: yüksek tazelemeli ekranda dinamik gövdeler akıcı (Ayarlar > Fizik);
+  kamera takibi çizilen konumu izler.
+
 ## Nesne durumu
 - Etkin / görünür bayrakları (alt ağaca miras), oyun duraklatması (`pauseGame`) ve işleme modu
   (Duraklatılabilir, Her zaman, Yalnız duraklatılınca, Kapalı). Inspector'da etkin kutusu ve

@@ -93,7 +93,7 @@ sequenceDiagram
     App->>App: olaylar · Input · istatistikler sıfırlanır
     App->>SM: update(dt) — kararma geçişi
     App->>Sc: onUpdate(dt)
-    Note over Sc: ui → scripts.start → chains.build → physics →<br/>chains.line → parallax →<br/>scripts.update → navigation → sprite_animation →<br/>particles → audio_sources → timers → tweens →<br/>animation → cameras → destroy_queue
+    Note over Sc: states → ui → scripts.start → chains.build →<br/>physics (onFixedUpdate) → chains.line → parallax →<br/>scripts.update → navigation → sprite_animation →<br/>particles → audio_sources → timers → tweens →<br/>animation → scripts.late → cameras → destroy_queue
     App->>R: render(scene, hedef)
     Note over R: kamera AABB · culling · katman kovaları<br/>tilemap · sprite · şekil · parçacık · ışık · ekran efektleri · arayüz
     App->>SM: processPending() — sahne geçişleri kare sonunda

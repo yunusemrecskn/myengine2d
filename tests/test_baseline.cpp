@@ -280,7 +280,7 @@ int main() {
         const std::vector<std::string> expected = {
             "states", "ui", "scripts.start", "chains.build", "physics", "chains.line", "parallax", "scripts.update", "navigation",
             "sprite_animation", "particles", "audio_sources", "timers", "tweens", "animation",
-            "cameras", "destroy_queue",
+            "scripts.late", "cameras", "destroy_queue",
         };
         if (trace != expected) {
             std::printf("    gerçek sıra:");

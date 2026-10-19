@@ -14,6 +14,7 @@ namespace {
 Scene::SystemInstaller         s_defaultSystems = nullptr;
 Scene::ScriptInstanceDestroyer s_destroyScript = nullptr;
 Scene::CoverHandler            s_coverHandler = nullptr;
+Scene::RenderPoseProvider      s_renderPose = nullptr;
 
 // Script örneğini yıkar (onDestroy). Örneği yalnız Gameplay kurar ve ilk
 // kurulumdan önce yıkıcıyı takar; örnek varsa yıkıcı da vardır.
@@ -34,6 +35,7 @@ void onNativeScriptRemoved(entt::registry& registry, entt::entity entity) {
 void Scene::setDefaultSystems(SystemInstaller installer) { s_defaultSystems = installer; }
 void Scene::setScriptInstanceDestroyer(ScriptInstanceDestroyer destroyer) { s_destroyScript = destroyer; }
 void Scene::setCoverHandler(CoverHandler handler) { s_coverHandler = handler; }
+void Scene::setRenderPoseProvider(RenderPoseProvider provider) { s_renderPose = provider; }
 
 Scene::Scene(std::string name) : m_name(std::move(name)) {
     // EnTT bir nesneyi silerken bileşen havuzlarını oluşturulma sırasının
@@ -416,7 +418,13 @@ void Scene::updateCameras(float dt) {
                 !Hierarchy::isAncestorOrSelf(m_registry, target, e)) {
                 // Konumlar dünya uzayındadır: hedef ya da kamera bir ağacın
                 // içinde olsa da doğru takip edilir.
-                const glm::vec2 targetPos = Hierarchy::world(m_registry, target).position;
+                glm::vec2 targetPos = Hierarchy::world(m_registry, target).position;
+                // Fizikle hareket eden kök hedef: çizimdeki (interpolasyonlu)
+                // konumu izlenir; yoksa ekran hedefe göre adım adım titrerdi.
+                if (s_renderPose && !Hierarchy::hasParent(m_registry, target)) {
+                    glm::vec2 drawn;
+                    if (s_renderPose(*this, target, drawn)) targetPos = drawn;
+                }
                 // Öne bakma: hız hedefin konum farkından (CharacterBody, fizik,
                 // tween ya da script; hangi yoldan hareket ederse etsin).
                 if (dt > 0.f) {

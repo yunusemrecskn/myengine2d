@@ -1,4 +1,5 @@
 #include "SceneRender/SceneRenderer.h"
+#include "Physics/PhysicsWorld.h"
 #include "Assets/AssetManager.h"
 #include "Systems/Navigation.h"
 #include "Core/Localization.h"
@@ -169,6 +170,13 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
     // Görünürlük etiketleri bu karenin durumuyla (script'ler kare içinde değiştirmiş
     // olabilir; editörde sahne güncellenmez). Durum yoksa hemen döner.
     scene.refreshEntityStates();
+    // Fizik interpolasyonu (C1.2): dinamik gövdeler son iki fizik pozu arasında
+    // çizilir; çizim bitince dönüşümler gerçek pozlarına döner.
+    struct InterpolationScope {
+        PhysicsWorld* world;
+        ~InterpolationScope() { if (world) world->endRenderInterpolation(); }
+    } interpolation{ options.overrideViewProj ? nullptr : scene.getPhysicsWorld() };
+    if (interpolation.world) interpolation.world->beginRenderInterpolation();
 
     glm::mat4 viewProj;
     if (options.overrideViewProj) {

@@ -126,6 +126,10 @@ public:
     void setCovered(bool covered);
     using CoverHandler = void (*)(Scene&, bool covered);
     static void setCoverHandler(CoverHandler handler);
+    // Kök nesnenin çizimdeki konumu (fizik interpolasyonu, C1.2). Kamera takibi
+    // bunu izler; yoksa ya da false dönerse dönüşümdeki konum kullanılır.
+    using RenderPoseProvider = bool (*)(Scene&, entt::entity, glm::vec2& out);
+    static void setRenderPoseProvider(RenderPoseProvider provider);
     bool isCovered() const { return m_covered; }
 
     // ── Etkinlik, görünürlük, duraklatma (C1.1) ────────────────────────

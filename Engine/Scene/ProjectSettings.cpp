@@ -109,6 +109,8 @@ void fromJson(const nlohmann::json& j, const std::string& projectRoot, ProjectIn
     info.layers.scriptUnits = "meters";
     if (physics != j.end() && physics->is_object()) {
         info.layers.scriptUnits = str(*physics, "scriptUnits", "meters") == "pixels" ? "pixels" : "meters";
+        if (const auto it = physics->find("interpolation"); it != physics->end() && it->is_boolean())
+            info.layers.interpolation = it->get<bool>();
         const auto layers = physics->find("layers");
         if (layers != physics->end() && layers->is_array())
             for (std::size_t i = 0; i < layers->size() && i < info.layers.names.size(); ++i)
@@ -137,6 +139,8 @@ void toJson(const ProjectInfo& info, nlohmann::json& j) {
     if (!physics.is_object()) physics = nlohmann::json::object();
     physics["layers"] = info.layers.names;
     physics["scriptUnits"] = info.layers.scriptUnits;
+    if (!info.layers.interpolation) physics["interpolation"] = false;   // varsayılan açık: yazılmaz
+    else physics.erase("interpolation");
 }
 
 std::string timestamp() {

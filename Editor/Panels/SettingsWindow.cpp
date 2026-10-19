@@ -805,6 +805,13 @@ void SettingsWindow::drawPhysics() {
         }
         endCard();
     }
+    if (beginCard("##interp", "Fizik interpolasyonu",
+                  "Fizik saniyede 60 sabit adım atar. Açıkken dinamik gövdeler çizimde son iki adımın "
+                  "arasında gösterilir: 120/144 Hz ekranda hareket akıcı olur, takılma görünmez. "
+                  "Oyun kodu her zaman gerçek fizik konumunu görür.")) {
+        if (ImGui::Checkbox("Dinamik gövdeleri aradeğerle (önerilen)", &m_info.layers.interpolation)) m_dirty = true;
+        endCard();
+    }
     if (!beginCard("##layers", "Katman adları",
                    "Her çarpıştırıcı bir katmandadır ve hangi katmanlarla çarpışacağını seçer "
                    "(Inspector > çarpıştırıcı > Çarpışma katmanları). Script'te bit olarak: 1 << (no - 1).")) {

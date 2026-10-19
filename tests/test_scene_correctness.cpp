@@ -69,6 +69,21 @@ struct CountingScript final : Script {
     void onDisable() override { ++disables; }
 };
 
+// ── C1.2: yaşam döngüsü kancaları ──────────────────────────────────────
+std::vector<std::string> g_lifecycle;
+struct LifecycleScript final : Script {
+    std::string tag;
+    float pushX = 0.f;
+    void onCreate() override { g_lifecycle.push_back(tag + ".create"); }
+    void onReady() override { g_lifecycle.push_back(tag + ".ready"); }
+    void onUpdate(float) override { g_lifecycle.push_back(tag + ".update"); }
+    void onLateUpdate(float) override { g_lifecycle.push_back(tag + ".late"); }
+    void onFixedUpdate(float) override {
+        g_lifecycle.push_back(tag + ".fixed");
+        if (pushX != 0.f) applyForce({ pushX, 0.f });
+    }
+};
+
 // ── C0-4: başka nesnenin script'i ───────────────────────────────────────
 struct DoorScript final : Script {
     bool created = false;
@@ -2310,6 +2325,77 @@ int main() {
               "states round-trip through the scene file");
     }
 
+    std::printf("\n[C1.2] Fixed update, interpolation, ready/late\n");
+    {
+        ScriptRegistry::registerScript<LifecycleScript>("CorrectnessLifecycleHooks");
+        Scene scene("Dongu");
+        auto& reg = scene.getRegistry();
+        auto make = [&](const char* name) {
+            Entity e = scene.createEntity(name);
+            ScriptRegistry::bindTo(reg, e.getHandle(), "CorrectnessLifecycleHooks");
+            return e;
+        };
+        Entity a = make("A");
+        Entity b = make("B");
+        a.addComponent<RigidBodyComponent>().gravityScale = 0.f;
+        a.addComponent<BoxColliderComponent>().size = { 10.f, 10.f };
+        scene.enablePhysics({ 0.f, -800.f });
+        g_lifecycle.clear();
+        scene.onUpdate(1.f / 60.f);   // ilk kare: başlatma (bir sabit adım)
+        auto index = [&](const std::string& what) {
+            const auto it = std::find(g_lifecycle.begin(), g_lifecycle.end(), what);
+            return it == g_lifecycle.end() ? -1 : static_cast<int>(it - g_lifecycle.begin());
+        };
+        // Script'lerin tag alanı boş (Inspector ayarı yok): çağrılar "." önekiyle sayılır.
+        const auto count = [&](const std::string& what) {
+            return static_cast<int>(std::count(g_lifecycle.begin(), g_lifecycle.end(), what));
+        };
+        CHECK(count(".create") == 2 && count(".ready") == 2 && index(".ready") > static_cast<int>(
+                  std::find(g_lifecycle.rbegin(), g_lifecycle.rend(), ".create").base() - g_lifecycle.begin()) - 1,
+              "onReady runs once, after every script that started this frame was created");
+        CHECK(index(".late") > index(".update"), "onLateUpdate runs after onUpdate");
+        g_lifecycle.clear();
+        scene.onUpdate(1.f / 30.f);   // iki sabit adım
+        CHECK(count(".fixed") == 4 && count(".update") == 2 && count(".ready") == 0,
+              "onFixedUpdate runs once per fixed physics step (twice at 30 FPS)");
+
+        // onFixedUpdate'te uygulanan kuvvet o adımda etki eder (bir kare gecikmez).
+        auto* sa = dynamic_cast<LifecycleScript*>(a.getComponent<NativeScriptComponent>().instance);
+        sa->pushX = 50.f;
+        scene.onUpdate(1.f / 60.f);
+        sa->pushX = 0.f;
+        CHECK(Physics::getLinearVelocity(a.getComponent<RigidBodyComponent>()).x > 0.f,
+              "a force applied in onFixedUpdate acts in that step");
+
+        // İnterpolasyon: düşen gövde, kare yarım adım artanla biter.
+        Scene fall("Dusme");
+        Entity ball = fall.createEntity("Top");
+        ball.getComponent<TransformComponent>().position = { 0.f, 500.f, 0.f };
+        ball.addComponent<RigidBodyComponent>();
+        ball.addComponent<CircleColliderComponent>().radius = 8.f;
+        fall.enablePhysics({ 0.f, -800.f });
+        for (int i = 0; i < 10; ++i) fall.onUpdate(1.f / 60.f);
+        fall.onUpdate(1.5f / 60.f);   // bir adım + yarım adım artar
+        PhysicsWorld* world = fall.getPhysicsWorld();
+        auto& bt = ball.getComponent<TransformComponent>();
+        const auto& brb = ball.getComponent<RigidBodyComponent>();
+        glm::vec3 drawn;
+        const float actualY = bt.position.y;
+        CHECK(world->renderPose(ball.getHandle(), drawn) && std::abs(world->interpolationAlpha() - 0.5f) < 0.05f &&
+              drawn.y > actualY && drawn.y < brb.runtimePrevPose.y,
+              "the drawn pose lies between the last two physics poses");
+        world->beginRenderInterpolation();
+        const bool moved = bt.position.y == drawn.y;
+        world->endRenderInterpolation();
+        CHECK(moved && bt.position.y == actualY, "rendering uses the drawn pose, game code keeps the real one");
+        bt.position.y += 100.f;   // ışınlama: oyun kodu konumu değiştirdi
+        CHECK(!world->renderPose(ball.getHandle(), drawn), "a teleported body is not interpolated");
+        bt.position.y -= 100.f;
+        PhysicsWorld::setInterpolationEnabled(false);
+        CHECK(!world->renderPose(ball.getHandle(), drawn), "the project setting turns interpolation off");
+        PhysicsWorld::setInterpolationEnabled(true);
+    }
+
     std::printf("\n[A7] Editor\n");
     {   // B10c: sahne görünümünde seçim (saf işlev).
         Scene scene("Secim");
@@ -2396,7 +2482,7 @@ int main() {
     std::puts("\n[B6] SystemPipeline");
     {
         Scene scene("Boru");
-        CHECK(scene.systems().stages().size() == 17 && scene.systems().contains("scripts.update"),
+        CHECK(scene.systems().stages().size() == 18 && scene.systems().contains("scripts.update"),
               "a new scene gets the default systems");
         std::vector<std::string> trace;
         int custom = 0;

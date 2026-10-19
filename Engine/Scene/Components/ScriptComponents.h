@@ -29,6 +29,14 @@ struct NativeScriptComponent {
         // Duraklatmada çağrılmaz: donan nesne yalnız güncellenmez.
         virtual void onEnable() {}
         virtual void onDisable() {}
+        // C1.2: sahnede birlikte başlayan bütün script'lerin onCreate'i bitince
+        // bir kez (ilk onUpdate'ten önce); başka nesnelerin hazır olduğu yer.
+        virtual void onReady() {}
+        // Her sabit fizik adımından önce, sabit dt ile (kuvvet, hız: kare
+        // hızından bağımsız fizik).
+        virtual void onFixedUpdate(float /*fixedDt*/) {}
+        // Bütün onUpdate'lerden ve animasyondan sonra, kameradan önce.
+        virtual void onLateUpdate(float /*dt*/) {}
         virtual ~ScriptBase() = default;
         // Inspector'da düzenlenen değişkenler (Scene/ScriptProperties.h).
         virtual void properties(ScriptProperties& /*p*/) {}
@@ -42,6 +50,7 @@ struct NativeScriptComponent {
     bool startFailed = false;
     // Son karede etkin miydi (onEnable/onDisable geçişi için). Kaydedilmez.
     bool runtimeEnabled = true;
+    bool runtimeReady = false;   // onReady çağrıldı (kaydedilmez)
     // Bu nesneye özel script ayarları (Inspector'da değiştirilenler; sahne
     // dosyasına yazılır, script başlarken değişkenlere konur).
     ScriptValueMap propertyValues;

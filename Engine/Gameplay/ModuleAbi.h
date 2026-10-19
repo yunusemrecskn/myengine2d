@@ -35,8 +35,8 @@ constexpr const char* kSymbol = "myengine_module_abi";
 
 // Script arayüzünün sürümü: boyutu değiştirmeyen değişikliklerde (ScriptBase'e
 // sanal işlev eklemek sanal tabloyu kaydırır) el ile artırılır.
-// 2: onEnable/onDisable (C1.1).
-constexpr std::uint64_t kInterfaceRevision = 2;
+// 2: onEnable/onDisable (C1.1). 3: onReady, onFixedUpdate, onLateUpdate (C1.2).
+constexpr std::uint64_t kInterfaceRevision = 3;
 
 // Script'lerin doğrudan kullandığı türlerin boyutlarının özeti (FNV-1a).
 constexpr std::uint64_t layout() {

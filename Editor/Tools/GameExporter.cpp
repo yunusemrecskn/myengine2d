@@ -610,6 +610,7 @@ bool GameExporter::run(const ExportOptions& opt, std::string& summary, std::stri
         boot["language"]   = opt.language.empty() ? std::string("auto") : opt.language;
         boot["renderer"]   = opt.renderer.empty() ? std::string("auto") : opt.renderer;
         boot["scriptUnits"] = opt.scriptUnits == "meters" ? "meters" : "pixels";
+        boot["interpolation"] = opt.interpolation;
         entries.push_back(PakWriter::Entry{ "game_boot.json", {}, boot.dump(2, ' ', false, nlohmann::json::error_handler_t::replace) });
     }
 

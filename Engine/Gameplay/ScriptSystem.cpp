@@ -135,6 +135,11 @@ void update(Scene& scene, float dt) {
                 if (enabled) instance->onEnable(); else instance->onDisable();
             }
             if (!enabled || !reg.valid(entity) || reg.all_of<FrozenTag>(entity)) continue;
+            if (!current->runtimeReady) {   // bu karede başlayanların hepsi kuruldu
+                current->runtimeReady = true;
+                instance->onReady();
+                if (!reg.valid(entity) || !reg.all_of<NativeScriptComponent>(entity)) continue;
+            }
             instance->onUpdate(dt);
         }
         catch (const std::exception& ex) {
@@ -147,6 +152,44 @@ void update(Scene& scene, float dt) {
         }
     }
     order.swap(scratch);
+}
+
+namespace {
+// Başlamış, etkin, donuk olmayan (ve hazır) script'lere bir kanca çağırır.
+template <typename Call>
+void forEachRunning(Scene& scene, const char* what, Call&& call) {
+    entt::registry& reg = scene.getRegistry();
+    std::vector<entt::entity> order;
+    {
+        auto view = reg.view<NativeScriptComponent>(entt::exclude<DisabledTag, FrozenTag>);
+        for (const entt::entity e : view)
+            if (const auto& ns = view.get<NativeScriptComponent>(e); ns.instance && ns.runtimeReady) order.push_back(e);
+    }
+    for (const entt::entity entity : order) {
+        auto* current = reg.valid(entity) ? reg.try_get<NativeScriptComponent>(entity) : nullptr;
+        if (!current || !current->instance) continue;
+        auto* instance = current->instance;
+        const std::string scriptName = current->scriptName;
+        try {
+            ScriptRegistry::RunningScope running(instance);
+            call(*instance);
+        }
+        catch (const std::exception& ex) {
+            LOG_ERROR("Script " << what << " failed (" << scriptName << "): " << ex.what());
+        }
+        catch (...) {
+            LOG_ERROR("Script " << what << " failed (" << scriptName << "): unknown exception");
+        }
+    }
+}
+} // namespace
+
+void fixedUpdate(Scene& scene, float fixedDt) {
+    forEachRunning(scene, "onFixedUpdate", [fixedDt](NativeScriptComponent::ScriptBase& s) { s.onFixedUpdate(fixedDt); });
+}
+
+void lateUpdate(Scene& scene, float dt) {
+    forEachRunning(scene, "onLateUpdate", [dt](NativeScriptComponent::ScriptBase& s) { s.onLateUpdate(dt); });
 }
 
 } // namespace ScriptSystem

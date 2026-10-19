@@ -65,6 +65,11 @@ namespace Physics {
         rb.forceWritten = true;
     }
     inline void applyForce(RigidBodyComponent& rb, const glm::vec2& force_newtons) {
+        // onFixedUpdate içinde (sabit adımda): kuvvet bu adıma verilir.
+        if (PhysicsWorld::inFixedStep() && isValid(rb)) {
+            b2Body_ApplyForceToCenter(getBodyId(rb), { force_newtons.x, force_newtons.y }, true);
+            return;
+        }
         beginForceWrite(rb);
         rb.pendingForce += force_newtons;
     }
@@ -77,6 +82,10 @@ namespace Physics {
 
     // Sürekli tork (N·m); applyForce gibi her karede çağrılır.
     inline void applyTorque(RigidBodyComponent& rb, float torque) {
+        if (PhysicsWorld::inFixedStep() && isValid(rb)) {   // onFixedUpdate: bu adıma
+            b2Body_ApplyTorque(getBodyId(rb), torque, true);
+            return;
+        }
         beginForceWrite(rb);
         rb.pendingTorque += torque;
     }

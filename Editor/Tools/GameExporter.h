@@ -41,6 +41,7 @@ struct ExportOptions {
     std::string language = "auto";           // çeviri dili ("auto" = oyuncunun sistem dili)
     std::string renderer = "auto";           // çizim arka ucu ("auto", "metal", "opengl", "vulkan")
     std::string scriptUnits = "pixels";      // Script hız birimi ("pixels" / "meters")
+    bool interpolation = true;               // fizik interpolasyonu (proje ayarı)
     bool zip = true;                         // macOS: paylaşım için .zip de üret
     // İlerleme ve derleme çıktısı (arka plan iş parçacığından çağrılabilir).
     std::function<void(const std::string&)> onLine;

@@ -198,6 +198,7 @@ MYENGINE_REGISTER_SCRIPT(DusmanScript, "Dusman");
 
 Sık kullanılanlar:
 
+- **Yaşam döngüsü:** `onCreate` (kurulunca), `onReady` (aynı karede başlayan bütün script'ler kurulunca bir kez; başka nesnelerin hazır olduğu yer), `onUpdate(dt)` (her kare), `onFixedUpdate(dt)` (her sabit fizik adımından önce, saniyede 60 kez; kuvvet ve hız için, kare hızından bağımsız), `onLateUpdate(dt)` (bütün güncellemelerden ve animasyondan sonra, kameradan önce), `onEnable`/`onDisable` (nesne açılınca/kapanınca), `onDestroy`.
 - **Ayarlar (`properties`)**: bildirilen değişkenler Inspector'daki Script kartında kaydırıcı, onay kutusu, renk ya da yazı olarak görünür. Değer nesneye özel kaydedilir ve `onCreate`'ten önce konur; oynarken kart canlı değeri gösterir, değişiklik hemen uygulanır.
 - **Çarpışma**: `onCollision(fn)` / `onCollisionEnd(fn)` bu nesnenin fizik gövdesi bir şeye çarpınca ya da bir Tetik alanına girince çağrılır. İki **kinematik** gövde (ör. CharacterBody'li oyuncu ve kinematik düşman) birbirine çarpmaz ve temas olayı üretmez (Box2D kuralı); böyle bir temas için birinde tetik (sensör) çarpıştırıcı kullanın ya da `overlaps(diger)` ile sınayın.
 - **Nesne üretme**: `spawn("prefabs/mermi.prefab.json", konum)` prefab'dan nesne kurar; fizik gövdesi hemen hazırdır (`setVelocityOf(mermi, {600, 0})`).
@@ -239,7 +240,7 @@ Bir nesneye script bağlamak için Inspector'da **Bileşen ekle > Script** deyip
 
 ### Sahnenin kare sırası ve kendi sistemleriniz
 
-Sahne her karede sistemlerini sırayla çalıştırır: arayüz → script başlatma → zincir kurulumu → fizik → zincir çizgileri → parallax → script güncelleme → yol bulma → sprite animasyonu → parçacıklar → ses kaynakları → zamanlayıcılar → tween'ler → AnimationPlayer → kamera → silme kuyruğu. Oyun bu sıraya kendi sistemini ekleyebilir; her sistemin süresi editörün **Profiler** panelinde (oynarken) görünür:
+Sahne her karede sistemlerini sırayla çalıştırır: durum etiketleri → arayüz → script başlatma → zincir kurulumu → fizik (her sabit adımdan önce `onFixedUpdate`) → zincir çizgileri → parallax → script güncelleme (ilk karede önce `onReady`) → yol bulma → sprite animasyonu → parçacıklar → ses kaynakları → zamanlayıcılar → tween'ler → AnimationPlayer → `onLateUpdate` → kamera → silme kuyruğu. Oyun bu sıraya kendi sistemini ekleyebilir; her sistemin süresi editörün **Profiler** panelinde (oynarken) görünür:
 
 ```cpp
 void onCreate() override {
@@ -403,6 +404,8 @@ Fizik Box2D v3 ile çalışır (1 metre = 32 piksel; editörde ve script'lerde h
 **Tek yönlü platform:** kutu, çokgen ve kenar çarpıştırıcılarında *Tek yönlü platform* işaretlenirse platform yalnız üstten çarpışır: alttan zıplayan geçer, üstüne düşen durur. Platform döndürülmüşse "üst" onun yukarı yönüdür.
 
 **Çarpışma katmanları:** her çarpıştırıcının bir katmanı ve çarpıştığı katmanlar vardır (Oyuncu, Düşman, Zemin, Mermi…). İki şekil ancak birbirinin listesindeyse çarpışır: mermi düşmana çarpar ama oyuncudan geçer.
+
+**Fizik interpolasyonu:** Fizik saniyede 60 sabit adım atar. 120/144 Hz ekranda dinamik gövdeler çizimde son iki adımın arasında gösterilir; hareket akıcıdır, takılma görünmez. Oyun kodu her zaman gerçek fizik konumunu görür. Kamera takibi çizilen konumu izler. Ayarlar > Fizik'ten kapatılabilir.
 
 **Eklemler:** *Eklem* bileşeni bu nesnenin gövdesini başka bir gövdeye (*Bağlı nesne*: adı ya da grubu) ya da boş bırakılırsa dünyaya bağlar:
 

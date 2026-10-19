@@ -47,6 +47,10 @@ struct RigidBodyComponent {
     // Box2D çağrısı ya da ebeveyn hareketi oynatmıştır (Transform gövdeye uyar).
     glm::vec3 runtimeSyncedPose = { 0.f, 0.f, 0.f };
     bool      runtimeSyncedValid = false;
+    // Fizik interpolasyonu (C1.2): son sabit adımdan önceki poz ve gövdenin
+    // en son hareket ettiği adımın numarası (dinamik gövdeler).
+    glm::vec3     runtimePrevPose = { 0.f, 0.f, 0.f };
+    std::uint32_t runtimeMovedStep = 0;
 };
 
 // ─── Çarpışma katmanı bitleri ────────────────────────────────────────────

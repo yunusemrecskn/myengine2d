@@ -44,6 +44,9 @@ struct PhysicsLayerSettings {
     // Script API'sinin hız birimi: "pixels" (px/sn, yeni projeler) ya da
     // "meters" (m/sn; bu ayardan önce oluşturulmuş projeler — davranış korunur).
     std::string scriptUnits = "pixels";
+    // Fizik interpolasyonu (C1.2): dinamik gövdeler çizimde son iki fizik
+    // pozu arasında oranlanır (yüksek tazelemeli ekranda akıcı hareket).
+    bool interpolation = true;
     std::array<std::string, kCollisionLayerCount> names{
         "Genel", "Oyuncu", "Düşman", "Toplanabilir", "Zemin", "Mermi", "Tetik" };
     std::string displayName(int index) const {

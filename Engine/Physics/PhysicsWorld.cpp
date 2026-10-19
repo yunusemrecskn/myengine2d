@@ -79,6 +79,9 @@ bool PhysicsWorld::isOneWayShape(b2ShapeId shape) {
 
 static int  s_parallelBodyThreshold = 128;
 static bool s_scriptPixelUnits = true;   // Script API hız birimi: piksel/sn
+static PhysicsWorld::SubstepHook s_substepHook = nullptr;   // script onFixedUpdate (Runtime)
+static bool s_inFixedStep = false;       // adım kancası çalışıyor
+static bool s_interpolation = true;      // proje ayarı: çizimde fizik interpolasyonu
 
 PhysicsWorld::PhysicsWorld() {
     b2WorldDef def = b2DefaultWorldDef();
@@ -1222,6 +1225,15 @@ void PhysicsWorld::step(float dt) {
 
     const auto stepStart = std::chrono::steady_clock::now();
     for (int i = 0; i < steps; ++i) {
+        // Script'lerin onFixedUpdate'i: bu adımdan önce, sabit dt ile. Burada
+        // uygulanan kuvvet bu adıma verilir (Physics::applyForce).
+        if (s_substepHook) {
+            s_inFixedStep = true;
+            s_substepHook(*m_scene, FIXED_TIMESTEP);
+            s_inFixedStep = false;
+        }
+        ++m_stepCounter;
+        m_lastMoved.clear();
         // Kinematik gövdeler hedeflerine bu karenin adımlarına bölünerek
         // sürülür: hız = yol / süre, üstlerindekini taşırlar.
         const float alpha = static_cast<float>(i + 1) / static_cast<float>(steps);
@@ -1275,6 +1287,13 @@ void PhysicsWorld::syncMovedBodies() {
         if (type == b2_staticBody) continue;
 
         const b2Vec2 pos = ev.transform.p;
+        // İnterpolasyon: dinamik gövdenin bu adımdan önceki pozu.
+        if (type == b2_dynamicBody) {
+            rb->runtimePrevPose = rb->runtimeSyncedValid ? rb->runtimeSyncedPose
+                                                         : glm::vec3(t->position.x, t->position.y, t->rotation.z);
+            rb->runtimeMovedStep = m_stepCounter;
+            m_lastMoved.push_back(e);
+        }
         if (Hierarchy::hasParent(reg, e)) {
             // Ağaçtaki nesne: gövdenin dünya konumu ebeveyne göre yerele çevrilir.
             if (type != b2_dynamicBody) continue;  // ebeveyni izliyor
@@ -1435,6 +1454,68 @@ void Scene::bindCollisionDispatch() {
 }
 
 // ── Durum erişimcileri (B9a: statik veri yalnız bu dosyada) ──
+void PhysicsWorld::setSubstepHook(SubstepHook hook) { s_substepHook = hook; }
+bool PhysicsWorld::inFixedStep() { return s_inFixedStep; }
+void PhysicsWorld::setInterpolationEnabled(bool on) { s_interpolation = on; }
+bool PhysicsWorld::interpolationEnabled() { return s_interpolation; }
+
+float PhysicsWorld::interpolationAlpha() const {
+    return std::clamp(m_accumulator / FIXED_TIMESTEP, 0.f, 1.f);
+}
+
+namespace {
+// Önceki ve son poz arasında oran; açı en kısa yoldan.
+glm::vec3 lerpPose(const glm::vec3& a, const glm::vec3& b, float t) {
+    const float turn = std::fmod(b.z - a.z + 540.f, 360.f) - 180.f;
+    return { a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + turn * t };
+}
+} // namespace
+
+bool PhysicsWorld::renderPose(entt::entity e, glm::vec3& out) const {
+    if (!s_interpolation || !m_scene) return false;
+    const auto& reg = m_scene->getRegistry();
+    const auto* rb = reg.try_get<RigidBodyComponent>(e);
+    const auto* t = reg.try_get<TransformComponent>(e);
+    // Yalnız son adımda hareket etmiş ve o andan beri oyun kodunun dokunmadığı
+    // (ışınlanmamış) gövde.
+    if (!rb || !t || rb->runtimeMovedStep != m_stepCounter || m_stepCounter == 0 || !rb->runtimeSyncedValid ||
+        t->position.x != rb->runtimeSyncedPose.x || t->position.y != rb->runtimeSyncedPose.y ||
+        t->rotation.z != rb->runtimeSyncedPose.z)
+        return false;
+    out = lerpPose(rb->runtimePrevPose, rb->runtimeSyncedPose, interpolationAlpha());
+    if (rb->fixedRotation) out.z = t->rotation.z;
+    return true;
+}
+
+void PhysicsWorld::beginRenderInterpolation() {
+    m_renderSaved.clear();
+    if (!s_interpolation || !m_scene) return;
+    auto& reg = m_scene->getRegistry();
+    for (const entt::entity e : m_lastMoved) {
+        if (!reg.valid(e)) continue;
+        glm::vec3 pose;
+        if (!renderPose(e, pose)) continue;
+        auto& t = reg.get<TransformComponent>(e);
+        m_renderSaved.push_back({ e, glm::vec3(t.position.x, t.position.y, t.rotation.z) });
+        t.position.x = pose.x;
+        t.position.y = pose.y;
+        t.rotation.z = pose.z;
+    }
+}
+
+void PhysicsWorld::endRenderInterpolation() {
+    if (!m_scene) return;
+    auto& reg = m_scene->getRegistry();
+    for (const auto& [e, pose] : m_renderSaved) {
+        if (auto* t = reg.try_get<TransformComponent>(e)) {
+            t->position.x = pose.x;
+            t->position.y = pose.y;
+            t->rotation.z = pose.z;
+        }
+    }
+    m_renderSaved.clear();
+}
+
 void PhysicsWorld::setScriptPixelUnits(bool pixels) { s_scriptPixelUnits = pixels; }
 bool PhysicsWorld::scriptPixelUnits() { return s_scriptPixelUnits; }
 float PhysicsWorld::scriptToMeters() { return s_scriptPixelUnits ? 1.f / PIXELS_PER_METER : 1.f; }

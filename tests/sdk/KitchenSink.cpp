@@ -150,5 +150,11 @@ struct KitchenSink : Script {
     }
 
     void onDestroy() override { GameData::setInt("kitchen_sink_destroyed", 1); }
+    // C1.1 / C1.2 yaşam döngüsü kancaları ve durum API'si
+    void onReady() override { (void)isEnabled(); (void)isVisible(); (void)isGamePaused(); }
+    void onFixedUpdate(float) override { applyForce({ 0.f, 0.f }); }
+    void onLateUpdate(float) override {}
+    void onEnable() override {}
+    void onDisable() override {}
 };
 MYENGINE_REGISTER_SCRIPT(KitchenSink, "KitchenSink");

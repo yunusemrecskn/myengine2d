@@ -88,6 +88,26 @@ public:
     static void setParallelBodyThreshold(int bodies);
     static int  parallelBodyThreshold();
 
+    // ── Sabit adım ve interpolasyon (C1.2) ──────────────────────────────
+    // Her sabit fizik adımından hemen önce çağrılır (script'lerin
+    // onFixedUpdate'i; Runtime kurar). Fizik script'leri bilmez.
+    using SubstepHook = void (*)(Scene& scene, float fixedDt);
+    static void setSubstepHook(SubstepHook hook);
+    // Bir adımın içindeyken true: o an uygulanan kuvvet o adıma verilir.
+    static bool inFixedStep();
+    // Proje ayarı (Ayarlar > Fizik): dinamik gövdeler çizimde son iki fizik
+    // pozu arasında oranlanır; 144 Hz ekranda 60 Hz fiziğin takılması biter.
+    static void setInterpolationEnabled(bool on);
+    static bool interpolationEnabled();
+    // Son adımdan sonra artan sürenin adıma oranı (0..1).
+    float interpolationAlpha() const;
+    // Kök nesnenin çizimdeki pozu (x, y, açı); interpolasyon uygulanmıyorsa false.
+    bool renderPose(entt::entity e, glm::vec3& out) const;
+    // Çizimden önce dönüşümlere oranlı pozu yazar, sonra geri alır (oyun kodu
+    // her zaman gerçek fizik pozunu görür).
+    void beginRenderInterpolation();
+    void endRenderInterpolation();
+
     // Statik engel geometrisi her değiştiğinde artar: statik gövde kuruldu,
     // silindi, taşındı, türü değişti ya da şekli değişti. Yol bulma ızgarası
     // (Scene::navigation) buna bakarak kendiliğinden yenilenir.
@@ -166,6 +186,9 @@ private:
     Scene* m_scene = nullptr;
 
     float m_accumulator = 0.f;
+    std::uint32_t m_stepCounter = 0;          // sabit adım sayacı (interpolasyon)
+    std::vector<entt::entity> m_lastMoved;    // son adımda hareket eden dinamik gövdeler
+    std::vector<std::pair<entt::entity, glm::vec3>> m_renderSaved;   // çizim sonrası geri yazılacak
     bool  m_hasDisabledBodies = false;   // devre dışı gövde var: açılınca geri alınır
     static constexpr float FIXED_TIMESTEP = 1.f / 60.f;
     static constexpr int   SUB_STEP_COUNT = 4;

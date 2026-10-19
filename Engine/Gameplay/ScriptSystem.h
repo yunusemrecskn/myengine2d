@@ -22,7 +22,12 @@ void startPending(Scene& scene);
 void start(Scene& scene, const std::vector<entt::entity>& entities);
 // Script'i (gerekirse adıyla bağlayıp) kurar; çalışan bir örneği varsa true.
 bool start(Scene& scene, entt::entity entity);
-// Bu karenin listesindeki her script'in onUpdate'i (gerekirse önce başlatılır).
+// Bu karenin listesindeki her script'in onUpdate'i (gerekirse önce başlatılır;
+// ilk güncellemeden önce onReady).
 void update(Scene& scene, float dt);
+// Sabit fizik adımından önce onFixedUpdate (PhysicsWorld adım kancası).
+void fixedUpdate(Scene& scene, float fixedDt);
+// Bütün güncellemelerden ve animasyondan sonra onLateUpdate.
+void lateUpdate(Scene& scene, float dt);
 
 } // namespace ScriptSystem

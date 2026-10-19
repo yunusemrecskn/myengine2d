@@ -48,6 +48,8 @@ void installDefaultSystems(Scene& scene) {
     systems.add("tweens", [](Scene& s, float dt) { s.tweens().update(dt, s.getRegistry()); });
     // Animasyonlar script'lerden sonra: aynı özelliği ikisi de değiştirirse animasyon kazanır.
     systems.add("animation", &Animation::update);
+    // Script'lerin onLateUpdate'i: hareket ve animasyon bitti, kamera henüz değil.
+    systems.add("scripts.late", &ScriptSystem::lateUpdate);
     // Kamera takibi/sınırları/sarsıntısı.
     systems.add("cameras", [](Scene& s, float dt) { s.updateCameras(dt); });
     // Bu karede queueDestroy ile silinmesi istenenler.
@@ -60,6 +62,16 @@ void useDefaultSystems() {
     Scene::setCoverHandler(&AudioSource::setSceneCovered);
     // Tween'ler AnimationPlayer'ın özellik adlarını kullanır.
     TweenManager::setPropertyAccess(&Animation::getProperty, &Animation::setProperty);
+    // Sabit fizik adımından önce script'lerin onFixedUpdate'i (C1.2).
+    PhysicsWorld::setSubstepHook(&ScriptSystem::fixedUpdate);
+    // Kamera takibi interpolasyonlu fizik pozunu izler (titremesin).
+    Scene::setRenderPoseProvider([](Scene& scene, entt::entity e, glm::vec2& out) {
+        glm::vec3 pose;
+        PhysicsWorld* world = scene.getPhysicsWorld();
+        if (!world || !world->renderPose(e, pose)) return false;
+        out = { pose.x, pose.y };
+        return true;
+    });
 }
 
 } // namespace Runtime

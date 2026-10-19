@@ -150,6 +150,7 @@ struct GameBoot {
     std::string language = "auto";
     std::string renderer = "auto";
     std::string scriptUnits = "meters";   // alanı olmayan eski dışa aktarımlar
+    bool interpolation = true;
 };
 
 // "auto" ya da tanınmayan ad → platformun varsayılanı (boş optional).
@@ -168,6 +169,7 @@ bool loadGameBoot(GameBoot& out) {
         out.title      = j.value("title", out.title);
         out.renderer   = j.value("renderer", out.renderer);
         out.scriptUnits = j.value("scriptUnits", out.scriptUnits);
+        out.interpolation = j.value("interpolation", out.interpolation);
         out.width      = j.value("width", out.width);
         out.height     = j.value("height", out.height);
         out.fullscreen = j.value("fullscreen", out.fullscreen);
@@ -287,6 +289,7 @@ bool runIfGame(int argc, char** argv, int& exitCode, const Options& options) {
         cfg.fullscreen = info.game.fullscreen;
         cfg.backend    = rendererFromSetting(info.game.renderer);
         PhysicsWorld::setScriptPixelUnits(info.layers.scriptUnits == "pixels");
+        PhysicsWorld::setInterpolationEnabled(info.layers.interpolation);
         Log::openFile((PlatformPaths::logDirectory() / "play.log").string());
         GameData::setSaveDirectory(root / ".myengine" / "saves");
         // Otomasyon: başlangıç sahnesi yerine verilen sahne (görsel doğrulama).
@@ -308,6 +311,7 @@ bool runIfGame(int argc, char** argv, int& exitCode, const Options& options) {
         cfg.backend    = rendererFromSetting(boot.renderer);
         cfg.debugKeys  = false;   // oyuncunun F1/F12'si hata ayıklama yapmasın
         PhysicsWorld::setScriptPixelUnits(boot.scriptUnits == "pixels");
+        PhysicsWorld::setInterpolationEnabled(boot.interpolation);
         if (const fs::path logs = PlatformPaths::logDirectory(boot.title); !logs.empty())
             Log::openFile((logs / "game.log").string());
         // Oyun kayıtları oyuncunun kullanıcı klasöründe (günlüklerin yanında).
@@ -333,6 +337,7 @@ int runWorkingDirectoryProject() {
     ProjectSettings::load(".", info);
     cfg.backend = rendererFromSetting(info.game.renderer);
     PhysicsWorld::setScriptPixelUnits(info.layers.scriptUnits == "pixels");
+    PhysicsWorld::setInterpolationEnabled(info.layers.interpolation);
     return play(cfg, {}, info.game.language, {});
 }
 
