@@ -778,7 +778,14 @@ std::vector<ComponentInfo> builtins() {
         MYENGINE_FIELD(NavigationAgentComponent, repathInterval, "repathInterval"),
         MYENGINE_FIELD(NavigationAgentComponent, autoMove, "autoMove"),
         MYENGINE_FIELD(NavigationAgentComponent, followTarget, "followTarget"),
+        MYENGINE_FIELD(NavigationAgentComponent, avoidance, "avoidance").ifNotDefault(),
+        MYENGINE_FIELD(NavigationAgentComponent, radius, "radius").ifNotDefault().clampOnLoad(0.f),
     }).menu("Davranış", "Yol Bulma Ajanı", "move", "navigation yol bulma pathfinding ajan kovala takip a*"));
+    out.push_back(describe<NavigationObstacleComponent>("NavigationObstacle", order += 10, {
+        MYENGINE_FIELD(NavigationObstacleComponent, size, "size"),
+        MYENGINE_FIELD(NavigationObstacleComponent, radius, "radius").ifNotDefault().clampOnLoad(0.f),
+        MYENGINE_FIELD(NavigationObstacleComponent, enabled, "enabled").ifNotDefault(),
+    }).menu("Davranış", "Yol Bulma Engeli", "box", "navigation obstacle engel yol bulma kapı sandık"));
     out.push_back(describe<CharacterBodyComponent>("CharacterBody", order += 10, {
         MYENGINE_FIELD(CharacterBodyComponent, gravityScale, "gravityScale"),
         MYENGINE_FIELD(CharacterBodyComponent, floorMaxAngle, "floorMaxAngle"),

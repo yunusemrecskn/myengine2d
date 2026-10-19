@@ -40,6 +40,10 @@ public:
     bool inside(const glm::ivec2& c) const { return c.x >= 0 && c.y >= 0 && c.x < m_width && c.y < m_height; }
     bool walkable(const glm::ivec2& c) const;
     void setWalkable(const glm::ivec2& c, bool walkable);
+    // Taşınabilir engeller (C1.9): hücreyi kapatan engel sayısı. Statik
+    // engellerden ayrı tutulur; engel kalkınca hücre eski haline döner.
+    void addDynamicBlock(const glm::ivec2& c, int delta);
+    bool dynamicallyBlocked(const glm::ivec2& c) const;
     // Hücre maliyeti (1 = normal; 3 = çamur gibi pahalı, yol kaçınır).
     void  setCost(const glm::ivec2& c, float cost);
     float cost(const glm::ivec2& c) const;
@@ -65,6 +69,7 @@ private:
     float     m_cell = 32.f;
     int       m_width = 0, m_height = 0;
     std::vector<std::uint8_t> m_blocked;
+    std::vector<std::uint16_t> m_dynamic;   // hücreyi kapatan taşınabilir engel sayısı
     std::vector<float>        m_cost;
 };
 
@@ -99,7 +104,20 @@ private:
 // ve tek yönlü platformlar hariç), değilse dolu tilemap hücreleri engeldir.
 Grid buildGrid(Scene& scene, const NavigationSettings& settings);
 
-// Yol Bulma Ajanlarını yürütür (Scene::onUpdate, script'lerden sonra).
+// Yol Bulma Ajanlarını yürütür (Scene::onUpdate, script'lerden sonra). Önce
+// taşınabilir engelleri ızgaraya işler; yolu kesilen ajan yeniden yol arar.
 void updateAgents(Scene& scene, float dt);
+
+// Taşınabilir engeller: yalnız yerini değiştirenlerin hücreleri yenilenir.
+// Herhangi bir hücre değiştiyse true.
+bool updateObstacles(Scene& scene);
+
+// Yerel kaçınma (örneklemeli RVO): istenen hıza en yakın, komşularla
+// çarpışmaya en geç giden hız. Sağdan geçmeye hafif eğilimlidir (simetrik
+// karşılaşmalar kilitlenmesin). Saf işlev; ajan güncellemesi ve testler kullanır.
+struct AvoidanceNeighbor { glm::vec2 position; glm::vec2 velocity; float radius; };
+glm::vec2 avoidVelocity(const glm::vec2& position, const glm::vec2& velocity, const glm::vec2& preferred,
+                        float radius, float maxSpeed, const std::vector<AvoidanceNeighbor>& neighbors,
+                        float horizon = 2.f);
 
 } // namespace Navigation

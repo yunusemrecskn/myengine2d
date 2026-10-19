@@ -1259,6 +1259,16 @@ void EditorApp::onRender() {
                     const glm::vec2 c = Hierarchy::world(reg, m_selected).position;
                     DebugDraw::drawCircle(c, l->radius, glm::vec4(l->color, 0.7f), 1.5f * px, 64);
                 }
+                // Taşınabilir yol bulma engeli: kapattığı alan.
+                if (const auto* ob = reg.try_get<NavigationObstacleComponent>(m_selected)) {
+                    const Hierarchy::World w = Hierarchy::world(reg, m_selected);
+                    const glm::vec4 col(1.f, 0.45f, 0.35f, 0.85f);
+                    const glm::vec2 scale{ glm::length(w.axisX), glm::length(w.axisY) };
+                    if (ob->radius > 0.f)
+                        DebugDraw::drawCircle(w.position, ob->radius * std::max(scale.x, scale.y), col, 1.5f * px, 64);
+                    else
+                        DebugDraw::drawRect(w.position, ob->size * scale, 0.f, col, 1.5f * px);
+                }
                 // Konumsal sesin duyulma alanı: iç çember tam düzey, dış çemberde sessiz.
                 if (const auto* a = reg.try_get<AudioSourceComponent>(m_selected); a && a->positional) {
                     const glm::vec2 c = Hierarchy::world(reg, m_selected).position;

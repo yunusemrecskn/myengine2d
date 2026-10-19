@@ -464,6 +464,8 @@ Düşmanların ve NPC'lerin engellerin etrafından hedefe gitmesi için A* yol b
 
 - **Izgara kendiliğinden kurulur:** statik fizik şekilleri (tetikler ve tek yönlü platformlar hariç) ve dolu tilemap hücreleri engeldir. Ayarlar **Sahne → Yol bulma**'dadır: hücre boyu, ajan yarıçapı (yollar engellerden en az bu kadar uzak geçer) ve çapraz yürüyüş (köşe kesmeden). Bulunan yol, görüş hattı açık ara noktalar atlanarak düzleştirilir.
 - **Yol Bulma Ajanı** bileşeni nesneyi hedefe kendisi yürütür. *Takip et* alanına bir nesnenin adı yazılırsa (ör. `Oyuncu`) onu kovalar; yol aralıklarla tazelenir. Nesnede Karakter Gövdesi varsa ajan onu `moveAndSlide` ile yürütür (platform karakterinde yalnız yatay; kuşbakışında her yöne).
+- **Kaçınma** (ajanda): öteki ajanlara çarpmadan onları dolanarak yürür (örneklemeli RVO; karşılaşmada sağdan geçer). Kalabalık, sürü, kuşbakışı düşmanlar için; yerçekimli platform karakterinde kullanılmaz.
+- **Yol Bulma Engeli** bileşeni (fizik gerekmez): nesnenin kapladığı dikdörtgen ya da daire ızgarada kapanır. Engel hareket edince yalnız eski ve yeni hücreleri yenilenir; yolu kesilen ajan kendiliğinden yeniden yol arar, açılan yol da kullanılır (itilen sandık, açılıp kapanan kapı). Seçili engelin alanı sahnede görünür.
 - F1 görünümünde ajanların kalan yolları camgöbeği çizgiyle, ızgaranın kapalı hücreleri soluk kırmızıyla gösterilir.
 
 ```cpp

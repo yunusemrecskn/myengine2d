@@ -14,6 +14,16 @@
 #include <queue>
 #include <utility>
 
+namespace {
+// Sahnenin yol bulma servisi (Scene::navigation; dosyanın sonunda).
+struct NavigationState : SceneService {
+    std::unique_ptr<Navigation::Grid> grid;
+    std::uint64_t version = 0;   // kurulduğu andaki statik geometri sürümü
+    double        builtAt = 0.0; // kurulduğu andaki sahne saati
+    std::uint64_t serial = 0;    // her yeniden kurulumda artar: engeller yeniden işlenir
+};
+}
+
 namespace Navigation {
 
 // ════════════════════════════════════════════════════════════════════════════
@@ -23,10 +33,23 @@ Grid::Grid(const glm::vec2& origin, float cellSize, int width, int height)
     : m_origin(origin), m_cell(std::max(1.f, cellSize)),
       m_width(std::max(0, width)), m_height(std::max(0, height)),
       m_blocked(static_cast<size_t>(m_width) * static_cast<size_t>(m_height), 0),
+      m_dynamic(static_cast<size_t>(m_width) * static_cast<size_t>(m_height), 0),
       m_cost(static_cast<size_t>(m_width) * static_cast<size_t>(m_height), 1.f) {}
 
 bool Grid::walkable(const glm::ivec2& c) const {
-    return inside(c) && m_blocked[static_cast<size_t>(index(c))] == 0;
+    if (!inside(c)) return false;
+    const size_t i = static_cast<size_t>(index(c));
+    return m_blocked[i] == 0 && m_dynamic[i] == 0;
+}
+
+void Grid::addDynamicBlock(const glm::ivec2& c, int delta) {
+    if (!inside(c)) return;
+    std::uint16_t& n = m_dynamic[static_cast<size_t>(index(c))];
+    n = static_cast<std::uint16_t>(std::clamp(static_cast<int>(n) + delta, 0, 65535));
+}
+
+bool Grid::dynamicallyBlocked(const glm::ivec2& c) const {
+    return inside(c) && m_dynamic[static_cast<size_t>(index(c))] != 0;
 }
 
 void Grid::setWalkable(const glm::ivec2& c, bool value) {
@@ -431,6 +454,104 @@ Grid buildGrid(Scene& scene, const NavigationSettings& settings) {
 }
 
 // ════════════════════════════════════════════════════════════════════════════
+//  Taşınabilir engeller
+// ════════════════════════════════════════════════════════════════════════════
+bool updateObstacles(Scene& scene) {
+    auto& reg = scene.getRegistry();
+    auto view = reg.view<NavigationObstacleComponent>();
+    if (view.empty()) return false;
+    NavigationState* nav = scene.findService<NavigationState>();
+    if (!nav || !nav->grid) return false;   // ızgara kurulunca (Scene::navigation) işlenir
+    Grid& grid = *nav->grid;
+    const float probe = std::max(scene.settings().navigation.agentRadius, grid.cellSize() * 0.5f);
+    bool changed = false;
+    for (auto [e, ob] : view.each()) {
+        const bool fresh = ob.gridSerial != nav->serial;   // ızgara yeniden kuruldu: eski hücreler yok
+        const bool active = ob.enabled && !reg.all_of<DisabledTag>(e);
+        glm::vec4 shape{ 0.f };
+        if (active) {
+            const Hierarchy::World w = Hierarchy::world(reg, e);
+            const glm::vec2 scale{ glm::length(w.axisX), glm::length(w.axisY) };
+            const glm::vec2 half = ob.radius > 0.f ? glm::vec2(ob.radius * std::max(scale.x, scale.y))
+                                                    : ob.size * 0.5f * scale;
+            shape = { w.position, half };
+        }
+        if (!fresh && shape == ob.appliedShape && (active || ob.cells.empty())) continue;
+        // Eski hücreler bırakılır, yenileri kapatılır.
+        if (!fresh)
+            for (const glm::ivec2& c : ob.cells) grid.addDynamicBlock(c, -1);
+        ob.cells.clear();
+        if (active) {
+            const glm::vec2 center{ shape.x, shape.y }, half{ shape.z, shape.w };
+            const glm::ivec2 a = glm::max(grid.cellAt(center - half - glm::vec2(probe)), glm::ivec2(0));
+            const glm::ivec2 b = glm::min(grid.cellAt(center + half + glm::vec2(probe)),
+                                          glm::ivec2(grid.width() - 1, grid.height() - 1));
+            for (int y = a.y; y <= b.y; ++y)
+                for (int x = a.x; x <= b.x; ++x) {
+                    const glm::vec2 c = grid.cellCenter({ x, y });
+                    const bool hit = ob.radius > 0.f ? glm::distance(c, center) < half.x + probe
+                                                     : glm::distance(glm::clamp(c, center - half, center + half), c) < probe;
+                    if (!hit) continue;
+                    grid.addDynamicBlock({ x, y }, +1);
+                    ob.cells.push_back({ x, y });
+                }
+        }
+        ob.appliedShape = shape;
+        ob.gridSerial = nav->serial;
+        changed = true;
+    }
+    return changed;
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+//  Yerel kaçınma (örneklemeli RVO)
+// ════════════════════════════════════════════════════════════════════════════
+namespace {
+// İki daire bu bağıl hızla kaç saniyede değer (değmeyecekse sonsuz; zaten
+// iç içeyse 0).
+float timeToCollision(const glm::vec2& p, const glm::vec2& v, float r) {
+    const float c = glm::dot(p, p) - r * r;
+    if (c < 0.f) return 0.f;
+    const float a = glm::dot(v, v), b = glm::dot(p, v);
+    if (a < 1e-6f || b <= 0.f) return FLT_MAX;
+    const float disc = b * b - a * c;
+    if (disc < 0.f) return FLT_MAX;
+    return (b - std::sqrt(disc)) / a;
+}
+} // namespace
+
+glm::vec2 avoidVelocity(const glm::vec2& position, const glm::vec2& velocity, const glm::vec2& preferred,
+                        float radius, float maxSpeed, const std::vector<AvoidanceNeighbor>& neighbors, float horizon) {
+    if (neighbors.empty() || maxSpeed <= 0.f) return preferred;
+    // Aday hızlar: istenen hız, 16 yönde tam ve yarım hız, durmak.
+    std::vector<glm::vec2> candidates{ preferred, glm::vec2(0.f) };
+    constexpr int kDirections = 16;
+    for (int k = 0; k < kDirections; ++k) {
+        const float a = static_cast<float>(k) * 6.2831853f / kDirections;
+        const glm::vec2 d{ std::cos(a), std::sin(a) };
+        candidates.push_back(d * maxSpeed);
+        candidates.push_back(d * maxSpeed * 0.5f);
+    }
+    const float weight = radius * 4.f;   // çarpışma zamanının cezası (px)
+    float best = FLT_MAX;
+    glm::vec2 choice = preferred;
+    for (const glm::vec2& v : candidates) {
+        float tc = FLT_MAX;
+        for (const AvoidanceNeighbor& n : neighbors) {
+            // Karşılıklı: iki ajan da kaçıştığından bağıl hız 2v − v_kendi − v_komşu.
+            const glm::vec2 rel = 2.f * v - velocity - n.velocity;
+            tc = std::min(tc, timeToCollision(n.position - position, rel, radius + n.radius));
+        }
+        float penalty = glm::distance(v, preferred);
+        if (tc < horizon) penalty += weight / std::max(tc, 1e-3f);
+        // Sağdan geçme eğilimi: istenen yönün soluna kayan adaya küçük ceza.
+        if (preferred.x * v.y - preferred.y * v.x > 1e-3f) penalty += maxSpeed * 0.02f;
+        if (penalty < best) { best = penalty; choice = v; }
+    }
+    return choice;
+}
+
+// ════════════════════════════════════════════════════════════════════════════
 //  Yol Bulma Ajanları
 // ════════════════════════════════════════════════════════════════════════════
 namespace {
@@ -447,6 +568,35 @@ void updateAgents(Scene& scene, float dt) {
     if (view.empty() || !(dt > 0.f)) return;
     // Önce bütün ajanların yeni yolları (ızgara bir kez kurulur).
     std::vector<entt::entity> agents(view.begin(), view.end());
+    // Taşınabilir engeller ızgaraya; yolu artık kapalı hücreden geçen ajan yeniden yol arar.
+    (void)scene.navigation();
+    if (updateObstacles(scene)) {
+        const Grid& grid = scene.navigation();
+        for (const entt::entity e : agents) {
+            auto& agent = reg.get<NavigationAgentComponent>(e);
+            if (!agent.active || agent.path.empty()) continue;
+            const size_t from = agent.index > 0 ? agent.index - 1 : 0;
+            for (size_t i = from; i + 1 < agent.path.size() && !agent.pathDirty; ++i)
+                if (!grid.lineOfSight(agent.path[i], agent.path[i + 1])) agent.pathDirty = true;
+        }
+        // Ulaşılamayan hedefe giden yol açılmış olabilir.
+        for (const entt::entity e : agents) {
+            auto& agent = reg.get<NavigationAgentComponent>(e);
+            if (agent.finished && !agent.active && agent.path.empty() && agent.followTarget.empty()) {
+                agent.active = true;
+                agent.finished = false;
+                agent.pathDirty = true;
+            }
+        }
+    }
+    // Kaçınma için bu karenin başındaki konumlar ve son hızlar.
+    struct Snapshot { entt::entity e; glm::vec2 position; glm::vec2 velocity; float radius; };
+    std::vector<Snapshot> snapshot;
+    for (const entt::entity e : agents) {
+        if (!reg.valid(e) || reg.any_of<DisabledTag, FrozenTag>(e)) continue;
+        const auto& agent = reg.get<NavigationAgentComponent>(e);
+        snapshot.push_back({ e, Hierarchy::world(reg, e).position, agent.velocity, agent.radius });
+    }
     for (const entt::entity e : agents) {
         if (!reg.valid(e) || reg.any_of<DisabledTag, FrozenTag>(e)) continue;   // kapalı/donuk ajan yürümez
         auto& agent = reg.get<NavigationAgentComponent>(e);
@@ -505,6 +655,7 @@ void updateAgents(Scene& scene, float dt) {
         // hızı yazar, düşüşü ve zıplamayı fizik yönetir.
         const bool rbFalls = rb && fallsUnderGravity(scene, *rb);
         if (last && remaining <= agent.arriveDistance) {
+            agent.velocity = { 0.f, 0.f };
             agent.finished = true;
             agent.active = !agent.followTarget.empty();   // takipte beklemeye devam
             if (agent.autoMove && cb) {
@@ -518,18 +669,36 @@ void updateAgents(Scene& scene, float dt) {
             continue;
         }
         if (!agent.autoMove) continue;
-        const glm::vec2 dir = remaining > 1e-4f ? (next - pos) / remaining : glm::vec2{ 0.f };
+        glm::vec2 dir = remaining > 1e-4f ? (next - pos) / remaining : glm::vec2{ 0.f };
+        float speed = agent.speed;
+        // Yerel kaçınma: yerçekimsiz hareketlerde istenen hız komşulara göre düzeltilir.
+        const bool platformer = (cb && cb->gravityScale != 0.f) || rbFalls;
+        if (agent.avoidance && !platformer) {
+            std::vector<AvoidanceNeighbor> neighbors;
+            const float range = agent.radius * 2.f + agent.speed * 2.f;
+            for (const Snapshot& o : snapshot)
+                if (o.e != e && glm::distance(o.position, pos) < range + o.radius)
+                    neighbors.push_back({ o.position, o.velocity, o.radius });
+            // Son ara noktaya yaklaşırken yavaşlar (hedefi geçip dönmesin).
+            const float preferredSpeed = last ? std::min(agent.speed, remaining / std::max(dt, 1e-4f)) : agent.speed;
+            const glm::vec2 v = avoidVelocity(pos, agent.velocity, dir * preferredSpeed, agent.radius, agent.speed, neighbors);
+            speed = glm::length(v);
+            dir = speed > 1e-4f ? v / speed : glm::vec2(0.f);
+        }
+        agent.velocity = dir * speed;
         if (cb) {
             // Platform karakterinde yalnız yatay (yerçekimi dikeyi yönetir).
-            if (cb->gravityScale != 0.f) cb->velocity.x = dir.x * agent.speed;
-            else cb->velocity = dir * agent.speed;
+            if (cb->gravityScale != 0.f) cb->velocity.x = dir.x * speed;
+            else cb->velocity = dir * speed;
             Physics::moveAndSlide(scene, e, dt);
         } else if (rb) {
             // Ajanın hızı px/sn; Box2D metre/sn ister.
-            const glm::vec2 v = dir * (agent.speed / PhysicsWorld::PIXELS_PER_METER);
+            const glm::vec2 v = dir * (speed / PhysicsWorld::PIXELS_PER_METER);
             Physics::setLinearVelocity(*rb, rbFalls ? glm::vec2{ v.x, Physics::getLinearVelocity(*rb).y } : v);
         } else {
-            Hierarchy::setWorldPosition(reg, e, pos + dir * std::min(agent.speed * dt, remaining));
+            // Kaçınırken yön ara noktadan sapabilir: adım boyu kalan yolla sınırlanmaz.
+            const float step = agent.avoidance ? speed * dt : std::min(speed * dt, remaining);
+            Hierarchy::setWorldPosition(reg, e, pos + dir * step);
         }
     }
 }
@@ -539,13 +708,6 @@ void updateAgents(Scene& scene, float dt) {
 // ══════════════════════════════════════════════════════════════════════════════
 //  Scene'in yol bulma üyeleri (Faz B7): ızgara sahnenin servisidir.
 // ══════════════════════════════════════════════════════════════════════════════
-namespace {
-struct NavigationState : SceneService {
-    std::unique_ptr<Navigation::Grid> grid;
-    std::uint64_t version = 0;   // kurulduğu andaki statik geometri sürümü
-    double        builtAt = 0.0; // kurulduğu andaki sahne saati
-};
-}
 
 const Navigation::Grid& Scene::navigation() {
     // Bekleyen gövdeler önce kurulur: ilk karede (script'in onCreate'i fizik
@@ -567,6 +729,8 @@ const Navigation::Grid& Scene::navigation() {
         m_navigationDirty = false;
         nav->version = version;
         nav->builtAt = m_time;
+        ++nav->serial;
+        Navigation::updateObstacles(*this);   // yeni ızgaraya taşınabilir engeller hemen
     }
     return *nav->grid;
 }

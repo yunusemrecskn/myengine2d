@@ -1634,6 +1634,25 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
             Property("Kendisi yürüsün", "Açıkken ajan nesneyi kendisi yürütür (Karakter Gövdesi\n"
                                         "varsa moveAndSlide ile). Kapalıyken script nextPoint'e yürür.");
             ImGui::Checkbox("##nauto", &a.autoMove);
+            Property("Kaçınma", "Öteki ajanlara çarpmadan, onları dolanarak yürür (kalabalık,\n"
+                                "sürü). Yerçekimli platform karakterinde kullanılmaz.");
+            ImGui::Checkbox("##navoid", &a.avoidance);
+            if (a.avoidance) {
+                Property("Gövde yarıçapı", "Kaçınmada ajanın kapladığı daire.");
+                ImGui::DragFloat("##nrad", &a.radius, 0.5f, 1.f, 512.f, "%.0f px");
+            }
+        });
+
+    componentCard<NavigationObstacleComponent>(reg, e, "navobstacle", true,
+        [](NavigationObstacleComponent& o) {
+            Property("Etkin"); ImGui::Checkbox("##oen", &o.enabled);
+            Property("Daire yarıçapı", "0 = dikdörtgen (aşağıdaki boyut).");
+            ImGui::DragFloat("##orad", &o.radius, 0.5f, 0.f, 4096.f, o.radius > 0.f ? "%.0f px" : "dikdörtgen");
+            if (o.radius <= 0.f) {
+                Property("Boyut", "Nesnenin ölçeğiyle çarpılır.");
+                EditorUI::DragVec2("##osize", &o.size.x, 1.f);
+                o.size = glm::max(o.size, glm::vec2(0.f));
+            }
         });
 
     // ── Karakter gövdesi ────────────────────────────────────────────────

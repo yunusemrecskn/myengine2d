@@ -53,6 +53,10 @@
 - Üst katman sahne (Görüntü > Üst katman): üstüne açıldığı sahne donuk olarak görünmeye
   devam eder; yarı saydam duraklatma menüsü, envanter. Son Fener'in duraklatması böyle.
 
+## Yol bulma
+- Taşınabilir yol bulma engeli (yalnız değişen hücreler yenilenir; yolu kesilen ajan
+  yeniden yol arar) ve ajanlar arası yerel kaçınma (RVO).
+
 ## Arayüz
 - Kaydırma kutusu (tekerlek, çubuk, odak takibi; içi kırpılır) ve ipucu. Script'te
   `scrollUI`, `uiScroll`, `scrollUIToEnd`.

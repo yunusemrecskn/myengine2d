@@ -43,6 +43,7 @@
 #include "Systems/ParticleSystem.h"
 #include "Systems/UISystem.h"
 #include "Systems/UITheme.h"
+#include "Systems/Navigation.h"
 #include "Core/ScreenFit.h"
 
 #include <chrono>
@@ -3009,6 +3010,80 @@ int main() {
         CHECK(saved.find("\"UITheme\"") != std::string::npos && saved.find("oyun.theme.json") != std::string::npos,
               "the theme reference is saved");
         fs::remove_all(dir);
+    }
+
+    std::printf("\n[C1.9] Navigation obstacles and local avoidance\n");
+    {
+        Scene scene("Engel");
+        auto& reg = scene.getRegistry();
+        for (const glm::vec2 p : { glm::vec2(0.f), glm::vec2(200.f, 0.f), glm::vec2(100.f, 300.f), glm::vec2(100.f, -300.f) }) {
+            Entity marker = scene.createEntity("Sinir");
+            marker.getComponent<TransformComponent>().position = { p.x, p.y, 0.f };
+        }
+        Entity wall = scene.createEntity("Duvar");
+        wall.getComponent<TransformComponent>().position = { 100.f, 0.f, 0.f };
+        auto& ob = wall.addComponent<NavigationObstacleComponent>();
+        ob.size = { 20.f, 200.f };
+        auto maxAbsY = [](const std::vector<glm::vec2>& path) {
+            float m = 0.f;
+            for (const glm::vec2& p : path) m = std::max(m, std::abs(p.y));
+            return m;
+        };
+        const std::vector<glm::vec2> around = scene.navigation().findPath({ 0.f, 0.f }, { 200.f, 0.f });
+        CHECK(!around.empty() && maxAbsY(around) > 100.f, "a movable obstacle blocks the grid and the path goes around it");
+        wall.getComponent<TransformComponent>().position = { 100.f, 1000.f, 0.f };
+        CHECK(Navigation::updateObstacles(scene) && !Navigation::updateObstacles(scene),
+              "moving the obstacle updates only its cells (nothing to do the second time)");
+        const std::vector<glm::vec2> straight = scene.navigation().findPath({ 0.f, 0.f }, { 200.f, 0.f });
+        CHECK(straight.size() == 2 && maxAbsY(straight) < 1.f, "after it moves away the path is straight again");
+
+        Entity walker = scene.createEntity("Yuruyen");
+        auto& agent = walker.addComponent<NavigationAgentComponent>();
+        agent.speed = 60.f;
+        agent.navigateTo({ 200.f, 0.f });
+        Navigation::updateAgents(scene, 1.f / 60.f);
+        CHECK(agent.path.size() == 2, "the agent starts on the straight path");
+        wall.getComponent<TransformComponent>().position = { 100.f, 0.f, 0.f };
+        Navigation::updateAgents(scene, 1.f / 60.f);
+        CHECK(agent.path.size() > 2 && maxAbsY(agent.path) > 100.f, "an obstacle moved onto its path makes the agent re-path");
+
+        // Saf kaçınma: tam karşıdan gelen komşu → sağdan geçer (+x için sağ = -y).
+        const glm::vec2 v = Navigation::avoidVelocity({ 0.f, 0.f }, { 100.f, 0.f }, { 100.f, 0.f }, 12.f, 100.f,
+                                                      { { { 60.f, 0.f }, { -100.f, 0.f }, 12.f } });
+        CHECK(v.y < -1.f && glm::length(v) > 10.f, "head-on: the chosen velocity steers to the right");
+        CHECK(Navigation::avoidVelocity({ 0.f, 0.f }, {}, { 50.f, 0.f }, 12.f, 100.f, {}) == glm::vec2(50.f, 0.f),
+              "with no neighbours the preferred velocity is kept");
+    }
+    {
+        // İki ajan karşılıklı yürür: kaçınma açıkken iç içe geçmezler ve ikisi de varır.
+        auto run = [](bool avoidance) {
+            Scene scene("Kacinma");
+            auto& reg = scene.getRegistry();
+            Entity a = scene.createEntity("A"), b = scene.createEntity("B");
+            a.getComponent<TransformComponent>().position = { -200.f, 0.f, 0.f };
+            b.getComponent<TransformComponent>().position = { 200.f, 0.f, 0.f };
+            for (Entity e : { a, b }) {
+                auto& ag = e.addComponent<NavigationAgentComponent>();
+                ag.speed = 100.f;
+                ag.avoidance = avoidance;
+                ag.radius = 12.f;
+            }
+            a.getComponent<NavigationAgentComponent>().navigateTo({ 200.f, 0.f });
+            b.getComponent<NavigationAgentComponent>().navigateTo({ -200.f, 0.f });
+            float closest = 1e9f;
+            for (int i = 0; i < 600; ++i) {
+                Navigation::updateAgents(scene, 1.f / 60.f);
+                closest = std::min(closest, glm::distance(Hierarchy::world(reg, a.getHandle()).position,
+                                                          Hierarchy::world(reg, b.getHandle()).position));
+            }
+            const bool arrived = a.getComponent<NavigationAgentComponent>().finished &&
+                                 b.getComponent<NavigationAgentComponent>().finished;
+            return std::make_pair(closest, arrived);
+        };
+        const auto off = run(false), on = run(true);
+        CHECK(off.first < 5.f, "without avoidance two head-on agents walk through each other");
+        CHECK(on.first > 24.f * 0.85f && on.second, "with avoidance they keep apart and both arrive");
+        std::printf("    (en yakın: kaçınmasız %.1f px, kaçınmalı %.1f px)\n", off.first, on.first);
     }
 
     std::printf("\n[A7] Editor\n");
