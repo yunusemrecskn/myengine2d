@@ -646,6 +646,13 @@ std::vector<ComponentInfo> builtins() {
         MYENGINE_FIELD(AudioSourceComponent, volume, "volume").animatable("Ses düzeyi", 0.f),
         MYENGINE_FIELD(AudioSourceComponent, loop, "loop"),
         MYENGINE_FIELD(AudioSourceComponent, playOnStart, "playOnStart"),
+        MYENGINE_FIELD(AudioSourceComponent, bus, "bus").names({
+            { int(AudioBus::Master), "master" }, { int(AudioBus::Music), "music" },
+            { int(AudioBus::SFX), "sfx" }, { int(AudioBus::UI), "ui" },
+            { int(AudioBus::Ambient), "ambient" } }, "audio bus").ifNotDefault(),
+        MYENGINE_FIELD(AudioSourceComponent, positional, "positional").ifNotDefault(),
+        MYENGINE_FIELD(AudioSourceComponent, minDistance, "minDistance").ifNotDefault().clampOnLoad(0.f),
+        MYENGINE_FIELD(AudioSourceComponent, maxDistance, "maxDistance").ifNotDefault().clampOnLoad(0.f),
     }).menu("Ses", "Ses Kaynağı", "sound", "audio sound müzik").entityIcon(5).animation("audio", "Ses"));
     out.push_back(describe<RigidBodyComponent>("RigidBody", order += 10, {
         MYENGINE_FIELD(RigidBodyComponent, type, "type").names({

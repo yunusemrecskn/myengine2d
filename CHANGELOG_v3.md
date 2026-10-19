@@ -53,6 +53,14 @@
 - Üst katman sahne (Görüntü > Üst katman): üstüne açıldığı sahne donuk olarak görünmeye
   devam eder; yarı saydam duraklatma menüsü, envanter. Son Fener'in duraklatması böyle.
 
+## Ses
+- Veri yolları (Ayarlar > Ses): Ana, Müzik, Efekt, Arayüz, Ortam; ses düzeyi, sessiz, solo.
+  Yol başına alçak geçiren süzgeç ve yankı. Ses Kaynağı yolunu seçer; müzik, `playSound` ve
+  düğme tıklamaları kendi yollarından geçer. Script'ten `AudioEngine::setBusVolume`,
+  `setBusMuted`, `setBusSolo`, `setBusLowPass`, `setBusEcho`.
+- 2D konumsal ses: Ses Kaynağı'nda *Konumsal* (iç yarıçap, duyulma uzaklığı; sahnede
+  çemberleri), script'te `playSoundAt(dosya, konum)`. Dinleyici sahnenin kamerasıdır.
+
 ## Kayıt ve ayarlar
 - `Settings::set/get`: oyuncu ayarları kayıttan ayrı ve kendiliğinden kalıcı (kayıt yüklemek
   ses düzeyini sıfırlamaz). Son Fener'in ayarları buraya taşındı.

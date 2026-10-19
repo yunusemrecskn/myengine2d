@@ -197,7 +197,8 @@ int Segmented(const char* id, const char* const* labels, int count, int selected
 
 // Kaydırıcı: tutamaç yerine alan değerle orantılı dolar, değer ortada okunur
 // (tutamaç değerin üstüne binmez). ImGui::SliderFloat/SliderInt yerine.
-bool SliderFloat(const char* id, float* v, float vMin, float vMax, const char* fmt = "%.2f");
+// flags: ImGuiSliderFlags (ör. Logarithmic — dolgu da logaritmik ölçeklenir).
+bool SliderFloat(const char* id, float* v, float vMin, float vMax, const char* fmt = "%.2f", int flags = 0);
 bool SliderInt(const char* id, int* v, int vMin, int vMax, const char* fmt = "%d");
 
 // Panel penceresi (ImGui::Begin gibi; End çağıran tarafta). Sekmede çarpı

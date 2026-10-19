@@ -36,12 +36,8 @@ void installDefaultSystems(Scene& scene) {
     systems.add("navigation", &Navigation::updateAgents);
     systems.add("sprite_animation", &SpriteAnimationSystem::update);
     systems.add("particles", [](Scene& s, float dt) { ParticleSystem::update(s, dt, /*onlyPreview=*/false); });
-    // Ses kaynakları: "başlangıçta çal" ve ses düzeyi.
-    systems.add("audio_sources", [](Scene& s, float) {
-        // Kapalı ya da donuk nesnenin sesi kendiliğinden başlamaz (C1.1).
-        s.getRegistry().view<AudioSourceComponent>(entt::exclude<DisabledTag, FrozenTag>).each(
-            [](AudioSourceComponent& a) { AudioSource::update(a); });
-    });
+    // Ses kaynakları: "başlangıçta çal", ses düzeyi, veri yolu, konum; dinleyici = kamera.
+    systems.add("audio_sources", [](Scene& s, float) { AudioSource::updateScene(s); });
     // Sahne servisleri script'lerden SONRA: aynı karede kurulan bir
     // zamanlayıcı/tween hemen bir kare ilerlemiş olmasın.
     systems.add("timers", [](Scene& s, float dt) { s.timers().update(dt, &s.getRegistry()); });

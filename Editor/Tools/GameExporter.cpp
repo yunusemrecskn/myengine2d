@@ -611,6 +611,8 @@ bool GameExporter::run(const ExportOptions& opt, std::string& summary, std::stri
         boot["renderer"]   = opt.renderer.empty() ? std::string("auto") : opt.renderer;
         boot["scriptUnits"] = opt.scriptUnits == "meters" ? "meters" : "pixels";
         boot["interpolation"] = opt.interpolation;
+        if (const json audio = json::parse(ProjectSettings::audioMixJson(opt.audio)); !audio.empty())
+            boot["audio"] = audio;
         entries.push_back(PakWriter::Entry{ "game_boot.json", {}, boot.dump(2, ' ', false, nlohmann::json::error_handler_t::replace) });
     }
 

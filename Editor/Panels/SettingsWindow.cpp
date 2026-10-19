@@ -144,6 +144,13 @@ void SettingsWindow::loadProject() {
     if (m_hasProject) ProjectSettings::load(m_root, m_info);
     m_actions = currentActions();
     m_dirty = false;
+    // Ses sayfası efektli ilk yolla açılır (yoksa Efekt yolu).
+    m_audioBus = static_cast<int>(AudioBus::SFX);
+    for (int i = 0; i < kAudioBusCount; ++i)
+        if (m_info.audio[static_cast<std::size_t>(i)].lowPassHz > 0.f || m_info.audio[static_cast<std::size_t>(i)].echoAmount > 0.f) {
+            m_audioBus = i;
+            break;
+        }
 }
 
 SettingsWindow::ActionList SettingsWindow::currentActions() {
@@ -250,6 +257,7 @@ void SettingsWindow::drawNavigation() {
         { Page::Display,         Icon::Monitor,  "Görüntü",          "Pencere ve çizim",      true },
         { Page::Input,           Icon::Keyboard, "Girdi",            "Eylemler ve tuşlar",    true },
         { Page::Physics,         Icon::Layers,   "Fizik katmanları", "Çarpışma katmanları",   true },
+        { Page::Audio,           Icon::Sound,    "Ses",              "Veri yolları, efektler", true },
         { Page::EditorRendering, Icon::Chip,     "Çizim",            "Editörün arka ucu",     false },
     };
 
@@ -345,6 +353,9 @@ void SettingsWindow::drawPage() {
     case Page::Physics:
         head = { Icon::Layers, "Fizik katmanları", "Çarpıştırıcıların hangi katmanda olduğu ve hangileriyle çarpıştığı." };
         break;
+    case Page::Audio:
+        head = { Icon::Sound, "Ses", "Seslerin aktığı veri yolları, yolların ses düzeyi ve efektleri." };
+        break;
     case Page::EditorRendering:
         head = { Icon::Chip, "Çizim", "Editörün kendisinin kullandığı grafik arayüzü. Oyunun ayarı Görüntü sayfasındadır." };
         break;
@@ -371,6 +382,7 @@ void SettingsWindow::drawPage() {
     case Page::Display:         drawDisplay(); break;
     case Page::Input:           drawInput(); break;
     case Page::Physics:         drawPhysics(); break;
+    case Page::Audio:           drawAudio(); break;
     case Page::EditorRendering: drawEditorRendering(); break;
     }
 }
@@ -851,6 +863,115 @@ void SettingsWindow::drawPhysics() {
         ImGui::EndTable();
     }
     endCard();
+}
+
+// ── Ses ─────────────────────────────────────────────────────────────────────
+void SettingsWindow::drawAudio() {
+    const auto& pal = EditorTheme::pal();
+    // Küçük aç/kapa düğmesi (M sessiz, S solo): açıkken renkli.
+    auto toggle = [&](const char* id, const char* text, bool& value, const ImVec4& color, const char* tip) {
+        const float h = ImGui::GetFrameHeight();
+        if (value) {
+            ImGui::PushStyleColor(ImGuiCol_Button, EditorTheme::alpha(color, 0.85f));
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, color);
+            ImGui::PushStyleColor(ImGuiCol_Text, pal.bg0);
+        }
+        ImGui::PushID(id);
+        const bool clicked = ImGui::Button(text, ImVec2(h * 1.2f, h));
+        ImGui::PopID();
+        if (value) ImGui::PopStyleColor(3);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tip);
+        if (clicked) {
+            value = !value;
+            m_dirty = true;
+        }
+    };
+
+    if (beginCard("##mixer", "Karıştırıcı",
+                  "Her ses bir yoldan geçer: müzik Müzik yolundan, playSound Efekt'ten, düğme tıklamaları "
+                  "Arayüz'den; ses kaynağı Inspector'da seçilen yoldan. Bütün yollar Ana yola akar. "
+                  "Solo (S) açık bir yol varken solo olmayan yollar susar.")) {
+        if (ImGui::BeginTable("##mix_table", 4, ImGuiTableFlags_SizingStretchProp)) {
+            ImGui::TableSetupColumn("##name", ImGuiTableColumnFlags_WidthFixed, 86.f);
+            ImGui::TableSetupColumn("##vol", ImGuiTableColumnFlags_WidthStretch);
+            ImGui::TableSetupColumn("##mute", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFrameHeight() * 1.2f);
+            ImGui::TableSetupColumn("##solo", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFrameHeight() * 1.2f);
+            for (int i = 0; i < kAudioBusCount; ++i) {
+                const AudioBus bus = static_cast<AudioBus>(i);
+                AudioBusSettings& s = m_info.audio[static_cast<std::size_t>(i)];
+                const bool audible = AudioBuses::effectiveVolume(m_info.audio, bus) > 0.f;
+                ImGui::PushID(i);
+                ImGui::TableNextRow(ImGuiTableRowFlags_None, 34.f);
+                ImGui::TableSetColumnIndex(0);
+                ImGui::AlignTextToFramePadding();
+                ImGui::TextColored(audible ? pal.text : pal.textDim, "%s", AudioBuses::label(bus));
+                if (s.lowPassHz > 0.f || s.echoAmount > 0.f) {
+                    ImGui::SameLine(0.f, 4.f);
+                    ImGui::TextColored(pal.accent, "%s", "fx");
+                    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Bu yolda efekt açık (aşağıdaki Efektler kartı).");
+                }
+                ImGui::TableSetColumnIndex(1);
+                float percent = s.volume * 100.f;
+                ImGui::SetNextItemWidth(-FLT_MIN);
+                if (EditorUI::SliderFloat("##v", &percent, 0.f, 200.f, "%.0f %%")) {
+                    s.volume = percent / 100.f;
+                    m_dirty = true;
+                }
+                if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+                    s.volume = 1.f;   // çift tık: %100
+                    m_dirty = true;
+                }
+                ImGui::TableSetColumnIndex(2);
+                toggle("m", "M", s.muted, pal.accent2, "Sessiz");
+                ImGui::TableSetColumnIndex(3);
+                if (bus != AudioBus::Master) toggle("s", "S", s.solo, pal.accent, "Solo: yalnız solo yollar duyulur");
+                ImGui::PopID();
+            }
+            ImGui::EndTable();
+        }
+        endCard();
+    }
+
+    if (beginCard("##bus_fx", "Efektler",
+                  "Seçilen yoldan geçen bütün seslere uygulanır. Alçak geçiren süzgeç tizleri keser "
+                  "(su altı, duvar arkası); yankı sesi gecikmeyle tekrarlar (mağara, koridor). "
+                  "Oyun içinde: AudioEngine::setBusLowPass / setBusEcho.")) {
+        const char* labels[kAudioBusCount];
+        for (int i = 0; i < kAudioBusCount; ++i) labels[i] = AudioBuses::label(static_cast<AudioBus>(i));
+        if (const int picked = EditorUI::Segmented("##fx_bus", labels, kAudioBusCount, m_audioBus); picked >= 0)
+            m_audioBus = picked;
+        m_audioBus = std::clamp(m_audioBus, 0, kAudioBusCount - 1);
+        AudioBusSettings& s = m_info.audio[static_cast<std::size_t>(m_audioBus)];
+        ImGui::Dummy(ImVec2(0.f, 6.f));
+        if (EditorUI::BeginProperties("##fx_props")) {
+            bool lowPass = s.lowPassHz > 0.f;
+            Property("Alçak geçiren süzgeç");
+            if (ImGui::Checkbox("##lp_on", &lowPass)) {
+                s.lowPassHz = lowPass ? 1000.f : 0.f;
+                m_dirty = true;
+            }
+            if (lowPass) {
+                Property("Kesim frekansı", "Bunun üstündeki frekanslar kısılır. 500–1000 Hz belirgin boğukluk verir.");
+                m_dirty |= EditorUI::SliderFloat("##lp_hz", &s.lowPassHz, 100.f, 20000.f, "%.0f Hz",
+                                                 ImGuiSliderFlags_Logarithmic);
+            }
+            bool echo = s.echoAmount > 0.f;
+            Property("Yankı");
+            if (ImGui::Checkbox("##echo_on", &echo)) {
+                s.echoAmount = echo ? 0.35f : 0.f;
+                m_dirty = true;
+            }
+            if (echo) {
+                Property("Gecikme", "Tekrarlar arasındaki süre.");
+                m_dirty |= EditorUI::SliderFloat("##echo_delay", &s.echoDelay, 0.02f, 2.f, "%.2f sn");
+                Property("Geri besleme", "Her tekrarın bir öncekine göre gücü (büyüdükçe yankı uzar).");
+                m_dirty |= EditorUI::SliderFloat("##echo_amount", &s.echoAmount, 0.05f, 0.9f, "%.2f");
+            }
+            EditorUI::EndProperties();
+        }
+        s = AudioBuses::sanitized(s);
+        endCard();
+    }
 }
 
 // ── Editör: çizim ───────────────────────────────────────────────────────────

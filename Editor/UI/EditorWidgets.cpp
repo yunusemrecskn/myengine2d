@@ -1343,10 +1343,12 @@ bool fillSlider(float fraction, Slide&& slide) {
 }
 } // namespace
 
-bool SliderFloat(const char* id, float* v, float vMin, float vMax, const char* fmt) {
+bool SliderFloat(const char* id, float* v, float vMin, float vMax, const char* fmt, int flags) {
     const float range = vMax - vMin;
-    return fillSlider(range != 0.f ? (*v - vMin) / range : 0.f,
-                      [&] { return ImGui::SliderFloat(id, v, vMin, vMax, fmt); });
+    float fill = range != 0.f ? (*v - vMin) / range : 0.f;
+    if ((flags & ImGuiSliderFlags_Logarithmic) && vMin > 0.f && vMax > vMin)
+        fill = std::log(std::max(*v, vMin) / vMin) / std::log(vMax / vMin);
+    return fillSlider(fill, [&] { return ImGui::SliderFloat(id, v, vMin, vMax, fmt, flags); });
 }
 
 bool SliderInt(const char* id, int* v, int vMin, int vMax, const char* fmt) {

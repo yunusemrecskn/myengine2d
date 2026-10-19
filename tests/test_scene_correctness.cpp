@@ -2481,6 +2481,144 @@ int main() {
         fs::remove_all(dir, ec);
     }
 
+    std::printf("\n[C1.4] Audio buses and 2D positional audio\n");
+    {
+        // Saf hesaplar: uzaklık zayıflaması ve kaydırma.
+        CHECK(Audio2D::attenuation(50.f, 100.f, 1000.f) == 1.f &&
+              std::abs(Audio2D::attenuation(550.f, 100.f, 1000.f) - 0.5f) < 1e-4f &&
+              Audio2D::attenuation(1000.f, 100.f, 1000.f) == 0.f &&
+              Audio2D::attenuation(5000.f, 100.f, 1000.f) == 0.f,
+              "attenuation: full inside min, linear to silent at max");
+        CHECK(std::abs(Audio2D::pan(320.f, 640.f) - 0.5f) < 1e-4f && Audio2D::pan(-2000.f, 640.f) == -1.f &&
+              Audio2D::pan(10.f, 0.f) == 0.f,
+              "pan follows the horizontal offset over half the view width");
+
+        // Sessiz / solo: solo yalnız alt yollar arasında, Ana yol etkilenmez.
+        AudioMix mix{};
+        mix[size_t(AudioBus::Music)].solo = true;
+        mix[size_t(AudioBus::Music)].volume = 0.6f;
+        CHECK(AudioBuses::effectiveVolume(mix, AudioBus::SFX) == 0.f &&
+              std::abs(AudioBuses::effectiveVolume(mix, AudioBus::Music) - 0.6f) < 1e-4f &&
+              AudioBuses::effectiveVolume(mix, AudioBus::Master) == 1.f,
+              "a solo bus silences the other buses but not Master");
+        mix[size_t(AudioBus::Music)].muted = true;
+        CHECK(AudioBuses::effectiveVolume(mix, AudioBus::Music) == 0.f, "mute wins over solo");
+        AudioBusSettings wild;
+        wild.volume = std::nanf("");
+        wild.echoAmount = 5.f;
+        wild.lowPassHz = 3.f;
+        const AudioBusSettings clean = AudioBuses::sanitized(wild);
+        CHECK(clean.volume == 1.f && clean.echoAmount == 0.9f && clean.lowPassHz == 20.f,
+              "bus settings are sanitized (NaN, runaway feedback, tiny cutoff)");
+
+        // project.json: yalnız varsayılandan farklılar yazılır, geri okunur.
+        namespace fs = std::filesystem;
+        const fs::path dir = fs::temp_directory_path() / "myengine_c14_audio";
+        fs::remove_all(dir);
+        fs::create_directories(dir);
+        ProjectInfo info;
+        info.name = "Ses";
+        ProjectSettings::save(dir.string(), info);
+        std::string text;
+        FileUtil::readFile(dir / "project.json", text);
+        CHECK(text.find("\"audio\"") == std::string::npos, "default mix writes no audio section");
+        info.audio[size_t(AudioBus::Music)].volume = 0.5f;
+        info.audio[size_t(AudioBus::Ambient)].lowPassHz = 900.f;
+        info.audio[size_t(AudioBus::Ambient)].echoAmount = 0.3f;
+        info.audio[size_t(AudioBus::UI)].muted = true;
+        ProjectSettings::save(dir.string(), info);
+        ProjectInfo loaded;
+        ProjectSettings::load(dir.string(), loaded);
+        CHECK(loaded.audio == info.audio, "audio mix round-trips through project.json");
+        AudioMix fromBoot;
+        CHECK(ProjectSettings::parseAudioMix(ProjectSettings::audioMixJson(info.audio), fromBoot) &&
+              fromBoot == info.audio && ProjectSettings::audioMixJson(AudioMix{}) == "{}",
+              "boot-file audio JSON round-trips");
+        fs::remove_all(dir);
+
+        // Bileşen alanları sahne dosyasına girer (varsayılanlar yazılmaz).
+        Scene source("Ses");
+        Entity speaker = source.createEntity("Selale");
+        auto& a = speaker.addComponent<AudioSourceComponent>();
+        a.filePath = "su.ogg";
+        std::string plain;
+        SceneSerializer::serializeToString(source, plain);
+        CHECK(plain.find("\"bus\"") == std::string::npos && plain.find("positional") == std::string::npos,
+              "default bus and non-positional source write no extra keys");
+        a.bus = AudioBus::Ambient;
+        a.positional = true;
+        a.minDistance = 40.f;
+        a.maxDistance = 600.f;
+        std::string saved;
+        Scene restored("Geri");
+        SceneSerializer::serializeToString(source, saved);
+        SceneSerializer::deserializeFromString(restored, saved);
+        const auto& b = restored.getRegistry().get<AudioSourceComponent>(restored.findByTag("Selale"));
+        CHECK(b.bus == AudioBus::Ambient && b.positional && b.minDistance == 40.f && b.maxDistance == 600.f &&
+              saved.find("\"ambient\"") != std::string::npos,
+              "AudioSource bus and positional range round-trip");
+
+        // Oturum bitince yolların ayarları ve dinleyici geri gelir (aygıt gerekmez).
+        AudioEngine::setBusVolume(AudioBus::Music, 0.7f);
+        AudioEngine::clearListener();   // önceki sahnelerin kamerası dinleyiciyi kurmuş olabilir
+        {
+            GameSession session;
+            AudioEngine::setBusVolume(AudioBus::Music, 0.1f);
+            AudioEngine::setBusEcho(AudioBus::SFX, 0.3f, 0.5f);
+            AudioEngine::setListener({ 10.f, 0.f }, 640.f);
+        }
+        CHECK(std::abs(AudioEngine::busVolume(AudioBus::Music) - 0.7f) < 1e-4f &&
+              AudioEngine::busSettings(AudioBus::SFX).echoAmount == 0.f && !AudioEngine::hasListener(),
+              "ending a play session restores the mix and the listener");
+        AudioEngine::applyMix(AudioMix{});
+
+        // Cihaz varsa: kamera dinleyicidir, konumsal kaynak uzaklıkla kısılır;
+        // efektler ve yol değişimi çalarken uygulanır.
+        const std::string ogg = std::string(MYENGINE_TEST_SOURCE_DIR) + "/tests/data/tone.ogg";
+        if (AudioEngine::init()) {
+            Scene scene("Konumsal");
+            Entity cam = scene.createEntity("Kamera");
+            cam.addComponent<CameraComponent>();
+            Entity e = scene.createEntity("Hoparlor");
+            e.getComponent<TransformComponent>().position = { 550.f, 0.f, 0.f };
+            auto& src = e.addComponent<AudioSourceComponent>();
+            src.filePath = ogg;
+            src.loop = true;
+            src.playOnStart = true;
+            src.positional = true;
+            src.minDistance = 100.f;
+            src.maxDistance = 1000.f;
+            src.bus = AudioBus::Ambient;
+            scene.onUpdate(1.f / 60.f);
+            CHECK(AudioEngine::hasListener() && AudioSource::isPlaying(src) && src.runtime.ptr &&
+                  std::abs(AudioVoice::spatialGain(*src.runtime.ptr) - 0.5f) < 1e-3f,
+                  "positional source halves at mid range from the camera listener");
+            e.getComponent<TransformComponent>().position = { 5000.f, 0.f, 0.f };
+            scene.onUpdate(1.f / 60.f);
+            CHECK(AudioVoice::spatialGain(*src.runtime.ptr) == 0.f, "beyond max distance the source is silent");
+            src.positional = false;
+            scene.onUpdate(1.f / 60.f);
+            CHECK(AudioVoice::spatialGain(*src.runtime.ptr) == 1.f, "turning positional off restores full volume");
+            AudioEngine::setBusLowPass(AudioBus::Ambient, 800.f);
+            AudioEngine::setBusEcho(AudioBus::Ambient, 0.2f, 0.4f);
+            AudioEngine::setBusEcho(AudioBus::Ambient, 0.35f, 0.4f);   // gecikme değişince yeniden kurulur
+            src.bus = AudioBus::SFX;
+            scene.onUpdate(1.f / 60.f);
+            AudioEngine::setBusLowPass(AudioBus::Ambient, 0.f);
+            AudioEngine::setBusEcho(AudioBus::Ambient, 0.35f, 0.f);
+            CHECK(AudioSource::isPlaying(src), "effects and bus moves apply while playing");
+            AudioEngine::playSoundAt(ogg, { 99999.f, 0.f });
+            CHECK(AudioEngine::activeOneShots() == 0, "a one-shot out of hearing range never starts");
+            AudioEngine::playSoundAt(ogg, { 0.f, 0.f }, 0.5f);
+            CHECK(AudioEngine::activeOneShots() == 1, "a one-shot in range plays");
+            scene.destroyEntity(e);
+            AudioEngine::clearListener();
+            AudioEngine::shutdown();
+        } else {
+            std::puts("  [SKIP] no audio device: positional playback checks skipped");
+        }
+    }
+
     std::printf("\n[A7] Editor\n");
     {   // B10c: sahne görünümünde seçim (saf işlev).
         Scene scene("Secim");

@@ -77,6 +77,50 @@ std::string folderName(const std::string& projectRoot) {
     return name.empty() ? std::string("Oyun") : name;
 }
 
+// "audio": { "<yol>": { "volume", "muted", "solo", "lowPass", "echoDelay", "echoAmount" } }
+// Yalnız varsayılandan farklı alanlar yazılır; tamamen varsayılan yol yazılmaz.
+nlohmann::json mixToJson(const AudioMix& mix) {
+    nlohmann::json out = nlohmann::json::object();
+    const AudioBusSettings def;
+    for (int i = 0; i < kAudioBusCount; ++i) {
+        const AudioBusSettings& s = mix[static_cast<std::size_t>(i)];
+        nlohmann::json bus = nlohmann::json::object();
+        if (s.volume != def.volume) bus["volume"] = s.volume;
+        if (s.muted) bus["muted"] = true;
+        if (s.solo) bus["solo"] = true;
+        if (s.lowPassHz != def.lowPassHz) bus["lowPass"] = s.lowPassHz;
+        if (s.echoAmount != def.echoAmount) bus["echoAmount"] = s.echoAmount;
+        if (s.echoDelay != def.echoDelay) bus["echoDelay"] = s.echoDelay;
+        if (!bus.empty()) out[AudioBuses::key(static_cast<AudioBus>(i))] = std::move(bus);
+    }
+    return out;
+}
+
+void mixFromJson(const nlohmann::json& j, AudioMix& mix) {
+    mix = AudioMix{};
+    if (!j.is_object()) return;
+    auto number = [](const nlohmann::json& o, const char* key, float fallback) {
+        const auto it = o.find(key);
+        return it != o.end() && it->is_number() ? it->get<float>() : fallback;
+    };
+    auto flag = [](const nlohmann::json& o, const char* key) {
+        const auto it = o.find(key);
+        return it != o.end() && it->is_boolean() && it->get<bool>();
+    };
+    for (auto it = j.begin(); it != j.end(); ++it) {
+        AudioBus bus;
+        if (!it->is_object() || !AudioBuses::parse(it.key(), bus)) continue;
+        AudioBusSettings s;
+        s.volume     = number(*it, "volume", s.volume);
+        s.muted      = flag(*it, "muted");
+        s.solo       = flag(*it, "solo");
+        s.lowPassHz  = number(*it, "lowPass", s.lowPassHz);
+        s.echoDelay  = number(*it, "echoDelay", s.echoDelay);
+        s.echoAmount = number(*it, "echoAmount", s.echoAmount);
+        mix[static_cast<std::size_t>(bus)] = AudioBuses::sanitized(s);
+    }
+}
+
 void fromJson(const nlohmann::json& j, const std::string& projectRoot, ProjectInfo& info) {
     auto str = [&](const nlohmann::json& o, const char* key, const std::string& fallback) {
         const auto it = o.find(key);
@@ -116,6 +160,7 @@ void fromJson(const nlohmann::json& j, const std::string& projectRoot, ProjectIn
             for (std::size_t i = 0; i < layers->size() && i < info.layers.names.size(); ++i)
                 if ((*layers)[i].is_string()) info.layers.names[i] = (*layers)[i].get<std::string>();
     }
+    if (const auto audio = j.find("audio"); audio != j.end()) mixFromJson(*audio, info.audio);
     if (info.name.empty()) info.name = folderName(projectRoot);
 }
 
@@ -141,6 +186,8 @@ void toJson(const ProjectInfo& info, nlohmann::json& j) {
     physics["scriptUnits"] = info.layers.scriptUnits;
     if (!info.layers.interpolation) physics["interpolation"] = false;   // varsayılan açık: yazılmaz
     else physics.erase("interpolation");
+    if (nlohmann::json audio = mixToJson(info.audio); !audio.empty()) j["audio"] = std::move(audio);
+    else j.erase("audio");
 }
 
 std::string timestamp() {
@@ -157,6 +204,18 @@ std::string timestamp() {
 }
 
 } // namespace
+
+std::string audioMixJson(const AudioMix& mix) { return mixToJson(mix).dump(); }
+
+bool parseAudioMix(const std::string& text, AudioMix& mix) {
+    mix = AudioMix{};
+    try {
+        mixFromJson(nlohmann::json::parse(text), mix);
+        return true;
+    } catch (...) {
+        return false;
+    }
+}
 
 bool load(const std::string& projectRoot, ProjectInfo& info) {
     fromJson(nlohmann::json::object(), projectRoot, info);

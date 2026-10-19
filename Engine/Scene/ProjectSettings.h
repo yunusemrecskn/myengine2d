@@ -2,6 +2,7 @@
 #include <array>
 #include <string>
 #include <vector>
+#include "Audio/AudioMix.h"
 
 // ══════════════════════════════════════════════════════════════════════════════
 //  ProjectSettings — Oyun projesinin ayarları (proje kökündeki project.json)
@@ -15,6 +16,9 @@
 //          "title": "Uzay Macerası", "width": 1280, "height": 720,
 //          "fullscreen": false, "version": "1.0.0",
 //          "bundleId": "com.myengine.uzay-macerasi", "icon": "ikon.png"
+//        },
+//        "audio": {                     // ses veri yolları (yalnız varsayılandan farklılar)
+//          "music": { "volume": 0.8 }, "ambient": { "lowPass": 900, "echoAmount": 0.3 }
 //        }
 //      }
 //
@@ -64,6 +68,7 @@ struct ProjectInfo {
     std::string  startScene;
     GameSettings game;
     PhysicsLayerSettings layers;
+    AudioMix     audio{};              // ses veri yolları (C1.4; Ayarlar > Ses)
 };
 
 namespace ProjectSettings {
@@ -89,6 +94,12 @@ bool save(const std::string& projectRoot, const ProjectInfo& info,
 // (.myengine/yedek/) bu sürümün biçimine taşır ve engineVersion'ı günceller.
 enum class OpenResult { Ok, Upgraded, NewerFormat, Invalid };
 OpenResult prepareForOpen(const std::string& projectRoot, std::string& message);
+
+// Ses veri yollarının JSON'u ("audio" bölümüyle aynı biçim; dışa aktarılan
+// oyunun game_boot.json'u da kullanır). Hepsi varsayılansa "{}".
+std::string audioMixJson(const AudioMix& mix);
+// Eksik alanlar varsayılandır. JSON bozuksa false (mix varsayılanlarla dolar).
+bool parseAudioMix(const std::string& json, AudioMix& mix);
 
 // "Uzay Macerası" → "uzay-macerasi" (bundle kimliği, dosya adı için).
 std::string slug(const std::string& name);

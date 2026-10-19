@@ -1,6 +1,7 @@
 #include "Runtime/GameLauncher.h"
 #include "Runtime/Application.h"
 #include "Runtime/SceneManager.h"
+#include "Audio/AudioEngine.h"
 #include "Gameplay/ScriptModule.h"
 #include "Gameplay/ScriptRegistry.h"
 #include "Physics/PhysicsWorld.h"
@@ -151,6 +152,7 @@ struct GameBoot {
     std::string renderer = "auto";
     std::string scriptUnits = "meters";   // alanı olmayan eski dışa aktarımlar
     bool interpolation = true;
+    AudioMix audio{};                     // ses veri yolları (project.json "audio")
 };
 
 // "auto" ya da tanınmayan ad → platformun varsayılanı (boş optional).
@@ -170,6 +172,8 @@ bool loadGameBoot(GameBoot& out) {
         out.renderer   = j.value("renderer", out.renderer);
         out.scriptUnits = j.value("scriptUnits", out.scriptUnits);
         out.interpolation = j.value("interpolation", out.interpolation);
+        if (const auto audio = j.find("audio"); audio != j.end())
+            ProjectSettings::parseAudioMix(audio->dump(), out.audio);
         out.width      = j.value("width", out.width);
         out.height     = j.value("height", out.height);
         out.fullscreen = j.value("fullscreen", out.fullscreen);
@@ -290,6 +294,7 @@ bool runIfGame(int argc, char** argv, int& exitCode, const Options& options) {
         cfg.backend    = rendererFromSetting(info.game.renderer);
         PhysicsWorld::setScriptPixelUnits(info.layers.scriptUnits == "pixels");
         PhysicsWorld::setInterpolationEnabled(info.layers.interpolation);
+        AudioEngine::applyMix(info.audio);
         Log::openFile((PlatformPaths::logDirectory() / "play.log").string());
         GameData::setSaveDirectory(root / ".myengine" / "saves");
         // Otomasyon: başlangıç sahnesi yerine verilen sahne (görsel doğrulama).
@@ -312,6 +317,7 @@ bool runIfGame(int argc, char** argv, int& exitCode, const Options& options) {
         cfg.debugKeys  = false;   // oyuncunun F1/F12'si hata ayıklama yapmasın
         PhysicsWorld::setScriptPixelUnits(boot.scriptUnits == "pixels");
         PhysicsWorld::setInterpolationEnabled(boot.interpolation);
+        AudioEngine::applyMix(boot.audio);
         if (const fs::path logs = PlatformPaths::logDirectory(boot.title); !logs.empty())
             Log::openFile((logs / "game.log").string());
         // Oyun kayıtları oyuncunun kullanıcı klasöründe (günlüklerin yanında).
@@ -338,6 +344,7 @@ int runWorkingDirectoryProject() {
     cfg.backend = rendererFromSetting(info.game.renderer);
     PhysicsWorld::setScriptPixelUnits(info.layers.scriptUnits == "pixels");
     PhysicsWorld::setInterpolationEnabled(info.layers.interpolation);
+    AudioEngine::applyMix(info.audio);
     return play(cfg, {}, info.game.language, {});
 }
 

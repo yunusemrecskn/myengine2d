@@ -365,6 +365,7 @@ void EditorApp::startExport() {
     o.renderer = info.game.renderer;
     o.scriptUnits = info.layers.scriptUnits;
     o.interpolation = info.layers.interpolation;
+    o.audio = info.audio;
     o.zip      = m_expZip;
 
     m_exportJob = std::make_unique<ExportJob>();

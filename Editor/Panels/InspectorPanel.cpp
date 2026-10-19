@@ -1677,6 +1677,25 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
             Property("Döngü");      ImGui::Checkbox("##aloop", &a.loop);
             Property("Başta çal", "Sahne açılınca kendiliğinden çalar.");
             ImGui::Checkbox("##auto", &a.playOnStart);
+            Property("Veri yolu", "Sesin aktığı yol: ses düzeyi ve efektleri\nAyarlar > Ses'ten (ör. Ortam yoluna yankı).");
+            ImGui::SetNextItemWidth(-FLT_MIN);
+            if (EditorUI::BeginCombo("##abus", AudioBuses::label(a.bus))) {
+                for (int i = 0; i < kAudioBusCount; ++i) {
+                    const AudioBus bus = static_cast<AudioBus>(i);
+                    if (ImGui::Selectable(AudioBuses::label(bus), bus == a.bus)) a.bus = bus;
+                }
+                ImGui::EndCombo();
+            }
+            Property("Konumsal", "Kameraya uzaklığına göre kısılır ve sağa/sola kayar\n(görüntü alanında duyulma çemberleri).");
+            ImGui::Checkbox("##apos", &a.positional);
+            if (a.positional) {
+                Property("İç yarıçap", "Bu uzaklığa kadar ses kısılmaz (tam düzey).");
+                ImGui::DragFloat("##amin", &a.minDistance, 2.f, 0.f, 100000.f, "%.0f px");
+                Property("Duyulma uzaklığı", "Bu uzaklıkta ve ötesinde ses duyulmaz.");
+                ImGui::DragFloat("##amax", &a.maxDistance, 4.f, 0.f, 100000.f, "%.0f px");
+                a.minDistance = std::max(0.f, a.minDistance);
+                a.maxDistance = std::max(a.minDistance, a.maxDistance);
+            }
         });
 
     // ── Tilemap ─────────────────────────────────────────────────────────

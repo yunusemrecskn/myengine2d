@@ -18,7 +18,7 @@
 // ══════════════════════════════════════════════════════════════════════════════
 class SettingsWindow {
 public:
-    enum class Page { General, Display, Input, Physics, EditorRendering };
+    enum class Page { General, Display, Input, Physics, Audio, EditorRendering };
 
     // Pencereyi bu projeyle açar (proje yoksa yalnız editör sayfası).
     void open(const std::string& projectRoot, Page page = Page::General);
@@ -43,6 +43,7 @@ private:
     void drawDisplay();
     void drawInput();
     void drawPhysics();
+    void drawAudio();
     void drawEditorRendering();
     // Arka uç kartları: value "auto"/"metal"/...; editor=true ise editörün listesi.
     bool rendererCards(const char* id, std::string& value, bool editor);
@@ -71,4 +72,5 @@ private:
     int  m_captureKind = 0;
     int  m_captureFrames = 0;
     char m_newAction[64] = {};
+    int  m_audioBus = 2;           // Ses sayfasında efektleri düzenlenen yol (Efekt)
 };

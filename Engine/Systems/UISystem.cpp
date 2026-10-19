@@ -430,7 +430,7 @@ void update(Scene& scene) {
             }
             b->justPressed = true;
             pressedEvents.push_back({ e });
-            if (!b->clickSound.empty()) AudioEngine::playSound(b->clickSound);
+            if (!b->clickSound.empty()) AudioEngine::playSound(b->clickSound, 1.f, AudioBus::UI);
         } else if (auto* c = reg.try_get<UICheckBoxComponent>(e); c && !c->disabled) {
             c->checked = !c->checked;
             c->justToggled = true;

@@ -298,6 +298,7 @@ void EditorApp::applyProjectSettings(const ProjectInfo& info) {
     m_inspector.setLayerNames(info.layers);
     PhysicsWorld::setScriptPixelUnits(info.layers.scriptUnits == "pixels");
     PhysicsWorld::setInterpolationEnabled(info.layers.interpolation);
+    AudioEngine::applyMix(info.audio);   // editörün dinlemesi de projenin yollarından geçer
     UI::setReferenceSize({ static_cast<float>(info.game.width), static_cast<float>(info.game.height) });
 }
 

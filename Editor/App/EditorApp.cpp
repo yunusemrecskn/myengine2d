@@ -1054,7 +1054,7 @@ void EditorApp::onUpdate(float) {
             if (tag.name == pick) m_selected = e;
         });
     }
-    // Görsel doğrulama: _FOCUS=settings[-general|-display|-input|-physics|-editor]
+    // Görsel doğrulama: _FOCUS=settings[-general|-display|-input|-physics|-audio|-editor]
     static const std::string envSettings = [] {
         const char* focus = std::getenv("MYENGINE_EDITOR_FOCUS");
         const std::string f = focus ? focus : "";
@@ -1066,6 +1066,7 @@ void EditorApp::onUpdate(float) {
         if (envSettings == "settings-display") page = P::Display;
         else if (envSettings == "settings-input") page = P::Input;
         else if (envSettings == "settings-physics") page = P::Physics;
+        else if (envSettings == "settings-audio") page = P::Audio;
         else if (envSettings == "settings-editor") page = P::EditorRendering;
         openSettings(page);
     }
@@ -1254,6 +1255,13 @@ void EditorApp::onRender() {
                 if (const auto* l = reg.try_get<Light2DComponent>(m_selected)) {
                     const glm::vec2 c = Hierarchy::world(reg, m_selected).position;
                     DebugDraw::drawCircle(c, l->radius, glm::vec4(l->color, 0.7f), 1.5f * px, 64);
+                }
+                // Konumsal sesin duyulma alanı: iç çember tam düzey, dış çemberde sessiz.
+                if (const auto* a = reg.try_get<AudioSourceComponent>(m_selected); a && a->positional) {
+                    const glm::vec2 c = Hierarchy::world(reg, m_selected).position;
+                    const glm::vec4 col(0.45f, 0.8f, 1.f, 0.85f);
+                    if (a->minDistance > 0.f) DebugDraw::drawCircle(c, a->minDistance, col, 1.5f * px, 64);
+                    DebugDraw::drawCircle(c, a->maxDistance, glm::vec4(col.r, col.g, col.b, 0.4f), 1.5f * px, 96);
                 }
             }
         }

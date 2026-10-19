@@ -47,7 +47,7 @@ constexpr std::uint64_t layout() {
         sizeof(BoxColliderComponent), sizeof(CharacterBodyComponent), sizeof(TextComponent),
         sizeof(AnimationPlayerComponent), sizeof(UIButtonComponent), sizeof(std::string),
         sizeof(SpriteAnimationComponent), sizeof(CameraComponent), sizeof(ParticleEmitterComponent),
-        sizeof(EntityStateComponent),
+        sizeof(EntityStateComponent), sizeof(AudioSourceComponent),
     };
     std::uint64_t hash = 1469598103934665603ull;
     for (const std::uint64_t size : sizes) {

@@ -536,13 +536,25 @@ Desteklenen biçimler: **WAV, MP3, FLAC ve OGG Vorbis**. Ses dosyasını sahneye
 
 - **Ses Kaynağı** bileşeni: *Başta çal* açıksa sahne başlayınca çalar; *Döngü* ortam sesleri içindir. Ses düzeyi her kare uygulanır (animasyonun *Ses düzeyi* izi de çalışır). Nesne silinince sesi de durur.
 - **Müzik** sahne ayarlarındadır (*Sahne ayarları → Müzik*); sahne değişince yenisi başlar.
+- **Veri yolları** (*Ayarlar → Ses*): her ses bir yoldan geçer — müzik *Müzik*, `playSound` *Efekt*, düğme tıklamaları *Arayüz*, Ses Kaynağı Inspector'da seçilen yol (ör. *Ortam*). Hepsi *Ana* yola akar. Her yolun ses düzeyi, sessiz (M) ve solo (S) düğmesi ve iki efekti var: **alçak geçiren süzgeç** (tizler kesilir: su altı, duvar arkası) ve **yankı** (gecikme + geri besleme: mağara, koridor). Ayarlar `project.json`'un `"audio"` bölümüne yazılır; dışa aktarılan oyun da kullanır. Gerçek oda yankısı (reverb) yoktur: kullanılan miniaudio sürümünde böyle bir düğüm bulunmuyor.
+- **Konumsal ses**: Ses Kaynağı'nda *Konumsal* açılınca ses kameraya uzaklığına göre kısılır (*İç yarıçap* içinde tam, *Duyulma uzaklığı*nda sessiz; arada doğrusal) ve ekrandaki yerine göre sağa/sola kayar. Seçili kaynağın iki çemberi sahnede görünür.
 
 ```cpp
 playSound("ses/ziplama.wav");            // tek seferlik
 playSound("ses/adim.ogg", 0.4f);         // ses düzeyiyle (0..1)
+playSoundAt("ses/patlama.wav", globalPosition());   // uzaklığa göre kısılır, sağa/sola kayar
 playAudio();  stopAudio();  isAudioPlaying();   // bu nesnenin Ses Kaynağı
 AudioEngine::playMusic("muzik/tema.ogg", true, 0.6f);
+
+// Oyuncunun ayar menüsü ve oyun içi efektler
+AudioEngine::setBusVolume(AudioBus::Music, Settings::getFloat("muzik", 0.8f));
+AudioEngine::setBusMuted(AudioBus::SFX, true);
+AudioEngine::setBusLowPass(AudioBus::SFX, 700.f);       // su altına girince; 0 kapatır
+AudioEngine::setBusEcho(AudioBus::Ambient, 0.3f, 0.4f); // mağarada: gecikme (sn), geri besleme
+AudioEngine::playSound("ses/tik.wav", 1.f, AudioBus::UI);
 ```
+
+Oyun içinde yapılan yol değişiklikleri editörde Durdur'a basınca projedeki ayarlara döner.
 
 ## Çeviri (çok dilli oyun)
 

@@ -19,7 +19,7 @@ flowchart BT
     RHI["RHI<br/>GraphicsDevice · OpenGL · Metal · Vulkan"]
     Platform["Platform<br/>Window · Input · InputMap · Process · PlatformPaths"]
     Renderer["Renderer<br/>Renderer2D · Font · Shader · PostProcess · Lighting2D çekirdeği"]
-    Audio["Audio<br/>AudioEngine (miniaudio) · AudioVoice"]
+    Audio["Audio<br/>AudioEngine (miniaudio) · AudioVoice · AudioMix (veri yolları)"]
     Assets["Assets<br/>AssetManager"]
     Scene["Scene<br/>Scene · Components · Reflection · Serializer · Prefab · SystemPipeline · GameData"]
     Physics["Physics<br/>Box2D v3 · CharacterBody · sorgular · TilemapColliders"]
@@ -64,7 +64,7 @@ Motor durumu iki sınıfa ayrılır:
 | doku/font önbelleği (AssetManager) | rastgele üreteç |
 | ses aygıtı (AudioEngine) | girdi bağlamaları, fare modu, eylem kenarları |
 | iş parçacığı havuzu (JobSystem) | dil seçimi |
-| script modülü ve kayıtlı script/sahne fabrikaları | çalan sesler, ana ses düzeyi, duraklatma |
+| script modülü ve kayıtlı script/sahne fabrikaları | çalan sesler, ses veri yolları ve dinleyici, duraklatma |
 
 **EngineContext** açılış sırasını tek yerde yazar (pencere + cihaz →
 Renderer2D → AssetManager → AudioEngine → JobSystem) ve tersini kapatır;

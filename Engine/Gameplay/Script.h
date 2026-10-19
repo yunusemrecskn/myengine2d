@@ -651,9 +651,17 @@ struct Script : NativeScriptComponent::ScriptBase {
     static bool deleteSave(const std::string& slot = "kayit") { return GameData::deleteSave(slot); }
 
     // ── Ses & kamera ────────────────────────────────────────────────────
-    // Tek seferlik ses (volume 0..1).
+    // Tek seferlik ses (volume 0..1), Efekt yolundan. Başka yol için:
+    // AudioEngine::playSound(path, volume, AudioBus::UI).
     void playSound(const std::string& path, float volume = 1.f) {
         AudioEngine::playSound(path, volume);
+    }
+    // Dünyadaki bir noktadan çalan tek seferlik ses: kameraya uzaklığına göre
+    // kısılır (maxDistance px'te sessiz) ve sağa/sola kayar.
+    //   playSoundAt("patlama.wav", globalPosition());
+    void playSoundAt(const std::string& path, glm::vec2 position, float volume = 1.f,
+                     float maxDistance = 1000.f) {
+        AudioEngine::playSoundAt(path, position, volume, AudioBus::SFX, 100.f, maxDistance);
     }
     // Bu nesnenin Ses Kaynağı bileşenini baştan çalar / durdurur.
     bool playAudio() {
