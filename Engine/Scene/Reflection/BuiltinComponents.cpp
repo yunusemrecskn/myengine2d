@@ -302,6 +302,7 @@ std::vector<ComponentInfo> builtins() {
             MYENGINE_FIELD(SpriteComponent, tiling, "tiling").ifNotDefault(),
             MYENGINE_FIELD(SpriteComponent, normalMapPath, "normalMap").ifNotDefault(),
             MYENGINE_FIELD(SpriteComponent, unshaded, "unshaded").ifNotDefault(),
+            MYENGINE_FIELD(SpriteComponent, sortOffset, "sortOffset").ifNotDefault(),
         });
         // "nineSlice" iki alanı taşır: anahtar varsa dokuz parça açık, değeri kenar payları.
         info.afterWrite = [](const void* c, json& out) {
@@ -330,6 +331,7 @@ std::vector<ComponentInfo> builtins() {
         MYENGINE_FIELD(Light2DComponent, shadows, "shadows"),
         MYENGINE_FIELD(Light2DComponent, shadowSoftness, "shadowSoftness").clampOnLoad(0.f),
         MYENGINE_FIELD(Light2DComponent, enabled, "enabled").animatable("Işık açık"),
+        MYENGINE_FIELD(Light2DComponent, layerMask, "layerMask").ifNotDefault(),
     }).menu("Işık", "Işık 2D", "light", "light ışık lamba aydınlatma gölge").entityIcon(60)
       .animation("light", "Işık"));
     out.push_back(describe<ParallaxComponent>("Parallax", order += 10, {

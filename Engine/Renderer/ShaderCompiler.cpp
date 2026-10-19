@@ -408,7 +408,7 @@ layout(set = 0, binding = 0) uniform sampler2D u_Textures[16];
 layout(set = 1, binding = 0) uniform Lighting {
     vec4 ambient;
     vec4 info;
-    vec4 lights[48];
+    vec4 lights[96];
     vec4 user[16];
     vec4 screen;
 } _me_L;

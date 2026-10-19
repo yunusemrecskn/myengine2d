@@ -380,6 +380,13 @@ Diğer işlevler `Scene/Autotile.h`'tadır:
 - `paintCells` / `eraseCells`: hücre listesi.
 - `refresh`: terrain değiştikten sonra bütün haritayı yeniden seçer.
 
+## Çizim sırası ve ışık katmanları
+
+- Sprite, çokgen ve çizgilerin **Katman**ı (0–15) çizim sırasıdır; aynı katmanda sahne ağacı sırası geçerlidir.
+- **Y sıralı katmanlar** (*Sahne → Görüntü*): işaretli katmanlarda aşağıdaki (y'si küçük) nesne önde çizilir; kuşbakışı oyunda karakter ağacın önünden ve arkasından geçer. Sprite'ın *Sıralama noktası* (ör. ayaklar için −boy/2) bu noktayı kaydırır.
+- **Işığın katmanları**: Işık 2D'nin *Aydınlattığı katmanlar* alanı; yalnız işaretli katmanlar o ışıktan etkilenir (ör. fener uzak arka planı aydınlatmasın).
+- Ekranda aynı anda en çok **32 ışık** etkilidir; daha fazlası varsa görüş merkezine en yakın 32'si seçilir.
+
 ## Kamera
 
 Oyun **Ana kamera** işaretli kameradan görünür. Kameranın yakınlaştırması, konumu ve açısı Inspector'dan ayarlanır.

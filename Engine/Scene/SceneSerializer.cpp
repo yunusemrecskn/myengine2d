@@ -481,6 +481,7 @@ static json settingsToJson(const SceneSettings& s) {
                               {"agentRadius", s.navigation.agentRadius},
                               {"diagonal", s.navigation.diagonal} };
     if (s.overlay) out["overlay"] = true;
+    if (s.ySortLayers) out["ySortLayers"] = s.ySortLayers;
     return out;
 }
 
@@ -500,6 +501,8 @@ static SceneSettings settingsFromJson(const json& in) {
         s.navigation.diagonal = readBool(*jn, "diagonal", s.navigation.diagonal, ctx);
     }
     s.overlay = readBool(in, "overlay", s.overlay, "scene.settings");
+    if (const auto it = in.find("ySortLayers"); it != in.end() && it->is_number_integer())
+        s.ySortLayers = static_cast<std::uint16_t>(it->get<int>() & 0xFFFF);
     return s;
 }
 

@@ -166,6 +166,24 @@ void selectLights(std::vector<Light>& lights, const glm::vec4& view) {
     }
 }
 
+const LightingUniforms& uniformsForLayer(Frame& f, int layer) {
+    if (layer < 0 || layer > 15) return f.uniforms;
+    const std::uint16_t bit = static_cast<std::uint16_t>(1u << layer);
+    bool all = true;
+    for (int i = 0; i < f.lightCount && all; ++i) all = (f.masks[i] & bit) != 0;
+    if (all) return f.uniforms;
+    LightingUniforms& u = f.layerUniforms[layer];
+    if (!(f.layerReady & bit)) {
+        u = f.uniforms;
+        int n = 0;
+        for (int i = 0; i < f.lightCount; ++i)
+            if (f.masks[i] & bit) u.lights[n++] = f.uniforms.lights[i];
+        u.info.x = static_cast<float>(n);
+        f.layerReady |= bit;
+    }
+    return u;
+}
+
 bool anyShadows(const std::vector<Light>& lights) {
     return std::any_of(lights.begin(), lights.end(), [](const Light& l) { return l.shadows; });
 }
@@ -179,6 +197,7 @@ bool build(const std::vector<Light>& candidates, const std::vector<Segment>& seg
     out.uniforms.ambient = glm::vec4(ambient, 1.f);
     out.lightCount = static_cast<int>(candidates.size());
     out.shadowRows = 0;
+    out.layerReady = 0;
     out.shadowPixels.resize(static_cast<size_t>(RHI::kShadowBins) * RHI::kMaxLights * 4);
 
     struct ShadowJob {
@@ -190,6 +209,7 @@ bool build(const std::vector<Light>& candidates, const std::vector<Segment>& seg
     jobs.clear();
     for (size_t i = 0; i < candidates.size(); ++i) {
         const Light& l = candidates[i];
+        out.masks[i] = l.layerMask;
         LightGPU& g = out.uniforms.lights[i];
         g.posRadius    = { l.position.x, l.position.y, l.radius, std::max(l.height, 1.f) };
         g.colorFalloff = { l.color * l.energy, std::max(l.falloff, 0.01f) };

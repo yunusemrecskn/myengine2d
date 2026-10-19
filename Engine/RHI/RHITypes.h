@@ -261,7 +261,7 @@ inline std::uint32_t packRGBA8(const glm::vec4& c) {
 // başına bir ışık, sütun = açı (kShadowBins), değer = ışık yarıçapına oranla
 // en yakın engelleyicinin uzaklığı (16 bit: R yüksek, G düşük bayt).
 namespace RHI {
-inline constexpr size_t kMaxLights = 16;
+inline constexpr size_t kMaxLights = 32;   // C1.10: 16 → 32 (gölgelendiricilerde dizi 3 × 32)
 inline constexpr int    kShadowBins = 1024;
 // Batch'te gölge haritasına ayrılan doku yuvası (kullanıcı dokuları 0..14).
 inline constexpr size_t kShadowTextureSlot = 15;

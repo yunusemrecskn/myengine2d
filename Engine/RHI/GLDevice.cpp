@@ -96,7 +96,7 @@ static const char* kFragmentSrc = R"(
     out vec4 FragColor;
 
     uniform sampler2D u_Textures[16];
-    uniform vec4 u_Lighting[50];   // 0 = ortam, 1 = bilgi, 2.. = ışıklar (3'er)
+    uniform vec4 u_Lighting[98];   // 0 = ortam, 1 = bilgi, 2.. = ışıklar (3'er, en çok 32)
 
     vec4 sampleSlot(int s, vec2 uv) {
         if      (s ==  0) return texture(u_Textures[0],  uv);

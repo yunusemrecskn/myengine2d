@@ -53,6 +53,10 @@
 - Üst katman sahne (Görüntü > Üst katman): üstüne açıldığı sahne donuk olarak görünmeye
   devam eder; yarı saydam duraklatma menüsü, envanter. Son Fener'in duraklatması böyle.
 
+## Çizim
+- Y sıralı katmanlar (sahne ayarı) ve sprite sıralama noktası; ışığın aydınlattığı katmanlar
+  (katman maskesi); aynı anda etkili ışık sınırı 16'dan 32'ye.
+
 ## Yol bulma
 - Taşınabilir yol bulma engeli (yalnız değişen hücreler yenilenir; yolu kesilen ajan
   yeniden yol arar) ve ajanlar arası yerel kaçınma (RVO).

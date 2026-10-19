@@ -691,7 +691,7 @@ int main() {
         CHECK(LightGather::build(sc.getRegistry(), view, glm::vec3(0.2f), frame) &&
               frame.lightCount == 0 && frame.uniforms.ambient.a == 1.f,
               "karanlik ortam isiksiz da acik");
-        for (int i = 0; i < 20; ++i) {
+        for (int i = 0; i < static_cast<int>(RHI::kMaxLights) + 4; ++i) {   // sınırdan fazla
             Entity l = sc.createEntity("L");
             l.getComponent<TransformComponent>().position = { i * 10.f, 0.f, 0.f };
             auto& lc = l.addComponent<Light2DComponent>();
@@ -701,7 +701,7 @@ int main() {
         hidden.getComponent<TransformComponent>().position = { 5000.f, 0.f, 0.f };
         hidden.addComponent<Light2DComponent>();
         LightGather::build(sc.getRegistry(), view, glm::vec3(1.f), frame);
-        CHECK(frame.lightCount == static_cast<int>(RHI::kMaxLights), "en fazla 16 isik secilir");
+        CHECK(frame.lightCount == static_cast<int>(RHI::kMaxLights), "en fazla kMaxLights (32) isik secilir");
         CHECK(frame.uniforms.info.x == static_cast<float>(RHI::kMaxLights), "uniform isik sayisi");
         bool nearest = true;
         for (int i = 0; i < frame.lightCount; ++i)
@@ -729,7 +729,7 @@ int main() {
             occOk = o.points.size() == 3 && o.points[2] == glm::vec2(5.f, 8.f) && !o.frontLit; });
         back.getRegistry().view<SpriteComponent>().each([&](const SpriteComponent& s2) {
             sprOk = sprOk || (s2.normalMapPath == "yok_normal.png" && s2.unshaded); });
-        CHECK(lights == 21 && occOk && sprOk, "isik, engelleyici ve normal map geri okunur");
+        CHECK(lights == static_cast<int>(RHI::kMaxLights) + 5 && occOk && sprOk, "isik, engelleyici ve normal map geri okunur");
         CHECK(back.settings().environment.ambientLight == glm::vec3(0.1f, 0.2f, 0.3f),
               "ortam isigi geri okunur");
     }

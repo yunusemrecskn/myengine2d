@@ -224,8 +224,12 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
 
     // ── 2D aydınlatma: görünür ışıklar + gölge haritası (yoksa kapalı) ──
     static Lighting2D::Frame s_lighting;
-    if (LightGather::build(reg, camAABB, env.ambientLight, s_lighting))
-        Renderer2D::setLighting(&s_lighting.uniforms, Lighting2D::uploadShadows(s_lighting));
+    unsigned int shadowTexture = 0;
+    const bool lit = LightGather::build(reg, camAABB, env.ambientLight, s_lighting);
+    if (lit) {
+        shadowTexture = Lighting2D::uploadShadows(s_lighting);
+        Renderer2D::setLighting(&s_lighting.uniforms, shadowTexture);
+    }
 
     // Kovalar bileşen İŞARETÇİSİ tutar: çizim döngüsü her sprite için iki
     // bileşeni sparse-set'ten yeniden aramaz. Çizim sırasında hiçbir storage
@@ -603,7 +607,22 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
         textBuckets[layer].push_back({ &txt, { t.position.x, t.position.y }, 1.f });
     });
 
+    // Y sıralı katmanlar (C1.10): sıra dünya y'sine göre, yukarıdaki (y'si büyük)
+    // önce çizilir; eşitlikte ağaç sırası korunur.
+    if (const std::uint16_t ySort = scene.settings().ySortLayers) {
+        auto sortY = [&](const SpriteRef& r) {
+            const float y = r.world >= 0 ? s_worlds[static_cast<std::size_t>(r.world)].position.y : r.t->position.y;
+            return y + (r.kind == ItemKind::Sprite && r.s ? r.s->sortOffset : 0.f);
+        };
+        for (int L = 0; L < MAX_LAYERS; ++L)
+            if ((ySort >> L) & 1u)
+                std::stable_sort(layerBuckets[L].begin(), layerBuckets[L].end(),
+                                 [&](const SpriteRef& a, const SpriteRef& c) { return sortY(a) > sortY(c); });
+    }
+
     for (int L = 0; L < MAX_LAYERS; L++) {
+        // Katmanın ışıkları (ışığın katman maskesi; hepsi uyuyorsa değişmez).
+        if (lit) Renderer2D::setLighting(&Lighting2D::uniformsForLayer(s_lighting, L), shadowTexture);
         // Katman içi sıra: tilemap (zemin) → sprite'lar → parçacıklar (üstte)
         for (const TilemapRef& ref : tilemapBuckets[L]) {
             applyMaterial(ref.material, BlendMode::Mix);

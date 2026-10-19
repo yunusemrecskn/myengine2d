@@ -74,7 +74,7 @@ struct VSOut {
 struct Lighting {
     float4 ambient;      // rgb = ortam ışığı, a = 1 → aydınlatma açık
     float4 info;         // x = ışık sayısı, y = gölge açı kutusu, z = gölge satırı
-    float4 lights[48];   // ışık başına 3: konum/yarıçap/yükseklik, renk/zayıflama, gölge
+    float4 lights[96];   // ışık başına 3 (en çok 32 ışık): konum/yarıçap/yükseklik, renk/zayıflama, gölge
 };
 
 vertex VSOut vs_batch(InstanceIn         in  [[stage_in]],

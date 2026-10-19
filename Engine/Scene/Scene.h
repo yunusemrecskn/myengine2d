@@ -53,10 +53,15 @@ struct SceneSettings {
     // duraklatma menüsü, envanter. Arka planı ve ekran efektleri çizilmez,
     // ekranı alttaki sahne temizler.
     bool overlay = false;
+    // Y sıralı çizim katmanları (bit = katman 0..15): bu katmanlarda alttaki
+    // (y'si küçük) nesne öndedir — kuşbakışı oyunlarda karakter ağacın önünden
+    // ve arkasından geçer. Sprite'ın sortOffset'i sıralama noktasını kaydırır.
+    std::uint16_t ySortLayers = 0;
 
     bool operator==(const SceneSettings& o) const {
         return gravity == o.gravity && music == o.music && musicVolume == o.musicVolume &&
-               environment == o.environment && navigation == o.navigation && overlay == o.overlay;
+               environment == o.environment && navigation == o.navigation && overlay == o.overlay &&
+               ySortLayers == o.ySortLayers;
     }
 };
 

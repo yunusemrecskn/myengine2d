@@ -29,6 +29,11 @@ struct Frame {
     std::vector<unsigned char> shadowPixels;
     int lightCount = 0;
     int shadowRows = 0;
+    // Işıkların aydınlattığı çizim katmanları (C1.10; bit = katman 0..15) ve
+    // gerekince katman başına süzülmüş uniform'lar (uniformsForLayer).
+    std::uint16_t    masks[RHI::kMaxLights]{};
+    LightingUniforms layerUniforms[16];
+    std::uint16_t    layerReady = 0;
 };
 
 // Bir nokta ışık (dünya uzayı). Sahnedeki Light2D bileşenlerini
@@ -42,6 +47,7 @@ struct Light {
     float     falloff = 1.f;
     bool      shadows = false;
     float     shadowSoftness = 0.f;
+    std::uint16_t layerMask = 0xFFFF;   // aydınlattığı çizim katmanları
 };
 
 // Görüşe girmeyen (ya da yarıçapı/enerjisi 0) ışıkları atar; fazlaysa görüş
@@ -50,6 +56,11 @@ void selectLights(std::vector<Light>& lights, const glm::vec4& viewAABB);
 bool anyShadows(const std::vector<Light>& lights);
 
 
+
+// Çizim katmanının (0..15) ışıkları: bütün ışıklar o katmanı aydınlatıyorsa
+// karenin kendi uniform'ları, değilse maskesi uyanlarla süzülmüş kopya (gölge
+// satırları aynı kalır).
+const LightingUniforms& uniformsForLayer(Frame& frame, int layer);
 
 // Gölge haritasını GPU'ya yükler ve dokusunu döndürür (cihaz yoksa 0).
 unsigned int uploadShadows(const Frame& frame);

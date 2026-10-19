@@ -55,6 +55,7 @@ bool build(entt::registry& reg, const glm::vec4& view, const glm::vec3& ambient,
             light.falloff = l.falloff;
             light.shadows = l.shadows;
             light.shadowSoftness = l.shadowSoftness;
+            light.layerMask = l.layerMask;
             lights.push_back(light);
         });
     Lighting2D::selectLights(lights, view);

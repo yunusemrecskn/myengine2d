@@ -44,6 +44,7 @@
 #include "Systems/UISystem.h"
 #include "Systems/UITheme.h"
 #include "Systems/Navigation.h"
+#include "Renderer/Lighting2D.h"
 #include "Core/ScreenFit.h"
 
 #include <chrono>
@@ -3084,6 +3085,47 @@ int main() {
         CHECK(off.first < 5.f, "without avoidance two head-on agents walk through each other");
         CHECK(on.first > 24.f * 0.85f && on.second, "with avoidance they keep apart and both arrive");
         std::printf("    (en yakın: kaçınmasız %.1f px, kaçınmalı %.1f px)\n", off.first, on.first);
+    }
+
+    std::printf("\n[C1.10a] Y-sort, light layer masks, 32 lights\n");
+    {
+        std::vector<Lighting2D::Light> lights(2);
+        lights[0].radius = lights[1].radius = 100.f;
+        lights[0].position = { 0.f, 0.f };
+        lights[1].position = { 50.f, 0.f };
+        lights[0].layerMask = 0x0001;   // yalnız katman 0
+        lights[0].color = { 1.f, 0.f, 0.f };
+        Lighting2D::Frame frame;
+        CHECK(Lighting2D::build(lights, {}, glm::vec3(0.2f), frame), "two lights build a frame");
+        const LightingUniforms& l0 = Lighting2D::uniformsForLayer(frame, 0);
+        const LightingUniforms& l1 = Lighting2D::uniformsForLayer(frame, 1);
+        CHECK(&l0 == &frame.uniforms && l0.info.x == 2.f, "a layer every light reaches uses the frame's own uniforms");
+        CHECK(&l1 != &frame.uniforms && l1.info.x == 1.f && l1.lights[0].posRadius.x == 50.f,
+              "a masked-out light is dropped for that layer (the other keeps its shadow row)");
+
+        std::vector<Lighting2D::Light> many(40);
+        for (std::size_t i = 0; i < many.size(); ++i) {
+            many[i].radius = 50.f;
+            many[i].position = { static_cast<float>(i) * 10.f, 0.f };
+        }
+        Lighting2D::selectLights(many, { -1000.f, -1000.f, 1000.f, 1000.f });
+        CHECK(many.size() == 32 && RHI::kMaxLights == 32, "up to 32 lights reach the shader (was 16)");
+
+        Scene scene("YSort");
+        scene.settings().ySortLayers = 0x0004;
+        Entity tree = scene.createEntity("Agac");
+        auto& sp = tree.addComponent<SpriteComponent>();
+        sp.sortOffset = -32.f;
+        auto& light = tree.addComponent<Light2DComponent>();
+        light.layerMask = 0x00F0;
+        std::string saved;
+        SceneSerializer::serializeToString(scene, saved);
+        Scene back("Geri");
+        SceneSerializer::deserializeFromString(back, saved);
+        const entt::entity t2 = back.findByTag("Agac");
+        CHECK(back.settings().ySortLayers == 0x0004 && back.getRegistry().get<SpriteComponent>(t2).sortOffset == -32.f &&
+              back.getRegistry().get<Light2DComponent>(t2).layerMask == 0x00F0,
+              "y-sorted layers, sprite sort offset and light layer mask round-trip");
     }
 
     std::printf("\n[A7] Editor\n");

@@ -24,6 +24,9 @@ struct SpriteComponent {
     glm::vec2    uvSize = { 1.f, 1.f };
 
     int          layer = 0;  // çizim sırası
+    // Y sıralı katmanda sıralama noktasının nesne merkezinden dikey kayması
+    // (px; ör. -boy/2 = ayaklar). Sahne ayarı: Görüntü > Y sıralı katmanlar.
+    float        sortOffset = 0.f;
     bool         flipX = false;
     bool         flipY = false;
 
@@ -73,6 +76,9 @@ struct Light2DComponent {
     bool      shadows = false;
     float     shadowSoftness = 2.f;    // gölge kenarı yumuşaklığı (açı adımı)
     bool      enabled = true;
+    // Aydınlattığı çizim katmanları (bit = katman 0..15; Godot item_cull_mask):
+    // ör. oyuncunun feneri uzak arka planı aydınlatmasın.
+    std::uint16_t layerMask = 0xFFFF;
 };
 
 // Çokgen/çizgi bileşenlerinin çalışma zamanı önbelleği: yerel uzay üçgenleri,

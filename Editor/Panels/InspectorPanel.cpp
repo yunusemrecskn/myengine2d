@@ -51,6 +51,27 @@ bool InputTextMultilineStd(const char* label, std::string& s, ImVec2 size, size_
     return false;
 }
 
+// Çizim katmanı maskesi (0..15): iki sıra küçük düğme; açık olan renkli.
+bool layerMaskField(const char* id, std::uint16_t& mask) {
+    bool changed = false;
+    ImGui::PushID(id);
+    const float w = (ImGui::GetContentRegionAvail().x - 7.f * 3.f) / 8.f;
+    for (int i = 0; i < 16; ++i) {
+        if (i % 8 != 0) ImGui::SameLine(0.f, 3.f);
+        bool on = (mask >> i) & 1u;
+        char label[8];
+        std::snprintf(label, sizeof(label), "%d", i);
+        ImGui::PushID(i);
+        if (EditorUI::ToggleChip(label, &on, w)) {
+            mask = static_cast<std::uint16_t>(on ? (mask | (1u << i)) : (mask & ~(1u << i)));
+            changed = true;
+        }
+        ImGui::PopID();
+    }
+    ImGui::PopID();
+    return changed;
+}
+
 void drawEmptyState(Icon icon, const char* title, const char* line1, const char* line2) {
     const ImVec2 origin = ImGui::GetCursorScreenPos();
     const ImVec2 avail = ImGui::GetContentRegionAvail();
@@ -840,6 +861,9 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
             }
             Property("Katman", "Büyük katman üstte çizilir.");
             EditorUI::SliderInt("##layer", &s.layer, 0, 15);
+            Property("Sıralama noktası", "Y sıralı katmanda (Sahne > Görüntü) önde/arkada olmayı belirleyen\n"
+                                         "noktanın merkezden dikey kayması. Ör. ayaklar: -boy/2.");
+            ImGui::DragFloat("##sortoff", &s.sortOffset, 0.5f, -4096.f, 4096.f, "%.0f px");
             Property("Aynala");
             {
                 const float half = (ImGui::GetContentRegionAvail().x - 4.f) * 0.5f;
@@ -1318,6 +1342,9 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
                 Property("Gölge yumuşaklığı");
                 EditorUI::SliderFloat("##lsoft", &l.shadowSoftness, 0.f, 8.f, "%.1f");
             }
+            Property("Aydınlattığı katmanlar", "Yalnız işaretli çizim katmanları bu ışıktan etkilenir\n"
+                                               "(ör. fener uzak arka planı aydınlatmasın).");
+            layerMaskField("##lmask", l.layerMask);
         });
 
     // ── Işık engelleyici ────────────────────────────────────────────────
@@ -2445,6 +2472,10 @@ void InspectorPanel::drawScene(Scene& scene, const SceneInspectorInfo* info) {
                                "sahne donuk olarak görünmeye devam eder: yarı saydam duraklatma\n"
                                "menüsü, envanter. Arka plan ve ekran efektleri alttakinden gelir.");
         ImGui::Checkbox("##overlay", &st.overlay);
+        Property("Y sıralı katmanlar", "İşaretli çizim katmanlarında aşağıdaki (y'si küçük) nesne önde\n"
+                                       "çizilir: kuşbakışı oyunda karakter ağacın önünden ve arkasından\n"
+                                       "geçer. Sprite'ın Sıralama noktası ayakları gösterebilir.");
+        layerMaskField("##ysort", st.ySortLayers);
         Property("Arka plan", "Ekranın temizlendiği renk (oyunda ve Oyun panelinde).");
         if (EditorUI::ColorField("##bg", &env.background.x)) env.background.a = 1.f;
         Property("Ortam ışığı", "Işıksız yerlerin rengi (Godot CanvasModulate).\n"

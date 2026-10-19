@@ -16,7 +16,7 @@ layout(set = 0, binding = 0) uniform sampler2D u_Textures[16];
 layout(set = 1, binding = 0) uniform Lighting {
     vec4 ambient;      // rgb = ortam ışığı, a = 1 → aydınlatma açık
     vec4 info;         // x = ışık sayısı, y = gölge açı kutusu, z = gölge satırı
-    vec4 lights[48];   // ışık başına 3: konum/yarıçap/yükseklik, renk/zayıflama, gölge
+    vec4 lights[96];   // ışık başına 3 (en çok 32 ışık): konum/yarıçap/yükseklik, renk/zayıflama, gölge
 } L;
 
 // Sampler dizisini DEĞİŞKEN indeksle örneklemek, "nonuniform indexing"
