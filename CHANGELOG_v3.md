@@ -77,6 +77,8 @@
 - Çoklu seçim: hiyerarşide Ctrl/⌘ ve Shift, sahnede Shift/⌘ ve kutu seçimi; toplu taşıma,
   döndürme, ölçekleme; Inspector'da ortak alanların birlikte düzenlenmesi (yansımadan);
   çoğalt/sil bütün seçime.
+- Pano: kes/kopyala/yapıştır (sistem panosunda JSON; sahneler ve editör pencereleri
+  arasında, dünya konumu ve alt ağaçla); sağ tıkta "Buraya yapıştır".
 
 ## Kayıt
 - Kayıt sürümü: `GameData::setVersion`, `loadedVersion`, `saveVersion(yuva)`.

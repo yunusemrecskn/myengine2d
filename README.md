@@ -977,6 +977,7 @@ Birden çok nesne seçiliyken sahnede sürüklemek ya da gizmo hepsini birlikte 
 | `F5` | Play/Stop |
 | `F6` / `F7` | Oynarken duraklat / tek kare ilerlet |
 | `Delete` | Seçili nesneleri sil |
+| `Ctrl/⌘+C`, `Ctrl/⌘+X`, `Ctrl/⌘+V` | Seçili nesneleri kopyala / kes / yapıştır (başka sahneye ve başka editör penceresine de; sağ tık "Buraya yapıştır") |
 | Shift/⌘ + tık (sahnede), Ctrl/⌘ + tık (hiyerarşide) | Seçime ekle / çıkar |
 | Shift + tık (hiyerarşide) | Aralık seç |
 | Boş alandan sürükle (sahnede) | Kutu seçimi (Shift/⌘ ile seçime ekler) |

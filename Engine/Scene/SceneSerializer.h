@@ -43,6 +43,17 @@ public:
     // Başarısızsa entt::null döner.
     static entt::entity duplicateEntity(Scene& scene, entt::entity src);
 
+    // ── Pano (C2.2) ─────────────────────────────────────────────────────
+    // Nesneleri alt ağaçlarıyla ve dünya dönüşümleriyle metne yazar: başka
+    // sahneye, başka editör penceresine yapıştırılabilir (sistem panosu).
+    static std::string copyEntities(Scene& scene, const std::vector<entt::entity>& roots);
+    static bool isClipboardText(const std::string& text);
+    // Pano metnindeki nesneleri sahneye ekler: parent verilmişse onun çocuğu
+    // olarak (dünyada aynı yerde), değilse kök. Adlar kardeşler arasında
+    // benzersiz olur, ikinci ana kamera olmaz. Eklenen kökler döner.
+    static std::vector<entt::entity> pasteEntities(Scene& scene, const std::string& text,
+                                                   entt::entity parent = entt::null);
+
     // ── Prefab'lar (iç içe sahneler) ────────────────────────────────────
     // Nesneyi alt ağacıyla .prefab.json olarak yazar (tek köklü bir sahne
     // dosyası; editörde sahne gibi açılıp düzenlenir) ve nesneyi o prefab'ın

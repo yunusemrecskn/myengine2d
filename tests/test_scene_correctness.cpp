@@ -3561,6 +3561,32 @@ int main() {
               std::find(inside.begin(), inside.end(), c) != inside.end(),
               "box selection takes the objects it touches");
     }
+    {   // C2.2: pano — dünya konumuyla kopyala, başka sahneye yapıştır.
+        Scene from("Kaynak");
+        auto& reg = from.getRegistry();
+        Entity parent = from.createEntity("Ebeveyn");
+        parent.getComponent<TransformComponent>().position = { 100.f, 50.f, 0.f };
+        Entity item = from.createChild(parent.getHandle(), "Kutu");
+        item.getComponent<TransformComponent>().position = { 10.f, 0.f, 0.f };
+        from.createChild(item.getHandle(), "Ic");
+        Entity cam = from.createEntity("Kamera");
+        cam.addComponent<CameraComponent>().primary = true;
+        const std::string text = SceneSerializer::copyEntities(from, { item.getHandle(), cam.getHandle() });
+        CHECK(SceneSerializer::isClipboardText(text) && !SceneSerializer::isClipboardText("{\"entities\":[]}") &&
+              !SceneSerializer::isClipboardText("merhaba"), "clipboard text is recognised by its marker");
+        Scene to("Hedef");
+        Entity other = to.createEntity("Kamera");
+        other.addComponent<CameraComponent>().primary = true;
+        to.createEntity("Kutu");
+        const auto pasted = SceneSerializer::pasteEntities(to, text);
+        auto& treg = to.getRegistry();
+        const entt::entity box = pasted.empty() ? entt::null : pasted[0];
+        CHECK(pasted.size() == 2 && treg.valid(box) && treg.get<TagComponent>(box).name == "Kutu 2" &&
+              glm::distance(Hierarchy::world(treg, box).position, glm::vec2(110.f, 50.f)) < 1e-3f &&
+              Hierarchy::children(treg, box).size() == 1 && !treg.get<CameraComponent>(pasted[1]).primary,
+              "pasting keeps world position and children, makes names unique and avoids a second primary camera");
+        (void)reg;
+    }
     {   // B10: editör eylem kaydı — tek tanım, koşul, kısayol yazısı.
         EditorActions actions;
         int saved = 0;

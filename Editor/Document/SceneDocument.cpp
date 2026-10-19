@@ -134,6 +134,49 @@ void EditorApp::duplicateSelected() {
     m_status = copies.size() > 1 ? std::to_string(copies.size()) + " nesne çoğaltıldı" : "Çoğaltıldı";
 }
 
+void EditorApp::copySelected(bool cut) {
+    if (m_playing || m_selected == entt::null || !m_editScene) return;
+    auto& reg = m_editScene->getRegistry();
+    m_selection.sync(m_selected, reg);
+    const std::vector<entt::entity> roots = m_selection.roots(reg);
+    const std::string text = SceneSerializer::copyEntities(*m_editScene, roots);
+    if (text.empty()) return;
+    ImGui::SetClipboardText(text.c_str());
+    const std::string what = roots.size() > 1 ? std::to_string(roots.size()) + " nesne" : "Nesne";
+    if (cut) {
+        deleteSelected();
+        m_status = what + " kesildi (Ctrl/⌘+V ile yapıştır)";
+    } else {
+        m_status = what + " kopyalandı";
+    }
+}
+
+void EditorApp::pasteClipboard(const glm::vec2* at) {
+    if (m_playing || !m_editScene) return;
+    const char* text = ImGui::GetClipboardText();
+    if (!text) return;
+    auto& reg = m_editScene->getRegistry();
+    // Seçili nesnenin kardeşi olarak (aynı ebeveyn), seçim yoksa kök.
+    const entt::entity parent = m_selected != entt::null && reg.valid(m_selected) ? Hierarchy::parent(reg, m_selected)
+                                                                                   : entt::null;
+    const std::vector<entt::entity> pasted = SceneSerializer::pasteEntities(*m_editScene, text, parent);
+    if (pasted.empty()) {
+        m_status = "Yapıştırılamadı: " + SceneSerializer::lastError();
+        return;
+    }
+    if (at && reg.all_of<TransformComponent>(pasted.front())) {   // sağ tık "buraya yapıştır"
+        const glm::vec2 shift = *at - Hierarchy::world(reg, pasted.front()).position;
+        for (const entt::entity e : pasted)
+            if (reg.all_of<TransformComponent>(e))
+                Hierarchy::setWorldPosition(reg, e, Hierarchy::world(reg, e).position + shift);
+    }
+    m_selected = pasted.back();
+    m_selection.sync(m_selected, reg);
+    m_selection.set(m_selected, pasted);
+    pushHistory();
+    m_status = pasted.size() > 1 ? std::to_string(pasted.size()) + " nesne yapıştırıldı" : "Yapıştırıldı";
+}
+
 void EditorApp::deleteSelected() {
     if (m_playing || m_selected == entt::null || !m_editScene) return;
     auto& reg = m_editScene->getRegistry();

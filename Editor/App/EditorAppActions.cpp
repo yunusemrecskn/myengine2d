@@ -71,6 +71,20 @@ void EditorApp::setupActions() {
         .keys({ ImGuiKey_Y, true }).keys({ ImGuiKey_Z, true, true })
         .when([this] { return !m_playing && m_history.canRedo(); })
         .does([this] { doRedo(); });
+    // Pano (C2.2): sistem panosunda JSON; başka sahneye ve editör penceresine yapıştırılır.
+    a.add({ "edit.copy", "Seçili nesneleri kopyala" }).menu("Kopyala").search("copy kopyala pano clipboard")
+        .icon(Icon::Copy).keys({ ImGuiKey_C, true }).when(hasSelection)
+        .does([this] { copySelected(false); });
+    a.add({ "edit.cut", "Seçili nesneleri kes" }).menu("Kes").search("cut kes pano clipboard")
+        .icon(Icon::Copy).keys({ ImGuiKey_X, true }).when(hasSelection)
+        .does([this] { copySelected(true); });
+    a.add({ "edit.paste", "Panodaki nesneleri yapıştır" }).menu("Yapıştır").search("paste yapıştır pano clipboard")
+        .icon(Icon::Copy).keys({ ImGuiKey_V, true })
+        .when([this] {
+            const char* text = ImGui::GetClipboardText();
+            return !m_playing && m_editScene && text && SceneSerializer::isClipboardText(text);
+        })
+        .does([this] { pasteClipboard(); });
     a.add({ "edit.duplicate", "Seçili nesneyi çoğalt" }).menu("Çoğalt").search("duplicate copy kopya")
         .icon(Icon::Copy).keys({ ImGuiKey_D, true }).when(hasSelection)
         .does([this] { duplicateSelected(); });

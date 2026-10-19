@@ -750,6 +750,8 @@ void EditorApp::drawViewportContextMenu() {
         const auto* tag = reg.try_get<TagComponent>(m_ctxEntity);
         MenuSection(tag ? tag->name.c_str() : "Nesne");
         m_selected = m_ctxEntity;
+        m_actions.menuItem("edit.cut");
+        m_actions.menuItem("edit.copy");
         m_actions.menuItem("edit.duplicate");
         m_actions.menuItem("edit.focus");
         m_actions.menuItem("edit.savePrefab");
@@ -763,6 +765,9 @@ void EditorApp::drawViewportContextMenu() {
     } else {
         addHere();
         ImGui::Separator();
+        const char* clip = ImGui::GetClipboardText();
+        if (ImGui::MenuItem("Buraya yapıştır", nullptr, false, clip && SceneSerializer::isClipboardText(clip)))
+            pasteClipboard(&m_ctxWorld);
         if (ImGui::MenuItem("Görünümü buraya ortala")) m_camPos = m_ctxWorld;
         m_actions.menuItem("scene.settings");
     }

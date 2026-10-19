@@ -176,6 +176,9 @@ void EditorApp::drawToolbar() {
                 if (EntityTemplates::drawMenu(kind)) spawnTemplate(kind, m_camPos);
                 ImGui::EndMenu();
             }
+            m_actions.menuItem("edit.cut");
+            m_actions.menuItem("edit.copy");
+            m_actions.menuItem("edit.paste");
             m_actions.menuItem("edit.duplicate");
             m_actions.menuItem("edit.delete");
             m_actions.menuItem("edit.focus");

@@ -944,6 +944,68 @@ entt::entity SceneSerializer::duplicateEntity(Scene& scene, entt::entity src) {
     return h;
 }
 
+// ════════════════════════════════════════════════════════════════════════════
+//  Pano: {"myengine":"clipboard","version":1,"entities":[...]} — her kök
+//  dünya dönüşümüyle yazılır (bir ebeveynin çocuğuyken de dünyada aynı yer).
+// ════════════════════════════════════════════════════════════════════════════
+std::string SceneSerializer::copyEntities(Scene& scene, const std::vector<entt::entity>& roots) {
+    auto& reg = scene.getRegistry();
+    json list = json::array();
+    try {
+        for (const entt::entity e : roots) {
+            if (!reg.valid(e)) continue;
+            json ej = entityToJson(reg, e);
+            if (ej.contains("Transform") && Hierarchy::hasParent(reg, e)) {
+                const Hierarchy::World w = Hierarchy::world(reg, e);
+                const glm::vec2 scale = w.scale();
+                auto& t = ej["Transform"];
+                const float z = t.contains("position") && t["position"].size() > 2 ? t["position"][2].get<float>() : 0.f;
+                t["position"] = { w.position.x, w.position.y, z };
+                if (t.contains("rotation") && t["rotation"].size() > 2) t["rotation"][2] = w.rotationDegrees();
+                t["scale"] = { scale.x, scale.y, 1.f };
+            }
+            sanitizeNumbers(ej);
+            list.push_back(std::move(ej));
+        }
+    } catch (const std::exception& ex) {
+        LOG_ERROR("copyEntities: " << ex.what());
+        return {};
+    }
+    if (list.empty()) return {};
+    return json{ { "myengine", "clipboard" }, { "version", 1 }, { "entities", list } }
+        .dump(1, ' ', false, json::error_handler_t::replace);
+}
+
+bool SceneSerializer::isClipboardText(const std::string& text) {
+    if (text.find("\"clipboard\"") == std::string::npos) return false;   // hızlı ön eleme
+    try {
+        const json j = json::parse(text);
+        return j.is_object() && j.value("myengine", std::string()) == "clipboard" &&
+               j.contains("entities") && j["entities"].is_array();
+    } catch (...) {
+        return false;
+    }
+}
+
+std::vector<entt::entity> SceneSerializer::pasteEntities(Scene& scene, const std::string& text,
+                                                         entt::entity parent) {
+    std::vector<entt::entity> out;
+    if (!isClipboardText(text)) return out;
+    auto& reg = scene.getRegistry();
+    const bool hasPrimary = scene.getPrimaryCamera() != entt::null;
+    const json doc = json::parse(text);   // döngü geçici nesnenin içini gezmesin
+    for (const json& ej : doc["entities"]) {
+        if (!ej.is_object()) continue;
+        const entt::entity h = addEntityTransactional(scene, ej, "pasteEntities");
+        if (h == entt::null) continue;
+        if (parent != entt::null && reg.valid(parent)) Hierarchy::setParent(reg, h, parent, /*keepWorld=*/true);
+        Hierarchy::makeNameUnique(reg, h);
+        if (auto* cam = reg.try_get<CameraComponent>(h); cam && hasPrimary) cam->primary = false;
+        out.push_back(h);
+    }
+    return out;
+}
+
 namespace {
 // Kaynak yolları proje köküne (çalışma dizinine) göreli saklanır: proje
 // başka bir makineye taşınınca da çözülür.

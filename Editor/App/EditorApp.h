@@ -180,6 +180,8 @@ private:
     void duplicateSelected();                 // Ctrl+D
     void deleteSelected();                    // Del
     void selectByNames(const std::string& names);   // görsel doğrulama ("A|B")
+    void copySelected(bool cut);              // Ctrl/⌘+C, Ctrl/⌘+X (sistem panosu)
+    void pasteClipboard(const glm::vec2* at = nullptr);   // Ctrl/⌘+V; at: ilk nesne oraya
     void focusSelected();                     // F — kamerayı seçiliye getir
     void saveScene();                         // Ctrl+S ortak yolu
     // force=false iken kaydedilmemiş değişiklik varsa açmaz; kullanıcıya
