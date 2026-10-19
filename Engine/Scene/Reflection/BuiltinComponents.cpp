@@ -540,6 +540,7 @@ std::vector<ComponentInfo> builtins() {
             MYENGINE_FIELD(UIButtonComponent, toggleMode, "toggleMode"),
             MYENGINE_FIELD(UIButtonComponent, toggled, "toggled"),
             MYENGINE_FIELD(UIButtonComponent, clickSound, "clickSound").ifNotDefault(),
+            MYENGINE_FIELD(UIButtonComponent, action, "action").ifNotDefault(),
         });
         info.afterWrite = [](const void* c, json& out) {
             const auto& b = *static_cast<const UIButtonComponent*>(c);

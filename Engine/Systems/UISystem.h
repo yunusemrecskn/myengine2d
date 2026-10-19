@@ -59,6 +59,7 @@ struct State {
     entt::entity scrollDrag = entt::null;     // çubuğu sürüklenen kaydırma kutusu
     entt::entity editing = entt::null;        // yazılan metin kutusu
     entt::entity openDropdown = entt::null;   // açık açılır liste (en üstte çizilir, tıklamayı alır)
+    std::vector<std::string> virtualActions;  // ekran düğmelerinin basılı tuttuğu eylemler
     State() = default;
     State(const State&) = delete;
     State& operator=(const State&) = delete;

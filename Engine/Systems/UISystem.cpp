@@ -375,6 +375,7 @@ State::~State() {
         Input::setKeyboardCaptured(false);
         Input::setTextInput(false);
     }
+    for (const std::string& action : virtualActions) Input::setVirtualAction(action, 0.f);   // basılı kalmasın
 }
 
 State& state(entt::registry& reg) {
@@ -1007,6 +1008,37 @@ void update(Scene& scene) {
         b.hovered = e == hoveredControl;
         b.held = b.hovered && held && st.pressedOn == e;
     });
+
+    // ── Ekran düğmeleri (C1.11): "Girdi eylemi" olan düğme fare ya da
+    //    herhangi bir parmak üstündeyken eylemi basılı yapar; birden çok
+    //    parmak birden çok düğmeye aynı anda basar (yürü + zıpla).
+    {
+        std::vector<glm::vec2> pointers;
+        if (inView && held) pointers.push_back(pointer);
+        for (int i = 0; i < Input::touchCount(); ++i)
+            if (!Input::touch(i).released) pointers.push_back(Input::getGameTouch(i) * st.rootSize);
+        std::vector<std::pair<std::string, float>> actions;
+        reg.view<UIButtonComponent, UIRectComponent>().each(
+            [&](entt::entity e, UIButtonComponent& b, const UIRectComponent& r) {
+                if (b.action.empty()) return;
+                bool down = false;
+                if (!b.disabled && r.shown && !reg.all_of<DisabledTag>(e))
+                    for (const glm::vec2& p : pointers) down = down || r.visibleAt(p);
+                if (down) b.held = true;   // basılı görünür
+                auto it = std::find_if(actions.begin(), actions.end(),
+                                       [&](const auto& a) { return a.first == b.action; });
+                if (it == actions.end()) actions.emplace_back(b.action, down ? 1.f : 0.f);
+                else if (down) it->second = 1.f;
+            });
+        for (const std::string& old : st.virtualActions)
+            if (std::none_of(actions.begin(), actions.end(), [&](const auto& a) { return a.first == old; }))
+                Input::setVirtualAction(old, 0.f);
+        st.virtualActions.clear();
+        for (const auto& [name, strength] : actions) {
+            Input::setVirtualAction(name, strength);
+            st.virtualActions.push_back(name);
+        }
+    }
     reg.view<UISliderComponent>().each([&](entt::entity e, UISliderComponent& s) {
         s.hovered = e == hoveredControl || s.dragging;
     });

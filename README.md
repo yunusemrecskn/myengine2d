@@ -506,6 +506,27 @@ refreshNavigation();                             // kapı açıldı: ızgarayı 
 
 Elle kurulan nokta ağları (yol ağı, duraklar, kilitli kapılar) için `Navigation::Graph`: `addPoint`, `connect`, `setDisabled`, `findPath`.
 
+## Girdi: tuş atama ve dokunmatik
+
+- **Oyun içi tuş atama**: tuş ayarı ekranında `Input::pressedBinding` oyuncunun bu karede bastığı tuşu, kol düğmesini ya da çubuk yönünü verir; `InputMap::rebind` eyleme atar. Aynı tuş başka eylemdeyse oradan kaldırılır (bir tuş iki işi yapmaz); klavye ve kol bağlamaları ayrı yuvalardır.
+
+```cpp
+bool bekliyor = false;   // "Zıpla" düğmesine basınca true (bir sonraki karede dinle)
+void onUpdate(float) override {
+    InputMap::Binding b;
+    if (bekliyor && Input::pressedBinding(b)) {
+        InputMap::rebind("jump", b);
+        setUIText("Zipla Tusu", InputMap::describeAction("jump"));
+        bekliyor = false;
+    }
+}
+// "Varsayılanlar" düğmesi: InputMap::resetToDefaults();
+```
+
+- Oyuncunun değiştirdiği tuşlar **kendiliğinden saklanır**: kayıt klasöründeki `player.input.json` yalnız oyunun bağlamalarından farklı eylemleri tutar ve bir sonraki açılışta uygulanır; varsayılanlara dönülünce silinir. Projenin `input.json`'u değişmez.
+- **Dokunmatik ekran**: `Input::touchCount()`, `Input::touch(i)` (kimlik, pencere noktası, hareket, değdi/kalktı) ve `Input::getGameTouch(i)` (oyun görünümünde 0..1). İlk parmak fare olarak da gelir, arayüz düğmeleri dokunmayla çalışır. Dizüstü dokunmatik yüzeyi (trackpad) parmak sayılmaz.
+- **Ekran düğmeleri**: Düğme'nin *Girdi eylemi* alanı seçilirse fare ya da herhangi bir parmak üstündeyken o eylem basılı sayılır; birden çok parmak birden çok düğmeye aynı anda basar (sol/sağ + zıpla). Script'te `Input::setVirtualAction("jump", 1.f)`.
+
 ## Arayüz (UI): menüler, HUD, ayar ekranları
 
 Godot'nun Control düğümlerine karşılık gelen arayüz nesneleri **Ekle → Arayüz** menüsündedir: hazır **Menü** (başlık ve üç düğme), Panel, Düğme, Etiket, Resim, İlerleme çubuğu, Kaydırıcı, Onay kutusu, Dikey kutu ve Yatay kutu. Bir panel ya da kutu seçiliyken eklenen arayüz nesnesi onun içine konur. **Yeni Sahne → Menü ekranı** da bu menüyle başlar.

@@ -90,6 +90,13 @@ struct KitchenSink : Script {
         (void)Input::axis("move_left", "move_right");
         (void)mouseWorldPosition();
         (void)InputMap::hasAction("jump");
+        InputMap::Binding binding;
+        if (Input::pressedBinding(binding)) InputMap::rebind("kitchen_action", binding);
+        (void)InputMap::bindingsFor("jump", InputMap::Device::Gamepad);
+        (void)InputMap::isDefault("jump");
+        (void)Input::touchCount();
+        (void)Input::getGameTouch(0);
+        Input::setVirtualAction("kitchen_action", 0.f);
 
         // Veri, rastgele, matematik, çeviri, günlük
         GameData::setInt("kitchen_coins", 3);

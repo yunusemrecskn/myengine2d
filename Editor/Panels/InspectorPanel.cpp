@@ -13,6 +13,7 @@
 #include "Scene/SceneSerializer.h"
 #include "Scene/Components/Components.h"
 #include "Gameplay/ScriptRegistry.h"
+#include "Platform/InputMap.h"
 #include "Assets/AssetManager.h"
 #include "Audio/AudioEngine.h"
 #include "Core/Localization.h"
@@ -1239,6 +1240,14 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
             if (b.toggleMode) { ImGui::SameLine(); ImGui::Checkbox("Açık##btoggled", &b.toggled); }
             Property("Tıklama sesi");
             EditorUI::AssetField("##bsound", b.clickSound, EditorUI::AssetKind::Audio, "Sessiz");
+            Property("Girdi eylemi", "Ekran düğmesi: fare ya da bir parmak üstündeyken bu eylem basılı\n"
+                                     "sayılır (dokunmatik kontroller). Birden çok parmak birden çok düğmeye basar.");
+            if (EditorUI::BeginCombo("##baction", b.action.empty() ? "(yok)" : b.action.c_str())) {
+                if (ImGui::Selectable("(yok)", b.action.empty())) b.action.clear();
+                for (const std::string& name : InputMap::actionNames())
+                    if (ImGui::Selectable(name.c_str(), name == b.action)) b.action = name;
+                ImGui::EndCombo();
+            }
             Property("Odak çerçevesi", "Klavye/gamepad ile seçiliyken çevresindeki çizgi.");
             EditorUI::ColorField("##bfocus", &b.focusColor.x);
             static int state = 0;

@@ -31,6 +31,7 @@
 #include "Scene/Hierarchy.h"
 #include "Scene/PathMath.h"
 #include "Scene/Settings.h"
+#include "Scene/PlayerInput.h"
 #include "Assets/AssetMeta.h"
 #include "Assets/AssetManager.h"
 #include "Scene/GameData.h"
@@ -3284,6 +3285,115 @@ int main() {
               "a sub-viewport round-trips");
         CHECK(!copy.getComponent<SubViewportComponent>().runtime.ptr, "a copied sub-viewport does not share the target");
         scene.onUpdate(1.f / 60.f);   // cihaz yok: çizim atlanır, çökme olmaz
+    }
+
+    std::printf("\n[C1.11] Input\n");
+    {
+        using InputMap::Binding;
+        auto keyBinding = [](SDL_Keycode k) { Binding b; b.kind = Binding::Kind::Key; b.code = static_cast<int>(k); return b; };
+        const InputMap::Snapshot before = InputMap::snapshot();
+        InputMap::clearAll();
+        InputMap::bindKey("jump", SDLK_SPACE);
+        InputMap::bindPadButton("jump", SDL_CONTROLLER_BUTTON_A);
+        InputMap::bindKey("fire", SDLK_x);
+        InputMap::setDefaults();
+        const auto removed = InputMap::rebind("jump", keyBinding(SDLK_x));
+        const auto jumpKeys = InputMap::bindingsFor("jump", InputMap::Device::KeyboardMouse);
+        CHECK(jumpKeys.size() == 1 && jumpKeys[0].code == SDLK_x &&
+              InputMap::bindingsFor("jump", InputMap::Device::Gamepad).size() == 1 &&
+              removed.size() == 1 && removed[0] == "fire" && InputMap::bindingsOf("fire")->empty(),
+              "rebind replaces the keyboard binding, keeps the pad one and frees the key elsewhere");
+        const std::string overrides = InputMap::overridesToJson();
+        CHECK(!InputMap::isDefault("jump") && overrides.find("\"jump\"") != std::string::npos &&
+              overrides.find("\"fire\"") != std::string::npos, "only changed actions are written as overrides");
+        InputMap::resetToDefaults();
+        const bool reset = InputMap::isDefault("jump") && InputMap::isDefault("fire") && InputMap::overridesToJson().empty();
+        CHECK(reset && InputMap::applyOverrides(overrides) &&
+              InputMap::bindingsFor("jump", InputMap::Device::KeyboardMouse)[0].code == SDLK_x,
+              "reset returns to the defaults; overrides apply back");
+
+        // Kalıcılık: kayıt klasöründe player.input.json, sonraki açılışta uygulanır.
+        namespace fs = std::filesystem;
+        const fs::path dir = fs::temp_directory_path() / "myengine_player_input";
+        fs::remove_all(dir);
+        const fs::path oldSaveDir = GameData::saveDirectory();
+        GameData::setSaveDirectory(dir);
+        auto projectBindings = [] {
+            InputMap::clearAll();
+            InputMap::bindKey("jump", SDLK_SPACE);
+            InputMap::bindKey("fire", SDLK_x);
+        };
+        projectBindings();
+        PlayerInput::begin();
+        InputMap::rebind("jump", keyBinding(SDLK_k));
+        PlayerInput::flush();
+        const bool written = fs::exists(dir / "player.input.json");
+        projectBindings();   // oyun yeniden açıldı
+        PlayerInput::begin();
+        const bool restored = InputMap::bindingsOf("jump")->front().code == SDLK_k &&
+                              InputMap::bindingsOf("fire")->front().code == SDLK_x;
+        InputMap::resetToDefaults();
+        PlayerInput::flush();
+        CHECK(written && restored && !fs::exists(dir / "player.input.json"),
+              "the player's bindings persist in the save folder; back to defaults removes the file");
+        GameData::setSaveDirectory(oldSaveDir);
+        PlayerInput::begin();   // kayıt klasörü yok: etkisiz
+        fs::remove_all(dir);
+
+        // Tuş yakalama ve ekran düğmesi (sanal eylem).
+        Input::beginFrame();
+        SDL_Event kev{};
+        kev.type = SDL_KEYDOWN;
+        kev.key.keysym.sym = SDLK_k;
+        Input::processEvent(kev);
+        Binding caught;
+        const bool gotKey = Input::pressedBinding(caught) && caught.kind == Binding::Kind::Key && caught.code == SDLK_k;
+        kev.type = SDL_KEYUP;
+        Input::processEvent(kev);
+        Input::beginFrame();
+        CHECK(gotKey && !Input::pressedBinding(caught), "pressedBinding reports the key pressed this frame only");
+        Input::setVirtualAction("fire", 1.f);
+        const bool vPressed = Input::isActionHeld("fire") && Input::isActionPressed("fire");
+        Input::beginFrame();
+        const bool vHeld = Input::isActionHeld("fire") && !Input::isActionPressed("fire");
+        Input::setVirtualAction("fire", 0.f);
+        CHECK(vPressed && vHeld && Input::isActionReleased("fire"), "a virtual action has pressed/held/released edges");
+        Input::beginFrame();
+
+        // Dokunma: pencere noktası ve oyun görünümü koordinatı.
+        Input::setWindowSize({ 800.f, 600.f });
+        Input::setGameView({ 0.f, 0.f }, { 800.f, 600.f });
+        SDL_Event fev{};
+        fev.type = SDL_FINGERDOWN;
+        fev.tfinger.fingerId = 7;
+        fev.tfinger.x = 0.25f;
+        fev.tfinger.y = 0.5f;
+        Input::processEvent(fev);
+        const Input::Touch t0 = Input::touch(0);
+        const glm::vec2 g0 = Input::getGameTouch(0);
+        CHECK(Input::touchCount() == 1 && t0.pressed && t0.id == 7 && glm::distance(t0.position, glm::vec2(200.f, 300.f)) < 1e-3f &&
+              glm::distance(g0, glm::vec2(0.25f, 0.5f)) < 1e-3f, "a finger is reported in window and game coordinates");
+
+        // Ekran düğmesi: parmak üstündeyken eylem basılı (fare değil).
+        Scene scene("Dokunmatik");
+        auto& reg = scene.getRegistry();
+        Entity pad = scene.createEntity("Ates");
+        pad.addComponent<UIRectComponent>().setAnchored({ 0.25f, 0.5f }, { 100.f, 100.f });
+        pad.addComponent<UIButtonComponent>().action = "fire";
+        UI::layout(reg, { 800.f, 600.f }, 1.f);
+        UI::update(scene);
+        const bool touchHeld = Input::isActionHeld("fire") && pad.getComponent<UIButtonComponent>().held;
+        Input::beginFrame();
+        fev.type = SDL_FINGERUP;
+        Input::processEvent(fev);
+        UI::layout(reg, { 800.f, 600.f }, 1.f);
+        UI::update(scene);
+        CHECK(touchHeld && !Input::isActionHeld("fire") && Input::isActionReleased("fire"),
+              "a button with an input action holds it while a finger is on it");
+        Input::beginFrame();
+        CHECK(Input::touchCount() == 0, "a lifted finger leaves the list after one frame");
+        InputMap::restore(before);
+        Input::clearGameView();
     }
 
     std::printf("\n[A7] Editor\n");

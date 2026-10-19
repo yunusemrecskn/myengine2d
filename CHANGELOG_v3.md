@@ -66,6 +66,13 @@
 - Düzeltme: sahnedeki "Ekle" listesi bazı şablonları göstermiyordu (Kaydırma kutusu, Metin
   kutusu, Açılır liste, Sekmeler).
 
+## Girdi
+- Oyun içi tuş atama: `Input::pressedBinding` + `InputMap::rebind` (çakışan tuş diğer
+  eylemden kalkar), `resetToDefaults` / `resetAction`; oyuncunun tuşları kayıt klasöründe
+  `player.input.json` olarak kendiliğinden saklanır.
+- Dokunmatik ekran: parmak listesi, oyun görünümü koordinatı.
+- Ekran düğmeleri: Düğme'nin "Girdi eylemi" alanı (çoklu dokunma), `Input::setVirtualAction`.
+
 ## Yol bulma
 - Taşınabilir yol bulma engeli (yalnız değişen hücreler yenilenir; yolu kesilen ajan
   yeniden yol arar) ve ajanlar arası yerel kaçınma (RVO).

@@ -9,6 +9,7 @@
 #include "Renderer/Font.h"
 #include "Scene/Scene.h"
 #include "Scene/Settings.h"
+#include "Scene/PlayerInput.h"
 #include "Runtime/SceneManager.h"
 #include "Assets/AssetManager.h"
 #include "Audio/AudioEngine.h"
@@ -53,6 +54,8 @@ void Application::run() {
     // yüklenen ayarların üstüne yalnız EKSİK eylemler eklenir.
     InputMap::load("input.json");
     InputMap::setupDefaults();
+    // Oyuncunun önceki oyunda değiştirdiği tuşlar (kayıt klasörü varsa: oyun).
+    PlayerInput::begin();
 
     onInit();
     SceneManager::processPending();
@@ -155,11 +158,13 @@ void Application::run() {
         SceneManager::processPending();
         if (SceneManager::consumeQuitRequest()) onQuitRequested();
         Settings::flush();   // bu karede değişen oyuncu ayarları
+        PlayerInput::flush();
     }
 
     onShutdown();
     m_scaledTarget.destroy();   // cihaz kapanmadan
     Settings::flush();
+    PlayerInput::flush();
     SceneManager::clear();
     SceneManager::processPending();
     m_engine.stop();

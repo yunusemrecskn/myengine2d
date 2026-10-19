@@ -148,6 +148,9 @@ struct UIButtonComponent {
     bool        toggleMode = false;   // basınca açık/kapalı kalır (toggled)
     bool        toggled = false;
     std::string clickSound;           // basınca çalınan ses (boşsa sessiz)
+    // Ekran düğmesi (C1.11): fare ya da herhangi bir parmak üstündeyken bu
+    // girdi eylemi basılı sayılır (dokunmatik kontroller; birden çok parmak).
+    std::string action;
 
     // Çalışma zamanı (UI::update)
     bool hovered = false;

@@ -26,6 +26,9 @@ static std::vector<SDL_GameController*>      s_pads;
 // Eylemin ÖNCEKİ kare durumu — kenar tespiti bağlama türünden bağımsız
 // çalışsın diye (analog çubuk da "bu kare basıldı" üretebilir).
 static std::unordered_map<std::string, bool> s_actionPrev;
+static std::unordered_map<std::string, float> s_virtualActions;   // ekran düğmeleri
+static std::vector<Input::Touch>             s_touches;
+static float s_padAxisPrev[SDL_CONTROLLER_AXIS_MAX] = {};         // tuş atama: eksen kenarı
 static glm::vec2 s_mousePos   = {0.f, 0.f};
 static glm::vec2 s_mouseDelta = {0.f, 0.f};
 static float     s_scrollY    = 0.f;
@@ -38,6 +41,18 @@ static bool      s_gameViewSet  = false;
 static glm::vec2 s_windowViewMin  = {0.f, 0.f};
 static glm::vec2 s_windowViewSize = {0.f, 0.f};
 static glm::vec2 s_windowLogical  = {0.f, 0.f};
+
+// Dokunmatik yüzey (trackpad) mi? Yalnız bilinen cihazlara sorulur: SDL
+// bilinmeyen kimlikte video cihazını sıfırlamaya kalkar (video kapalıyken çöker).
+static bool indirectTouch(SDL_TouchID id) {
+    if (!SDL_WasInit(SDL_INIT_VIDEO)) return false;
+    for (int i = 0; i < SDL_GetNumTouchDevices(); ++i) {
+        if (SDL_GetTouchDevice(i) != id) continue;
+        const SDL_TouchDeviceType type = SDL_GetTouchDeviceType(id);
+        return type == SDL_TOUCH_DEVICE_INDIRECT_ABSOLUTE || type == SDL_TOUCH_DEVICE_INDIRECT_RELATIVE;
+    }
+    return false;
+}
 
 // Kenar olaylarını ayrı kümelerde tutmak, aynı kare içinde basılıp bırakılan
 // bir tuşun hem pressed hem released olarak doğru raporlanmasını sağlar.
@@ -58,6 +73,15 @@ void Input::beginFrame() {
     s_releasedPadBtns.clear();
     s_mouseDelta     = {0.f, 0.f};
     s_scrollY        = 0.f;
+    // Kalkan parmaklar bir kare görünür kaldı; artık listeden çıkar.
+    s_touches.erase(std::remove_if(s_touches.begin(), s_touches.end(),
+                                   [](const Touch& t) { return t.released; }),
+                    s_touches.end());
+    for (Touch& t : s_touches) {
+        t.pressed = false;
+        t.delta = { 0.f, 0.f };
+    }
+    for (int axis = 0; axis < SDL_CONTROLLER_AXIS_MAX; ++axis) s_padAxisPrev[axis] = padAxis(axis, 0.f);
 }
 
 // ─── Oyun kolu bağlantı yönetimi ───────────────────────────────────────────
@@ -94,6 +118,8 @@ void Input::shutdown() {
     s_pads.clear();
     s_currentPadBtns.clear();
     s_actionPrev.clear();
+    s_virtualActions.clear();
+    s_touches.clear();
 }
 
 // ─── SDL event işle ────────────────────────────────────────────────────────
@@ -163,6 +189,33 @@ void Input::processEvent(const SDL_Event& e) {
         break;
     }
 
+    // ── Dokunmatik ekran ─────────────────────────────────────────────────
+    // Koordinatlar pencereye göre 0..1. Dokunmatik yüzeyler (trackpad) parmak
+    // sayılmaz: konumları pencerenin değil yüzeyin üstündedir.
+    case SDL_FINGERDOWN:
+    case SDL_FINGERMOTION:
+    case SDL_FINGERUP: {
+        if (indirectTouch(e.tfinger.touchId)) break;
+        const glm::vec2 scale = s_windowSize.x > 0.f && s_windowSize.y > 0.f ? s_windowSize : glm::vec2(1.f);
+        const glm::vec2 at{ e.tfinger.x * scale.x, e.tfinger.y * scale.y };
+        auto it = std::find_if(s_touches.begin(), s_touches.end(),
+                               [&](const Touch& t) { return t.id == e.tfinger.fingerId && !t.released; });
+        if (e.type == SDL_FINGERDOWN) {
+            if (it == s_touches.end()) {
+                Touch t;
+                t.id = e.tfinger.fingerId;
+                t.position = at;
+                t.pressed = true;
+                s_touches.push_back(t);
+            }
+        } else if (it != s_touches.end()) {
+            it->delta += at - it->position;
+            it->position = at;
+            if (e.type == SDL_FINGERUP) it->released = true;
+        }
+        break;
+    }
+
     case SDL_WINDOWEVENT:
         if (e.window.event == SDL_WINDOWEVENT_FOCUS_LOST) {
             for (const auto& [key, held] : s_currentKeys)
@@ -174,6 +227,7 @@ void Input::processEvent(const SDL_Event& e) {
             s_currentKeys.clear();
             s_currentMouseBtns.clear();
             s_currentPadBtns.clear();
+            for (Touch& t : s_touches) t.released = true;
             SDL_SetRelativeMouseMode(SDL_FALSE);
         }
         break;
@@ -297,11 +351,13 @@ SessionScope Input::beginSession() {
     auto saved = std::make_shared<Saved>(Saved{ std::move(s_actionPrev),
                                                 SDL_GetRelativeMouseMode() == SDL_TRUE });
     s_actionPrev.clear();
+    s_virtualActions.clear();
     captureMouse(false);
     s_keyboardCaptured = false;
     s_suppressedKeys.clear();
     return SessionScope([saved] {
         s_actionPrev = std::move(saved->actionPrev);
+        s_virtualActions.clear();   // oyunun ekran düğmeleri editörde basılı kalmasın
         captureMouse(saved->captured);
         s_keyboardCaptured = false;
         s_suppressedKeys.clear();
@@ -378,10 +434,11 @@ bool Input::isKeyboardCaptured() { return s_keyboardCaptured; }
 // ─── İsimli eylemler ────────────────────────────────────────────────────────
 // Bir eylemin ANLIK gücü: bağlamalarından en güçlü olanı.
 float Input::rawActionStrength(const std::string& action) {
+    float best = 0.f;   // ekran düğmesi (bağlaması olmayan eylemde de)
+    if (const auto v = s_virtualActions.find(action); v != s_virtualActions.end()) best = v->second;
     const std::vector<InputMap::Binding>* bindings = InputMap::bindingsOf(action);
-    if (!bindings) return 0.f;
+    if (!bindings) return best;
 
-    float best = 0.f;
     for (const InputMap::Binding& b : *bindings) {
         float strength = 0.f;
         switch (b.kind) {
@@ -451,6 +508,62 @@ bool Input::anyBindingReleased(const std::string& action) {
         }
     }
     return false;
+}
+
+// ─── Dokunmatik ─────────────────────────────────────────────────────────────
+int Input::touchCount() { return static_cast<int>(s_touches.size()); }
+
+Input::Touch Input::touch(int index) {
+    if (index < 0 || index >= touchCount()) return {};
+    return s_touches[static_cast<std::size_t>(index)];
+}
+
+glm::vec2 Input::getGameTouch(int index) {
+    if (index < 0 || index >= touchCount()) return { -1.f, -1.f };
+    glm::vec2 origin, size;
+    gameRect(origin, size);
+    if (size.x <= 0.f || size.y <= 0.f) return { -1.f, -1.f };
+    const glm::vec2 local = (s_touches[static_cast<std::size_t>(index)].position - origin) / size;
+    return { local.x, 1.f - local.y };
+}
+
+// ─── Tuş atama ve ekran düğmeleri ───────────────────────────────────────────
+bool Input::pressedBinding(InputMap::Binding& out, bool includeMouse) {
+    if (const SDL_Keycode key = anyKeyPressed(); key != SDLK_UNKNOWN) {
+        out = {};
+        out.kind = InputMap::Binding::Kind::Key;
+        out.code = static_cast<int>(key);
+        return true;
+    }
+    if (const int button = anyPadButtonPressed(); button >= 0) {
+        out = {};
+        out.kind = InputMap::Binding::Kind::PadButton;
+        out.code = button;
+        return true;
+    }
+    for (int axis = 0; axis < SDL_CONTROLLER_AXIS_MAX; ++axis) {
+        const float now = padAxis(axis, 0.f);
+        if (std::abs(now) > 0.5f && std::abs(s_padAxisPrev[axis]) <= 0.5f) {
+            out = {};
+            out.kind = InputMap::Binding::Kind::PadAxis;
+            out.code = axis;
+            out.axisDirection = now < 0.f ? -1.f : 1.f;
+            return true;
+        }
+    }
+    if (includeMouse && !s_pressedMouseBtns.empty()) {
+        out = {};
+        out.kind = InputMap::Binding::Kind::MouseButton;
+        out.code = *s_pressedMouseBtns.begin();
+        return true;
+    }
+    return false;
+}
+
+void Input::setVirtualAction(const std::string& action, float strength) {
+    strength = std::clamp(strength, 0.f, 1.f);
+    if (strength <= 0.f) s_virtualActions.erase(action);
+    else s_virtualActions[action] = strength;
 }
 
 bool Input::isActionHeld(const std::string& action) {

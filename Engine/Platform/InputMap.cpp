@@ -15,11 +15,15 @@ namespace {
 // da saklıyoruz (unordered_map tek başına rastgele sıra verirdi).
 std::unordered_map<std::string, std::vector<InputMap::Binding>> g_actions;
 std::vector<std::string> g_order;
+// Oyuncu ayarının karşılaştırıldığı varsayılanlar (setDefaults) ve değişiklik sayacı.
+InputMap::Snapshot g_defaults;
+std::uint64_t g_revision = 0;
 
 std::vector<InputMap::Binding>& ensure(const std::string& action) {
     auto it = g_actions.find(action);
     if (it == g_actions.end()) {
         g_order.push_back(action);
+        ++g_revision;
         return g_actions[action];
     }
     return it->second;
@@ -86,7 +90,65 @@ bool alreadyBound(const std::vector<InputMap::Binding>& list,
 
 void addBinding(const std::string& action, const InputMap::Binding& binding) {
     std::vector<InputMap::Binding>& list = ensure(action);
-    if (!alreadyBound(list, binding)) list.push_back(binding);
+    if (!alreadyBound(list, binding)) {
+        list.push_back(binding);
+        ++g_revision;
+    }
+}
+
+json bindingJson(const InputMap::Binding& b) {
+    json entry;
+    entry["type"] = kindKey(b.kind);
+    entry["code"] = b.code;
+    if (b.kind == InputMap::Binding::Kind::Key)
+        entry["name"] = SDL_GetKeyName(static_cast<SDL_Keycode>(b.code));
+    if (b.kind == InputMap::Binding::Kind::PadAxis) {
+        entry["direction"] = b.axisDirection;
+        entry["deadZone"]  = b.deadZone;
+    }
+    return entry;
+}
+
+bool parseBinding(const json& entry, InputMap::Binding& b) {
+    if (!entry.is_object()) return false;
+    const auto num = [&](const char* field, double fallback) {
+        const auto it = entry.find(field);
+        return it != entry.end() && it->is_number() ? it->get<double>() : fallback;
+    };
+    const auto type = entry.find("type");
+    if (!parseKind(type != entry.end() && type->is_string() ? type->get<std::string>() : std::string("key"), b.kind))
+        return false;
+    b.code = static_cast<int>(num("code", 0.0));
+    b.axisDirection = num("direction", 1.0) >= 0.0 ? 1.f : -1.f;
+    b.deadZone = std::clamp(static_cast<float>(num("deadZone", 0.35)), 0.f, 0.95f);
+    return true;
+}
+
+// {"eylem": [bağlamalar...]} → sıralı liste (bozuk girdiler atlanır).
+std::vector<std::pair<std::string, std::vector<InputMap::Binding>>> parseActions(const json& actions) {
+    std::vector<std::pair<std::string, std::vector<InputMap::Binding>>> parsed;
+    for (const auto& [name, list] : actions.items()) {
+        parsed.push_back({ name, {} });
+        if (!list.is_array()) continue;
+        for (const json& entry : list) {
+            InputMap::Binding b;
+            if (parseBinding(entry, b) && !alreadyBound(parsed.back().second, b)) parsed.back().second.push_back(b);
+        }
+    }
+    return parsed;
+}
+
+bool sameList(const std::vector<InputMap::Binding>& a, const std::vector<InputMap::Binding>& b) {
+    if (a.size() != b.size()) return false;
+    for (std::size_t i = 0; i < a.size(); ++i)
+        if (!InputMap::sameBinding(a[i], b[i]) || a[i].deadZone != b[i].deadZone) return false;
+    return true;
+}
+
+const std::vector<InputMap::Binding>* defaultsOf(const std::string& action) {
+    for (const auto& [name, list] : g_defaults.actions)
+        if (name == action) return &list;
+    return nullptr;
 }
 }  // namespace
 
@@ -121,15 +183,22 @@ void bindPadAxis(const std::string& action, int axis, float direction,
 
 void clearAction(const std::string& action) {
     auto it = g_actions.find(action);
-    if (it != g_actions.end()) it->second.clear();
+    if (it != g_actions.end() && !it->second.empty()) {
+        it->second.clear();
+        ++g_revision;
+    }
 }
 
 void eraseAction(const std::string& action) {
-    g_actions.erase(action);
+    if (g_actions.erase(action)) ++g_revision;
     g_order.erase(std::remove(g_order.begin(), g_order.end(), action), g_order.end());
 }
 
-void clearAll() { g_actions.clear(); g_order.clear(); }
+void clearAll() {
+    g_actions.clear();
+    g_order.clear();
+    ++g_revision;
+}
 
 Snapshot snapshot() {
     Snapshot snap;
@@ -144,8 +213,115 @@ void restore(const Snapshot& snap) {
 }
 
 SessionScope beginSession() {
-    auto saved = std::make_shared<Snapshot>(snapshot());
-    return SessionScope([saved] { restore(*saved); });
+    // Oturumun varsayılanları da (oyuncu ayarı) oturumla biter.
+    auto saved = std::make_shared<std::pair<Snapshot, Snapshot>>(snapshot(), g_defaults);
+    return SessionScope([saved] {
+        restore(saved->first);
+        g_defaults = saved->second;
+    });
+}
+
+// ── Oyun içi tuş atama ─────────────────────────────────────────────────────
+Device deviceOf(const Binding& b) {
+    return b.kind == Binding::Kind::PadButton || b.kind == Binding::Kind::PadAxis ? Device::Gamepad
+                                                                                   : Device::KeyboardMouse;
+}
+
+bool sameBinding(const Binding& a, const Binding& b) {
+    return a.kind == b.kind && a.code == b.code &&
+           (a.kind != Binding::Kind::PadAxis || a.axisDirection == b.axisDirection);
+}
+
+std::vector<Binding> bindingsFor(const std::string& action, Device device) {
+    std::vector<Binding> out;
+    if (const auto* list = bindingsOf(action))
+        for (const Binding& b : *list)
+            if (deviceOf(b) == device) out.push_back(b);
+    return out;
+}
+
+std::vector<std::string> rebind(const std::string& action, const Binding& binding, int index) {
+    std::vector<std::string> removedFrom;
+    for (const std::string& name : g_order) {
+        if (name == action) continue;
+        auto& list = g_actions[name];
+        const auto end = std::remove_if(list.begin(), list.end(),
+                                        [&](const Binding& b) { return sameBinding(b, binding); });
+        if (end != list.end()) {
+            list.erase(end, list.end());
+            removedFrom.push_back(name);
+        }
+    }
+    std::vector<Binding>& list = ensure(action);
+    const Device device = deviceOf(binding);
+    int seen = 0;
+    bool placed = false;
+    for (std::size_t i = 0; i < list.size(); ++i) {
+        if (deviceOf(list[i]) != device) continue;
+        if (seen++ == std::max(0, index)) {
+            list[i] = binding;
+            placed = true;
+            break;
+        }
+    }
+    if (!placed) list.push_back(binding);
+    // Aynı eylemde ikinci kopya kalmasın (başka yuvadaki aynı tuş).
+    bool first = true;
+    list.erase(std::remove_if(list.begin(), list.end(), [&](const Binding& b) {
+                   if (!sameBinding(b, binding)) return false;
+                   if (first) { first = false; return false; }
+                   return true;
+               }),
+               list.end());
+    ++g_revision;
+    return removedFrom;
+}
+
+void setDefaults() { g_defaults = snapshot(); }
+
+void resetToDefaults() {
+    if (g_defaults.actions.empty()) return;
+    restore(g_defaults);
+}
+
+void resetAction(const std::string& action) {
+    const auto* defaults = defaultsOf(action);
+    if (!defaults) return;
+    ensure(action) = *defaults;
+    ++g_revision;
+}
+
+bool isDefault(const std::string& action) {
+    const auto* defaults = defaultsOf(action);
+    const auto* current = bindingsOf(action);
+    if (!defaults || !current) return defaults == nullptr && current == nullptr;
+    return sameList(*defaults, *current);
+}
+
+std::uint64_t revision() { return g_revision; }
+
+std::string overridesToJson() {
+    json actions = json::object();
+    for (const std::string& name : g_order) {
+        if (isDefault(name)) continue;
+        json list = json::array();
+        for (const Binding& b : g_actions[name]) list.push_back(bindingJson(b));
+        actions[name] = list;
+    }
+    if (actions.empty()) return {};
+    return json{ { "version", 1 }, { "actions", actions } }.dump(2, ' ', false, json::error_handler_t::replace) + "\n";
+}
+
+bool applyOverrides(const std::string& text) {
+    try {
+        const json in = json::parse(text);
+        if (!in.is_object() || !in.contains("actions") || !in["actions"].is_object()) return false;
+        for (auto& [name, bindings] : parseActions(in["actions"])) ensure(name) = std::move(bindings);
+        ++g_revision;
+        return true;
+    } catch (const std::exception&) {
+        return false;
+    }
 }
 
 bool hasAction(const std::string& action) { return g_actions.count(action) != 0; }
@@ -266,18 +442,7 @@ bool save(const std::string& path) {
         auto it = g_actions.find(name);
         if (it == g_actions.end()) continue;
         json list = json::array();
-        for (const Binding& b : it->second) {
-            json entry;
-            entry["type"] = kindKey(b.kind);
-            entry["code"] = b.code;
-            if (b.kind == Binding::Kind::Key)
-                entry["name"] = SDL_GetKeyName(static_cast<SDL_Keycode>(b.code));
-            if (b.kind == Binding::Kind::PadAxis) {
-                entry["direction"] = b.axisDirection;
-                entry["deadZone"]  = b.deadZone;
-            }
-            list.push_back(entry);
-        }
+        for (const Binding& b : it->second) list.push_back(bindingJson(b));
         actions[name] = list;
     }
     out["version"] = 1;
@@ -304,27 +469,7 @@ bool load(const std::string& path) {
             LOG_ERROR("Girdi haritası biçimi geçersiz: " << path);
             return false;
         }
-        for (const auto& [name, list] : in["actions"].items()) {
-            parsed.push_back({ name, {} });
-            if (!list.is_array()) continue;
-            for (const json& entry : list) {
-                if (!entry.is_object()) continue;
-                const auto num = [&](const char* field, double fallback) {
-                    const auto it = entry.find(field);
-                    return it != entry.end() && it->is_number() ? it->get<double>() : fallback;
-                };
-                const auto type = entry.find("type");
-                Binding b;
-                if (!parseKind(type != entry.end() && type->is_string() ? type->get<std::string>()
-                                                                          : std::string("key"),
-                               b.kind))
-                    continue;
-                b.code = static_cast<int>(num("code", 0.0));
-                b.axisDirection = num("direction", 1.0) >= 0.0 ? 1.f : -1.f;
-                b.deadZone = std::clamp(static_cast<float>(num("deadZone", 0.35)), 0.f, 0.95f);
-                if (!alreadyBound(parsed.back().second, b)) parsed.back().second.push_back(b);
-            }
-        }
+        parsed = parseActions(in["actions"]);
     } catch (const std::exception& ex) {
         LOG_ERROR("Girdi haritası okunamadı (" << path << "): " << ex.what());
         return false;

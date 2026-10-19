@@ -4,15 +4,17 @@
 #include "Platform/Input.h"
 #include "Platform/InputMap.h"
 #include "Scene/GameData.h"
+#include "Scene/PlayerInput.h"
 #include "Core/Localization.h"
 #include "Core/Random.h"
 
 GameSession::GameSession(const Options& options) {
-    m_scopes.reserve(7);
+    m_scopes.reserve(8);
     m_scopes.push_back(Random::beginSession());
     m_scopes.push_back(GameData::beginSession(options.saveDirectory));
     m_scopes.push_back(Localization::beginSession());
     m_scopes.push_back(InputMap::beginSession());
+    m_scopes.push_back(PlayerInput::beginSession());   // oyuncunun tuş ayarları (kayıt klasöründen)
     m_scopes.push_back(Input::beginSession());
     m_scopes.push_back(AudioEngine::beginSession());
     m_scopes.push_back(SceneManager::beginSession());   // ilk bitirilen

@@ -2,6 +2,7 @@
 #include "Core/Export.h"
 #include <SDL2/SDL.h>
 #include <glm/glm.hpp>
+#include <cstdint>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -24,6 +25,7 @@
 //      Bağlamalar Platform/InputMap.h içinde tanımlanır ve JSON'a kaydedilebilir.
 // ══════════════════════════════════════════════════════════════════════════════
 class SessionScope;
+namespace InputMap { struct Binding; }
 
 class MYENGINE_API Input {
 public:
@@ -110,6 +112,34 @@ public:
     static float padAxis(int axis, float deadZone = 0.15f);
     // Titreşim (destekleyen kollarda). güç 0..1, süre saniye.
     static void  padRumble(float strength, float seconds);
+
+    // ── Dokunmatik ekran (C1.11) ─────────────────────────────────────────
+    //  Ekrana değen parmaklar (bu karede kalkanlar dahil, kalkınca bir kare
+    //  daha listede durur). Dokunmatik yüzey (trackpad) parmak sayılmaz. İlk
+    //  parmak ayrıca fare olarak da gelir: arayüz düğmeleri dokunmayla çalışır.
+    struct Touch {
+        std::int64_t id = 0;
+        glm::vec2    position{ 0.f };   // pencere noktası (sol üst köken)
+        glm::vec2    delta{ 0.f };      // bu karedeki hareket
+        bool         pressed = false;   // bu karede değdi
+        bool         released = false;  // bu karede kalktı
+    };
+    static int       touchCount();
+    static Touch     touch(int index);
+    // Parmağın oyun görünümündeki yeri, getGameMouse gibi (0..1, y yukarı).
+    static glm::vec2 getGameTouch(int index);
+
+    // ── Oyun içi tuş atama (C1.11) ───────────────────────────────────────
+    // Bu karede basılan ilk tuş, kol düğmesi ya da ekseni (yarıdan fazla
+    // itilen) bağlama olarak verir; includeMouse ise fare düğmeleri de.
+    // Tuş ayarı ekranında "bir tuşa bas" beklemesi için (InputMap::rebind).
+    static bool pressedBinding(InputMap::Binding& out, bool includeMouse = false);
+
+    // ── Ekran düğmeleri ──────────────────────────────────────────────────
+    // Bir eylemi bağlamalardan bağımsız "basılı" yapar (0..1). Eylem kenarları
+    // (pressed/released) bunu da görür. Arayüz düğmesinin "Girdi eylemi"
+    // alanı (dokunmatik kontroller) bunu her kare yazar.
+    static void  setVirtualAction(const std::string& action, float strength);
 
     // ── İsimli eylemler ──────────────────────────────────────────────────
     static bool  isActionHeld(const std::string& action);

@@ -1,5 +1,6 @@
 #pragma once
 #include <SDL2/SDL.h>
+#include <cstdint>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -72,6 +73,33 @@ void restore(const Snapshot& snapshot);
 // Oyun oturumu (Runtime/GameSession): oturum güncel bağlamalarla (projenin
 // input.json'u) başlar; bitince oturumdan önceki bağlamalar geri gelir.
 SessionScope beginSession();
+
+// ── Oyun içi tuş atama (C1.11) ───────────────────────────────────────────
+//  Tuş ayarı ekranı: Input::pressedBinding ile oyuncunun bastığı tuşu yakala,
+//  rebind ile ata. Oyuncunun değişiklikleri kayıt klasöründe kendiliğinden
+//  saklanır (Scene/PlayerInput); resetToDefaults oyunun bağlamalarına döner.
+//
+//      InputMap::Binding b;
+//      if (bekliyor && Input::pressedBinding(b)) { InputMap::rebind("jump", b); bekliyor = false; }
+enum class Device { KeyboardMouse, Gamepad };
+Device deviceOf(const Binding& binding);
+bool   sameBinding(const Binding& a, const Binding& b);   // tür, kod (eksende yön)
+std::vector<Binding> bindingsFor(const std::string& action, Device device);
+// Eylemin o aygıttaki index. bağlamasını binding yapar (yoksa ekler). Aynı
+// bağlama başka eylemlerdeyse oradan kaldırılır (bir tuş iki işi yapmasın);
+// kaldırıldığı eylemlerin adları döner.
+std::vector<std::string> rebind(const std::string& action, const Binding& binding, int index = 0);
+// Varsayılanlar: oyunun açılışındaki bağlamalar (projenin input.json'u +
+// setupDefaults). Motor oyun başlarken kurar.
+void setDefaults();
+void resetToDefaults();
+void resetAction(const std::string& action);
+bool isDefault(const std::string& action);
+// Bağlamalar her değiştiğinde artar (kalıcılık bunu izler).
+std::uint64_t revision();
+// Varsayılandan farklı eylemler (oyuncunun ayarı): JSON metni (fark yoksa boş) / geri uygula.
+std::string overridesToJson();
+bool        applyOverrides(const std::string& jsonText);
 
 // ── Varsayılanlar ────────────────────────────────────────────────────────
 // ui_left/right/up/down, ui_accept, ui_cancel, move_left/right/up/down,
