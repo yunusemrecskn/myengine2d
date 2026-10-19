@@ -81,6 +81,20 @@ struct Light2DComponent {
     std::uint16_t layerMask = 0xFFFF;
 };
 
+// ─── Tuval katmanı (Godot CanvasLayer) ───────────────────────────────────
+//  Altındaki sprite, çokgen, çizgi ve metinler kameradan bağımsız olarak
+//  ekranın piksel uzayında (sol alt köken, y yukarı) ve bu nesnenin kendi
+//  dönüşümüyle (konum, açı, ölçek) çizilir: HUD'da canlı sprite'lar, ekrana
+//  yapışık ön plan sisi, sinematik siyah bantlar. Sıra: dünya ve ekran
+//  efektlerinden sonra, ekrana sabit metin ve arayüzden önce; birden çok tuval
+//  katmanı layer'a göre (küçük önce). Işıktan etkilenmez. followCamera: kamerayla
+//  birlikte kayar ama yine dünyanın üstünde ayrı geçişte çizilir. Editörde içerik
+//  dünya kökenine yerleşmiş görünür (oyunda ekranın sol alt köşesi).
+struct CanvasLayerComponent {
+    int  layer = 1;
+    bool followCamera = false;
+};
+
 // Çokgen/çizgi bileşenlerinin çalışma zamanı önbelleği: yerel uzay üçgenleri,
 // içerik (noktalar, renk, doku...) değişmedikçe yeniden üretilmez.
 struct ShapeMeshCache {

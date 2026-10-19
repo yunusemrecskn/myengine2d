@@ -1324,6 +1324,17 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
         });
 
     // ── Işık 2D ─────────────────────────────────────────────────────────
+    componentCard<CanvasLayerComponent>(reg, e, "canvas", true,
+        [](CanvasLayerComponent& c) {
+            Property("Sıra", "Birden çok tuval katmanında küçük olan önce çizilir. Hepsi dünyanın\n"
+                             "ve ekran efektlerinin üstünde, arayüzün altındadır.");
+            ImGui::DragInt("##clorder", &c.layer, 0.1f, -100, 100);
+            Property("Kamerayla kay", "Kapalı: çocuklar ekranın piksel uzayında (sol alt köken) sabit durur.\n"
+                                      "Açık: dünyada kamerayla kayar ama dünyanın üstünde ayrı çizilir.");
+            ImGui::Checkbox("##clfollow", &c.followCamera);
+            ImGui::TextDisabled("Çocuklar: Sprite, Çokgen, Çizgi, Metin (ışıksız).");
+        });
+
     componentCard<Light2DComponent>(reg, e, "light", true,
         [](Light2DComponent& l) {
             Property("Açık");     ImGui::Checkbox("##lon", &l.enabled);

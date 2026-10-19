@@ -56,6 +56,7 @@
 ## Çizim
 - Y sıralı katmanlar (sahne ayarı) ve sprite sıralama noktası; ışığın aydınlattığı katmanlar
   (katman maskesi); aynı anda etkili ışık sınırı 16'dan 32'ye.
+- Tuval katmanı (Godot CanvasLayer): ekrana sabit sprite, çokgen, çizgi ve metinler.
 
 ## Yol bulma
 - Taşınabilir yol bulma engeli (yalnız değişen hücreler yenilenir; yolu kesilen ajan

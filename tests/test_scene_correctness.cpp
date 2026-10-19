@@ -3128,6 +3128,25 @@ int main() {
               "y-sorted layers, sprite sort offset and light layer mask round-trip");
     }
 
+    std::printf("\n[C1.10b] Canvas layer\n");
+    {
+        Scene scene("Tuval");
+        Entity hud = scene.createEntity("HUD");
+        auto& c = hud.addComponent<CanvasLayerComponent>();
+        c.layer = 3;
+        c.followCamera = true;
+        Entity icon = scene.createEntity("Ikon");
+        icon.addComponent<SpriteComponent>();
+        Hierarchy::setParent(scene.getRegistry(), icon.getHandle(), hud.getHandle());
+        std::string saved;
+        SceneSerializer::serializeToString(scene, saved);
+        Scene back("Geri");
+        SceneSerializer::deserializeFromString(back, saved);
+        const auto* bc = back.getRegistry().try_get<CanvasLayerComponent>(back.findByTag("HUD"));
+        CHECK(bc && bc->layer == 3 && bc->followCamera && Hierarchy::children(back.getRegistry(), back.findByTag("HUD")).size() == 1,
+              "a canvas layer and its children round-trip");
+    }
+
     std::printf("\n[A7] Editor\n");
     {   // B10c: sahne görünümünde seçim (saf işlev).
         Scene scene("Secim");

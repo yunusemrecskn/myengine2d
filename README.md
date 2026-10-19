@@ -385,6 +385,7 @@ Diğer işlevler `Scene/Autotile.h`'tadır:
 - Sprite, çokgen ve çizgilerin **Katman**ı (0–15) çizim sırasıdır; aynı katmanda sahne ağacı sırası geçerlidir.
 - **Y sıralı katmanlar** (*Sahne → Görüntü*): işaretli katmanlarda aşağıdaki (y'si küçük) nesne önde çizilir; kuşbakışı oyunda karakter ağacın önünden ve arkasından geçer. Sprite'ın *Sıralama noktası* (ör. ayaklar için −boy/2) bu noktayı kaydırır.
 - **Işığın katmanları**: Işık 2D'nin *Aydınlattığı katmanlar* alanı; yalnız işaretli katmanlar o ışıktan etkilenir (ör. fener uzak arka planı aydınlatmasın).
+- **Tuval katmanı** (*Bileşen ekle → Görünüm → Tuval Katmanı*): nesnenin altındaki sprite, çokgen, çizgi ve metinler kameradan bağımsız, ekranın piksel uzayında (sol alt köken) ve nesnenin kendi konum/açı/ölçeğiyle çizilir: HUD'da canlı sprite'lar, ekrana yapışık ön plan, sinematik bantlar. Dünyanın ve ekran efektlerinin üstünde, arayüzün altındadır; *Sıra* birden çok katmanı dizer, *Kamerayla kay* içeriği dünyada tutar ama yine üstte çizer. Işıktan etkilenmez. Editörde içerik dünya kökenine yerleşmiş görünür.
 - Ekranda aynı anda en çok **32 ışık** etkilidir; daha fazlası varsa görüş merkezine en yakın 32'si seçilir.
 
 ## Kamera

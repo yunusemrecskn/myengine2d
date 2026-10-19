@@ -334,6 +334,10 @@ std::vector<ComponentInfo> builtins() {
         MYENGINE_FIELD(Light2DComponent, layerMask, "layerMask").ifNotDefault(),
     }).menu("Işık", "Işık 2D", "light", "light ışık lamba aydınlatma gölge").entityIcon(60)
       .animation("light", "Işık"));
+    out.push_back(describe<CanvasLayerComponent>("CanvasLayer", order += 10, {
+        MYENGINE_FIELD(CanvasLayerComponent, layer, "layer"),
+        MYENGINE_FIELD(CanvasLayerComponent, followCamera, "followCamera").ifNotDefault(),
+    }).menu("Görünüm", "Tuval Katmanı", "layers", "canvas layer tuval katman hud ekran sabit ön plan"));
     out.push_back(describe<ParallaxComponent>("Parallax", order += 10, {
         MYENGINE_FIELD(ParallaxComponent, scrollScale, "scrollScale"),
         MYENGINE_FIELD(ParallaxComponent, repeatSize, "repeatSize").clampOnLoad(0.f),

@@ -285,6 +285,16 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
     const auto& hiddenPool = reg.storage<HiddenTag>();
     const bool anyHidden = !hiddenPool.empty();
     auto hidden = [&](entt::entity e) { return anyHidden && hiddenPool.contains(e); };
+    // Tuval katmanları (C1.10b) ve altındakiler dünya geçişine girmez; sonra kendi geçişlerinde.
+    const auto& canvasPool = reg.storage<CanvasLayerComponent>();
+    const bool anyCanvas = !canvasPool.empty();
+    auto isCanvas = [&](entt::entity e) { return anyCanvas && canvasPool.contains(e); };
+    auto underCanvas = [&](entt::entity e) {
+        if (!anyCanvas) return false;
+        for (entt::entity a = e; a != entt::null; a = Hierarchy::parent(reg, a))
+            if (canvasPool.contains(a)) return true;
+        return false;
+    };
     auto rootKey = [](entt::entity e) {
         return static_cast<std::uint64_t>(static_cast<std::uint32_t>(e)) << 32;
     };
@@ -325,7 +335,7 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
     // 1) Ebeveyni olmayan sprite'lar — en yaygın durum, ağaç maliyeti yok.
     reg.view<TransformComponent, SpriteComponent>().each(
         [&](entt::entity e, const TransformComponent& t, const SpriteComponent& s) {
-            if (isChild(e) || hidden(e)) return;   // çocuklar 2. adımda, ağaç sırasıyla
+            if (isChild(e) || hidden(e) || isCanvas(e)) return;   // çocuklar 2. adımda, ağaç sırasıyla
             if (const ParallaxComponent* px = parallaxOf(e)) {
                 const glm::vec2 ext{ std::abs(s.size.x * t.scale.x) * 0.5f,
                                      std::abs(s.size.y * t.scale.y) * 0.5f };
@@ -375,12 +385,12 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
     };
     reg.view<TransformComponent, Polygon2DComponent>().each(
         [&](entt::entity e, const TransformComponent& t, const Polygon2DComponent& p) {
-            if (isChild(e) || hidden(e)) return;
+            if (isChild(e) || hidden(e) || isCanvas(e)) return;
             pushShape(e, t, ItemKind::Polygon, &p, p.points, 0.f, p.layer);
         });
     reg.view<TransformComponent, Line2DComponent>().each(
         [&](entt::entity e, const TransformComponent& t, const Line2DComponent& l) {
-            if (isChild(e) || hidden(e)) return;
+            if (isChild(e) || hidden(e) || isCanvas(e)) return;
             pushShape(e, t, ItemKind::Line, &l, l.points, l.width, l.layer);
         });
 
@@ -401,7 +411,8 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
     //    kez türetilir (ebeveyn zinciri her çocuk için yeniden yürünmez).
     s_treeRoots.clear();
     reg.view<RelationshipComponent>().each([&](entt::entity e, const RelationshipComponent& rel) {
-        if (!rel.children.empty() && !Hierarchy::hasParent(reg, e) && !hidden(e)) s_treeRoots.push_back(e);
+        if (!rel.children.empty() && !Hierarchy::hasParent(reg, e) && !hidden(e) && !isCanvas(e))
+            s_treeRoots.push_back(e);
     });
     std::sort(s_treeRoots.begin(), s_treeRoots.end(), [](entt::entity a, entt::entity b) {
         return static_cast<std::uint32_t>(a) < static_cast<std::uint32_t>(b);
@@ -428,7 +439,7 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
         while (!s_stack.empty()) {
             const TreeItem item = s_stack.back();
             s_stack.pop_back();
-            if (hidden(item.e)) continue;   // gizlilik miras: alt ağaç da gizli
+            if (hidden(item.e) || isCanvas(item.e)) continue;   // gizlilik miras; iç içe tuval kendi geçişinde
             const auto* nt = reg.try_get<TransformComponent>(item.e);
             const Hierarchy::World w = nt ? item.parentWorld * Hierarchy::local(*nt)
                                           : item.parentWorld;
@@ -589,6 +600,7 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
     bool hasScreenText = false;
     textView.each([&](entt::entity e, const TransformComponent& t, TextComponent& txt) {
         if (txt.text.empty() || hidden(e)) return;
+        const bool inCanvas = underCanvas(e);
         // Font koddan eklenmiş ya da yolu/puntosu değişmişse burada yüklenir.
         if (!txt.fontPath.empty() &&
             (!txt.font || txt.fontPath != txt.loadedFontPath || txt.fontSize != txt.loadedFontSize)) {
@@ -597,6 +609,7 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
             txt.loadedFontSize = txt.fontSize;
         }
         if (!txt.font) return;
+        if (inCanvas) return;   // tuval katmanının geçişinde
         if (txt.screenSpace) { hasScreenText = true; return; }
         const int layer = drawLayer(txt.layer);
         if (isChild(e)) {   // ebeveynin konumu ve ölçeği uygulanır (dönüş değil)
@@ -770,6 +783,102 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
     Renderer2D::endScene();
     // Efekt yoksa (yalnız ekran okuma için ara hedef) düz kopya.
     if (post) PostProcess::end(effects ? env : EnvironmentSettings{});   // çıkış hedefi yeniden bağlı
+
+    // ── Tuval katmanları (C1.10b): ekranın piksel uzayında, kendi dönüşümüyle ──
+    if (anyCanvas) {
+        struct CanvasItem { int layer; std::uint32_t order; entt::entity e; Hierarchy::World w; };
+        static std::vector<std::pair<int, entt::entity>> s_canvases;
+        static std::vector<CanvasItem> s_items;
+        static std::vector<std::pair<entt::entity, Hierarchy::World>> s_dfs;
+        s_canvases.clear();
+        reg.view<CanvasLayerComponent>().each([&](entt::entity e, const CanvasLayerComponent& c) {
+            if (!hidden(e)) s_canvases.push_back({ c.layer, e });
+        });
+        std::stable_sort(s_canvases.begin(), s_canvases.end(),
+                         [](const auto& a, const auto& b) { return a.first < b.first; });
+        const float w = static_cast<float>(width), h = static_cast<float>(height);
+        const glm::mat4 screen = glm::ortho(0.f, w, 0.f, h, -1.f, 1.f);
+        for (const auto& [canvasOrder, root] : s_canvases) {
+            (void)canvasOrder;
+            const CanvasLayerComponent& canvas = reg.get<CanvasLayerComponent>(root);
+            // Editörün görünümünde (harici VP) içerik dünya kökenine yerleşir.
+            Renderer2D::beginScene(options.overrideViewProj || canvas.followCamera ? viewProj : screen);
+            s_items.clear();
+            s_dfs.clear();
+            const auto* rt = reg.try_get<TransformComponent>(root);
+            s_dfs.push_back({ root, rt ? Hierarchy::local(*rt) : Hierarchy::World{} });
+            std::uint32_t order = 0;
+            while (!s_dfs.empty() && s_dfs.size() < 100000) {
+                const auto [node, nodeWorld] = s_dfs.back();
+                s_dfs.pop_back();
+                if (hidden(node) || (node != root && isCanvas(node))) continue;   // iç içe tuval kendi sırasında
+                ++order;
+                if (const auto* sp = reg.try_get<SpriteComponent>(node)) s_items.push_back({ sp->layer, order, node, nodeWorld });
+                else if (const auto* pg = reg.try_get<Polygon2DComponent>(node)) s_items.push_back({ pg->layer, order, node, nodeWorld });
+                else if (const auto* ln = reg.try_get<Line2DComponent>(node)) s_items.push_back({ ln->layer, order, node, nodeWorld });
+                else if (const auto* tx = reg.try_get<TextComponent>(node)) s_items.push_back({ tx->layer, order, node, nodeWorld });
+                const auto& kids = Hierarchy::children(reg, node);
+                for (auto it = kids.rbegin(); it != kids.rend(); ++it) {
+                    if (!reg.valid(*it)) continue;
+                    const auto* kt = reg.try_get<TransformComponent>(*it);
+                    s_dfs.push_back({ *it, kt ? nodeWorld * Hierarchy::local(*kt) : nodeWorld });
+                }
+            }
+            std::stable_sort(s_items.begin(), s_items.end(), [](const CanvasItem& a, const CanvasItem& b) {
+                return a.layer != b.layer ? a.layer < b.layer : a.order < b.order;
+            });
+            for (const CanvasItem& item : s_items) {
+                const Hierarchy::World& iw = item.w;
+                Renderer2D::setNormalMap(0);
+                Renderer2D::setUnshaded(true);
+                if (const auto* sp = reg.try_get<SpriteComponent>(item.e)) {
+                    applyMaterial(materialOf(item.e), sp->blend);
+                    Renderer2D::setSampler(sp->samplerCode());
+                    glm::vec2 uvOff = sp->uvOffset;
+                    glm::vec2 uvSz = sp->wrap != TextureWrap::Clamp ? sp->uvSize * sp->tiling : sp->uvSize;
+                    if (sp->flipX) { uvOff.x += uvSz.x; uvSz.x = -uvSz.x; }
+                    if (sp->flipY) { uvOff.y += uvSz.y; uvSz.y = -uvSz.y; }
+                    Renderer2D::drawSpriteAxes({ iw.position.x, iw.position.y, iw.z }, iw.axisX * sp->size.x,
+                                               iw.axisY * sp->size.y, sp->textureID, sp->color, uvOff, uvSz);
+                    continue;
+                }
+                const ShapeMeshCache* mesh = nullptr;
+                unsigned int texture = 0;
+                if (const auto* pg = reg.try_get<Polygon2DComponent>(item.e)) {
+                    mesh = &polygonMesh(*pg);
+                    texture = pg->textureID;
+                    applyMaterial(materialOf(item.e), pg->blend);
+                    Renderer2D::setSampler(makeSamplerCode(pg->filter, pg->wrap));
+                } else if (const auto* ln = reg.try_get<Line2DComponent>(item.e)) {
+                    mesh = &lineMesh(*ln);
+                    texture = ln->textureID;
+                    applyMaterial(materialOf(item.e), ln->blend);
+                    Renderer2D::setSampler(0);
+                }
+                if (mesh) {
+                    if (!mesh->indices.empty()) {
+                        static std::vector<MeshVertex> s_canvasMesh;
+                        s_canvasMesh.assign(mesh->vertices.begin(), mesh->vertices.end());
+                        for (MeshVertex& v : s_canvasMesh) {
+                            const glm::vec2 p = iw.apply({ v.position.x, v.position.y });
+                            v.position = { p.x, p.y, iw.z };
+                        }
+                        Renderer2D::drawMesh(s_canvasMesh.data(), s_canvasMesh.size(), mesh->indices.data(),
+                                             mesh->indices.size(), texture);
+                    }
+                    continue;
+                }
+                if (auto* tx = reg.try_get<TextComponent>(item.e); tx && tx->font && !tx->text.empty()) {
+                    Renderer2D::setShader(nullptr);
+                    Renderer2D::setBlendMode(BlendMode::Mix);
+                    Renderer2D::setSampler(0);
+                    drawTextAt(*tx, iw.position, glm::length(iw.axisX));
+                }
+            }
+            Renderer2D::setShader(nullptr);
+            Renderer2D::endScene();
+        }
+    }
 
     // ── Ekrana sabit metinler (HUD) — piksel uzayında, sahnenin üstünde ──
     if (hasScreenText) {
