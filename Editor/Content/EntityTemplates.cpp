@@ -100,7 +100,7 @@ entt::entity createFor(Scene& scene, Kind kind, const glm::vec2& position, entt:
     const entt::entity e = create(scene, kind, position);
     auto& reg = scene.getRegistry();
     if (isUIKind(kind) && e != entt::null && selected != entt::null && reg.valid(selected) &&
-        reg.any_of<UIPanelComponent, UIContainerComponent>(selected))
+        reg.any_of<UIPanelComponent, UIContainerComponent, UIScrollComponent>(selected))
     {
         Hierarchy::setParent(reg, e, selected, /*keepWorld=*/false);
         Hierarchy::makeNameUnique(reg, e);   // yeni kardeşleri arasında
@@ -350,6 +350,30 @@ entt::entity createRaw(Scene& scene, Kind kind, const glm::vec2& at) {
             c.type = vertical ? UIContainerComponent::Type::VBox : UIContainerComponent::Type::HBox;
             return e.getHandle();
         }
+        case Kind::UIScroll: {
+            // Panel + kaydırma kutusu; içinde tam kaplayan dikey kutu ve örnek satırlar.
+            auto& reg = scene.getRegistry();
+            Entity box = uiNode(scene, "Kaydırma Kutusu", { 340.f, 260.f });
+            box.addComponent<UIPanelComponent>();
+            box.addComponent<UIScrollComponent>();
+            Entity content = uiNode(scene, "İçerik", { 0.f, 0.f }, UIMouseFilter::Ignore);
+            content.getComponent<UIRectComponent>().setFullRect();
+            auto& c = content.addComponent<UIContainerComponent>();
+            c.type = UIContainerComponent::Type::VBox;
+            c.spacing = 8.f;
+            c.padding = { 14.f, 12.f, 14.f, 12.f };
+            Hierarchy::setParent(reg, content.getHandle(), box.getHandle());
+            for (int i = 1; i <= 10; ++i) {
+                const std::string name = "Satır " + std::to_string(i);
+                Entity row = uiNode(scene, name.c_str(), { 0.f, 0.f }, UIMouseFilter::Ignore);
+                auto& l = row.addComponent<UILabelComponent>();
+                l.text = name;
+                l.fontPath = projectFont();
+                l.fontSize = 22.f;
+                Hierarchy::setParent(reg, row.getHandle(), content.getHandle());
+            }
+            return box.getHandle();
+        }
         case Kind::UIMenu: {
             // Ortada panel: başlık ve üç düğme alt alta. İlk düğme klavye ve
             // gamepad odağını alır (ok tuşları + Enter hemen çalışır).
@@ -421,6 +445,8 @@ bool drawMenu(Kind& chosen) {
         { Kind::UICheckBox, "Onay kutusu",   Icon::UICheck,    "Açık/kapalı ayar (tam ekran, altyazı)." },
         { Kind::UIVBox,     "Dikey kutu",    Icon::UILayout,   "İçine konanları alt alta dizer." },
         { Kind::UIHBox,     "Yatay kutu",    Icon::UILayout,   "İçine konanları yan yana dizer." },
+        { Kind::UIScroll,   "Kaydırma kutusu", Icon::UILayout, "Kutudan uzun içeriği kaydırır (liste, ayarlar,\n"
+                                                               "günlük). Tekerlek, çubuk ve odak kaydırır." },
     };
     static const Item kLights[] = {
         { Kind::Light,    "Işık",             Icon::Light, "Çevresini aydınlatan, gölge düşüren 2D ışık.\n"

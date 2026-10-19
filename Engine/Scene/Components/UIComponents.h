@@ -1,5 +1,6 @@
 #pragma once
 #include <glm/glm.hpp>
+#include <algorithm>
 #include <cstdint>
 #include <string>
 
@@ -46,11 +47,20 @@ struct UIRectComponent {
     // düğmesi. Odak yalnız böyle ya da Script::focusUI ile verilir; oyun
     // tuşları (ok, boşluk) HUD düğmelerine kendiliğinden geçmez.
     bool      autoFocus = false;
+    // Fare üstünde bekleyince çıkan ipucu (boşsa yok). Çeviri anahtarı da olabilir.
+    std::string tooltip;
 
     // Çalışma zamanı: UI::layout yazar (UI birimi; kökün sol altı 0,0).
     glm::vec2 rectMin{ 0.f, 0.f };
     glm::vec2 rectMax{ 0.f, 0.f };
     bool      shown = false;                // kendisi ve bütün ebeveynleri görünür
+    // Kaydırma kutusunun içindeyse görünen alan (dışı kırpılır ve tıklanmaz).
+    bool      clipped = false;
+    glm::vec2 clipMin{ 0.f, 0.f };
+    glm::vec2 clipMax{ 0.f, 0.f };
+    bool visibleAt(const glm::vec2& p) const {
+        return contains(p) && (!clipped || (p.x >= clipMin.x && p.y >= clipMin.y && p.x <= clipMax.x && p.y <= clipMax.y));
+    }
 
     glm::vec2 size() const { return rectMax - rectMin; }
     glm::vec2 center() const { return (rectMin + rectMax) * 0.5f; }
@@ -200,6 +210,31 @@ struct UICheckBoxComponent {
     // Çalışma zamanı
     bool hovered = false;
     bool justToggled = false;
+};
+
+// ─── Kaydırma kutusu (Godot ScrollContainer) ───────────────────────────────
+//  Çocukları kutudan büyük olabilen bir içerik alanına tutunur (çoğunlukla
+//  tam kaplayan tek bir dikey kutu); kutunun dışında kalan kırpılır. Fare
+//  tekerleği (Shift ile yatay), kaydırma çubuğunu sürükleme ve klavye odağı
+//  kaydırır. Kutunun en küçük boyutu içeriğinden gelmez (kaydırmanın amacı).
+struct UIScrollComponent {
+    bool      vertical = true;
+    bool      horizontal = false;
+    float     wheelStep = 60.f;            // tekerleğin bir çentiği (UI birimi)
+    float     barWidth = 6.f;
+    glm::vec4 barColor{ 1.f, 1.f, 1.f, 0.35f };
+    bool      followFocus = true;          // klavye odağı görünmeyen kontrole geçince kaydırır
+
+    // Çalışma zamanı (script Script::scrollUI ile de yazar)
+    glm::vec2 scroll{ 0.f, 0.f };          // içeriğin kayması: x sağa, y aşağı (UI birimi)
+    glm::vec2 contentSize{ 0.f, 0.f };     // UI::layout yazar
+    glm::vec2 viewSize{ 0.f, 0.f };        // görünen alan (çubuk payı düşülmüş)
+    int       dragAxis = -1;               // sürüklenen çubuk (0 yatay, 1 dikey)
+    float     dragGrab = 0.f;              // tutamacın tutulduğu yer (oran)
+    glm::vec2 maxScroll() const {
+        return { horizontal ? std::max(0.f, contentSize.x - viewSize.x) : 0.f,
+                 vertical ? std::max(0.f, contentSize.y - viewSize.y) : 0.f };
+    }
 };
 
 struct UIContainerComponent {

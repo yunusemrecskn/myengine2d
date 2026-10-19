@@ -1642,6 +1642,27 @@ void VulkanDevice::setViewport(int x, int y, int width, int height) {
     }
 }
 
+// Pencere hedefi y'si aşağı (flipY = -1); ekran dışı hedefler GL düzeninde
+// saklanır (satır 0 = alt): orada sol alt köken doğrudan kullanılır.
+void VulkanDevice::setScissor(int x, int y, int width, int height) {
+    uint32_t tw = 0, th = 0;
+    targetExtent(m_currentTarget, tw, th);
+    if (m_currentTarget == kDefaultRenderTarget) y = static_cast<int>(th) - (y + height);
+    const int x0 = std::clamp(x, 0, static_cast<int>(tw)), y0 = std::clamp(y, 0, static_cast<int>(th));
+    const int x1 = std::clamp(x + std::max(width, 0), 0, static_cast<int>(tw));
+    const int y1 = std::clamp(y + std::max(height, 0), 0, static_cast<int>(th));
+    m_scissor.offset = { x0, y0 };
+    m_scissor.extent = { static_cast<uint32_t>(x1 - x0), static_cast<uint32_t>(y1 - y0) };
+    if (m_renderingActive) vkCmdSetScissor(m_cmd, 0, 1, &m_scissor);
+}
+
+void VulkanDevice::clearScissor() {
+    m_scissor.offset = { static_cast<int32_t>(m_viewport.x), static_cast<int32_t>(m_viewport.y) };
+    m_scissor.extent = { static_cast<uint32_t>(std::max(m_viewport.width, 0.f)),
+                         static_cast<uint32_t>(std::max(m_viewport.height, 0.f)) };
+    if (m_renderingActive) vkCmdSetScissor(m_cmd, 0, 1, &m_scissor);
+}
+
 // ═══════════════════════════════════════════════════════════════════════════
 //  Doku
 // ═══════════════════════════════════════════════════════════════════════════

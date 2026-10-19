@@ -466,6 +466,7 @@ std::vector<ComponentInfo> builtins() {
             { int(UIMouseFilter::Stop), "stop" }, { int(UIMouseFilter::Pass), "pass" },
             { int(UIMouseFilter::Ignore), "ignore" } }, "mouse filter").ifNotDefault(),
         MYENGINE_FIELD(UIRectComponent, autoFocus, "autoFocus").ifNotDefault(),
+        MYENGINE_FIELD(UIRectComponent, tooltip, "tooltip").ifNotDefault(),
     }).menu("Arayüz", "Arayüz Yerleşimi", "ui-panel", "ui arayüz rect kutu çapa anchor").entityIcon(92));
     {
         ComponentInfo info = describe<UIPanelComponent>("UIPanel", order += 10, {});
@@ -633,6 +634,14 @@ std::vector<ComponentInfo> builtins() {
                   "animation player zaman çizelgesi timeline anahtar kare keyframe");
         out.push_back(std::move(info));
     }
+    out.push_back(describe<UIScrollComponent>("UIScroll", order += 10, {
+        MYENGINE_FIELD(UIScrollComponent, vertical, "vertical"),
+        MYENGINE_FIELD(UIScrollComponent, horizontal, "horizontal"),
+        MYENGINE_FIELD(UIScrollComponent, wheelStep, "wheelStep").clampOnLoad(1.f).ifNotDefault(),
+        MYENGINE_FIELD(UIScrollComponent, barWidth, "barWidth").clampOnLoad(0.f).ifNotDefault(),
+        MYENGINE_FIELD(UIScrollComponent, barColor, "barColor").ifNotDefault(),
+        MYENGINE_FIELD(UIScrollComponent, followFocus, "followFocus").ifNotDefault(),
+    }).menu("Arayüz", "Kaydırma Kutusu", "ui-layout", "ui scroll kaydır liste kaydırma kutusu").entityIcon(97));
     {
         using Type = UIContainerComponent::Type;
         out.push_back(describe<UIContainerComponent>("UIContainer", order += 10, {

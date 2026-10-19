@@ -53,6 +53,10 @@
 - Üst katman sahne (Görüntü > Üst katman): üstüne açıldığı sahne donuk olarak görünmeye
   devam eder; yarı saydam duraklatma menüsü, envanter. Son Fener'in duraklatması böyle.
 
+## Arayüz
+- Kaydırma kutusu (tekerlek, çubuk, odak takibi; içi kırpılır) ve ipucu. Script'te
+  `scrollUI`, `uiScroll`, `scrollUIToEnd`.
+
 ## Yazı
 - Yazı tipindeki her harf çizilir: atlasta olmayan harfler (Kiril, Yunan, CJK…) ilk
   kullanıldıklarında eklenir, atlas gerekirse büyür. Eskiden sabit kümenin dışı "?" idi.

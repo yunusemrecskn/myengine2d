@@ -1008,6 +1008,25 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
             Property("Açılınca odaklan", "Görünür olunca klavye/gamepad odağını alır:\n"
                                          "menünün ilk düğmesi (ok tuşları + Enter hemen çalışır).");
             ImGui::Checkbox("##autofocus", &r.autoFocus);
+            Property("İpucu", "Fare üstünde yarım saniye bekleyince çıkan açıklama.\n"
+                              "Çeviri anahtarı da olabilir. Boşsa yok.");
+            InputTextStd("##tooltip", r.tooltip, 256);
+        });
+
+    componentCard<UIScrollComponent>(reg, e, "uiscroll", true,
+        [](UIScrollComponent& sc) {
+            Property("Yönler", "İçerik bu yönde kutudan büyükse kaydırılır. İçine tam kaplayan\n"
+                               "bir dikey kutu koyun; uzun listeler, ayar sayfaları, günlük.");
+            ImGui::Checkbox("Dikey##sv", &sc.vertical);
+            ImGui::SameLine();
+            ImGui::Checkbox("Yatay##sh", &sc.horizontal);
+            Property("Tekerlek adımı");
+            ImGui::DragFloat("##swheel", &sc.wheelStep, 1.f, 1.f, 1000.f, "%.0f");
+            Property("Çubuk kalınlığı", "0 = çubuk görünmez (tekerlek ve odak yine kaydırır).");
+            ImGui::DragFloat("##sbar", &sc.barWidth, 0.25f, 0.f, 40.f, "%.1f");
+            Property("Çubuk rengi"); EditorUI::ColorField("##sbarc", &sc.barColor.x);
+            Property("Odağı izle", "Klavye/gamepad odağı görünmeyen bir kontrole geçince oraya kaydırır.");
+            ImGui::Checkbox("##sfollow", &sc.followFocus);
         });
 
     componentCard<UIContainerComponent>(reg, e, "uic", true,

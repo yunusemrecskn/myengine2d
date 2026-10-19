@@ -1780,6 +1780,675 @@
   {
    "Children": [
     {
+     "Children": [
+      {
+       "Tag": {
+        "name": "Satır 1"
+       },
+       "Transform": {
+        "position": [
+         0.0,
+         0.0,
+         0.0
+        ],
+        "rotation": [
+         0.0,
+         0.0,
+         0.0
+        ],
+        "scale": [
+         1.0,
+         1.0,
+         1.0
+        ]
+       },
+       "UILabel": {
+        "color": [
+         1.0,
+         1.0,
+         1.0,
+         1.0
+        ],
+        "fontPath": "fonts/Inter.ttf",
+        "fontSize": 22.0,
+        "hAlign": "begin",
+        "text": "Satır 1",
+        "vAlign": "center",
+        "wrap": false
+       },
+       "UIRect": {
+        "anchorMax": [
+         0.5,
+         0.5
+        ],
+        "anchorMin": [
+         0.5,
+         0.5
+        ],
+        "mouseFilter": "ignore",
+        "offsetMax": [
+         0.0,
+         0.0
+        ],
+        "offsetMin": [
+         0.0,
+         0.0
+        ]
+       }
+      },
+      {
+       "Tag": {
+        "name": "Satır 2"
+       },
+       "Transform": {
+        "position": [
+         0.0,
+         0.0,
+         0.0
+        ],
+        "rotation": [
+         0.0,
+         0.0,
+         0.0
+        ],
+        "scale": [
+         1.0,
+         1.0,
+         1.0
+        ]
+       },
+       "UILabel": {
+        "color": [
+         1.0,
+         1.0,
+         1.0,
+         1.0
+        ],
+        "fontPath": "fonts/Inter.ttf",
+        "fontSize": 22.0,
+        "hAlign": "begin",
+        "text": "Satır 2",
+        "vAlign": "center",
+        "wrap": false
+       },
+       "UIRect": {
+        "anchorMax": [
+         0.5,
+         0.5
+        ],
+        "anchorMin": [
+         0.5,
+         0.5
+        ],
+        "mouseFilter": "ignore",
+        "offsetMax": [
+         0.0,
+         0.0
+        ],
+        "offsetMin": [
+         0.0,
+         0.0
+        ]
+       }
+      },
+      {
+       "Tag": {
+        "name": "Satır 3"
+       },
+       "Transform": {
+        "position": [
+         0.0,
+         0.0,
+         0.0
+        ],
+        "rotation": [
+         0.0,
+         0.0,
+         0.0
+        ],
+        "scale": [
+         1.0,
+         1.0,
+         1.0
+        ]
+       },
+       "UILabel": {
+        "color": [
+         1.0,
+         1.0,
+         1.0,
+         1.0
+        ],
+        "fontPath": "fonts/Inter.ttf",
+        "fontSize": 22.0,
+        "hAlign": "begin",
+        "text": "Satır 3",
+        "vAlign": "center",
+        "wrap": false
+       },
+       "UIRect": {
+        "anchorMax": [
+         0.5,
+         0.5
+        ],
+        "anchorMin": [
+         0.5,
+         0.5
+        ],
+        "mouseFilter": "ignore",
+        "offsetMax": [
+         0.0,
+         0.0
+        ],
+        "offsetMin": [
+         0.0,
+         0.0
+        ]
+       }
+      },
+      {
+       "Tag": {
+        "name": "Satır 4"
+       },
+       "Transform": {
+        "position": [
+         0.0,
+         0.0,
+         0.0
+        ],
+        "rotation": [
+         0.0,
+         0.0,
+         0.0
+        ],
+        "scale": [
+         1.0,
+         1.0,
+         1.0
+        ]
+       },
+       "UILabel": {
+        "color": [
+         1.0,
+         1.0,
+         1.0,
+         1.0
+        ],
+        "fontPath": "fonts/Inter.ttf",
+        "fontSize": 22.0,
+        "hAlign": "begin",
+        "text": "Satır 4",
+        "vAlign": "center",
+        "wrap": false
+       },
+       "UIRect": {
+        "anchorMax": [
+         0.5,
+         0.5
+        ],
+        "anchorMin": [
+         0.5,
+         0.5
+        ],
+        "mouseFilter": "ignore",
+        "offsetMax": [
+         0.0,
+         0.0
+        ],
+        "offsetMin": [
+         0.0,
+         0.0
+        ]
+       }
+      },
+      {
+       "Tag": {
+        "name": "Satır 5"
+       },
+       "Transform": {
+        "position": [
+         0.0,
+         0.0,
+         0.0
+        ],
+        "rotation": [
+         0.0,
+         0.0,
+         0.0
+        ],
+        "scale": [
+         1.0,
+         1.0,
+         1.0
+        ]
+       },
+       "UILabel": {
+        "color": [
+         1.0,
+         1.0,
+         1.0,
+         1.0
+        ],
+        "fontPath": "fonts/Inter.ttf",
+        "fontSize": 22.0,
+        "hAlign": "begin",
+        "text": "Satır 5",
+        "vAlign": "center",
+        "wrap": false
+       },
+       "UIRect": {
+        "anchorMax": [
+         0.5,
+         0.5
+        ],
+        "anchorMin": [
+         0.5,
+         0.5
+        ],
+        "mouseFilter": "ignore",
+        "offsetMax": [
+         0.0,
+         0.0
+        ],
+        "offsetMin": [
+         0.0,
+         0.0
+        ]
+       }
+      },
+      {
+       "Tag": {
+        "name": "Satır 6"
+       },
+       "Transform": {
+        "position": [
+         0.0,
+         0.0,
+         0.0
+        ],
+        "rotation": [
+         0.0,
+         0.0,
+         0.0
+        ],
+        "scale": [
+         1.0,
+         1.0,
+         1.0
+        ]
+       },
+       "UILabel": {
+        "color": [
+         1.0,
+         1.0,
+         1.0,
+         1.0
+        ],
+        "fontPath": "fonts/Inter.ttf",
+        "fontSize": 22.0,
+        "hAlign": "begin",
+        "text": "Satır 6",
+        "vAlign": "center",
+        "wrap": false
+       },
+       "UIRect": {
+        "anchorMax": [
+         0.5,
+         0.5
+        ],
+        "anchorMin": [
+         0.5,
+         0.5
+        ],
+        "mouseFilter": "ignore",
+        "offsetMax": [
+         0.0,
+         0.0
+        ],
+        "offsetMin": [
+         0.0,
+         0.0
+        ]
+       }
+      },
+      {
+       "Tag": {
+        "name": "Satır 7"
+       },
+       "Transform": {
+        "position": [
+         0.0,
+         0.0,
+         0.0
+        ],
+        "rotation": [
+         0.0,
+         0.0,
+         0.0
+        ],
+        "scale": [
+         1.0,
+         1.0,
+         1.0
+        ]
+       },
+       "UILabel": {
+        "color": [
+         1.0,
+         1.0,
+         1.0,
+         1.0
+        ],
+        "fontPath": "fonts/Inter.ttf",
+        "fontSize": 22.0,
+        "hAlign": "begin",
+        "text": "Satır 7",
+        "vAlign": "center",
+        "wrap": false
+       },
+       "UIRect": {
+        "anchorMax": [
+         0.5,
+         0.5
+        ],
+        "anchorMin": [
+         0.5,
+         0.5
+        ],
+        "mouseFilter": "ignore",
+        "offsetMax": [
+         0.0,
+         0.0
+        ],
+        "offsetMin": [
+         0.0,
+         0.0
+        ]
+       }
+      },
+      {
+       "Tag": {
+        "name": "Satır 8"
+       },
+       "Transform": {
+        "position": [
+         0.0,
+         0.0,
+         0.0
+        ],
+        "rotation": [
+         0.0,
+         0.0,
+         0.0
+        ],
+        "scale": [
+         1.0,
+         1.0,
+         1.0
+        ]
+       },
+       "UILabel": {
+        "color": [
+         1.0,
+         1.0,
+         1.0,
+         1.0
+        ],
+        "fontPath": "fonts/Inter.ttf",
+        "fontSize": 22.0,
+        "hAlign": "begin",
+        "text": "Satır 8",
+        "vAlign": "center",
+        "wrap": false
+       },
+       "UIRect": {
+        "anchorMax": [
+         0.5,
+         0.5
+        ],
+        "anchorMin": [
+         0.5,
+         0.5
+        ],
+        "mouseFilter": "ignore",
+        "offsetMax": [
+         0.0,
+         0.0
+        ],
+        "offsetMin": [
+         0.0,
+         0.0
+        ]
+       }
+      },
+      {
+       "Tag": {
+        "name": "Satır 9"
+       },
+       "Transform": {
+        "position": [
+         0.0,
+         0.0,
+         0.0
+        ],
+        "rotation": [
+         0.0,
+         0.0,
+         0.0
+        ],
+        "scale": [
+         1.0,
+         1.0,
+         1.0
+        ]
+       },
+       "UILabel": {
+        "color": [
+         1.0,
+         1.0,
+         1.0,
+         1.0
+        ],
+        "fontPath": "fonts/Inter.ttf",
+        "fontSize": 22.0,
+        "hAlign": "begin",
+        "text": "Satır 9",
+        "vAlign": "center",
+        "wrap": false
+       },
+       "UIRect": {
+        "anchorMax": [
+         0.5,
+         0.5
+        ],
+        "anchorMin": [
+         0.5,
+         0.5
+        ],
+        "mouseFilter": "ignore",
+        "offsetMax": [
+         0.0,
+         0.0
+        ],
+        "offsetMin": [
+         0.0,
+         0.0
+        ]
+       }
+      },
+      {
+       "Tag": {
+        "name": "Satır 10"
+       },
+       "Transform": {
+        "position": [
+         0.0,
+         0.0,
+         0.0
+        ],
+        "rotation": [
+         0.0,
+         0.0,
+         0.0
+        ],
+        "scale": [
+         1.0,
+         1.0,
+         1.0
+        ]
+       },
+       "UILabel": {
+        "color": [
+         1.0,
+         1.0,
+         1.0,
+         1.0
+        ],
+        "fontPath": "fonts/Inter.ttf",
+        "fontSize": 22.0,
+        "hAlign": "begin",
+        "text": "Satır 10",
+        "vAlign": "center",
+        "wrap": false
+       },
+       "UIRect": {
+        "anchorMax": [
+         0.5,
+         0.5
+        ],
+        "anchorMin": [
+         0.5,
+         0.5
+        ],
+        "mouseFilter": "ignore",
+        "offsetMax": [
+         0.0,
+         0.0
+        ],
+        "offsetMin": [
+         0.0,
+         0.0
+        ]
+       }
+      }
+     ],
+     "Tag": {
+      "name": "İçerik"
+     },
+     "Transform": {
+      "position": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "rotation": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "scale": [
+       1.0,
+       1.0,
+       1.0
+      ]
+     },
+     "UIContainer": {
+      "align": "begin",
+      "columns": 2,
+      "padding": [
+       14.0,
+       12.0,
+       14.0,
+       12.0
+      ],
+      "spacing": 8.0,
+      "type": "vbox"
+     },
+     "UIRect": {
+      "anchorMax": [
+       1.0,
+       1.0
+      ],
+      "anchorMin": [
+       0.0,
+       0.0
+      ],
+      "mouseFilter": "ignore",
+      "offsetMax": [
+       -0.0,
+       -0.0
+      ],
+      "offsetMin": [
+       0.0,
+       0.0
+      ]
+     }
+    }
+   ],
+   "Tag": {
+    "name": "Kaydırma Kutusu"
+   },
+   "Transform": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   },
+   "UIPanel": {
+    "style": {
+     "borderColor": [
+      1.0,
+      1.0,
+      1.0,
+      0.10000000149011612
+     ],
+     "borderWidth": 1.0,
+     "color": [
+      0.10999999940395355,
+      0.12999999523162842,
+      0.18000000715255737,
+      0.9399999976158142
+     ],
+     "cornerRadius": 10.0
+    }
+   },
+   "UIRect": {
+    "anchorMax": [
+     0.5,
+     0.5
+    ],
+    "anchorMin": [
+     0.5,
+     0.5
+    ],
+    "offsetMax": [
+     170.0,
+     130.0
+    ],
+    "offsetMin": [
+     -170.0,
+     -130.0
+    ]
+   },
+   "UIScroll": {
+    "horizontal": false,
+    "vertical": true
+   }
+  },
+  {
+   "Children": [
+    {
      "Tag": {
       "name": "Başlık"
      },

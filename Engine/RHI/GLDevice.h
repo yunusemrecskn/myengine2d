@@ -37,6 +37,8 @@ public:
     void bindRenderTarget(RenderTargetHandle target) override;
     void clear(float r, float g, float b, float a) override;
     void setViewport(int x, int y, int width, int height) override;
+    void setScissor(int x, int y, int width, int height) override;
+    void clearScissor() override;
 
     TextureHandle createTexture(const TextureDesc& desc) override;
 

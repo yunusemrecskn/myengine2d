@@ -143,6 +143,11 @@ struct KitchenSink : Script {
         AudioEngine::playSound("yok.wav", 0.5f, AudioBus::UI);
         playSoundAt("yok.wav", globalPosition());
 
+        // Arayüz kaydırma (C1.8a; nesne yoksa bir şey yapmaz)
+        scrollUI("KitchenList", { 0.f, 10.f });
+        scrollUIToEnd("KitchenList");
+        (void)uiScroll("KitchenList");
+
         // Sahne yöneticisi (istek kuyruğa girer; test sonra temizler)
         (void)SceneManager::getStackSize();
         (void)SceneManager::currentScenePath();

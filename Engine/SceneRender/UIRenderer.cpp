@@ -224,9 +224,42 @@ bool UIRenderer::render(entt::registry& reg, int width, int height) {
     g_indices.clear();
     const glm::vec4 kFocusDefault{ 0.40f, 0.80f, 0.98f, 1.f };
 
+    // Kaydırma kutusunun içi makasla kırpılır (hedef pikseli, sol alt köken).
+    GraphicsDevice* dev = RHI::device();
+    int pxW = width, pxH = height;
+    if (dev) dev->targetSize(dev->currentRenderTarget(), pxW, pxH);
+    const float ratio = static_cast<float>(pxW) / static_cast<float>(width);
+    bool scissorOn = false;
+    glm::vec2 scissorMin{ 0.f }, scissorMax{ 0.f };
+    auto applyClip = [&](const UIRectComponent& rc) {
+        if (!dev) return;
+        if (!rc.clipped) {
+            if (!scissorOn) return;
+            flush();
+            Renderer2D::flush();
+            dev->clearScissor();
+            scissorOn = false;
+            return;
+        }
+        if (scissorOn && rc.clipMin == scissorMin && rc.clipMax == scissorMax) return;
+        flush();
+        Renderer2D::flush();
+        const glm::vec2 a = glm::floor(rc.clipMin * scale * ratio), b = glm::ceil(rc.clipMax * scale * ratio);
+        dev->setScissor(static_cast<int>(a.x), static_cast<int>(a.y), static_cast<int>(std::max(0.f, b.x - a.x)),
+                        static_cast<int>(std::max(0.f, b.y - a.y)));
+        scissorOn = true;
+        scissorMin = rc.clipMin;
+        scissorMax = rc.clipMax;
+    };
+
     for (entt::entity e : order) {
         auto& r = reg.get<UIRectComponent>(e);
         if (!r.shown) continue;
+        // Kaydırma kutusunun tamamen dışında kalan nesne hiç çizilmez.
+        if (r.clipped && (r.rectMax.x < r.clipMin.x || r.rectMin.x > r.clipMax.x ||
+                          r.rectMax.y < r.clipMin.y || r.rectMin.y > r.clipMax.y))
+            continue;
+        applyClip(r);
         const glm::vec2 mn = r.rectMin * scale, mx = r.rectMax * scale;
         const bool focused = st.keyboardFocus && st.focused == e;
 
@@ -334,6 +367,52 @@ bool UIRenderer::render(entt::registry& reg, int width, int height) {
         if (auto* l = reg.try_get<UILabelComponent>(e))
             alignedText(l->fontPath, l->fontSize, scale, l->text, mn, mx, l->hAlign, l->vAlign,
                         l->color, l->wrap, l->rich, l->fit);
+    }
+
+    // ── Kaydırma çubukları: içeriğin üstünde (kutunun kendi kırpmasıyla) ──
+    for (entt::entity e : order) {
+        const auto* sc = reg.try_get<UIScrollComponent>(e);
+        const auto& r = reg.get<UIRectComponent>(e);
+        if (!sc || !r.shown) continue;
+        applyClip(r);
+        for (int axis = 0; axis < 2; ++axis) {
+            glm::vec2 tmn, tmx, hmn, hmx;
+            if (!UI::scrollBar(r, *sc, axis, tmn, tmx, hmn, hmx)) continue;
+            const float radius = sc->barWidth * 0.5f * scale;
+            glm::vec4 track = sc->barColor;
+            track.a *= 0.25f;
+            roundedBox(tmn * scale, tmx * scale, radius, track);
+            glm::vec4 thumb = sc->barColor;
+            if (sc->dragAxis == axis) thumb.a = std::min(1.f, thumb.a * 1.8f);
+            roundedBox(hmn * scale, hmx * scale, radius, thumb);
+        }
+    }
+    flush();
+    if (scissorOn && dev) {
+        Renderer2D::flush();
+        dev->clearScissor();
+    }
+
+    // ── İpucu: fareden biraz aşağıda, ekranın içinde ─────────────────────
+    if (st.tipVisible && reg.valid(st.tipFor)) {
+        const auto* tr = reg.try_get<UIRectComponent>(st.tipFor);
+        float fontSize = 20.f;
+        const std::string fontPath = tr && tr->shown ? UI::tooltipFont(reg, st.tipFor, fontSize) : std::string();
+        Font* font = fontPath.empty() ? nullptr : UI::fontFor(fontPath, std::max(12.f, fontSize * 0.75f), scale);
+        if (font) {
+            const std::string& text = Localization::translate(tr->tooltip);
+            const RichText::Block block = RichText::layout(*font, RichText::parse(text, glm::vec4(1.f), false), 1.f,
+                                                           320.f * scale);
+            const glm::vec2 pad = glm::vec2(10.f, 6.f) * scale;
+            const glm::vec2 size{ block.width + pad.x * 2.f, block.height + pad.y * 2.f };
+            glm::vec2 at = st.tipAt * scale + glm::vec2(14.f, -22.f) * scale;   // sol üst köşe
+            at.x = std::clamp(at.x, 0.f, std::max(0.f, target.x - size.x));
+            at.y = std::clamp(at.y, size.y, target.y);
+            roundedBox({ at.x, at.y - size.y }, { at.x + size.x, at.y }, 6.f * scale, { 0.07f, 0.08f, 0.11f, 0.96f },
+                       1.f * scale, { 1.f, 1.f, 1.f, 0.14f });
+            flush();
+            RichText::draw(*font, block, at + glm::vec2(pad.x, -pad.y), 1.f, 0.f, {}, 1.f, /*pixelSnap=*/true);
+        }
     }
     flush();
     Renderer2D::endScene();

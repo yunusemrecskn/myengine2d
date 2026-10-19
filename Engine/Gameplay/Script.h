@@ -556,6 +556,17 @@ struct Script : NativeScriptComponent::ScriptBase {
         if (auto* r = uiComponent<UIRectComponent>(name)) r->visible = visible;
     }
     void hideUI(const std::string& name) { showUI(name, false); }
+    // Kaydırma kutusunun kayması (UI birimi; y aşağı, x sağa). scrollUIToEnd: en alta (sohbet, günlük).
+    glm::vec2 uiScroll(const std::string& name) const {
+        const auto* sc = uiComponent<UIScrollComponent>(name);
+        return sc ? sc->scroll : glm::vec2(0.f);
+    }
+    void scrollUI(const std::string& name, glm::vec2 scroll) {
+        if (auto* sc = uiComponent<UIScrollComponent>(name)) sc->scroll = glm::clamp(scroll, glm::vec2(0.f), sc->maxScroll());
+    }
+    void scrollUIToEnd(const std::string& name) {
+        if (auto* sc = uiComponent<UIScrollComponent>(name)) sc->scroll.y = 1e9f;   // yerleşim sınırlar
+    }
     // Klavye/gamepad odağını verir (ok tuşları ve Enter o kontrolden başlar).
     void focusUI(const std::string& name) {
         const Entity e = find(name);

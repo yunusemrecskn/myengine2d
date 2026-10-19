@@ -41,6 +41,7 @@
 #include "Gameplay/Script.h"
 #include "Core/Signal.h"
 #include "Systems/ParticleSystem.h"
+#include "Systems/UISystem.h"
 #include "Core/ScreenFit.h"
 
 #include <chrono>
@@ -2704,6 +2705,70 @@ int main() {
         Input::setWindowGameView({ 80.f, 90.f }, { 1280.f, 720.f }, { 320.f, 180.f });
         CHECK(near(Input::getGameViewSize().x, 320.f), "a scaled standalone window reports its logical size");
         Input::setWindowGameView({}, {}, {});
+    }
+
+    std::printf("\n[C1.8a] UI scroll container and tooltip\n");
+    {
+        Scene scene("Kaydirma");
+        auto& reg = scene.getRegistry();
+        auto ui = [&](const char* name, entt::entity parent) {
+            Entity e = scene.createEntity(name);
+            e.addComponent<UIRectComponent>();
+            if (parent != entt::null) Hierarchy::setParent(reg, e.getHandle(), parent);
+            return e;
+        };
+        Entity box = ui("Kutu", entt::null);
+        box.getComponent<UIRectComponent>().setAnchored({ 0.5f, 0.5f }, { 200.f, 100.f });
+        auto& sc = box.addComponent<UIScrollComponent>();
+        sc.barWidth = 6.f;
+        Entity list = ui("Liste", box.getHandle());
+        list.getComponent<UIRectComponent>().setFullRect();
+        list.getComponent<UIRectComponent>().mouseFilter = UIMouseFilter::Ignore;
+        auto& vbox = list.addComponent<UIContainerComponent>();
+        vbox.type = UIContainerComponent::Type::VBox;
+        vbox.spacing = 10.f;
+        std::vector<entt::entity> rows;
+        for (int i = 0; i < 10; ++i) {
+            Entity row = ui(("Satir" + std::to_string(i)).c_str(), list.getHandle());
+            row.getComponent<UIRectComponent>().minSize = { 0.f, 30.f };
+            rows.push_back(row.getHandle());
+        }
+        UI::layout(reg, { 800.f, 600.f }, 1.f);
+        const auto& boxRect = reg.get<UIRectComponent>(box.getHandle());
+        const auto& first = reg.get<UIRectComponent>(rows[0]);
+        CHECK(std::abs(sc.contentSize.y - (10.f * 30.f + 9.f * 10.f)) < 0.01f && std::abs(sc.maxScroll().y - 290.f) < 0.01f &&
+              std::abs(sc.viewSize.x - (200.f - 10.f)) < 0.01f && std::abs(first.rectMax.y - boxRect.rectMax.y) < 0.01f,
+              "content grows past the box; the bar takes its width; the first row starts at the top");
+        CHECK(UI::minimumSize(reg, box.getHandle(), 1.f).y < 1.f, "a scroll box does not grow to its content");
+        const glm::vec2 hidden = reg.get<UIRectComponent>(rows[6]).center();
+        CHECK(reg.get<UIRectComponent>(rows[6]).clipped && UI::pick(reg, hidden) != rows[6],
+              "rows outside the view are clipped and cannot be clicked");
+        sc.scroll.y = 120.f;
+        UI::layout(reg, { 800.f, 600.f }, 1.f);
+        CHECK(std::abs(first.rectMax.y - (boxRect.rectMax.y + 120.f)) < 0.01f &&
+              UI::pick(reg, reg.get<UIRectComponent>(rows[4]).center()) == rows[4],
+              "scrolling moves the content up and reveals lower rows");
+        sc.scroll.y = 5000.f;
+        UI::layout(reg, { 800.f, 600.f }, 1.f);
+        CHECK(std::abs(sc.scroll.y - 290.f) < 0.01f, "scroll is clamped to the content");
+        sc.scroll.y = 0.f;
+        UI::layout(reg, { 800.f, 600.f }, 1.f);
+        UI::scrollIntoView(reg, rows[9]);
+        CHECK(std::abs(sc.scroll.y - 290.f) < 0.5f, "focus follow scrolls the last row into view");
+        glm::vec2 tmn, tmx, hmn, hmx;
+        CHECK(UI::scrollBar(boxRect, sc, 1, tmn, tmx, hmn, hmx) && !UI::scrollBar(boxRect, sc, 0, tmn, tmx, hmn, hmx) &&
+              std::abs(hmn.y - tmn.y) < 0.5f, "vertical bar only; at the end the thumb sits at the bottom");
+        box.getComponent<UIRectComponent>().tooltip = "Liste";
+        float size = 0.f;
+        CHECK(UI::tooltipFont(reg, box.getHandle(), size).empty(), "no font anywhere: no tooltip font");
+        std::string saved;
+        SceneSerializer::serializeToString(scene, saved);
+        const auto doc = nlohmann::json::parse(saved);
+        bool tipSaved = false;
+        for (const auto& ent : doc["entities"])
+            if (ent.contains("UIRect") && ent["UIRect"].value("tooltip", std::string()) == "Liste") tipSaved = true;
+        CHECK(saved.find("\"UIScroll\"") != std::string::npos && tipSaved,
+              "scroll box and tooltip are saved");
     }
 
     std::printf("\n[A7] Editor\n");

@@ -6,6 +6,8 @@
 
 class Scene;
 class Font;
+struct UIRectComponent;
+struct UIScrollComponent;
 
 // ══════════════════════════════════════════════════════════════════════════════
 //  UISystem — arayüz yerleşimi ve etkileşimi (bileşenler: Scene/Components/UIComponents.h)
@@ -43,6 +45,12 @@ struct State {
     bool         pointerOver = false;         // fare fareyi yakalayan bir arayüzün üstünde
     bool         keyboardFocus = false;       // son etkileşim klavye/gamepad: odak çerçevesi görünür
     glm::vec2    lastMouse{ -1.f, -1.f };
+    // İpucu: farenin altındaki ipuçlu nesne ve ne zamandan beri orada.
+    entt::entity tipFor = entt::null;
+    double       tipSince = 0.0;              // saniye (steady_clock)
+    bool         tipVisible = false;
+    glm::vec2    tipAt{ 0.f, 0.f };           // UI birimi (fare)
+    entt::entity scrollDrag = entt::null;     // çubuğu sürüklenen kaydırma kutusu
 };
 State&       state(entt::registry& reg);
 const State* tryState(const entt::registry& reg);
@@ -74,5 +82,16 @@ float    richImageAspect(const std::string& path);
 
 // İçerik + minSize'tan en küçük boyut (UI birimi).
 glm::vec2 minimumSize(const entt::registry& reg, entt::entity e, float scale);
+
+// Kaydırma çubuğunun yolu ve tutamacı (UI birimi); axis 0 yatay, 1 dikey.
+// Çubuk gerekmiyorsa (içerik sığıyor) false.
+bool scrollBar(const UIRectComponent& rect, const UIScrollComponent& scroll, int axis,
+               glm::vec2& trackMin, glm::vec2& trackMax, glm::vec2& thumbMin, glm::vec2& thumbMax);
+// Kaydırma kutusunu nesne görünecek kadar kaydırır (sonraki yerleşimde uygulanır).
+void scrollIntoView(entt::registry& reg, entt::entity e);
+// İpucunun yazı tipi: nesnenin, içindekilerin ya da sahnedeki ilk etiketin fontu.
+std::string tooltipFont(const entt::registry& reg, entt::entity e, float& fontSize);
+// İpucu gecikmesi (saniye).
+inline constexpr double kTooltipDelay = 0.5;
 
 }  // namespace UI

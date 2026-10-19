@@ -405,6 +405,8 @@ public:
     void clear(float r, float g, float b, float a) override;
     void cancelPendingClear() override { if (!m_encoder) m_pendingClear = false; }
     void setViewport(int x, int y, int width, int height) override;
+    void setScissor(int x, int y, int width, int height) override;
+    void clearScissor() override;
 
     TextureHandle createTexture(const TextureDesc& desc) override;
     bool          replaceTexture(TextureHandle texture, const TextureDesc& desc) override;
@@ -556,6 +558,8 @@ private:
     RenderTargetHandle m_currentTarget = kDefaultRenderTarget;
     MTLViewport        m_viewport{};
     bool               m_viewportSet = false;
+    MTLScissorRect     m_scissor{};
+    bool               m_scissorSet = false;   // makas açık (setScissor)
 
     // Instance arenası — uçuştaki her kare yuvası için ayrı. Batch'ler büyük
     // paylaşımlı buffer parçalarından ofsetle alt tahsis edilir; yuva
@@ -876,6 +880,7 @@ void MetalDevice::ensureEncoder() {
     m_pendingClear = false;
     if (m_currentTarget == kDefaultRenderTarget) m_drawableTouched = true;
     if (m_viewportSet) [m_encoder setViewport:m_viewport];
+    if (m_scissorSet) [m_encoder setScissorRect:m_scissor];
 }
 
 void MetalDevice::endEncoder() {
@@ -903,6 +908,7 @@ void MetalDevice::bindRenderTarget(RenderTargetHandle target) {
     if (m_frameActive) flushPendingClear();
     endEncoder();
     m_currentTarget = target;
+    m_scissorSet = false;   // makas hedefe özgüdür
 
     if (target == kDefaultRenderTarget) {
         setViewport(0, 0, m_drawableWidth, m_drawableHeight);
@@ -929,6 +935,42 @@ void MetalDevice::setViewport(int x, int y, int width, int height) {
     m_viewport.zfar    = 1.0;
     m_viewportSet      = true;
     if (m_encoder) [m_encoder setViewport:m_viewport];
+}
+
+// Pencere hedefi y'si aşağı; ekran dışı hedefler GL düzeninde (flipY = -1):
+// orada sol alt köken doğrudan kullanılır. Metal dikdörtgenin hedef içinde
+// kalmasını ister.
+void MetalDevice::setScissor(int x, int y, int width, int height) {
+    int tw = m_drawableWidth, th = m_drawableHeight;
+    if (m_currentTarget != kDefaultRenderTarget) {
+        const size_t index = m_currentTarget - 1;
+        if (index >= m_targets.size() || !m_targets[index].inUse) return;
+        tw = m_targets[index].width;
+        th = m_targets[index].height;
+    } else {
+        y = th - (y + height);
+    }
+    const int x0 = std::clamp(x, 0, tw), y0 = std::clamp(y, 0, th);
+    const int x1 = std::clamp(x + std::max(width, 0), 0, tw), y1 = std::clamp(y + std::max(height, 0), 0, th);
+    m_scissor = { static_cast<NSUInteger>(x0), static_cast<NSUInteger>(y0),
+                  static_cast<NSUInteger>(x1 - x0), static_cast<NSUInteger>(y1 - y0) };
+    m_scissorSet = true;
+    if (m_encoder) [m_encoder setScissorRect:m_scissor];
+}
+
+void MetalDevice::clearScissor() {
+    if (!m_scissorSet) return;
+    m_scissorSet = false;
+    if (!m_encoder) return;
+    int tw = m_drawableWidth, th = m_drawableHeight;
+    if (m_currentTarget != kDefaultRenderTarget) {
+        const size_t index = m_currentTarget - 1;
+        if (index < m_targets.size() && m_targets[index].inUse) {
+            tw = m_targets[index].width;
+            th = m_targets[index].height;
+        }
+    }
+    [m_encoder setScissorRect:MTLScissorRect{ 0, 0, static_cast<NSUInteger>(tw), static_cast<NSUInteger>(th) }];
 }
 
 // ══════════════════════════════════════════════════════════════════════════════

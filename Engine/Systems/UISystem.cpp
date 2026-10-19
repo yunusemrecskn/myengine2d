@@ -12,6 +12,7 @@
 #include "Renderer/Font.h"
 #include <SDL2/SDL.h>
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 
 namespace UI {
@@ -45,12 +46,47 @@ glm::vec2 textMin(const std::string& fontPath, float fontSize, const std::string
     return measureText(*font, Localization::translate(text)) / scale;
 }
 
+// Kaydırma kutularının görünen alanı (iç içe kutularda kesişim).
+struct Clip {
+    bool      on = false;
+    glm::vec2 min{ 0.f }, max{ 0.f };
+    Clip within(glm::vec2 mn, glm::vec2 mx) const {
+        if (!on) return { true, mn, mx };
+        return { true, glm::max(min, mn), glm::min(max, mx) };
+    }
+};
+
 void layoutNode(entt::registry& reg, entt::entity e, glm::vec2 parentMin, glm::vec2 parentMax,
-                bool parentShown, bool placed, float scale);
+                bool parentShown, bool placed, float scale, const Clip& clip);
+
+// Kaydırma kutusu: çocuklar kutudan büyük olabilen içerik alanına tutunur.
+void arrangeScroll(entt::registry& reg, entt::entity e, const UIRectComponent& r, UIScrollComponent& sc,
+                   float scale, const Clip& clip) {
+    glm::vec2 view = glm::max(r.size(), glm::vec2(0.f));
+    glm::vec2 need{ 0.f, 0.f };
+    for (entt::entity k : layoutChildren(reg, e)) need = glm::max(need, minimumSize(reg, k, scale));
+    // Dikey çubuk görünecekse içerik onun payı kadar daralır (yatay kaydırma yoksa).
+    const float bar = sc.barWidth + 4.f;
+    const bool needV = sc.vertical && need.y > view.y + 0.5f;
+    const bool needH = sc.horizontal && need.x > view.x - (needV ? bar : 0.f) + 0.5f;
+    if (needV) view.x = std::max(0.f, view.x - bar);
+    if (needH) view.y = std::max(0.f, view.y - bar);
+    sc.viewSize = view;
+    sc.contentSize = { sc.horizontal ? std::max(view.x, need.x) : view.x,
+                       sc.vertical ? std::max(view.y, need.y) : view.y };
+    sc.scroll = glm::clamp(sc.scroll, glm::vec2(0.f), sc.maxScroll());
+    // İçerik sol üstten kayar: y yukarı olduğundan içerik aşağı iner.
+    const glm::vec2 top{ r.rectMin.x, r.rectMax.y };
+    const glm::vec2 contentMin{ top.x - sc.scroll.x, top.y + sc.scroll.y - sc.contentSize.y };
+    const glm::vec2 contentMax{ top.x - sc.scroll.x + sc.contentSize.x, top.y + sc.scroll.y };
+    const Clip inner = clip.within({ r.rectMin.x, r.rectMax.y - view.y }, { r.rectMin.x + view.x, r.rectMax.y });
+    for (entt::entity k : Hierarchy::children(reg, e))
+        layoutNode(reg, k, contentMin, contentMax, r.shown, false, scale, inner);
+}
 
 // Kapsayıcı: çocukların dikdörtgenlerini yazar, sonra her çocuğun altını dizer.
 void arrangeContainer(entt::registry& reg, entt::entity e, const UIRectComponent& r,
-                      const UIContainerComponent& c, float scale) {
+                      const UIContainerComponent& c, float scale, const Clip& clip) {
     const glm::vec2 innerMin{ r.rectMin.x + c.padding.x, r.rectMin.y + c.padding.w };
     const glm::vec2 innerMax{ r.rectMax.x - c.padding.z, r.rectMax.y - c.padding.y };
     const glm::vec2 inner = glm::max(innerMax - innerMin, glm::vec2(0.f));
@@ -146,17 +182,20 @@ void arrangeContainer(entt::registry& reg, entt::entity e, const UIRectComponent
 
     for (entt::entity k : Hierarchy::children(reg, e))
         layoutNode(reg, k, r.rectMin, r.rectMax, r.shown,
-                   std::find(kids.begin(), kids.end(), k) != kids.end(), scale);
+                   std::find(kids.begin(), kids.end(), k) != kids.end(), scale, clip);
 }
 
 void layoutNode(entt::registry& reg, entt::entity e, glm::vec2 parentMin, glm::vec2 parentMax,
-                bool parentShown, bool placed, float scale) {
+                bool parentShown, bool placed, float scale, const Clip& clip) {
     auto* r = reg.try_get<UIRectComponent>(e);
     if (!r) {   // arayüz olmayan ara nesne: çocukları aynı dikdörtgene tutunur
         for (entt::entity c : Hierarchy::children(reg, e))
-            layoutNode(reg, c, parentMin, parentMax, parentShown, false, scale);
+            layoutNode(reg, c, parentMin, parentMax, parentShown, false, scale, clip);
         return;
     }
+    r->clipped = clip.on;
+    r->clipMin = clip.min;
+    r->clipMax = clip.max;
     if (!placed) {
         const glm::vec2 size = parentMax - parentMin;
         r->rectMin = parentMin + r->anchorMin * size + r->offsetMin;
@@ -174,14 +213,18 @@ void layoutNode(entt::registry& reg, entt::entity e, glm::vec2 parentMin, glm::v
         }
     }
     r->shown = parentShown && r->visible && !reg.all_of<HiddenTag>(e);   // nesne gizliyse de (C1.1)
+    if (auto* sc = reg.try_get<UIScrollComponent>(e)) {
+        arrangeScroll(reg, e, *r, *sc, scale, clip);
+        return;
+    }
     if (const auto* c = reg.try_get<UIContainerComponent>(e)) {
-        arrangeContainer(reg, e, *r, *c, scale);
+        arrangeContainer(reg, e, *r, *c, scale, clip);
         return;
     }
     const glm::vec2 mn = r->rectMin, mx = r->rectMax;
     const bool shown = r->shown;
     for (entt::entity c : Hierarchy::children(reg, e))
-        layoutNode(reg, c, mn, mx, shown, false, scale);
+        layoutNode(reg, c, mn, mx, shown, false, scale, clip);
 }
 
 void collect(const entt::registry& reg, entt::entity e, std::vector<entt::entity>& out) {
@@ -347,6 +390,7 @@ glm::vec2 minimumSize(const entt::registry& reg, entt::entity e, float scale) {
     if (reg.all_of<UISliderComponent>(e)) content = glm::max(content, kSliderMin);
     if (const auto* p = reg.try_get<UIProgressBarComponent>(e))
         content = glm::max(content, p->vertical ? glm::vec2(12.f, 60.f) : glm::vec2(60.f, 12.f));
+    if (reg.all_of<UIScrollComponent>(e)) return glm::max(r->minSize, content);   // içerik kaydırılır
     if (const auto* c = reg.try_get<UIContainerComponent>(e)) {
         const std::vector<entt::entity> kids = layoutChildren(reg, e);
         glm::vec2 sum{ 0.f, 0.f }, widest{ 0.f, 0.f };
@@ -382,13 +426,78 @@ glm::vec2 minimumSize(const entt::registry& reg, entt::entity e, float scale) {
     return glm::max(r->minSize, content);
 }
 
+bool scrollBar(const UIRectComponent& r, const UIScrollComponent& sc, int axis,
+               glm::vec2& trackMin, glm::vec2& trackMax, glm::vec2& thumbMin, glm::vec2& thumbMax) {
+    const glm::vec2 maxScroll = sc.maxScroll();
+    if (maxScroll[axis] <= 0.f || sc.barWidth <= 0.f || sc.contentSize[axis] <= 0.f) return false;
+    const float w = sc.barWidth, inset = 2.f;
+    if (axis == 1) {
+        trackMin = { r.rectMax.x - inset - w, r.rectMax.y - sc.viewSize.y + inset };
+        trackMax = { r.rectMax.x - inset, r.rectMax.y - inset };
+    } else {
+        trackMin = { r.rectMin.x + inset, r.rectMin.y + inset };
+        trackMax = { r.rectMin.x + sc.viewSize.x - inset, r.rectMin.y + inset + w };
+    }
+    const float track = trackMax[axis] - trackMin[axis];
+    const float thumb = std::clamp(track * sc.viewSize[axis] / sc.contentSize[axis], std::min(track, 20.f), track);
+    const float t = sc.scroll[axis] / maxScroll[axis];
+    thumbMin = trackMin;
+    thumbMax = trackMax;
+    if (axis == 1) {   // dikey: kayma arttıkça tutamaç aşağı iner
+        thumbMax.y = trackMax.y - (track - thumb) * t;
+        thumbMin.y = thumbMax.y - thumb;
+    } else {
+        thumbMin.x = trackMin.x + (track - thumb) * t;
+        thumbMax.x = thumbMin.x + thumb;
+    }
+    return true;
+}
+
+void scrollIntoView(entt::registry& reg, entt::entity e) {
+    const auto* target = rectOf(reg, e);
+    if (!target) return;
+    for (entt::entity a = Hierarchy::parent(reg, e); a != entt::null; a = Hierarchy::parent(reg, a)) {
+        auto* sc = reg.try_get<UIScrollComponent>(a);
+        const auto* r = rectOf(reg, a);
+        if (!sc || !r || !sc->followFocus) continue;
+        const float top = r->rectMax.y, bottom = r->rectMax.y - sc->viewSize.y;
+        const float left = r->rectMin.x, right = r->rectMin.x + sc->viewSize.x;
+        if (sc->vertical) {
+            if (target->rectMax.y > top) sc->scroll.y -= target->rectMax.y - top;
+            else if (target->rectMin.y < bottom) sc->scroll.y += bottom - target->rectMin.y;
+        }
+        if (sc->horizontal) {
+            if (target->rectMin.x < left) sc->scroll.x -= left - target->rectMin.x;
+            else if (target->rectMax.x > right) sc->scroll.x += target->rectMax.x - right;
+        }
+        sc->scroll = glm::clamp(sc->scroll, glm::vec2(0.f), sc->maxScroll());
+    }
+}
+
+std::string tooltipFont(const entt::registry& reg, entt::entity e, float& fontSize) {
+    auto fromEntity = [&](entt::entity x) -> std::string {
+        if (const auto* l = reg.try_get<UILabelComponent>(x); l && !l->fontPath.empty()) { fontSize = l->fontSize; return l->fontPath; }
+        if (const auto* b = reg.try_get<UIButtonComponent>(x); b && !b->fontPath.empty()) { fontSize = b->fontSize; return b->fontPath; }
+        if (const auto* c = reg.try_get<UICheckBoxComponent>(x); c && !c->fontPath.empty()) { fontSize = c->fontSize; return c->fontPath; }
+        return {};
+    };
+    if (std::string f = fromEntity(e); !f.empty()) return f;
+    for (entt::entity c : Hierarchy::children(reg, e))
+        if (std::string f = fromEntity(c); !f.empty()) return f;
+    for (entt::entity x : reg.view<UILabelComponent>())
+        if (std::string f = fromEntity(x); !f.empty()) return f;
+    for (entt::entity x : reg.view<UIButtonComponent>())
+        if (std::string f = fromEntity(x); !f.empty()) return f;
+    return {};
+}
+
 void layout(entt::registry& reg, const glm::vec2& rootSize, float scale) {
     State& st = state(reg);
     st.rootSize = rootSize;
     st.scale = scale;
     if (reg.view<UIRectComponent>().empty()) return;
     for (entt::entity root : Hierarchy::roots(reg))
-        layoutNode(reg, root, { 0.f, 0.f }, rootSize, true, false, scale);
+        layoutNode(reg, root, { 0.f, 0.f }, rootSize, true, false, scale, Clip{});
 }
 
 void collectDrawOrder(const entt::registry& reg, std::vector<entt::entity>& out) {
@@ -403,7 +512,7 @@ entt::entity pick(const entt::registry& reg, const glm::vec2& point) {
     for (auto it = order.rbegin(); it != order.rend(); ++it) {
         const auto& r = reg.get<UIRectComponent>(*it);
         if (!r.shown || r.mouseFilter == UIMouseFilter::Ignore) continue;
-        if (r.contains(point)) return *it;
+        if (r.visibleAt(point)) return *it;   // kaydırma kutusunda kırpılan yer tıklanmaz
     }
     return entt::null;
 }
@@ -482,7 +591,89 @@ void update(Scene& scene) {
     const bool down = Input::isMouseButtonPressed(SDL_BUTTON_LEFT);
     const bool held = Input::isMouseButtonHeld(SDL_BUTTON_LEFT);
     const bool up = Input::isMouseButtonReleased(SDL_BUTTON_LEFT);
-    if (down && hoveredControl != entt::null) {
+
+    // ── Kaydırma kutuları: tekerlek ve çubuk ────────────────────────────
+    bool barTaken = false;   // basış bir kaydırma çubuğuna geldi: altındaki kontrol basılmaz
+    {
+        // Farenin altındaki en içteki kaydırma kutusu (fare kırpılan yerde değilse).
+        entt::entity scrollUnder = entt::null;
+        for (entt::entity e = top; e != entt::null; e = Hierarchy::parent(reg, e))
+            if (const auto* r = rectOf(reg, e); r && reg.all_of<UIScrollComponent>(e) && r->visibleAt(pointer)) {
+                scrollUnder = e;
+                break;
+            }
+        const float wheel = Input::getMouseScrollY();
+        if (scrollUnder != entt::null && wheel != 0.f) {
+            auto& sc = reg.get<UIScrollComponent>(scrollUnder);
+            const bool sideways = !sc.vertical || Input::isKeyHeld(SDLK_LSHIFT) || Input::isKeyHeld(SDLK_RSHIFT);
+            const int axis = sideways ? 0 : 1;
+            // Tekerlek yukarı (pozitif): içerik aşağı iner (dikey) / sola gider (yatay).
+            sc.scroll[axis] = std::clamp(sc.scroll[axis] - wheel * sc.wheelStep, 0.f, sc.maxScroll()[axis]);
+        }
+        if (down && scrollUnder != entt::null) {
+            auto& sc = reg.get<UIScrollComponent>(scrollUnder);
+            const auto& r = reg.get<UIRectComponent>(scrollUnder);
+            for (int axis = 0; axis < 2 && !barTaken; ++axis) {
+                glm::vec2 tmn, tmx, hmn, hmx;
+                if (!scrollBar(r, sc, axis, tmn, tmx, hmn, hmx)) continue;
+                const glm::vec2 pad{ 3.f, 3.f };   // ince çubuğu tutmak kolay olsun
+                if (pointer.x < tmn.x - pad.x || pointer.x > tmx.x + pad.x ||
+                    pointer.y < tmn.y - pad.y || pointer.y > tmx.y + pad.y) continue;
+                barTaken = true;
+                if (pointer[axis] >= hmn[axis] && pointer[axis] <= hmx[axis]) {
+                    sc.dragAxis = axis;
+                    sc.dragGrab = pointer[axis] - (axis == 1 ? hmx.y : hmn.x);
+                    st.scrollDrag = scrollUnder;
+                } else {   // yolun boşuna: bir sayfa
+                    const float dir = axis == 1 ? (pointer.y > hmx.y ? -1.f : 1.f) : (pointer.x < hmn.x ? -1.f : 1.f);
+                    sc.scroll[axis] = std::clamp(sc.scroll[axis] + dir * sc.viewSize[axis] * 0.9f, 0.f,
+                                                 sc.maxScroll()[axis]);
+                }
+            }
+        }
+        if (st.scrollDrag != entt::null && reg.valid(st.scrollDrag) && held) {
+            auto& sc = reg.get<UIScrollComponent>(st.scrollDrag);
+            const auto& r = reg.get<UIRectComponent>(st.scrollDrag);
+            glm::vec2 tmn, tmx, hmn, hmx;
+            const int axis = sc.dragAxis;
+            if (axis >= 0 && scrollBar(r, sc, axis, tmn, tmx, hmn, hmx)) {
+                const float thumb = hmx[axis] - hmn[axis];
+                const float travel = (tmx[axis] - tmn[axis]) - thumb;
+                if (travel > 0.f) {
+                    const float t = axis == 1 ? (tmx.y - (pointer.y - sc.dragGrab)) / travel
+                                              : ((pointer.x - sc.dragGrab) - tmn.x) / travel;
+                    sc.scroll[axis] = std::clamp(t, 0.f, 1.f) * sc.maxScroll()[axis];
+                }
+            }
+        }
+        if (!held && st.scrollDrag != entt::null) {
+            if (reg.valid(st.scrollDrag))
+                if (auto* sc = reg.try_get<UIScrollComponent>(st.scrollDrag)) sc->dragAxis = -1;
+            st.scrollDrag = entt::null;
+        }
+        if (st.scrollDrag != entt::null) barTaken = true;
+    }
+
+    // ── İpucu: aynı nesnenin üstünde bir süre bekleyince ────────────────
+    {
+        entt::entity tipTarget = entt::null;
+        for (entt::entity e = top; e != entt::null; e = Hierarchy::parent(reg, e))
+            if (const auto* r = rectOf(reg, e); r && !r->tooltip.empty()) { tipTarget = e; break; }
+        const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+        if (tipTarget != st.tipFor) {
+            st.tipFor = tipTarget;
+            st.tipSince = now;
+            st.tipVisible = false;
+        }
+        if (down || held) st.tipSince = now;   // basarken ipucu çıkmaz
+        if (st.tipFor != entt::null && !st.tipVisible && now - st.tipSince >= kTooltipDelay) {
+            st.tipVisible = true;
+            st.tipAt = pointer;
+        }
+        if (down) st.tipVisible = false;
+    }
+
+    if (down && hoveredControl != entt::null && !barTaken) {
         st.pressedOn = hoveredControl;
         st.keyboardFocus = false;
         if (auto* s = reg.try_get<UISliderComponent>(hoveredControl)) {
@@ -570,6 +761,7 @@ void update(Scene& scene) {
             }
             if (best != entt::null) st.focused = best;
         }
+        if (st.focused != entt::null) scrollIntoView(reg, st.focused);   // kaydırma kutusunda görünür olsun
     }
     if (accept && st.focused != entt::null) {
         st.keyboardFocus = true;

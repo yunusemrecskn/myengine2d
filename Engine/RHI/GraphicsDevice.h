@@ -56,6 +56,11 @@ public:
     // Temizlik zaten uygulandıysa ya da backend anında temizliyorsa etkisizdir.
     virtual void cancelPendingClear() {}
     virtual void setViewport(int x, int y, int width, int height) = 0;
+    // Makas (kırpma): sonraki çizimler yalnız bu dikdörtgene düşer. Hedef
+    // pikseli, SOL ALT köken (motorun y-yukarı düzeni; arka uç çevirir).
+    // bindRenderTarget ve clearScissor kaldırır. Kaydırma kutusu (UI) kullanır.
+    virtual void setScissor(int x, int y, int width, int height) = 0;
+    virtual void clearScissor() = 0;
 
     // ── Doku ─────────────────────────────────────────────────────────────
     virtual TextureHandle createTexture(const TextureDesc& desc) = 0;

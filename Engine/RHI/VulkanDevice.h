@@ -33,6 +33,8 @@ public:
     void clear(float r, float g, float b, float a) override;
     void cancelPendingClear() override { if (!m_renderingActive) m_pendingClear = false; }
     void setViewport(int x, int y, int width, int height) override;
+    void setScissor(int x, int y, int width, int height) override;
+    void clearScissor() override;
 
     TextureHandle createTexture(const TextureDesc& desc) override;
     bool          replaceTexture(TextureHandle texture, const TextureDesc& desc) override;

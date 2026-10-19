@@ -688,6 +688,7 @@ bool GLDevice::fetchCapture(std::vector<unsigned char>& outRGBA,
 // ═══════════════════════════════════════════════════════════════════════════
 void GLDevice::bindRenderTarget(RenderTargetHandle target) {
     invalidateStateCache();
+    glDisable(GL_SCISSOR_TEST);   // makas hedefe özgüdür
     m_currentTarget = target;
     if (target == kDefaultRenderTarget) {
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
@@ -715,6 +716,14 @@ void GLDevice::clear(float r, float g, float b, float a) {
 void GLDevice::setViewport(int x, int y, int width, int height) {
     glViewport(x, y, width, height);
 }
+
+// GL'nin kendi düzeni de sol alt kökenlidir: çevirme gerekmez.
+void GLDevice::setScissor(int x, int y, int width, int height) {
+    glEnable(GL_SCISSOR_TEST);
+    glScissor(x, y, std::max(width, 0), std::max(height, 0));
+}
+
+void GLDevice::clearScissor() { glDisable(GL_SCISSOR_TEST); }
 
 // ═══════════════════════════════════════════════════════════════════════════
 //  Doku
