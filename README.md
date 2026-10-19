@@ -796,6 +796,16 @@ deleteSave("yuva2");
 GameData::saveSlots();         // var olan yuvalar; GameData::saveTime(yuva) kaydın zamanı
 ```
 
+**Kayıt sürümü:** oyun kayıt düzenini değiştirince `GameData::setVersion(2)` der; sürüm kayda yazılır. Eski kayıt yüklenince `GameData::loadedVersion()` küçüktür (sürümsüz eski kayıt 0) ve oyun değerleri çevirir. `GameData::saveVersion(yuva)` yüklemeden okur ("uyumsuz kayıt" uyarısı için).
+
+```cpp
+GameData::setVersion(2);
+if (GameData::load() && GameData::loadedVersion() < 2)
+    GameData::setInt("can", GameData::getInt("hp") * 10);   // 1. sürümde can "hp" idi
+```
+
+**Kalıcı nesneler:** *Bileşen ekle → Davranış → Kalıcı (kayda girer)*. Nesnenin konumu (ve seçilen bileşenleri: sprite, script ayarları...) kayda kendiliğinden girer; oyunda yok edilirse kayıtta da yok kalır (toplanan altın, kırılan kutu, açılan sandık). Sahne kapanırken ve `saveGame()` anında yazılır, sahne yeniden açılınca ilk karede (script'ler başlamadan) geri konur. Kayıt yüklendikten sonra sahne açılır: `if (loadGame()) loadScene(GameData::getString("bolum"));`. Kimlik boşsa sahne ağacındaki yoludur ("Sandiklar/Sandik 2"); değerler GameData'da `persist:` ile başlayan anahtarlardadır. `GameData::clear()` (yeni oyun) hepsini sıfırlar. Oyunda sonradan yaratılan (spawn) nesneler kalıcı olamaz.
+
 **Oyuncu ayarları:** Ses düzeyi, dil, tam ekran gibi tercihler `Settings`'te tutulur. Bu depo kayıttan ayrıdır: kayıt yüklemek ayarlara dokunmaz. Kendiliğinden kalıcıdır: değiştirmek yeter, oyun sonraki açılışta aynı değerlerle başlar. Değişiklikler kare sonunda toplu yazılır, bu yüzden kaydırıcı sürüklenirken her kare diske yazılmaz.
 
 ```cpp

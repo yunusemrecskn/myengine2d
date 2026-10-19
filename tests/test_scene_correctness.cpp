@@ -30,6 +30,7 @@
 #include "RHI/RHITypes.h"
 #include "Scene/Hierarchy.h"
 #include "Scene/PathMath.h"
+#include "Systems/Persist.h"
 #include "Scene/Settings.h"
 #include "Scene/PlayerInput.h"
 #include "Assets/AssetMeta.h"
@@ -3396,6 +3397,102 @@ int main() {
         Input::clearGameView();
     }
 
+    std::printf("\n[C1.12] Save v2\n");
+    {
+        namespace fs = std::filesystem;
+        const fs::path dir = fs::temp_directory_path() / "myengine_save_v2";
+        fs::remove_all(dir);
+        auto session = GameData::beginSession(dir);
+        GameData::setVersion(2);
+        GameData::setInt("can", 5);
+        const std::uint64_t g0 = GameData::generation();
+        CHECK(GameData::save("v") && GameData::saveVersion("v") == 2 && GameData::load("v") &&
+              GameData::loadedVersion() == 2 && GameData::generation() > g0,
+              "a save carries the game's save version; loading bumps the store generation");
+        std::ofstream(dir / "eski.json") << R"({"format":1,"values":{"hp":{"i":3}}})";
+        CHECK(GameData::saveVersion("eski") == 0 && GameData::load("eski") && GameData::loadedVersion() == 0 &&
+              GameData::getInt("hp") == 3, "an old save without a version loads as version 0");
+        GameData::clear();
+
+        // Kalıcı nesneler: sahne kapanınca durumları yazılır, yeniden açılınca konur.
+        struct Fake : NativeScriptComponent::ScriptBase {
+            int hp = 3;
+            void properties(ScriptProperties& p) override { p.add("hp", hp); }
+        };
+        Fake fake;
+        auto build = [](Scene& scene) {
+            auto persist = [&](const char* name) {
+                Entity e = scene.createEntity(name);
+                e.addComponent<PersistComponent>();
+                return e;
+            };
+            persist("Sandik");
+            persist("Altin");
+            Entity door = persist("Kapi");
+            door.addComponent<SpriteComponent>();
+            auto& dp = door.getComponent<PersistComponent>();
+            dp.transform = false;
+            dp.components = "Sprite, Script";
+            door.addComponent<NativeScriptComponent>().scriptName = "Kapi";
+            Entity group = scene.createEntity("Grup");
+            Entity inner = scene.createChild(group.getHandle(), "Ic");
+            inner.addComponent<PersistComponent>();
+        };
+        auto pos = [](Scene& scene, const char* name) {
+            const entt::entity e = scene.findByTag(name);
+            return e == entt::null ? glm::vec3(-1.f) : scene.getRegistry().get<TransformComponent>(e).position;
+        };
+        {
+            Scene scene("Bolum");
+            build(scene);
+            scene.onUpdate(1.f / 60.f);
+            auto& reg = scene.getRegistry();
+            reg.get<TransformComponent>(scene.findByTag("Sandik")).position = { 50.f, 0.f, 0.f };
+            reg.get<TransformComponent>(scene.findByTag("Ic")).position = { 7.f, 0.f, 0.f };
+            reg.get<SpriteComponent>(scene.findByTag("Kapi")).color = { 1.f, 0.f, 0.f, 1.f };
+            reg.get<NativeScriptComponent>(scene.findByTag("Kapi")).instance = &fake;
+            fake.hp = 9;   // oyunda değişen script değeri
+            scene.destroyEntity(Entity(scene.findByTag("Altin"), &scene));
+            scene.onUpdate(1.f / 60.f);
+            Persist::captureAll();   // GameData::save'in yaptığı: çalışan script'in değeri okunur
+            reg.get<NativeScriptComponent>(scene.findByTag("Kapi")).instance = nullptr;   // sahne silmesin
+            fake.hp = 0;
+        }
+        CHECK(GameData::getString("persist:Bolum/Altin").find("removed") != std::string::npos &&
+              !GameData::getString("persist:Bolum/Grup/Ic").empty(),
+              "closing the scene writes persistent objects (ids are tree paths); a destroyed one is marked removed");
+        {
+            Scene scene("Bolum");
+            build(scene);
+            auto& reg = scene.getRegistry();
+            reg.get<NativeScriptComponent>(scene.findByTag("Kapi")).instance = &fake;
+            scene.onUpdate(1.f / 60.f);
+            CHECK(pos(scene, "Sandik").x == 50.f && pos(scene, "Ic").x == 7.f && scene.findByTag("Altin") == entt::null &&
+                  reg.get<SpriteComponent>(scene.findByTag("Kapi")).color.g == 0.f && fake.hp == 9,
+                  "reopening the scene restores moved objects, chosen components and script values; removed ones stay gone");
+            reg.get<NativeScriptComponent>(scene.findByTag("Kapi")).instance = nullptr;
+            GameData::save("p");
+            reg.get<TransformComponent>(scene.findByTag("Sandik")).position = { 99.f, 0.f, 0.f };
+            GameData::load("p");   // açık sahne kapanırken yüklenen kaydın üstüne yazmamalı
+        }
+        {
+            Scene scene("Bolum");
+            build(scene);
+            scene.onUpdate(1.f / 60.f);
+            CHECK(pos(scene, "Sandik").x == 50.f, "after loading, the closing scene does not overwrite the loaded state");
+        }
+        GameData::clear();
+        {
+            Scene scene("Bolum");
+            build(scene);
+            scene.onUpdate(1.f / 60.f);
+            CHECK(pos(scene, "Sandik").x == 0.f && scene.findByTag("Altin") != entt::null,
+                  "a new game (GameData::clear) starts persistent objects fresh");
+        }
+        session.end();
+        fs::remove_all(dir);
+    }
+
     std::printf("\n[A7] Editor\n");
     {   // B10c: sahne görünümünde seçim (saf işlev).
         Scene scene("Secim");
@@ -3482,7 +3579,7 @@ int main() {
     std::puts("\n[B6] SystemPipeline");
     {
         Scene scene("Boru");
-        CHECK(scene.systems().stages().size() == 19 && scene.systems().contains("scripts.update"),
+        CHECK(scene.systems().stages().size() == 20 && scene.systems().contains("scripts.update"),
               "a new scene gets the default systems");
         std::vector<std::string> trace;
         int custom = 0;

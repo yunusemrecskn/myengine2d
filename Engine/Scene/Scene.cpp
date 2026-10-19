@@ -57,6 +57,7 @@ Scene::Scene(std::string name) : m_name(std::move(name)) {
 }
 
 Scene::~Scene() {
+    for (ServiceSlot& slot : m_services) slot.service->onSceneClosing();
     // basic_registry destructor'u destruction sinyallerini yayınlamak zorunda
     // değil. Component'leri açıkça temizleyerek onDestroy'u garanti ediyoruz.
     m_registry.clear<NativeScriptComponent>();

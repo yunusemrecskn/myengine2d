@@ -99,6 +99,9 @@ struct KitchenSink : Script {
         Input::setVirtualAction("kitchen_action", 0.f);
 
         // Veri, rastgele, matematik, çeviri, günlük
+        GameData::setVersion(1);
+        (void)GameData::loadedVersion();
+        (void)GameData::saveVersion("kitchen");
         GameData::setInt("kitchen_coins", 3);
         GameData::addInt("kitchen_coins", 1);
         (void)GameData::getInt("kitchen_coins");

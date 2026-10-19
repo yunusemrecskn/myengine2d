@@ -24,3 +24,4 @@
 // GPU parçacıkları (GPUParticles2D)
 #include "Scene/Components/GPUParticlesComponent.h"
 #include "Scene/Components/PathComponents.h"
+#include "Scene/Components/SaveComponents.h"

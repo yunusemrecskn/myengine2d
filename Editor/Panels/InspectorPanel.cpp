@@ -22,6 +22,7 @@
 #include "Renderer/ShaderLibrary.h"
 #include "Systems/ParticleSystem.h"
 #include "SceneRender/SubViewports.h"
+#include "Systems/Persist.h"
 #include <imgui.h>
 #include <algorithm>
 #include <cstdint>
@@ -1763,6 +1764,50 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
         });
 
     // ── Yol ve yol takipçisi ────────────────────────────────────────────
+    // ── Kalıcı nesne (kayıt) ────────────────────────────────────────────
+    componentCard<PersistComponent>(reg, e, "persist", true,
+        [&reg, e](PersistComponent& p) {
+            Property("Kimlik", "Kayıttaki adı. Boş: sahne ağacındaki yolu. Aynı yolda iki nesne\n"
+                               "varsa ya da nesne taşınacaksa elle ver.");
+            const std::string path = Persist::entityId(reg, e);
+            InputTextStd("##pid", p.id);
+            if (p.id.empty()) ImGui::TextDisabled("%s", path.c_str());
+            Property("Konum", "Konum, açı ve ölçek kayda girer (itilen sandık).");
+            ImGui::Checkbox("##ptr", &p.transform);
+            Property("Yok edilince", "Oyunda yok edilirse kayıtta da yok kalır (toplanan altın).");
+            ImGui::Checkbox("##prm", &p.removal);
+        },
+        [&reg, e](PersistComponent& p) {
+            // Ayrıca saklanacak bileşenler: nesnenin kayıtlı bileşenleri arasından.
+            ImGui::TextDisabled("Ayrıca kayda girenler:");
+            std::vector<std::string> chosen;
+            {
+                std::string item;
+                for (char c : p.components + ",") {
+                    if (c == ',') { if (!item.empty()) chosen.push_back(item); item.clear(); }
+                    else if (c != ' ') item += c;
+                }
+            }
+            bool changed = false;
+            for (const ComponentInfo& info : ComponentRegistry::all()) {
+                if (!info.has || !info.has(reg, e) || info.key == "Persist" || info.key == "State") continue;
+                bool on = std::find(chosen.begin(), chosen.end(), info.key) != chosen.end();
+                const std::string label = (info.name.empty() ? info.key : info.name) + "##pc" + info.key;
+                if (ImGui::Checkbox(label.c_str(), &on)) {
+                    if (on) chosen.push_back(info.key);
+                    else chosen.erase(std::remove(chosen.begin(), chosen.end(), info.key), chosen.end());
+                    changed = true;
+                }
+            }
+            if (changed) {
+                p.components.clear();
+                for (const std::string& key : chosen) p.components += (p.components.empty() ? "" : ",") + key;
+            }
+            ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+            ImGui::TextWrapped("Script seçilirse ayarlarının oyundaki değerleri saklanır.");
+            ImGui::PopStyleColor();
+        });
+
     componentCard<Path2DComponent>(reg, e, "path", true,
         [](Path2DComponent& p) {
             Property("Kapalı", "Son nokta ilkine bağlanır: tur atan rota.");

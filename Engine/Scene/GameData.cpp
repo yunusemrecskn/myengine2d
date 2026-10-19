@@ -17,6 +17,16 @@ ValueStore& store() {
     static ValueStore values;
     return values;
 }
+struct SaveMeta {
+    int version = 0;          // oyunun kayıt sürümü (setVersion)
+    int loadedVersion = 0;    // son yüklenen kaydınki
+    std::uint64_t generation = 1;
+    std::vector<void (*)()> beforeSave;
+};
+SaveMeta& meta() {
+    static SaveMeta m;
+    return m;
+}
 } // namespace
 
 std::vector<std::string> ValueStore::keys() const {
@@ -74,7 +84,10 @@ std::string GameData::getString(const std::string& key, const std::string& fallb
 
 bool GameData::has(const std::string& key) { return store().find(key) != nullptr; }
 void GameData::erase(const std::string& key) { store().values.erase(key); }
-void GameData::clear() { store().values.clear(); }
+void GameData::clear() {
+    store().values.clear();
+    ++meta().generation;
+}
 std::vector<std::string> GameData::keys() { return store().keys(); }
 
 // ════════════════════════════════════════════════════════════════════════════
@@ -125,12 +138,19 @@ SessionScope GameData::beginSession(const fs::path& saveDirectory) {
         ValueStore values;
         fs::path dir;
     };
+    struct SavedMeta { int version, loadedVersion; };
     auto saved = std::make_shared<Saved>(Saved{ std::move(store()), saveDir() });
+    auto savedMeta = std::make_shared<SavedMeta>(SavedMeta{ meta().version, meta().loadedVersion });
     store().values.clear();
+    ++meta().generation;
+    meta().version = meta().loadedVersion = 0;
     if (!saveDirectory.empty()) saveDir() = saveDirectory;
-    return SessionScope([saved] {
+    return SessionScope([saved, savedMeta] {
         store() = std::move(saved->values);
         saveDir() = std::move(saved->dir);
+        meta().version = savedMeta->version;
+        meta().loadedVersion = savedMeta->loadedVersion;
+        ++meta().generation;
     });
 }
 
@@ -140,10 +160,12 @@ bool GameData::save(const std::string& slot) {
         LOG_ERROR("Kayıt klasörü ayarlı değil; oyun kaydedilemedi.");
         return false;
     }
+    for (void (*hook)() : meta().beforeSave) hook();   // canlı sahnelerin kalıcı nesneleri
     const nlohmann::json values = store().toJson();
     const long long now = std::chrono::duration_cast<std::chrono::seconds>(
         std::chrono::system_clock::now().time_since_epoch()).count();
-    const nlohmann::json doc = { { "format", 1 }, { "savedAt", now }, { "values", values } };
+    nlohmann::json doc = { { "format", 1 }, { "savedAt", now }, { "values", values } };
+    if (meta().version != 0) doc["version"] = meta().version;
     std::error_code ec;
     fs::create_directories(path.parent_path(), ec);
     if (!FileUtil::writeFileAtomically(path, doc.dump(2, ' ', false, nlohmann::json::error_handler_t::replace))) {
@@ -157,6 +179,9 @@ bool GameData::load(const std::string& slot) {
     nlohmann::json doc;
     if (!readSave(slot, doc)) return false;
     store() = ValueStore::fromJson(doc["values"]);
+    const auto v = doc.find("version");
+    meta().loadedVersion = v != doc.end() && v->is_number_integer() ? v->get<int>() : 0;
+    ++meta().generation;
     return true;
 }
 
@@ -184,6 +209,24 @@ std::vector<std::string> GameData::saveSlots() {
     std::sort(out.begin(), out.end());
     return out;
 }
+
+void GameData::setVersion(int version) { meta().version = version; }
+int GameData::version() { return meta().version; }
+int GameData::loadedVersion() { return meta().loadedVersion; }
+
+int GameData::saveVersion(const std::string& slot) {
+    nlohmann::json doc;
+    if (!readSave(slot, doc)) return -1;
+    const auto v = doc.find("version");
+    return v != doc.end() && v->is_number_integer() ? v->get<int>() : 0;
+}
+
+void GameData::addBeforeSave(void (*hook)()) {
+    auto& hooks = meta().beforeSave;
+    if (std::find(hooks.begin(), hooks.end(), hook) == hooks.end()) hooks.push_back(hook);
+}
+
+std::uint64_t GameData::generation() { return meta().generation; }
 
 long long GameData::saveTime(const std::string& slot) {
     nlohmann::json doc;

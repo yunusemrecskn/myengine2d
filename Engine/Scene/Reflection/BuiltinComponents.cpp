@@ -812,6 +812,12 @@ std::vector<ComponentInfo> builtins() {
         MYENGINE_FIELD(NavigationObstacleComponent, radius, "radius").ifNotDefault().clampOnLoad(0.f),
         MYENGINE_FIELD(NavigationObstacleComponent, enabled, "enabled").ifNotDefault(),
     }).menu("Davranış", "Yol Bulma Engeli", "box", "navigation obstacle engel yol bulma kapı sandık"));
+    out.push_back(describe<PersistComponent>("Persist", order += 10, {
+        MYENGINE_FIELD(PersistComponent, id, "id").ifNotDefault(),
+        MYENGINE_FIELD(PersistComponent, transform, "transform").ifNotDefault(),
+        MYENGINE_FIELD(PersistComponent, components, "components").ifNotDefault(),
+        MYENGINE_FIELD(PersistComponent, removal, "removal").ifNotDefault(),
+    }).menu("Davranış", "Kalıcı (kayda girer)", "box", "persist save kayıt kalıcı sandık kapı toplanan altın"));
     out.push_back(describe<Path2DComponent>("Path2D", order += 10, {
         MYENGINE_FIELD(Path2DComponent, points, "points"),
         MYENGINE_FIELD(Path2DComponent, closed, "closed").ifNotDefault(),

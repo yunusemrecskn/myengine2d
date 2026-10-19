@@ -249,7 +249,9 @@ void writeFields(const ComponentInfo& info, entt::registry& reg, entt::entity e,
 void readFields(const ComponentInfo& info, Scene& scene, Entity e, const json& ej) {
     const json* object = optionalObject(ej, info.key.c_str(), "entity");
     if (!object) return;
-    void* component = info.emplace(scene.getRegistry(), e.getHandle());
+    // Var olan bileşenin üstüne okunur (kalıcı nesne, C1.12); yoksa kurulur.
+    void* component = info.find(scene.getRegistry(), e.getHandle());
+    if (!component) component = info.emplace(scene.getRegistry(), e.getHandle());
     const std::string ctx = "entity." + info.key;
     for (const FieldInfo& f : info.fields) readField(f, *object, component, ctx);
     if (info.afterRead) info.afterRead(scene, e, component, *object);

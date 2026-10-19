@@ -11,6 +11,7 @@
 #include "Systems/AudioSources.h"
 #include "Systems/ChainSystem.h"
 #include "Systems/PathFollow.h"
+#include "Systems/Persist.h"
 
 namespace Runtime {
 
@@ -19,6 +20,8 @@ void installDefaultSystems(Scene& scene) {
     systems.clear();
     // Etkin/görünür/işleme modu etiketleri (C1.1): sonraki sistemler bunlara bakar.
     systems.add("states", [](Scene& s, float) { s.refreshEntityStates(); });
+    // Kalıcı nesneler (C1.12): kayıttaki durum script'ler başlamadan uygulanır.
+    systems.add("persist", &Persist::update);
     // Arayüz girdisi (fare, odak): script'ler bu karenin tıklamalarını görür.
     systems.add("ui", [](Scene& s, float) { UI::update(s); });
     // Yeni script'ler fizikten ÖNCE başlar: onCreate'te kurulan çarpışma

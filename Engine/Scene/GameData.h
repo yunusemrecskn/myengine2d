@@ -1,4 +1,5 @@
 #pragma once
+#include <cstdint>
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -64,6 +65,24 @@ public:
     static std::vector<std::string> saveSlots();      // var olan yuvalar (sıralı)
     // Kaydın yazıldığı an (Unix saniyesi; yoksa 0): "Devam et — 2 saat önce".
     static long long saveTime(const std::string& slot = "kayit");
+
+    // ── Kayıt sürümü (C1.12) ─────────────────────────────────────────────
+    // Oyun kayıt düzenini değiştirince sürümü artırır; kayda yazılır. Eski
+    // kayıt yüklenince loadedVersion küçüktür ve oyun değerleri çevirir:
+    //     GameData::setVersion(2);
+    //     if (GameData::load() && GameData::loadedVersion() < 2)
+    //         GameData::setInt("can", GameData::getInt("hp") * 10);
+    static void setVersion(int version);
+    static int  version();
+    static int  loadedVersion();                                  // sürümsüz eski kayıt: 0
+    static int  saveVersion(const std::string& slot = "kayit");   // yüklemeden (yoksa -1)
+
+    // ── Motor kancaları ──────────────────────────────────────────────────
+    // Kayıttan hemen önce çağrılır (Persist canlı sahnelerin nesnelerini yazar).
+    static void addBeforeSave(void (*hook)());
+    // Depo baştan değişince (load, clear, oturum) artar: kapanan sahne eski
+    // oyunun durumunu yeni depoya yazmasın.
+    static std::uint64_t generation();
 
     // Kayıt klasörü (motor ayarlar: oyunda kullanıcı klasörü, editörde proje).
     static void setSaveDirectory(const std::filesystem::path& dir);
