@@ -9,6 +9,7 @@
 #include "Editor/UI/EditorTheme.h"
 #include "Scene/Scene.h"
 #include "Scene/Hierarchy.h"
+#include "Scene/PathMath.h"
 #include "Scene/SceneSerializer.h"
 #include "Scene/Components/Components.h"
 #include "Gameplay/ScriptRegistry.h"
@@ -1691,6 +1692,40 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
                 EditorUI::DragVec2("##osize", &o.size.x, 1.f);
                 o.size = glm::max(o.size, glm::vec2(0.f));
             }
+        });
+
+    // ── Yol ve yol takipçisi ────────────────────────────────────────────
+    componentCard<Path2DComponent>(reg, e, "path", true,
+        [](Path2DComponent& p) {
+            Property("Kapalı", "Son nokta ilkine bağlanır: tur atan rota.");
+            ImGui::Checkbox("##pclosed", &p.closed);
+            Property("Yumuşak", "Noktalardan geçen yumuşak eğri (Catmull-Rom); kapalıyken düz çizgiler.");
+            ImGui::Checkbox("##psmooth", &p.smooth);
+            Property("Uzunluk");
+            ImGui::TextDisabled("%.0f px", PathMath::bake(p));
+            PointsField(p.points, 2);
+            ImGui::TextDisabled("Yol Takipçisi olan çocuklar bu yolda ilerler.");
+        });
+
+    componentCard<PathFollow2DComponent>(reg, e, "pathfollow", true,
+        [](PathFollow2DComponent& f) {
+            Property("Yol", "Boş: Yol bileşeni olan ebeveynin yolu (yerel uzay).\n"
+                            "Bir yol nesnesinin adı: o yol (dünya uzayı).");
+            InputTextStd("##pfpath", f.path);
+            Property("İlerleme", "Yolun başından uzaklık (px). Animasyonla da sürülebilir.");
+            ImGui::DragFloat("##pfprog", &f.progress, 1.f, 0.f, 100000.f, "%.0f px");
+            Property("Hız", "px/sn. 0 = kendisi yürümez, script ya da animasyon ilerlemeyi yazar.\n"
+                            "Kinematik gövdeli bir platform yolu izlerken üstündekini taşır.");
+            ImGui::DragFloat("##pfspeed", &f.speed, 1.f, -10000.f, 10000.f, "%.0f px/sn");
+            static const char* kEnds[] = { "Başa dön", "Gidip gel", "Dur" };
+            Property("Sonda", "Başa dön: tur atar. Gidip gel: uçlarda geri döner. Dur: sonda bekler.");
+            if (const int k = EditorUI::Segmented("##pfend", kEnds, 3, static_cast<int>(f.endMode)); k >= 0)
+                f.endMode = static_cast<PathFollow2DComponent::EndMode>(k);
+            Property("Yöne dön", "Nesne gidiş yönüne döner.");
+            ImGui::Checkbox("##pfrot", &f.rotate);
+            Property("Kayma (x, y)", "x: yol boyunca ileri, y: yola dik (sol) kayma (px).");
+            EditorUI::DragVec2("##pfoff", &f.offset.x, 1.f);
+            if (f.length > 0.f) ImGui::TextDisabled("Yol uzunluğu: %.0f px", f.length);
         });
 
     // ── Karakter gövdesi ────────────────────────────────────────────────

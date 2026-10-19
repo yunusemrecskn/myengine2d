@@ -29,6 +29,7 @@
 #include "Physics/PhysicsWorld.h"
 #include "RHI/RHITypes.h"
 #include "Scene/Hierarchy.h"
+#include "Scene/PathMath.h"
 #include "Scene/Settings.h"
 #include "Assets/AssetMeta.h"
 #include "Assets/AssetManager.h"
@@ -3147,6 +3148,105 @@ int main() {
               "a canvas layer and its children round-trip");
     }
 
+    std::printf("\n[C1.10c] Path2D\n");
+    {
+        Path2DComponent path;
+        path.points = { { 0.f, 0.f }, { 100.f, 0.f }, { 100.f, 50.f } };
+        glm::vec2 p, t;
+        const float len = PathMath::bake(path);
+        PathMath::sample(path, 125.f, p, t);
+        CHECK(std::abs(len - 150.f) < 1e-3f && glm::distance(p, glm::vec2(100.f, 25.f)) < 1e-3f &&
+              glm::distance(t, glm::vec2(0.f, 1.f)) < 1e-3f, "a straight path has the right length, point and tangent");
+        path.closed = true;
+        const float closedLen = PathMath::bake(path);
+        path.smooth = true;
+        PathMath::bake(path);
+        bool through = path.baked.size() == 3 * 16 + 1;
+        for (std::size_t i = 0; i < path.points.size() && through; ++i)
+            through = glm::distance(path.baked[i * 16], path.points[i]) < 1e-3f;
+        CHECK(std::abs(closedLen - (150.f + std::sqrt(100.f * 100.f + 50.f * 50.f))) < 1e-2f && through,
+              "a closed path adds the closing segment; a smooth one passes through every point");
+    }
+    {
+        Scene scene("Yol");
+        auto& reg = scene.getRegistry();
+        Entity rail = scene.createEntity("Ray");
+        rail.getComponent<TransformComponent>().position = { 500.f, 0.f, 0.f };
+        rail.addComponent<Path2DComponent>().points = { { 0.f, 0.f }, { 100.f, 0.f } };
+        auto follower = [&](const char* name, float speed, PathFollow2DComponent::EndMode mode) {
+            Entity e = scene.createChild(rail.getHandle(), name);
+            auto& f = e.addComponent<PathFollow2DComponent>();
+            f.speed = speed;
+            f.endMode = mode;
+            return e;
+        };
+        using EndMode = PathFollow2DComponent::EndMode;
+        Entity loop = follower("Tur", 60.f, EndMode::Loop);
+        Entity bounce = follower("Gidip", 100.f, EndMode::PingPong);
+        Entity stop = follower("Dur", 80.f, EndMode::Stop);
+        for (int i = 0; i < 90; ++i) scene.onUpdate(1.f / 60.f);   // 1.5 sn
+        const auto& lf = loop.getComponent<PathFollow2DComponent>();
+        const auto& bf = bounce.getComponent<PathFollow2DComponent>();
+        const auto& sf = stop.getComponent<PathFollow2DComponent>();
+        CHECK(std::abs(lf.progress - 90.f) < 0.1f && std::abs(loop.getComponent<TransformComponent>().position.x - 90.f) < 0.1f,
+              "a follower walks along its parent's path in local space");
+        CHECK(std::abs(bf.progress - 50.f) < 0.1f && bf.direction < 0.f, "ping-pong turns back at the end");
+        CHECK(sf.finished && sf.progress == 100.f && std::abs(Hierarchy::world(reg, stop.getHandle()).position.x - 600.f) < 0.1f,
+              "stop mode halts at the end and reports finished");
+        for (int i = 0; i < 60; ++i) scene.onUpdate(1.f / 60.f);
+        CHECK(std::abs(lf.progress - 50.f) < 0.1f, "loop mode wraps past the end");
+
+        // Adla seçilen yol: dünya uzayı; dik kayma ve yöne dönme.
+        Entity tower = scene.createEntity("Kule");
+        tower.getComponent<TransformComponent>().position = { 0.f, 300.f, 0.f };
+        tower.addComponent<Path2DComponent>().points = { { 0.f, 0.f }, { 0.f, 100.f } };
+        Entity lift = scene.createEntity("Asansor");
+        auto& f = lift.addComponent<PathFollow2DComponent>();
+        f.path = "Kule";
+        f.progress = 40.f;
+        f.offset = { 0.f, 10.f };
+        f.rotate = true;
+        scene.onUpdate(1.f / 60.f);
+        const auto w = Hierarchy::world(reg, lift.getHandle());
+        CHECK(glm::distance(w.position, glm::vec2(-10.f, 340.f)) < 1e-3f && std::abs(w.rotationDegrees() - 90.f) < 1e-3f,
+              "a follower can use a path by name (world space), with side offset and rotation");
+        f.progress = 1000.f;
+        f.endMode = EndMode::Stop;
+        scene.onUpdate(1.f / 60.f);
+        CHECK(f.progress == 100.f && !f.finished, "a script-driven follower is clamped to the path");
+
+        std::string saved;
+        SceneSerializer::serializeToString(scene, saved);
+        Scene back("Geri");
+        SceneSerializer::deserializeFromString(back, saved);
+        const auto* bp = back.getRegistry().try_get<Path2DComponent>(back.findByTag("Kule"));
+        const auto* bl = back.getRegistry().try_get<PathFollow2DComponent>(back.findByTag("Asansor"));
+        CHECK(bp && bp->points.size() == 2 && bp->points[1].y == 100.f && bl && bl->path == "Kule" && bl->rotate &&
+              bl->offset.y == 10.f && bl->endMode == EndMode::Stop && bl->progress == 100.f,
+              "a path and its follower round-trip");
+    }
+    {   // Yolu izleyen kinematik platform üstündeki kutuyu taşır.
+        Scene scene("Platform");
+        Entity rail = scene.createEntity("Ray");
+        rail.addComponent<Path2DComponent>().points = { { 0.f, 0.f }, { 400.f, 0.f } };
+        Entity platform = scene.createChild(rail.getHandle(), "Platform");
+        platform.addComponent<RigidBodyComponent>().type = RigidBodyComponent::BodyType::Kinematic;
+        platform.addComponent<BoxColliderComponent>().size = { 200.f, 20.f };
+        auto& pf = platform.addComponent<PathFollow2DComponent>();
+        pf.endMode = PathFollow2DComponent::EndMode::Stop;
+        Entity box = scene.createEntity("Kutu");
+        box.getComponent<TransformComponent>().position = { 0.f, 21.f, 0.f };
+        box.addComponent<RigidBodyComponent>();
+        box.addComponent<BoxColliderComponent>().size = { 20.f, 20.f };
+        scene.enablePhysics({ 0.f, -800.f });
+        for (int i = 0; i < 30; ++i) scene.onUpdate(1.f / 60.f);   // oturur
+        const float startX = box.getComponent<TransformComponent>().position.x;
+        pf.speed = 60.f;
+        for (int i = 0; i < 120; ++i) scene.onUpdate(1.f / 60.f);
+        const float moved = box.getComponent<TransformComponent>().position.x - startX;
+        CHECK(moved > 100.f && moved < 130.f, "a kinematic platform following a path carries what stands on it");
+    }
+
     std::printf("\n[A7] Editor\n");
     {   // B10c: sahne görünümünde seçim (saf işlev).
         Scene scene("Secim");
@@ -3233,7 +3333,7 @@ int main() {
     std::puts("\n[B6] SystemPipeline");
     {
         Scene scene("Boru");
-        CHECK(scene.systems().stages().size() == 18 && scene.systems().contains("scripts.update"),
+        CHECK(scene.systems().stages().size() == 19 && scene.systems().contains("scripts.update"),
               "a new scene gets the default systems");
         std::vector<std::string> trace;
         int custom = 0;

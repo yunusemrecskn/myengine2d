@@ -1279,7 +1279,8 @@ int main() {
                 "sprite.flipY", "text.color", "text.scale", "light.color", "light.energy",
                 "light.radius", "light.enabled", "polygon.color", "line.color", "line.width",
                 "ui.position", "ui.size", "ui.visible", "ui.color", "ui.value", "audio.volume",
-                "camera.zoom", "camera.followOffset" };   // C0-5: kamera kayması eklendi
+                "camera.zoom", "camera.followOffset",   // C0-5: kamera kayması eklendi
+                "path.progress" };                       // C1.10c: yol takipçisi
             bool all = ids.size() == expected.size();
             for (const std::string& id : expected)
                 all = all && std::find(ids.begin(), ids.end(), id) != ids.end();

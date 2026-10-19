@@ -57,6 +57,9 @@
 - Y sıralı katmanlar (sahne ayarı) ve sprite sıralama noktası; ışığın aydınlattığı katmanlar
   (katman maskesi); aynı anda etkili ışık sınırı 16'dan 32'ye.
 - Tuval katmanı (Godot CanvasLayer): ekrana sabit sprite, çokgen, çizgi ve metinler.
+- Yol ve Yol Takipçisi (Godot Path2D/PathFollow2D): düz ya da yumuşak, açık ya da kapalı
+  rotalar; hız, başa dön / gidip gel / dur, yöne dönme, kayma; editörde sahnede çizilir.
+  "Hareketli platform" şablonu üstündekini taşır.
 
 ## Yol bulma
 - Taşınabilir yol bulma engeli (yalnız değişen hücreler yenilenir; yolu kesilen ajan

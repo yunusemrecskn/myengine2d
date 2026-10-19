@@ -45,6 +45,7 @@ struct KitchenSink : Script {
         (void)findChild("KitchenChild");
         (void)children();
         (void)child.getComponent<TransformComponent>();
+        child.addComponent<PathFollow2DComponent>().speed = 0.f;   // ebeveyni yol değil: yerinde kalır
 
         // Arama ve gruplar
         addToGroup("kitchen");

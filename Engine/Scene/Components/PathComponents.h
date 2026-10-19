@@ -1,5 +1,6 @@
 #pragma once
 // Yol ve yol takipçisi bileşenleri (C1.10c). Toplayıcı: Scene/Components/Components.h
+#include <entt/entt.hpp>
 #include <glm/glm.hpp>
 #include <cstdint>
 #include <string>
@@ -25,7 +26,8 @@ struct Path2DComponent {
 //  Yol nesnesinin çocuğuysa onun yolunda (yerel uzay), path alanı bir nesnenin
 //  adıysa o yolda (dünya uzayı) ilerler. speed > 0 iken kendisi yürür; 0 iken
 //  script progress'i yazar. Kinematik gövdeli bir platform yolu izlerken
-//  üstündekini taşır (fizikten önce çalışır).
+//  üstündekini taşır (fizikten önce çalışır). Stop modunda sona varınca
+//  finished olur; script progress'i ve finished'i sıfırlayarak yeniden başlatır.
 struct PathFollow2DComponent {
     enum class EndMode : std::uint8_t { Loop, PingPong, Stop };
     float       progress = 0.f;        // yolun başından uzaklık (px)
@@ -39,4 +41,5 @@ struct PathFollow2DComponent {
     float direction = 1.f;   // gidip gelmede yön
     bool  finished = false;  // Stop: sona vardı
     float length = 0.f;      // izlenen yolun uzunluğu (son karede)
+    entt::entity runtimePath = entt::null;   // path adının son çözümü
 };

@@ -18,7 +18,7 @@ namespace EntityTemplates {
 
 enum class Kind {
     Empty, Sprite, Text, HudText, Camera,
-    PhysicsBox, Platform, Trigger, Character, OneWayPlatform,
+    PhysicsBox, Platform, Trigger, Character, OneWayPlatform, MovingPlatform,
     Particles, Tilemap, GPUFire, GPURain, GPUBurst,
     Light, Occluder,
     Polygon, Line,

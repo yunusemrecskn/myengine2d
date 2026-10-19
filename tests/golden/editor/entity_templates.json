@@ -530,6 +530,118 @@
    }
   },
   {
+   "Children": [
+    {
+     "BoxCollider": {
+      "category": 1,
+      "density": 1.0,
+      "friction": 0.5,
+      "isSensor": false,
+      "mask": 65535,
+      "offset": [
+       0.0,
+       0.0
+      ],
+      "restitution": 0.0,
+      "size": [
+       128.0,
+       16.0
+      ]
+     },
+     "PathFollow2D": {
+      "endMode": "pingPong",
+      "progress": 0.0,
+      "speed": 80.0
+     },
+     "RigidBody": {
+      "angularDamping": 0.10000000149011612,
+      "bullet": false,
+      "canSleep": true,
+      "fixedRotation": false,
+      "gravityScale": 1.0,
+      "linearDamping": 0.0,
+      "type": "Kinematic"
+     },
+     "Sprite": {
+      "color": [
+       0.44999998807907104,
+       0.550000011920929,
+       0.6200000047683716,
+       1.0
+      ],
+      "flipX": false,
+      "flipY": false,
+      "layer": 1,
+      "size": [
+       128.0,
+       16.0
+      ],
+      "texturePath": "",
+      "uvOffset": [
+       0.0,
+       0.0
+      ],
+      "uvSize": [
+       1.0,
+       1.0
+      ]
+     },
+     "Tag": {
+      "name": "Platform"
+     },
+     "Transform": {
+      "position": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "rotation": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "scale": [
+       1.0,
+       1.0,
+       1.0
+      ]
+     }
+    }
+   ],
+   "Path2D": {
+    "points": [
+     [
+      0.0,
+      0.0
+     ],
+     [
+      192.0,
+      0.0
+     ]
+    ]
+   },
+   "Tag": {
+    "name": "Hareketli platform"
+   },
+   "Transform": {
+    "position": [
+     200.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   }
+  },
+  {
    "ParticleEmitter": {
     "autoDestroy": false,
     "blend": "add",
@@ -572,7 +684,7 @@
    },
    "Transform": {
     "position": [
-     200.0,
+     220.0,
      0.0,
      0.0
     ],
@@ -740,7 +852,7 @@
    },
    "Transform": {
     "position": [
-     220.0,
+     240.0,
      0.0,
      0.0
     ],
@@ -810,7 +922,7 @@
    },
    "Transform": {
     "position": [
-     240.0,
+     260.0,
      0.0,
      0.0
     ],
@@ -880,7 +992,7 @@
    },
    "Transform": {
     "position": [
-     260.0,
+     280.0,
      360.0,
      0.0
     ],
@@ -950,7 +1062,7 @@
    },
    "Transform": {
     "position": [
-     280.0,
+     300.0,
      0.0,
      0.0
     ],
@@ -986,7 +1098,7 @@
    },
    "Transform": {
     "position": [
-     300.0,
+     320.0,
      0.0,
      0.0
     ],
@@ -1030,7 +1142,7 @@
    },
    "Transform": {
     "position": [
-     320.0,
+     340.0,
      0.0,
      0.0
     ],
@@ -1097,7 +1209,7 @@
    },
    "Transform": {
     "position": [
-     340.0,
+     360.0,
      0.0,
      0.0
     ],
@@ -1159,7 +1271,7 @@
    },
    "Transform": {
     "position": [
-     360.0,
+     380.0,
      0.0,
      0.0
     ],

@@ -388,6 +388,20 @@ Diğer işlevler `Scene/Autotile.h`'tadır:
 - **Tuval katmanı** (*Bileşen ekle → Görünüm → Tuval Katmanı*): nesnenin altındaki sprite, çokgen, çizgi ve metinler kameradan bağımsız, ekranın piksel uzayında (sol alt köken) ve nesnenin kendi konum/açı/ölçeğiyle çizilir: HUD'da canlı sprite'lar, ekrana yapışık ön plan, sinematik bantlar. Dünyanın ve ekran efektlerinin üstünde, arayüzün altındadır; *Sıra* birden çok katmanı dizer, *Kamerayla kay* içeriği dünyada tutar ama yine üstte çizer. Işıktan etkilenmez. Editörde içerik dünya kökenine yerleşmiş görünür.
 - Ekranda aynı anda en çok **32 ışık** etkilidir; daha fazlası varsa görüş merkezine en yakın 32'si seçilir.
 
+## Yollar ve hareketli platformlar
+
+- **Yol** (*Bileşen ekle → Davranış → Yol*, Godot Path2D): nesneye göre noktalardan geçen bir rota. *Kapalı* son noktayı ilkine bağlar (tur atan devriye), *Yumuşak* noktalardan geçen bir eğri çizer. Editörde sahnede çizilir; noktalar Inspector'da düzenlenir.
+- **Yol Takipçisi** (*Davranış → Yol Takipçisi*, Godot PathFollow2D): yol nesnesinin çocuğu olan nesne o yolda ilerler. *Yol* alanına bir yol nesnesinin adı yazılırsa ebeveyn gerekmez. *Hız* > 0 iken kendisi yürür; *Sonda*: başa dön, gidip gel ya da dur. *Yöne dön* nesneyi gidiş yönüne çevirir; *Kayma* yol boyunca ve yola dik kaydırır. Editörde takipçinin oyunda duracağı yer küçük bir baklavayla gösterilir.
+- Hız 0 iken ilerlemeyi script ya da animasyon sürer (`path.progress` izi):
+
+```cpp
+auto& f = getComponent<PathFollow2DComponent>();
+f.progress += 50.f * dt;                          // px; f.length yolun uzunluğu
+if (f.finished) { f.progress = 0.f; f.finished = false; }   // Dur modunda baştan
+```
+
+- **Hareketli platform** (*Ekle → Fizik → Hareketli platform*): yol + yolda gidip gelen kinematik platform. Takipçiler fizikten önce yerleştiği için kinematik gövde hız kazanır ve üstündeki oyuncuyu ya da kutuyu taşır.
+
 ## Kamera
 
 Oyun **Ana kamera** işaretli kameradan görünür. Kameranın yakınlaştırması, konumu ve açısı Inspector'dan ayarlanır.

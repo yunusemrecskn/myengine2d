@@ -189,6 +189,18 @@ entt::entity createRaw(Scene& scene, Kind kind, const glm::vec2& at) {
             e.getComponent<BoxColliderComponent>().oneWay = true;
             return e.getHandle();
         }
+        case Kind::MovingPlatform: {
+            // Yol + yolu gidip gelen kinematik platform (üstündekini taşır).
+            Entity rail = placed("Hareketli platform");
+            rail.addComponent<Path2DComponent>().points = { { 0.f, 0.f }, { 192.f, 0.f } };
+            Entity e = scene.createChild(rail.getHandle(), "Platform");
+            addSprite(e, { 128.f, 16.f }, { 0.45f, 0.55f, 0.62f, 1.f });
+            addBody(e, RigidBodyComponent::BodyType::Kinematic, { 128.f, 16.f });
+            auto& f = e.addComponent<PathFollow2DComponent>();
+            f.speed = 80.f;
+            f.endMode = PathFollow2DComponent::EndMode::PingPong;
+            return rail.getHandle();
+        }
         case Kind::Trigger: {
             // Görünmez alan: oyuncu girince script'te overlaps(...) ile yakalanır.
             Entity e = placed("Tetik Alanı");
@@ -454,6 +466,8 @@ bool drawMenu(Kind& chosen) {
         { Kind::PhysicsBox, "Fizik kutusu",   Icon::Box,       "Yerçekimiyle düşen, çarpışan kutu." },
         { Kind::Platform,   "Zemin / platform", Icon::Grid,    "Hareket etmeyen, üstünde durulabilen yüzey." },
         { Kind::OneWayPlatform, "Tek yönlü platform", Icon::Line, "Alttan zıplanınca geçilen, üstünde durulan platform." },
+        { Kind::MovingPlatform, "Hareketli platform", Icon::Move, "Yol boyunca gidip gelen platform; üstündekini taşır.\n"
+                                                                  "Yolun noktalarını Inspector'da düzenle." },
         { Kind::Character,  "Karakter",       Icon::Capsule,   "Kodla yürütülen oyuncu/düşman: duvarda durur,\n"
                                                                "yokuş çıkar (script'te moveAndSlide)." },
         { Kind::Trigger,    "Tetik alanı",    Icon::Crosshair, "Görünmez alan: içine girildiğini script yakalar." },

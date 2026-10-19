@@ -10,6 +10,7 @@
 #include "Gameplay/ScriptSystem.h"
 #include "Systems/AudioSources.h"
 #include "Systems/ChainSystem.h"
+#include "Systems/PathFollow.h"
 
 namespace Runtime {
 
@@ -25,6 +26,9 @@ void installDefaultSystems(Scene& scene) {
     systems.add("scripts.start", [](Scene& s, float) { ScriptSystem::startPending(s); });
     // Zincirlerin halkaları ilk karede, fizik adımından önce kurulur.
     systems.add("chains.build", [](Scene& s, float) { ChainSystem::build(s); });
+    // Yol takipçileri fizikten önce: yolu izleyen kinematik platform bu adımda
+    // hız kazanır ve üstündekini taşır.
+    systems.add("paths", &PathFollow::update);
     systems.add("physics", [](Scene& s, float dt) {
         // Oyun duraklatıldıysa dünya ilerlemez (gövdeler yerinde bekler).
         if (PhysicsWorld* world = s.getPhysicsWorld(); world && !s.isPaused()) world->step(dt);

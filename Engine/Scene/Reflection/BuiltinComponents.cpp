@@ -792,6 +792,25 @@ std::vector<ComponentInfo> builtins() {
         MYENGINE_FIELD(NavigationObstacleComponent, radius, "radius").ifNotDefault().clampOnLoad(0.f),
         MYENGINE_FIELD(NavigationObstacleComponent, enabled, "enabled").ifNotDefault(),
     }).menu("Davranış", "Yol Bulma Engeli", "box", "navigation obstacle engel yol bulma kapı sandık"));
+    out.push_back(describe<Path2DComponent>("Path2D", order += 10, {
+        MYENGINE_FIELD(Path2DComponent, points, "points"),
+        MYENGINE_FIELD(Path2DComponent, closed, "closed").ifNotDefault(),
+        MYENGINE_FIELD(Path2DComponent, smooth, "smooth").ifNotDefault(),
+    }).menu("Davranış", "Yol", "line", "path yol rota devriye eğri hareketli platform ray"));
+    {
+        using EndMode = PathFollow2DComponent::EndMode;
+        out.push_back(describe<PathFollow2DComponent>("PathFollow2D", order += 10, {
+            MYENGINE_FIELD(PathFollow2DComponent, progress, "progress").animatable("Yol ilerlemesi"),
+            MYENGINE_FIELD(PathFollow2DComponent, speed, "speed"),
+            MYENGINE_FIELD(PathFollow2DComponent, endMode, "endMode").names({
+                { int(EndMode::Loop), "loop" }, { int(EndMode::PingPong), "pingPong" },
+                { int(EndMode::Stop), "stop" } }, "path end mode").ifNotDefault(),
+            MYENGINE_FIELD(PathFollow2DComponent, rotate, "rotate").ifNotDefault(),
+            MYENGINE_FIELD(PathFollow2DComponent, offset, "offset").ifNotDefault(),
+            MYENGINE_FIELD(PathFollow2DComponent, path, "path").ifNotDefault(),
+        }).menu("Davranış", "Yol Takipçisi", "move", "path follow yol takip rota devriye platform ilerle")
+          .animation("path", "Yol"));
+    }
     out.push_back(describe<CharacterBodyComponent>("CharacterBody", order += 10, {
         MYENGINE_FIELD(CharacterBodyComponent, gravityScale, "gravityScale"),
         MYENGINE_FIELD(CharacterBodyComponent, floorMaxAngle, "floorMaxAngle"),

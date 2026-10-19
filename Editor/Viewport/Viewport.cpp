@@ -15,6 +15,8 @@
 #include "Runtime/SceneManager.h"
 #include "Scene/SceneSerializer.h"
 #include "Scene/Hierarchy.h"
+#include "Scene/PathMath.h"
+#include "Systems/PathFollow.h"
 #include "Scene/Components/Components.h"
 #include "Renderer/Renderer2D.h"
 #include "SceneRender/DebugDraw.h"
@@ -345,6 +347,55 @@ void EditorApp::drawViewport() {
             endDot(pts.front(), true);
             endDot(pts.back(), !c.endFree);
         });
+        // Yollar: düzleştirilmiş eğri, noktalar, yön oku; takipçilerin oyunda
+        // duracağı yer küçük bir baklava.
+        {
+            auto& preg = m_editScene->getRegistry();
+            preg.view<Path2DComponent>().each([&](entt::entity e, Path2DComponent& p) {
+                const float length = PathMath::bake(p);
+                if (p.baked.size() < 2) return;
+                const Hierarchy::World w = Hierarchy::world(preg, e);
+                const bool sel = e == m_selected;
+                const ImU32 col = EditorTheme::U32(EditorTheme::alpha(sel ? pal.accent : pal.accent2, sel ? 0.95f : 0.65f));
+                std::vector<ImVec2> line;
+                line.reserve(p.baked.size());
+                for (const glm::vec2& v : p.baked) {
+                    const glm::vec2 s = worldToScreen(w.apply(v));
+                    line.emplace_back(s.x, s.y);
+                }
+                dl->AddPolyline(line.data(), static_cast<int>(line.size()), col, ImDrawFlags_None, sel ? 2.f : 1.5f);
+                for (std::size_t i = 0; i < p.points.size(); ++i) {
+                    const glm::vec2 s = worldToScreen(w.apply(p.points[i]));
+                    const float r = i == 0 ? 4.5f : 3.f;
+                    dl->AddRectFilled(ImVec2(s.x - r, s.y - r), ImVec2(s.x + r, s.y + r), col);
+                }
+                if (length > 1.f) {
+                    glm::vec2 mid, dir;
+                    PathMath::sample(p, length * 0.5f, mid, dir);
+                    const glm::vec2 a = worldToScreen(w.apply(mid));
+                    glm::vec2 d = worldToScreen(w.apply(mid + dir)) - a;
+                    if (glm::length(d) > 1e-4f) {
+                        d = glm::normalize(d) * 7.f;
+                        const glm::vec2 n(-d.y * 0.6f, d.x * 0.6f);
+                        dl->AddTriangleFilled(ImVec2(a.x + d.x, a.y + d.y), ImVec2(a.x - d.x + n.x, a.y - d.y + n.y),
+                                              ImVec2(a.x - d.x - n.x, a.y - d.y - n.y), col);
+                    }
+                }
+            });
+            preg.view<const PathFollow2DComponent>().each([&](entt::entity e, const PathFollow2DComponent& f) {
+                const entt::entity pe = PathFollow::findPath(*m_editScene, e);
+                if (pe == entt::null) return;
+                glm::vec2 point, tangent;
+                PathFollow::locate(preg.get<Path2DComponent>(pe), f, point, tangent);
+                const glm::vec2 s = worldToScreen(Hierarchy::world(preg, pe).apply(point));
+                const bool sel = e == m_selected;
+                const ImU32 col = EditorTheme::U32(sel ? pal.accent : pal.text);
+                const ImVec2 dia[4] = { ImVec2(s.x, s.y - 6.f), ImVec2(s.x + 6.f, s.y), ImVec2(s.x, s.y + 6.f),
+                                        ImVec2(s.x - 6.f, s.y) };
+                if (sel) dl->AddConvexPolyFilled(dia, 4, col);
+                else dl->AddPolyline(dia, 4, col, ImDrawFlags_Closed, 1.5f);
+            });
+        }
         drawTilePreview(dl);
         dl->PopClipRect();
 
