@@ -485,6 +485,12 @@ Godot'nun Control düğümlerine karşılık gelen arayüz nesneleri **Ekle → 
 - **Etkileşim:** fare (editörün Oynat görüntüsünde de), klavye ve gamepad. Ok tuşları ve Enter/A odaktaki kontrolü kullanır; **Açılınca odaklan** işaretli düğme menü açılınca odağı alır. Odak oyun tuşlarına kendiliğinden geçmez: HUD'daki bir düğme zıplama tuşuyla basılmaz. Üstteki panel (Fare: Yakala) altındakilere ve oyuna tıklama geçirmez.
 - **Sahnede:** arayüz nesneleri tıklanıp seçilir ve sürüklenerek taşınır. Kapsayıcının içindekileri kapsayıcı yerleştirir.
 - **Kaydırma kutusu** (*Ekle → Arayüz → Kaydırma kutusu*): kutudan uzun içerik (liste, ayar sayfası, günlük) kaydırılır; dışı kırpılır ve tıklanmaz. Fare tekerleği (Shift ile yatay), çubuğu sürükleme ve klavye/gamepad odağı kaydırır. Script'te `scrollUI("Liste", {0, 200})`, `uiScroll("Liste")`, `scrollUIToEnd("Günlük")`.
+- **Metin kutusu** (*Ekle → Arayüz → Metin kutusu*): oyuncunun yazdığı tek satır (isim, sohbet, parola). Tıklayınca ya da odaktayken Enter ile yazılır; Enter gönderir, Esc bırakır (ikisi de odağı bırakır). Yazarken klavye oyunun eylemlerine gitmez; bittiğinde basılı kalan tuş da (Enter) eyleme sızmaz. Çince/Japonca/Korece giriş pencereleri (IME) çalışır; ⌘/Ctrl+V yapıştırır. *Parola* harfleri • gösterir, *En çok harf* sınır koyar. Seçim (Shift+ok) yoktur.
+  ```cpp
+  onTextSubmitted("Sohbet", [this](const std::string& yazi) { mesajGonder(yazi); setUIText("Sohbet", ""); });
+  if (!isTypingText() && Input::isKeyHeld(SDLK_e)) etkiles();   // ham tuşlar için
+  std::string ad = uiText("Ad");
+  ```
 - **İpucu:** her arayüz nesnesinin *İpucu* alanı; fare yarım saniye bekleyince imlecin yanında çıkar (çeviri anahtarı da olabilir).
 - **Yazı:** etiket *Satır kaydır* ile kutu genişliğinde alt satırlara geçer, *Kutuya sığdır* ile sığmayan yazı küçülür (kutu yazıya göre büyümez). Metin bileşeninde *Satır genişliği* (px) aynı kaydırmayı dünya ve HUD yazısına verir.
 - **Zengin metin** (etiket ve metin bileşeninde *Zengin metin* açılınca): `[color=#ffcc00]altın[/color]` (ya da `red`, `gold`… adları; `#rgb`, `#rrggbbaa`), `[b]kalın[/b]`, `[img]ui/coin.png[/img]` (satır yüksekliğinde simge; dokunun tamamı çizilir). Etiketler iç içe geçebilir; köşeli parantezin kendisi `[[`.

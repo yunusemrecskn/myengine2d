@@ -550,7 +550,36 @@ struct Script : NativeScriptComponent::ScriptBase {
         if (auto* l = uiComponent<UILabelComponent>(name)) l->text = text;
         if (auto* b = uiComponent<UIButtonComponent>(name)) b->text = text;
         if (auto* c = uiComponent<UICheckBoxComponent>(name)) c->text = text;
+        if (uiComponent<UILineEditComponent>(name)) UI::setLineEditText(*registry, find(name).getHandle(), text);
     }
+    // Metin kutusunun (ya da etiketin, düğmenin) yazısı.
+    std::string uiText(const std::string& name) const {
+        if (const auto* e = uiComponent<UILineEditComponent>(name)) return e->text;
+        if (const auto* l = uiComponent<UILabelComponent>(name)) return l->text;
+        if (const auto* b = uiComponent<UIButtonComponent>(name)) return b->text;
+        return {};
+    }
+    // Metin kutusunda Enter'a basılınca (sohbet, isim girişi, şifre).
+    void onTextSubmitted(const std::string& name, std::function<void(const std::string&)> fn) {
+        const Entity box = find(name);
+        if (!scene || !box) return;
+        const entt::entity target = box.getHandle();
+        listen<UITextSubmitted>([target, fn = std::move(fn)](const UITextSubmitted& ev) {
+            if (ev.control == target) fn(ev.text);
+        });
+    }
+    // Metin kutusunun yazısı her değiştiğinde.
+    void onTextChanged(const std::string& name, std::function<void(const std::string&)> fn) {
+        const Entity box = find(name);
+        if (!scene || !box) return;
+        const entt::entity target = box.getHandle();
+        listen<UITextChanged>([target, fn = std::move(fn)](const UITextChanged& ev) {
+            if (ev.control == target) fn(ev.text);
+        });
+    }
+    // Bir metin kutusuna yazılıyor mu: yazarken klavyeyle oynanan şeyleri (ham
+    // Input::isKeyHeld) atlamak için. Eylemler (Input::action) zaten susar.
+    bool isTypingText() const { return registry && UI::isEditingText(*registry); }
     // Arayüz nesnesini (ve çocuklarını) gösterir / gizler: menü, duraklatma paneli.
     void showUI(const std::string& name, bool visible = true) {
         if (auto* r = uiComponent<UIRectComponent>(name)) r->visible = visible;

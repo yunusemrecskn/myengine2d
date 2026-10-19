@@ -8,6 +8,7 @@ class Scene;
 class Font;
 struct UIRectComponent;
 struct UIScrollComponent;
+struct UILineEditComponent;
 
 // ══════════════════════════════════════════════════════════════════════════════
 //  UISystem — arayüz yerleşimi ve etkileşimi (bileşenler: Scene/Components/UIComponents.h)
@@ -25,6 +26,8 @@ struct UIScrollComponent;
 struct UIButtonPressed { entt::entity button; };
 struct UIValueChanged  { entt::entity control; float value; };   // kaydırıcı
 struct UIToggled       { entt::entity control; bool on; };       // onay kutusu, açılır düğme
+struct UITextChanged   { entt::entity control; std::string text; };   // metin kutusu: her değişiklikte
+struct UITextSubmitted { entt::entity control; std::string text; };   // metin kutusu: Enter
 
 namespace UI {
 
@@ -51,6 +54,12 @@ struct State {
     bool         tipVisible = false;
     glm::vec2    tipAt{ 0.f, 0.f };           // UI birimi (fare)
     entt::entity scrollDrag = entt::null;     // çubuğu sürüklenen kaydırma kutusu
+    entt::entity editing = entt::null;        // yazılan metin kutusu
+    State() = default;
+    State(const State&) = delete;
+    State& operator=(const State&) = delete;
+    // Yazarken sahne kapanırsa klavye oyuna geri verilir.
+    ~State();
 };
 State&       state(entt::registry& reg);
 const State* tryState(const entt::registry& reg);
@@ -70,6 +79,13 @@ entt::entity pick(const entt::registry& reg, const glm::vec2& point);
 bool isInteractive(const entt::registry& reg, entt::entity e);
 void focus(entt::registry& reg, entt::entity e);   // entt::null: odak yok
 bool pointerOverUI(const entt::registry& reg);
+// Bir metin kutusuna yazılıyor mu (klavye arayüzde).
+bool isEditingText(const entt::registry& reg);
+// Metin kutusunun yazısını değiştirir (imleç sona; olay yaymaz). Yazmayı bırakmak: stopEditing.
+void setLineEditText(entt::registry& reg, entt::entity e, const std::string& text);
+void stopEditing(entt::registry& reg);
+// Metin kutusunda gösterilen yazı (parola ise •) ve imlecin o yazıdaki bayt konumu.
+std::string lineEditDisplay(const UILineEditComponent& edit, std::size_t& caretOut);
 
 // Yazı: font, fontSize · scale piksel boyutunda yüklenir (keskin çizim).
 Font*     fontFor(const std::string& path, float fontSize, float scale);
@@ -93,5 +109,7 @@ void scrollIntoView(entt::registry& reg, entt::entity e);
 std::string tooltipFont(const entt::registry& reg, entt::entity e, float& fontSize);
 // İpucu gecikmesi (saniye).
 inline constexpr double kTooltipDelay = 0.5;
+// Metin kutusunda yazının kenardan uzaklığı (UI birimi).
+inline constexpr float kLineEditPadding = 10.f;
 
 }  // namespace UI

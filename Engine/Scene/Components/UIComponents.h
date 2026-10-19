@@ -212,6 +212,34 @@ struct UICheckBoxComponent {
     bool justToggled = false;
 };
 
+// ─── Metin kutusu (Godot LineEdit) ─────────────────────────────────────────
+//  Tıklayınca (ya da klavye odağındayken Enter ile) yazılır; Enter gönderir,
+//  Esc bırakır. Yazarken klavye oyun eylemlerine gitmez. IME (Çince, Japonca,
+//  Korece giriş pencereleri) desteklenir. Seçim (shift+ok) yoktur.
+struct UILineEditComponent {
+    std::string text;
+    std::string placeholder = "Yazın...";   // boşken soluk görünen yazı (çeviri anahtarı olabilir)
+    std::string fontPath;
+    float       fontSize = 24.f;
+    glm::vec4   textColor{ 1.f, 1.f, 1.f, 1.f };
+    glm::vec4   placeholderColor{ 1.f, 1.f, 1.f, 0.4f };
+    glm::vec4   boxColor{ 0.06f, 0.07f, 0.10f, 0.95f };
+    glm::vec4   borderColor{ 1.f, 1.f, 1.f, 0.16f };
+    glm::vec4   focusColor{ 0.40f, 0.80f, 0.98f, 1.f };
+    float       cornerRadius = 8.f;
+    int         maxLength = 0;              // harf sayısı; 0 = sınırsız
+    bool        secret = false;             // parola: harfler • görünür
+    bool        disabled = false;
+
+    // Çalışma zamanı
+    bool        editing = false;
+    std::size_t caret = 0;                  // bayt konumu (UTF-8 harf sınırında)
+    float       scrollX = 0.f;              // uzun yazıda imleç görünsün diye kayma (piksel)
+    double      blinkStart = 0.0;           // imlecin yanıp sönmesi (saniye)
+    bool        justChanged = false;        // bu karede yazı değişti
+    bool        justSubmitted = false;      // bu karede Enter'a basıldı
+};
+
 // ─── Kaydırma kutusu (Godot ScrollContainer) ───────────────────────────────
 //  Çocukları kutudan büyük olabilen bir içerik alanına tutunur (çoğunlukla
 //  tam kaplayan tek bir dikey kutu); kutunun dışında kalan kırpılır. Fare

@@ -634,6 +634,21 @@ std::vector<ComponentInfo> builtins() {
                   "animation player zaman çizelgesi timeline anahtar kare keyframe");
         out.push_back(std::move(info));
     }
+    out.push_back(describe<UILineEditComponent>("UILineEdit", order += 10, {
+        MYENGINE_FIELD(UILineEditComponent, text, "text"),
+        MYENGINE_FIELD(UILineEditComponent, placeholder, "placeholder"),
+        MYENGINE_FIELD(UILineEditComponent, fontPath, "fontPath"),
+        MYENGINE_FIELD(UILineEditComponent, fontSize, "fontSize").clampOnLoad(1.f),
+        MYENGINE_FIELD(UILineEditComponent, textColor, "textColor").ifNotDefault(),
+        MYENGINE_FIELD(UILineEditComponent, placeholderColor, "placeholderColor").ifNotDefault(),
+        MYENGINE_FIELD(UILineEditComponent, boxColor, "boxColor").ifNotDefault(),
+        MYENGINE_FIELD(UILineEditComponent, borderColor, "borderColor").ifNotDefault(),
+        MYENGINE_FIELD(UILineEditComponent, focusColor, "focusColor").ifNotDefault(),
+        MYENGINE_FIELD(UILineEditComponent, cornerRadius, "cornerRadius").clampOnLoad(0.f).ifNotDefault(),
+        MYENGINE_FIELD(UILineEditComponent, maxLength, "maxLength").clampOnLoad(0.f).ifNotDefault(),
+        MYENGINE_FIELD(UILineEditComponent, secret, "secret").ifNotDefault(),
+        MYENGINE_FIELD(UILineEditComponent, disabled, "disabled").ifNotDefault(),
+    }).menu("Arayüz", "Metin Kutusu", "text", "ui line edit input metin kutusu yazı girişi isim parola").entityIcon(98));
     out.push_back(describe<UIScrollComponent>("UIScroll", order += 10, {
         MYENGINE_FIELD(UIScrollComponent, vertical, "vertical"),
         MYENGINE_FIELD(UIScrollComponent, horizontal, "horizontal"),

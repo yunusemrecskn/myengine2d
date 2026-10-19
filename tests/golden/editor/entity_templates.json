@@ -2447,6 +2447,52 @@
    }
   },
   {
+   "Tag": {
+    "name": "Metin Kutusu"
+   },
+   "Transform": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   },
+   "UILineEdit": {
+    "fontPath": "fonts/Inter.ttf",
+    "fontSize": 24.0,
+    "placeholder": "Yazın...",
+    "text": ""
+   },
+   "UIRect": {
+    "anchorMax": [
+     0.5,
+     0.5
+    ],
+    "anchorMin": [
+     0.5,
+     0.5
+    ],
+    "offsetMax": [
+     150.0,
+     22.0
+    ],
+    "offsetMin": [
+     -150.0,
+     -22.0
+    ]
+   }
+  },
+  {
    "Children": [
     {
      "Tag": {

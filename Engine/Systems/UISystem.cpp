@@ -236,6 +236,7 @@ void collect(const entt::registry& reg, entt::entity e, std::vector<entt::entity
 }
 
 bool enabledControl(const entt::registry& reg, entt::entity e) {
+    if (const auto* le = reg.try_get<UILineEditComponent>(e)) return !le->disabled;
     if (const auto* b = reg.try_get<UIButtonComponent>(e)) return !b->disabled;
     if (const auto* s = reg.try_get<UISliderComponent>(e)) return !s->disabled;
     if (const auto* c = reg.try_get<UICheckBoxComponent>(e)) return !c->disabled;
@@ -259,6 +260,65 @@ bool dragSlider(UISliderComponent& s, const UIRectComponent& r, const glm::vec2&
     return true;
 }
 
+// ── Metin kutusu ─────────────────────────────────────────────────────────────
+constexpr float kEditPadding = kLineEditPadding;
+
+double nowSeconds() {
+    return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+std::size_t codepointCount(const std::string& s) {
+    std::size_t n = 0;
+    for (std::size_t i = 0; i < s.size();) { Utf8::next(s, i); ++n; }
+    return n;
+}
+
+// Önceki / sonraki harf sınırı.
+std::size_t prevBoundary(const std::string& s, std::size_t i) {
+    if (i == 0) return 0;
+    --i;
+    while (i > 0 && (static_cast<unsigned char>(s[i]) & 0xC0) == 0x80) --i;
+    return i;
+}
+std::size_t nextBoundary(const std::string& s, std::size_t i) {
+    if (i >= s.size()) return s.size();
+    Utf8::next(s, i);
+    return i;
+}
+
+// Yazının imlece kadarki genişliği (piksel; parola ise • ile).
+float caretPixels(const Font& font, const UILineEditComponent& le) {
+    std::size_t caret = 0;
+    const std::string shown = lineEditDisplay(le, caret);
+    return font.measureWidth(shown.substr(0, caret));
+}
+
+// İmleç kutunun içinde görünsün: yatay kayma ayarlanır.
+void keepCaretVisible(const Font& font, UILineEditComponent& le, const UIRectComponent& r, float scale) {
+    const float inner = std::max(1.f, (r.size().x - kEditPadding * 2.f) * scale);
+    const float x = caretPixels(font, le);
+    if (x - le.scrollX > inner) le.scrollX = x - inner;
+    if (x < le.scrollX) le.scrollX = x;
+    le.scrollX = std::max(0.f, le.scrollX);
+}
+
+// Tıklanan noktaya en yakın harf sınırı.
+std::size_t caretFromPoint(const Font& font, const UILineEditComponent& le, const UIRectComponent& r,
+                           float scale, float pointerX) {
+    const float local = (pointerX - r.rectMin.x - kEditPadding) * scale + le.scrollX;
+    std::size_t best = 0;
+    float bestDist = 1e30f;
+    for (std::size_t i = 0;;) {
+        UILineEditComponent probe = le;
+        probe.caret = i;
+        const float d = std::abs(caretPixels(font, probe) - local);
+        if (d < bestDist) { bestDist = d; best = i; }
+        if (i >= le.text.size()) break;
+        i = nextBoundary(le.text, i);
+    }
+    return best;
+}
+
 } // namespace
 
 // ══════════════════════════════════════════════════════════════════════════════
@@ -270,6 +330,13 @@ glm::vec2 referenceSize() { return g_reference; }
 float scaleFor(const glm::vec2& targetPx) {
     if (targetPx.x <= 0.f || targetPx.y <= 0.f) return 1.f;
     return std::max(0.05f, std::min(targetPx.x / g_reference.x, targetPx.y / g_reference.y));
+}
+
+State::~State() {
+    if (editing != entt::null) {
+        Input::setKeyboardCaptured(false);
+        Input::setTextInput(false);
+    }
 }
 
 State& state(entt::registry& reg) {
@@ -388,6 +455,8 @@ glm::vec2 minimumSize(const entt::registry& reg, entt::entity e, float scale) {
                                               std::max(box, t.y)));
     }
     if (reg.all_of<UISliderComponent>(e)) content = glm::max(content, kSliderMin);
+    if (const auto* le = reg.try_get<UILineEditComponent>(e))
+        content = glm::max(content, glm::vec2(kEditPadding * 2.f + 80.f, le->fontSize + 14.f));
     if (const auto* p = reg.try_get<UIProgressBarComponent>(e))
         content = glm::max(content, p->vertical ? glm::vec2(12.f, 60.f) : glm::vec2(60.f, 12.f));
     if (reg.all_of<UIScrollComponent>(e)) return glm::max(r->minSize, content);   // içerik kaydırılır
@@ -531,23 +600,86 @@ bool pointerOverUI(const entt::registry& reg) {
     return st && st->pointerOver;
 }
 
+std::string lineEditDisplay(const UILineEditComponent& le, std::size_t& caretOut) {
+    if (!le.secret) {
+        caretOut = std::min(le.caret, le.text.size());
+        return le.text;
+    }
+    // Parola: her harf bir • (U+2022, üç bayt).
+    std::string shown;
+    caretOut = 0;
+    for (std::size_t i = 0; i < le.text.size();) {
+        if (i < le.caret) caretOut += 3;
+        Utf8::next(le.text, i);
+        shown += "\xE2\x80\xA2";
+    }
+    return shown;
+}
+
+bool isEditingText(const entt::registry& reg) {
+    const State* st = tryState(reg);
+    return st && st->editing != entt::null && reg.valid(st->editing);
+}
+
+void setLineEditText(entt::registry& reg, entt::entity e, const std::string& text) {
+    if (auto* le = reg.try_get<UILineEditComponent>(e)) {
+        le->text = text;
+        le->caret = text.size();
+        le->scrollX = 0.f;
+    }
+}
+
+void stopEditing(entt::registry& reg) {
+    State& st = state(reg);
+    if (st.editing != entt::null && reg.valid(st.editing))
+        if (auto* le = reg.try_get<UILineEditComponent>(st.editing)) le->editing = false;
+    if (st.editing != entt::null) {
+        Input::setKeyboardCaptured(false);
+        Input::setTextInput(false);
+    }
+    st.editing = entt::null;
+}
+
 // ══════════════════════════════════════════════════════════════════════════════
 //  Etkileşim
 // ══════════════════════════════════════════════════════════════════════════════
 void update(Scene& scene) {
     entt::registry& reg = scene.getRegistry();
-    if (reg.view<UIRectComponent>().empty()) return;
+    if (reg.view<UIRectComponent>().empty()) {
+        if (isEditingText(reg) || (tryState(reg) && tryState(reg)->editing != entt::null)) stopEditing(reg);
+        return;
+    }
     State& st = state(reg);
 
     // Geçen karenin tek karelik bayrakları.
     reg.view<UIButtonComponent>().each([](UIButtonComponent& b) { b.justPressed = false; });
     reg.view<UISliderComponent>().each([](UISliderComponent& s) { s.justChanged = false; });
     reg.view<UICheckBoxComponent>().each([](UICheckBoxComponent& c) { c.justToggled = false; });
+    reg.view<UILineEditComponent>().each([](UILineEditComponent& le) { le.justChanged = le.justSubmitted = false; });
+    // Yazılan kutu silindi, gizlendi ya da kapatıldıysa klavye oyuna döner.
+    if (st.editing != entt::null) {
+        const auto* le = reg.valid(st.editing) ? reg.try_get<UILineEditComponent>(st.editing) : nullptr;
+        const auto* er = reg.valid(st.editing) ? rectOf(reg, st.editing) : nullptr;
+        if (!le || !er || !er->shown || le->disabled || !le->editing) stopEditing(reg);
+    }
     if (st.rootSize.x <= 0.f || st.rootSize.y <= 0.f) return;   // henüz çizilmedi
 
     std::vector<UIButtonPressed> pressedEvents;
     std::vector<UIValueChanged>  valueEvents;
     std::vector<UIToggled>       toggleEvents;
+    std::vector<UITextChanged>   textEvents;
+    std::vector<UITextSubmitted> submitEvents;
+    auto beginEditing = [&](entt::entity e) {
+        auto* le = reg.try_get<UILineEditComponent>(e);
+        if (!le || le->disabled) return;
+        if (st.editing != e) stopEditing(reg);
+        st.editing = e;
+        st.focused = e;
+        le->editing = true;
+        le->caret = std::min(le->caret, le->text.size());
+        le->blinkStart = nowSeconds();
+        Input::setKeyboardCaptured(true);
+    };
 
     auto shownRect = [&](entt::entity e) -> const UIRectComponent* {
         if (!reg.valid(e)) return nullptr;
@@ -555,6 +687,11 @@ void update(Scene& scene) {
         return r && r->shown ? r : nullptr;
     };
     auto activate = [&](entt::entity e) {
+        if (auto* le = reg.try_get<UILineEditComponent>(e); le && !le->disabled) {
+            le->caret = le->text.size();
+            beginEditing(e);
+            return;
+        }
         if (auto* b = reg.try_get<UIButtonComponent>(e); b && !b->disabled) {
             if (b->toggleMode) {
                 b->toggled = !b->toggled;
@@ -673,6 +810,13 @@ void update(Scene& scene) {
         if (down) st.tipVisible = false;
     }
 
+    if (down && st.editing != entt::null && hoveredControl != st.editing) stopEditing(reg);
+    if (down && !barTaken && hoveredControl != entt::null && reg.all_of<UILineEditComponent>(hoveredControl)) {
+        auto& le = reg.get<UILineEditComponent>(hoveredControl);
+        if (Font* font = fontFor(le.fontPath, le.fontSize, st.scale))
+            le.caret = caretFromPoint(*font, le, reg.get<UIRectComponent>(hoveredControl), st.scale, pointer.x);
+        beginEditing(hoveredControl);
+    }
     if (down && hoveredControl != entt::null && !barTaken) {
         st.pressedOn = hoveredControl;
         st.keyboardFocus = false;
@@ -693,8 +837,9 @@ void update(Scene& scene) {
         }
     }
     if (up) {
+        // Metin kutusu basınca başlar (imleç tıklanan yerde); bırakınca bir şey olmaz.
         if (st.pressedOn != entt::null && reg.valid(st.pressedOn) && st.pressedOn == hoveredControl &&
-            !reg.all_of<UISliderComponent>(st.pressedOn))
+            !reg.any_of<UISliderComponent, UILineEditComponent>(st.pressedOn))
             activate(st.pressedOn);
         reg.view<UISliderComponent>().each([](UISliderComponent& s) { s.dragging = false; });
         st.pressedOn = entt::null;
@@ -722,12 +867,89 @@ void update(Scene& scene) {
     for (entt::entity e : order)
         if (shownRect(e) && isInteractive(reg, e)) focusable.push_back(e);
 
+    // ── Metin kutusuna yazma ────────────────────────────────────────────
+    if (st.editing != entt::null && reg.valid(st.editing)) {
+        auto& le = reg.get<UILineEditComponent>(st.editing);
+        const auto& er = reg.get<UIRectComponent>(st.editing);
+        std::string& t = le.text;
+        bool changed = false;
+        const bool command = Input::isKeyHeld(SDLK_LCTRL) || Input::isKeyHeld(SDLK_RCTRL) ||
+                             Input::isKeyHeld(SDLK_LGUI) || Input::isKeyHeld(SDLK_RGUI);
+        auto insert = [&](std::string piece) {
+            // Satır sonu ve denetim karakterleri atılır; harf sınırı aşılmaz.
+            piece.erase(std::remove_if(piece.begin(), piece.end(),
+                                       [](char c) { return static_cast<unsigned char>(c) < 0x20; }),
+                        piece.end());
+            if (le.maxLength > 0) {
+                const std::size_t room = static_cast<std::size_t>(le.maxLength) -
+                                         std::min<std::size_t>(codepointCount(t), static_cast<std::size_t>(le.maxLength));
+                std::size_t cut = 0, n = 0;
+                while (cut < piece.size() && n < room) { cut = nextBoundary(piece, cut); ++n; }
+                piece.resize(cut);
+            }
+            if (piece.empty()) return;
+            t.insert(le.caret, piece);
+            le.caret += piece.size();
+            changed = true;
+        };
+        if (!Input::textEntered().empty() && !command) insert(Input::textEntered());
+        if (command && Input::isKeyTyped(SDLK_v))
+            if (char* clip = SDL_GetClipboardText()) {
+                insert(clip);
+                SDL_free(clip);
+            }
+        if (command && Input::isKeyTyped(SDLK_c) && !le.secret) SDL_SetClipboardText(t.c_str());
+        if (Input::isKeyTyped(SDLK_BACKSPACE) && le.caret > 0) {
+            const std::size_t from = prevBoundary(t, le.caret);
+            t.erase(from, le.caret - from);
+            le.caret = from;
+            changed = true;
+        }
+        if (Input::isKeyTyped(SDLK_DELETE) && le.caret < t.size()) {
+            t.erase(le.caret, nextBoundary(t, le.caret) - le.caret);
+            changed = true;
+        }
+        const std::size_t caretBefore = le.caret;
+        if (Input::isKeyTyped(SDLK_LEFT)) le.caret = prevBoundary(t, le.caret);
+        if (Input::isKeyTyped(SDLK_RIGHT)) le.caret = nextBoundary(t, le.caret);
+        if (Input::isKeyTyped(SDLK_HOME)) le.caret = 0;
+        if (Input::isKeyTyped(SDLK_END)) le.caret = t.size();
+        if (changed || le.caret != caretBefore) le.blinkStart = nowSeconds();
+        if (changed) {
+            le.justChanged = true;
+            textEvents.push_back({ st.editing, t });
+        }
+        Font* font = fontFor(le.fontPath, le.fontSize, st.scale);
+        if (font) keepCaretVisible(*font, le, er, st.scale);
+        // IME penceresi imlecin altında açılsın (pencere noktası).
+        const glm::vec4 view = Input::getGameViewRect();
+        if (font && st.rootSize.x > 0.f && st.rootSize.y > 0.f) {
+            const float caretUI = er.rectMin.x + kEditPadding + (caretPixels(*font, le) - le.scrollX) / st.scale;
+            const float ux = caretUI / st.rootSize.x, uyTop = er.rectMax.y / st.rootSize.y, uyBottom = er.rectMin.y / st.rootSize.y;
+            Input::setTextInput(true, { view.x + ux * view.z, view.y + (1.f - uyTop) * view.w, 2.f,
+                                        (uyTop - uyBottom) * view.w });
+        }
+        // Enter/Esc yazmayı bitirir ve odağı da bırakır: oyunun tuşları (Boşluk ile
+        // zıplamak) kutuyu yeniden açmasın.
+        if (Input::isKeyTyped(SDLK_RETURN) || Input::isKeyTyped(SDLK_KP_ENTER)) {
+            le.justSubmitted = true;
+            submitEvents.push_back({ st.editing, t });
+            stopEditing(reg);
+            st.focused = entt::null;
+        } else if (Input::isKeyTyped(SDLK_ESCAPE)) {
+            stopEditing(reg);
+            st.focused = entt::null;
+        }
+    }
+    const bool editingNow = st.editing != entt::null;
+
     glm::vec2 dir{ 0.f, 0.f };
     if (Input::action("ui_up").pressed())    dir = { 0.f, 1.f };
     if (Input::action("ui_down").pressed())  dir = { 0.f, -1.f };
     if (Input::action("ui_left").pressed())  dir = { -1.f, 0.f };
     if (Input::action("ui_right").pressed()) dir = { 1.f, 0.f };
-    const bool accept = Input::action("ui_accept").pressed();
+    // Yazarken klavye eylemleri zaten susar (Input::setKeyboardCaptured).
+    const bool accept = Input::action("ui_accept").pressed() && !editingNow;
 
     // Odak boşsa "Açılınca odaklan" işaretli ilk görünür kontrol alır.
     if (st.focused == entt::null)
@@ -769,6 +991,10 @@ void update(Scene& scene) {
     }
 
     // ── Olaylar (tarama bitti: işleyiciler nesne silebilir, sahne değiştirebilir)
+    for (const UITextChanged& ev : textEvents)
+        if (reg.valid(ev.control)) scene.events().emit(ev);
+    for (const UITextSubmitted& ev : submitEvents)
+        if (reg.valid(ev.control)) scene.events().emit(ev);
     for (const UIButtonPressed& ev : pressedEvents)
         if (reg.valid(ev.button)) scene.events().emit(ev);
     for (const UIValueChanged& ev : valueEvents)

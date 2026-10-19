@@ -2771,6 +2771,80 @@ int main() {
               "scroll box and tooltip are saved");
     }
 
+    std::printf("\n[C1.8b] UI line edit and keyboard capture\n");
+    {
+        InputMap::clearAll();
+        InputMap::setupDefaults();
+        Scene scene("Yazi");
+        auto& reg = scene.getRegistry();
+        Entity box = scene.createEntity("Isim");
+        box.addComponent<UIRectComponent>().setAnchored({ 0.5f, 0.5f }, { 300.f, 44.f });
+        auto& le = box.addComponent<UILineEditComponent>();
+        le.maxLength = 7;
+        std::string submitted;
+        int changes = 0;
+        scene.events().on<UITextSubmitted>([&](const UITextSubmitted& ev) { submitted = ev.text; });
+        scene.events().on<UITextChanged>([&](const UITextChanged&) { ++changes; });
+        UI::layout(reg, { 800.f, 600.f }, 1.f);
+        auto frame = [&](std::initializer_list<SDL_Event> events) {
+            Input::beginFrame();
+            for (const SDL_Event& ev : events) Input::processEvent(ev);
+            UI::update(scene);
+        };
+        auto key = [](SDL_Keycode k, bool down = true) {
+            SDL_Event ev{};
+            ev.type = down ? SDL_KEYDOWN : SDL_KEYUP;
+            ev.key.keysym.sym = k;
+            return ev;
+        };
+        auto text = [](const char* t) {
+            SDL_Event ev{};
+            ev.type = SDL_TEXTINPUT;
+            std::snprintf(ev.text.text, sizeof(ev.text.text), "%s", t);
+            return ev;
+        };
+        UI::focus(reg, box.getHandle());
+        frame({ key(SDLK_RETURN) });
+        frame({ key(SDLK_RETURN, false) });
+        CHECK(le.editing && UI::isEditingText(reg) && Input::isKeyboardCaptured(),
+              "Enter on a focused line edit starts typing and captures the keyboard");
+        frame({ text("Merhaba"), key(SDLK_SPACE) });
+        CHECK(le.text == "Merhaba" && le.caret == 7 && changes == 1 && !Input::action("jump").pressed(),
+              "typed text is inserted; game actions stay silent while typing");
+        frame({ key(SDLK_SPACE, false), key(SDLK_BACKSPACE) });
+        frame({ key(SDLK_BACKSPACE, false), key(SDLK_LEFT) });
+        frame({ key(SDLK_LEFT, false), key(SDLK_LEFT) });
+        frame({ key(SDLK_LEFT, false), text("\xC5\x9F") });   // ş
+        CHECK(le.text == "Merh\xC5\x9F" "ab" && le.caret == 6, "backspace, arrows and multi-byte letters edit at the caret");
+        frame({ text("xyz") });
+        CHECK(le.text == "Merh\xC5\x9F" "ab", "max length counts letters, not bytes");
+        frame({ key(SDLK_HOME) });
+        frame({ key(SDLK_HOME, false), key(SDLK_DELETE) });
+        CHECK(le.text == "erh\xC5\x9F" "ab" && le.caret == 0, "home and delete");
+        frame({ key(SDLK_DELETE, false), key(SDLK_RETURN) });
+        CHECK(submitted == "erh\xC5\x9F" "ab" && !le.editing && !Input::isKeyboardCaptured() &&
+              !Input::action("ui_accept").held(),
+              "Enter submits and stops typing; the held Enter does not leak into game actions");
+        frame({ key(SDLK_RETURN, false) });
+        frame({ key(SDLK_SPACE) });
+        CHECK(Input::action("jump").pressed() && !UI::isEditingText(reg),
+              "after Enter the box lets go of focus: Space jumps instead of reopening it");
+        frame({ key(SDLK_SPACE, false) });
+        le.secret = true;
+        std::size_t caret = 0;
+        le.caret = 2;
+        const std::string dots = UI::lineEditDisplay(le, caret);
+        CHECK(dots.size() == 6 * 3 && caret == 6, "a password shows one dot per letter");
+        UI::setLineEditText(reg, box.getHandle(), "yeni");
+        CHECK(le.text == "yeni" && le.caret == 4, "setLineEditText moves the caret to the end");
+        UI::focus(reg, box.getHandle());
+        frame({ key(SDLK_RETURN) });
+        frame({ key(SDLK_RETURN, false) });
+        scene.destroyEntity(box);
+        frame({});
+        CHECK(!UI::isEditingText(reg) && !Input::isKeyboardCaptured(), "deleting the box gives the keyboard back");
+    }
+
     std::printf("\n[A7] Editor\n");
     {   // B10c: sahne görünümünde seçim (saf işlev).
         Scene scene("Secim");

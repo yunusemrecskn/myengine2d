@@ -6,6 +6,8 @@
 #include "Renderer/Font.h"
 #include "Renderer/Renderer2D.h"
 #include "Renderer/RichText.h"
+#include "Platform/Input.h"
+#include <chrono>
 #include "RHI/GraphicsDevice.h"
 #include <glm/gtc/matrix_transform.hpp>
 #include <algorithm>
@@ -367,6 +369,71 @@ bool UIRenderer::render(entt::registry& reg, int width, int height) {
         if (auto* l = reg.try_get<UILabelComponent>(e))
             alignedText(l->fontPath, l->fontSize, scale, l->text, mn, mx, l->hAlign, l->vAlign,
                         l->color, l->wrap, l->rich, l->fit);
+
+        if (auto* le = reg.try_get<UILineEditComponent>(e)) {
+            const float alpha = le->disabled ? 0.45f : 1.f;
+            const float radius = le->cornerRadius * scale;
+            glm::vec4 box = le->boxColor, border = le->editing ? le->focusColor : le->borderColor;
+            box.a *= alpha;
+            border.a *= alpha;
+            if (focused && !le->editing) outline(mn, mx, radius, 2.f * scale, 2.f * scale, le->focusColor);
+            roundedBox(mn, mx, radius, box, (le->editing ? 2.f : 1.f) * scale, border);
+            Font* font = UI::fontFor(le->fontPath, le->fontSize, scale);
+            if (font) {
+                // Yazı kutunun içine kırpılır (kaydırma kutusundaysa onunla kesişir).
+                const float pad = UI::kLineEditPadding * scale;
+                UIRectComponent inner = r;
+                const glm::vec2 innerMin{ r.rectMin.x + UI::kLineEditPadding * 0.5f, r.rectMin.y };
+                const glm::vec2 innerMax{ r.rectMax.x - UI::kLineEditPadding * 0.5f, r.rectMax.y };
+                inner.clipMin = r.clipped ? glm::max(r.clipMin, innerMin) : innerMin;
+                inner.clipMax = r.clipped ? glm::min(r.clipMax, innerMax) : innerMax;
+                inner.clipped = true;
+                applyClip(inner);
+                const float lineH = font->getLineHeight();
+                const float top = std::round((mn.y + mx.y + lineH) * 0.5f);
+                const float x0 = std::round(mn.x + pad - le->scrollX);
+                std::size_t caret = 0;
+                const std::string shown = UI::lineEditDisplay(*le, caret);
+                const std::string& composing = le->editing ? Input::textComposition() : std::string();
+                if (shown.empty() && composing.empty()) {
+                    glm::vec4 pc = le->placeholderColor;
+                    pc.a *= alpha;
+                    if (!le->placeholder.empty())
+                        Renderer2D::drawText(*font, Localization::translate(le->placeholder), { x0, top }, pc, 1.f);
+                } else {
+                    glm::vec4 tc = le->textColor;
+                    tc.a *= alpha;
+                    const std::string before = shown.substr(0, caret), after = shown.substr(caret);
+                    float x = x0;
+                    Renderer2D::drawText(*font, before, { x, top }, tc, 1.f);
+                    x += font->measureWidth(before);
+                    if (!composing.empty()) {   // IME: onaylanmamış yazı altı çizili
+                        glm::vec4 cc = tc;
+                        cc.a *= 0.75f;
+                        Renderer2D::drawText(*font, composing, { x, top }, cc, 1.f);
+                        const float w = font->measureWidth(composing);
+                        flush();
+                        roundedBox({ x, top - lineH }, { x + w, top - lineH + std::max(1.f, scale) }, 0.f, cc);
+                        x += w;
+                    }
+                    Renderer2D::drawText(*font, after, { x, top }, tc, 1.f);
+                }
+                if (le->editing) {   // imleç: yarım saniyede bir yanıp söner
+                    const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+                    if (std::fmod(now - le->blinkStart, 1.06) < 0.53) {
+                        float cx = x0 + font->measureWidth(shown.substr(0, caret));
+                        if (!composing.empty()) cx += font->measureWidth(composing);
+                        flush();
+                        const float h = lineH * 0.9f;
+                        const float cy = (mn.y + mx.y) * 0.5f;
+                        roundedBox({ std::round(cx), cy - h * 0.5f }, { std::round(cx) + std::max(1.5f, 1.5f * scale), cy + h * 0.5f },
+                                   0.f, le->textColor);
+                    }
+                }
+                flush();
+                applyClip(r);
+            }
+        }
     }
 
     // ── Kaydırma çubukları: içeriğin üstünde (kutunun kendi kırpmasıyla) ──

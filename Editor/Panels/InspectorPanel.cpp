@@ -1013,6 +1013,26 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
             InputTextStd("##tooltip", r.tooltip, 256);
         });
 
+    componentCard<UILineEditComponent>(reg, e, "uiedit", true,
+        [](UILineEditComponent& le) {
+            Property("Yazı", "Başlangıç yazısı. Oyunda script uiText(\"ad\") ile okur.");
+            InputTextStd("##etext", le.text, 512);
+            Property("Boşken", "Yazı yokken soluk görünen ipucu (çeviri anahtarı olabilir).");
+            InputTextStd("##eph", le.placeholder, 256);
+            fontFields(le.fontPath, le.fontSize, le.textColor);
+            Property("Boşken rengi"); EditorUI::ColorField("##ephc", &le.placeholderColor.x);
+            Property("Zemin");        EditorUI::ColorField("##ebox", &le.boxColor.x);
+            Property("Çerçeve");      EditorUI::ColorField("##eborder", &le.borderColor.x);
+            Property("Yazarken çerçeve"); EditorUI::ColorField("##efocus", &le.focusColor.x);
+            Property("Köşe yarıçapı"); ImGui::DragFloat("##erad", &le.cornerRadius, 0.25f, 0.f, 60.f, "%.1f");
+            Property("En çok harf", "0 = sınırsız.");
+            ImGui::DragInt("##emax", &le.maxLength, 1.f, 0, 10000);
+            le.maxLength = std::max(0, le.maxLength);
+            Property("Parola", "Harfler • olarak görünür (kopyalanamaz).");
+            ImGui::Checkbox("##esecret", &le.secret);
+            Property("Devre dışı"); ImGui::Checkbox("##edis", &le.disabled);
+        });
+
     componentCard<UIScrollComponent>(reg, e, "uiscroll", true,
         [](UIScrollComponent& sc) {
             Property("Yönler", "İçerik bu yönde kutudan büyükse kaydırılır. İçine tam kaplayan\n"

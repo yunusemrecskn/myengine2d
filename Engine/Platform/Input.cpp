@@ -11,6 +11,11 @@
 static std::unordered_map<SDL_Keycode, bool> s_currentKeys;
 static std::unordered_set<SDL_Keycode>       s_pressedKeys;
 static std::unordered_set<SDL_Keycode>       s_releasedKeys;
+static std::unordered_set<SDL_Keycode>       s_typedKeys;        // basılan + tekrarlanan
+static std::unordered_set<SDL_Keycode>       s_suppressedKeys;   // klavye bırakılınca basılı kalanlar
+static std::string                           s_textEntered;
+static std::string                           s_composition;
+static bool                                  s_keyboardCaptured = false;
 static std::unordered_map<int, bool>         s_currentMouseBtns;
 static std::unordered_set<int>               s_pressedMouseBtns;
 static std::unordered_set<int>               s_releasedMouseBtns;
@@ -45,6 +50,8 @@ void Input::beginFrame() {
 
     s_pressedKeys.clear();
     s_releasedKeys.clear();
+    s_typedKeys.clear();
+    s_textEntered.clear();
     s_pressedMouseBtns.clear();
     s_releasedMouseBtns.clear();
     s_pressedPadBtns.clear();
@@ -96,11 +103,21 @@ void Input::processEvent(const SDL_Event& e) {
         const bool wasHeld = isKeyHeld(e.key.keysym.sym);
         s_currentKeys[e.key.keysym.sym] = true;
         if (!wasHeld && e.key.repeat == 0) s_pressedKeys.insert(e.key.keysym.sym);
+        s_typedKeys.insert(e.key.keysym.sym);
         break;
     }
     case SDL_KEYUP:
         if (isKeyHeld(e.key.keysym.sym)) s_releasedKeys.insert(e.key.keysym.sym);
         s_currentKeys[e.key.keysym.sym] = false;
+        s_suppressedKeys.erase(e.key.keysym.sym);
+        break;
+
+    case SDL_TEXTINPUT:
+        s_textEntered += e.text.text;
+        s_composition.clear();
+        break;
+    case SDL_TEXTEDITING:
+        s_composition = e.edit.text;
         break;
 
     case SDL_MOUSEBUTTONDOWN: {
@@ -247,6 +264,12 @@ glm::vec2 Input::getGameViewSize() {
     return s_windowSize;
 }
 
+glm::vec4 Input::getGameViewRect() {
+    glm::vec2 origin, size;
+    gameRect(origin, size);
+    return { origin.x, origin.y, size.x, size.y };
+}
+
 glm::vec2 Input::getGameMouse() {
     glm::vec2 origin, size;
     gameRect(origin, size);
@@ -275,9 +298,14 @@ SessionScope Input::beginSession() {
                                                 SDL_GetRelativeMouseMode() == SDL_TRUE });
     s_actionPrev.clear();
     captureMouse(false);
+    s_keyboardCaptured = false;
+    s_suppressedKeys.clear();
     return SessionScope([saved] {
         s_actionPrev = std::move(saved->actionPrev);
         captureMouse(saved->captured);
+        s_keyboardCaptured = false;
+        s_suppressedKeys.clear();
+        s_composition.clear();
     });
 }
 
@@ -318,6 +346,35 @@ void Input::padRumble(float strength, float seconds) {
         SDL_GameControllerRumble(pad, magnitude, magnitude, ms);
 }
 
+// ─── Yazı girişi ────────────────────────────────────────────────────────────
+bool Input::keyCountsForActions(SDL_Keycode key) {
+    return !s_keyboardCaptured && s_suppressedKeys.count(key) == 0;
+}
+
+bool Input::isKeyTyped(SDL_Keycode key) { return s_typedKeys.count(key) != 0; }
+const std::string& Input::textEntered() { return s_textEntered; }
+const std::string& Input::textComposition() { return s_composition; }
+
+void Input::setTextInput(bool active, const glm::vec4& rect) {
+    if (active) {
+        SDL_Rect r{ static_cast<int>(rect.x), static_cast<int>(rect.y), static_cast<int>(rect.z), static_cast<int>(rect.w) };
+        SDL_SetTextInputRect(&r);
+        if (!SDL_IsTextInputActive()) SDL_StartTextInput();
+    } else {
+        s_composition.clear();
+    }
+    // Kapatılmaz: masaüstünde SDL yazı girişini baştan açık tutar (editörün ImGui'si de kullanır).
+}
+
+void Input::setKeyboardCaptured(bool captured) {
+    if (s_keyboardCaptured && !captured)
+        for (const auto& [key, held] : s_currentKeys)
+            if (held) s_suppressedKeys.insert(key);
+    s_keyboardCaptured = captured;
+}
+
+bool Input::isKeyboardCaptured() { return s_keyboardCaptured; }
+
 // ─── İsimli eylemler ────────────────────────────────────────────────────────
 // Bir eylemin ANLIK gücü: bağlamalarından en güçlü olanı.
 float Input::rawActionStrength(const std::string& action) {
@@ -329,7 +386,8 @@ float Input::rawActionStrength(const std::string& action) {
         float strength = 0.f;
         switch (b.kind) {
         case InputMap::Binding::Kind::Key:
-            strength = isKeyHeld(static_cast<SDL_Keycode>(b.code)) ? 1.f : 0.f;
+            strength = keyCountsForActions(static_cast<SDL_Keycode>(b.code)) &&
+                       isKeyHeld(static_cast<SDL_Keycode>(b.code)) ? 1.f : 0.f;
             break;
         case InputMap::Binding::Kind::MouseButton:
             strength = isMouseButtonHeld(b.code) ? 1.f : 0.f;
@@ -358,7 +416,8 @@ bool Input::anyBindingPressed(const std::string& action) {
     for (const InputMap::Binding& b : *bindings) {
         switch (b.kind) {
         case InputMap::Binding::Kind::Key:
-            if (isKeyPressed(static_cast<SDL_Keycode>(b.code))) return true;
+            if (keyCountsForActions(static_cast<SDL_Keycode>(b.code)) &&
+                isKeyPressed(static_cast<SDL_Keycode>(b.code))) return true;
             break;
         case InputMap::Binding::Kind::MouseButton:
             if (isMouseButtonPressed(b.code)) return true;
@@ -379,7 +438,7 @@ bool Input::anyBindingReleased(const std::string& action) {
     for (const InputMap::Binding& b : *bindings) {
         switch (b.kind) {
         case InputMap::Binding::Kind::Key:
-            if (isKeyReleased(static_cast<SDL_Keycode>(b.code))) return true;
+            if (!s_keyboardCaptured && isKeyReleased(static_cast<SDL_Keycode>(b.code))) return true;
             break;
         case InputMap::Binding::Kind::MouseButton:
             if (isMouseButtonReleased(b.code)) return true;

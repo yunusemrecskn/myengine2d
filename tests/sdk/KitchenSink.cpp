@@ -147,6 +147,10 @@ struct KitchenSink : Script {
         scrollUI("KitchenList", { 0.f, 10.f });
         scrollUIToEnd("KitchenList");
         (void)uiScroll("KitchenList");
+        onTextSubmitted("KitchenEdit", [](const std::string&) {});
+        onTextChanged("KitchenEdit", [](const std::string&) {});
+        (void)uiText("KitchenEdit");
+        (void)isTypingText();
 
         // Sahne yöneticisi (istek kuyruğa girer; test sonra temizler)
         (void)SceneManager::getStackSize();

@@ -374,6 +374,11 @@ entt::entity createRaw(Scene& scene, Kind kind, const glm::vec2& at) {
             }
             return box.getHandle();
         }
+        case Kind::UILineEdit: {
+            Entity e = uiNode(scene, "Metin Kutusu", { 300.f, 44.f });
+            e.addComponent<UILineEditComponent>().fontPath = projectFont();
+            return e.getHandle();
+        }
         case Kind::UIMenu: {
             // Ortada panel: başlık ve üç düğme alt alta. İlk düğme klavye ve
             // gamepad odağını alır (ok tuşları + Enter hemen çalışır).
@@ -447,6 +452,8 @@ bool drawMenu(Kind& chosen) {
         { Kind::UIHBox,     "Yatay kutu",    Icon::UILayout,   "İçine konanları yan yana dizer." },
         { Kind::UIScroll,   "Kaydırma kutusu", Icon::UILayout, "Kutudan uzun içeriği kaydırır (liste, ayarlar,\n"
                                                                "günlük). Tekerlek, çubuk ve odak kaydırır." },
+        { Kind::UILineEdit, "Metin kutusu",  Icon::Text,       "Oyuncunun yazdığı tek satır (isim, sohbet, parola).\n"
+                                                               "Script'te onTextSubmitted(\"Metin Kutusu\", ...)." },
     };
     static const Item kLights[] = {
         { Kind::Light,    "Işık",             Icon::Light, "Çevresini aydınlatan, gölge düşüren 2D ışık.\n"

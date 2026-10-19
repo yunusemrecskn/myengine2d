@@ -42,6 +42,22 @@ public:
     static bool isKeyReleased(SDL_Keycode key);  // Bu frame bırakıldı
     // Bu karede basılan herhangi bir tuş (tuş atama ekranı için). Yoksa SDLK_UNKNOWN.
     static SDL_Keycode anyKeyPressed();
+
+    // ── Yazı girişi (C1.8b; arayüzün metin kutusu kullanır) ──────────────
+    // Basılan ya da basılı tutulup tekrarlanan tuş (silme, ok tuşları).
+    static bool isKeyTyped(SDL_Keycode key);
+    // Bu karede yazılan metin (UTF-8; klavye düzeni ve IME onayı dahil).
+    static const std::string& textEntered();
+    // IME'nin henüz onaylanmamış yazısı (Çince/Japonca giriş penceresi) ve imleci.
+    static const std::string& textComposition();
+    // Yazı girişini açar/kapatır; rect: IME penceresinin konacağı imleç kutusu
+    // (pencere noktası, sol üst köken).
+    static void setTextInput(bool active, const glm::vec4& rect = glm::vec4(0.f));
+    // Klavye arayüzde (metin kutusuna yazılıyor): tuş bağlamalı eylemler basılı
+    // sayılmaz. Bırakılınca hâlâ basılı olan tuşlar, bırakılana kadar sayılmaz
+    // (Enter ile gönderip zıplamasın).
+    static void setKeyboardCaptured(bool captured);
+    static bool isKeyboardCaptured();
     // Bu karede basılan herhangi bir oyun kolu düğmesi. Yoksa -1.
     static int         anyPadButtonPressed();
 
@@ -81,6 +97,8 @@ public:
     // Oyunun mantıksal boyutu (kamera 1× yakınlıkta bu kadar dünya görür):
     // ölçekleme yoksa oyun görüntüsünün boyutu (pencere noktası).
     static glm::vec2 getGameViewSize();
+    // Farenin çevrildiği oyun dikdörtgeni (pencere noktası): x, y (sol üst), genişlik, yükseklik.
+    static glm::vec4 getGameViewRect();
 
     // ── Oyun kolu (gamepad) ──────────────────────────────────────────────
     static bool  isPadConnected();
@@ -127,6 +145,7 @@ public:
 
 private:
     static float rawActionStrength(const std::string& action);
+    static bool  keyCountsForActions(SDL_Keycode key);   // klavye arayüzde değil, tuş bastırılmış değil
     static bool  anyBindingPressed(const std::string& action);
     static bool  anyBindingReleased(const std::string& action);
     static void  openPad(int joystickIndex);

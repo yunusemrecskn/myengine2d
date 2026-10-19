@@ -56,6 +56,9 @@
 ## Arayüz
 - Kaydırma kutusu (tekerlek, çubuk, odak takibi; içi kırpılır) ve ipucu. Script'te
   `scrollUI`, `uiScroll`, `scrollUIToEnd`.
+- Metin kutusu: yazma, silme, ok tuşları, yapıştırma, parola, harf sınırı, IME. Yazarken
+  klavye eylemleri susar. Script'te `onTextSubmitted`, `onTextChanged`, `uiText`,
+  `isTypingText`.
 
 ## Yazı
 - Yazı tipindeki her harf çizilir: atlasta olmayan harfler (Kiril, Yunan, CJK…) ilk
