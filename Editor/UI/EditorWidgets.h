@@ -39,6 +39,8 @@ enum class Icon {
     UIButton, UIPanel, UISlider, UICheck, UILayout, UIImage, UIProgress,
     // Ayarlar
     Keyboard, Layers, Info, Chip,
+    // Görünürlük (C1.1)
+    Eye, EyeOff,
 };
 
 // Araç çubuğu düğmesi. Dönen değer: bu frame tıklandı mı.

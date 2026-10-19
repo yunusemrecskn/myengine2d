@@ -176,7 +176,31 @@ void SceneHierarchyPanel::drawNode(Frame& f, entt::entity e, int depth) {
                     else m_collapsed.insert(static_cast<std::uint32_t>(e));
                 }
             }
-            if (clicked && !arrowClicked) *f.selected = e;
+            // Görünürlük gözü (C1.1): gizli/kapalı nesnede hep, diğerlerinde üzerine
+            // gelince görünür; tıklamak gizler/gösterir (seçimi değiştirmez).
+            bool eyeClicked = false;
+            {
+                const auto* st = reg.try_get<EntityStateComponent>(e);
+                const bool selfVisible = !st || st->visible;
+                const bool shownInTree = f.scene && f.scene->isVisibleInTree(e);
+                const ImVec2 eyeC(mx.x - 14.f, cy);
+                const bool overEye = ImGui::IsMouseHoveringRect(ImVec2(eyeC.x - 10.f, mn.y), ImVec2(eyeC.x + 10.f, mx.y));
+                const auto& palEye = EditorTheme::pal();
+                ImDrawList* dl = ImGui::GetWindowDrawList();
+                if (!shownInTree)   // soluk satır: çizilmiyor
+                    dl->AddRectFilled(mn, mx, EditorTheme::U32(EditorTheme::alpha(palEye.bg1, 0.45f)));
+                if (!selfVisible || overEye || ImGui::IsItemHovered())
+                    EditorUI::DrawIcon(dl, selfVisible ? EditorUI::Icon::Eye : EditorUI::Icon::EyeOff, eyeC, 6.f,
+                                       EditorTheme::U32(overEye ? palEye.text : palEye.textDim), 1.4f);
+                if (overEye && clicked && f.scene) {
+                    f.scene->setVisible(e, !selfVisible);
+                    eyeClicked = true;
+                    m_renamed = true;   // sahne değişti: kare sonunda bildirilir
+                }
+                if (overEye && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+                    ImGui::SetTooltip(selfVisible ? "Gizle (yalnız çizim)" : "Göster");
+            }
+            if (clicked && !arrowClicked && !eyeClicked) *f.selected = e;
 
             const bool startRename =
                 (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) ||

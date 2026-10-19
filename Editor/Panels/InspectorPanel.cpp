@@ -629,10 +629,27 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
                            h * 0.26f, EditorTheme::U32(pal.accent), 1.6f);
         ImGui::Dummy(ImVec2(h, h));
         ImGui::SameLine();
-        ImGui::SetNextItemWidth(-FLT_MIN);
+        // Etkin (C1.1): kapalı nesne çizilmez, script'i ve fiziği durur.
+        bool enabled = !reg.all_of<EntityStateComponent>(e) || reg.get<EntityStateComponent>(e).enabled;
+        if (ImGui::Checkbox("##enabled", &enabled)) scene->setEnabled(e, enabled);
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+            ImGui::SetTooltip("Etkin: kapalı nesne (ve çocukları) çizilmez, script'i güncellenmez,\n"
+                              "fizik gövdesi devre dışı kalır. Script'ten setEnabled().");
+        ImGui::SameLine();
+        const bool visibleSelf = !reg.all_of<EntityStateComponent>(e) || reg.get<EntityStateComponent>(e).visible;
+        const float eyeW = h * 1.2f;
+        ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - eyeW - ImGui::GetStyle().ItemSpacing.x);
         InputTextStd("##name", tag->name);
+        const bool nameDone = ImGui::IsItemDeactivatedAfterEdit();
+        ImGui::SameLine();
+        if (EditorUI::ToolButton("##visible", visibleSelf ? Icon::Eye : Icon::EyeOff, !visibleSelf, true,
+                                 visibleSelf ? "Gizle (yalnız çizim; çalışmaya devam eder)" : "Göster",
+                                 ImVec2(eyeW, h)))
+            scene->setVisible(e, !visibleSelf);
         // Yazma bitince: kardeşte aynı ad varsa numaralanır ("Coin" → "Coin 2").
-        if (ImGui::IsItemDeactivatedAfterEdit()) Hierarchy::makeNameUnique(reg, e);
+        if (nameDone) Hierarchy::makeNameUnique(reg, e);
+        if (!scene->isEnabledInTree(e) && enabled)
+            ImGui::TextDisabled("Bir atası kapalı: bu nesne de çalışmaz.");
         if (Hierarchy::hasDuplicateName(reg, e)) {
             ImGui::PushTextWrapPos(0.f);
             ImGui::TextColored(pal.accent2, "Aynı ebeveynde bu adda başka nesne var: find(\"%s\") hangisini "
@@ -668,6 +685,24 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
             ImGui::SetTooltip("Gruplar, script'lerin nesneleri kümeler hâlinde bulmasını\n"
                               "sağlar: findAllInGroup(\"dusman\"). Kamera takibi de grup kabul eder.");
+
+        // İşleme modu (C1.1): oyun duraklatılınca (pauseGame) kim çalışır.
+        static const char* const kModes[] = { "Miras (ebeveyninki)", "Duraklatılabilir", "Her zaman",
+                                              "Yalnız duraklatılınca", "Kapalı (işlemez, görünür)" };
+        const auto* st = reg.try_get<EntityStateComponent>(e);
+        const int mode = st ? static_cast<int>(st->processMode) : 0;
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextDisabled("İşleme");
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+            ImGui::SetTooltip("Oyun pauseGame() ile duraklatılınca bu nesne çalışsın mı:\n"
+                              "duraklatma menüsü \"Her zaman\" ya da \"Yalnız duraklatılınca\" olur.");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        if (EditorUI::BeginCombo("##procmode", kModes[std::clamp(mode, 0, 4)])) {
+            for (int i = 0; i < 5; ++i)
+                if (ImGui::Selectable(kModes[i], i == mode)) scene->setProcessMode(e, static_cast<ProcessMode>(i));
+            ImGui::EndCombo();
+        }
         ImGui::Spacing();
     }
 

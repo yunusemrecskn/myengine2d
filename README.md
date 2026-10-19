@@ -274,6 +274,25 @@ setGlobalPosition({ 100.f, 200.f });
 
 `distanceTo`, `directionTo`, `moveToward`, `raycast` ve `overlapCircle` dünya konumlarıyla çalışır. Motor tarafında aynı işlemler `Engine/Scene/Hierarchy.h` içindedir (`Hierarchy::setParent`, `Hierarchy::world`...).
 
+### Etkin, görünür ve duraklatma
+
+Her nesne kapatılabilir ya da gizlenebilir. İkisi de alt ağaca geçer: kapalı ebeveynin çocukları da kapalıdır.
+- **Kapalı:** çizilmez, script'i güncellenmez (henüz başlamadıysa açılınca başlar), fizik gövdesi devre dışıdır; animasyon, parçacık, yol bulma, tween ve zamanlayıcıları bekler. Inspector'da adın solundaki kutu, script'ten `setEnabled(false)`. Script'in `onDisable()` / `onEnable()` işlevleri çağrılır.
+- **Gizli:** yalnız çizilmez, çalışmaya devam eder. Inspector'da ve hiyerarşi satırında göz düğmesi, script'ten `setVisible(false)`. Gizli nesne sahnede tıklanarak seçilmez (hiyerarşiden seçilir).
+- **Duraklatma ve işleme modu** (Godot `process_mode`): `pauseGame()` fiziği durdurur ve nesneleri dondurur. Inspector'daki **İşleme** seçimi kimin çalışacağını belirler:
+  - *Duraklatılabilir* (varsayılan): durur.
+  - *Her zaman*: çalışır.
+  - *Yalnız duraklatılınca*: yalnız duraklatmada çalışır; duraklatma menüsü için.
+  - *Kapalı*: hiç işlemez ama görünür.
+  - *Miras*: ebeveyninkini kullanır.
+
+  Arayüz girdisi duraklatmada da çalışır. Böylece ayrı bir sahne açmadan duraklatma menüsü yapılır:
+
+```cpp
+if (action("pause").pressed()) { pauseGame(!isGamePaused()); setVisible(find("DuraklatMenu"), isGamePaused()); }
+// DuraklatMenu nesnesinin İşleme modu: "Her zaman" (ya da "Yalnız duraklatılınca")
+```
+
 ## Prefab'lar (iç içe sahneler)
 
 Bir nesneyi (çocuklarıyla birlikte) prefab olarak kaydedip başka sahnelere **bağlı örnek** olarak koyabilirsiniz; Godot'taki iç içe sahnelerin karşılığıdır. Prefab'ı değiştirdiğinizde bütün örnekler bir sonraki yüklemede güncellenir.

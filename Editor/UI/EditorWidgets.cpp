@@ -197,6 +197,8 @@ unsigned iconCodepoint(Icon icon) {
     case Icon::Layers:     return 0xe529;   // layers
     case Icon::Info:       return 0xe0f9;   // info
     case Icon::Chip:       return 0xe0a9;   // cpu
+    case Icon::Eye:        return 0xe0ba;   // eye
+    case Icon::EyeOff:     return 0xe0bb;   // eye-off
     }
     return 0;
 }
@@ -436,6 +438,12 @@ void DrawIcon(ImDrawList* dl, Icon icon, ImVec2 c, float s, ImU32 col, float th)
             p.line(k, -6.f, k, -9.f);  p.line(k, 6.f, k, 9.f);
             p.line(-6.f, k, -9.f, k);  p.line(6.f, k, 9.f, k);
         }
+        break;
+    case Icon::Eye:
+    case Icon::EyeOff:   // yazı tipi yoksa: badem göz + bebek (+ çapraz çizgi)
+        p.path({ -9.f, 0.f, -4.5f, -5.f, 0.f, -6.f, 4.5f, -5.f, 9.f, 0.f, 4.5f, 5.f, 0.f, 6.f, -4.5f, 5.f }, true);
+        p.circle(0.f, 0.f, 2.5f);
+        if (icon == Icon::EyeOff) p.line(-8.f, -8.f, 8.f, 8.f);
         break;
     case Icon::Info:
         p.circle(0.f, 0.f, 8.5f);

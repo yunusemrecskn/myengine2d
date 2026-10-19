@@ -222,6 +222,7 @@ entt::entity pick(const entt::registry& reg, const glm::vec2& world, const glm::
     }
     const auto view = reg.view<const TransformComponent>();
     for (const entt::entity e : view) {
+        if (reg.all_of<HiddenTag>(e)) continue;   // çizilmeyen nesne sahnede seçilmez (hiyerarşiden seçilir)
         VisualBounds b;
         if (isScreenSpace(reg, e)) {
             if (reg.all_of<UIRectComponent>(e)) {

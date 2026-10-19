@@ -32,6 +32,11 @@
 - Tween her canlandırılabilir özelliğe uygulanır: `tween(fener).propertyTo("light.energy", 0.f, 1.f)`
   (arayüz rengi/konumu/boyutu, ışık, kamera yakınlığı ve kayması, ses düzeyi, shader parametreleri).
 
+## Nesne durumu
+- Etkin / görünür bayrakları (alt ağaca miras), oyun duraklatması (`pauseGame`) ve işleme modu
+  (Duraklatılabilir, Her zaman, Yalnız duraklatılınca, Kapalı). Inspector'da etkin kutusu ve
+  göz, hiyerarşide göz düğmesi; script'te `setEnabled`, `setVisible`, `onEnable/onDisable`.
+
 ## Sahneler
 - Üst katman sahne (Görüntü > Üst katman): üstüne açıldığı sahne donuk olarak görünmeye
   devam eder; yarı saydam duraklatma menüsü, envanter. Son Fener'in duraklatması böyle.
