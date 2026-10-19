@@ -222,6 +222,8 @@ void TweenManager::update(float dt, entt::registry& registry) {
 
         // Hedef entity yok edildiyse tween'in yapacak bir şeyi kalmaz.
         if (!registry.valid(track.entity)) { track.alive = false; continue; }
+        // Hedef kapalı ya da donuksa (duraklatma) tween bekler (C1.1).
+        if (registry.any_of<DisabledTag, FrozenTag>(track.entity)) continue;
 
         // Bu tween'in bu karedeki ilerlemesi (ortak dt'ye dokunulmaz: gecikmesi
         // biten tween sonraki tween'lerin süresini değiştirmemeli).

@@ -90,7 +90,9 @@ void startPending(Scene& scene) {
         auto view = scene.getRegistry().view<NativeScriptComponent>();
         for (const entt::entity e : view) {
             const auto& ns = view.get<NativeScriptComponent>(e);
-            if (!ns.instance && !ns.startFailed) pending.push_back(e);
+            // Kapalı nesnenin script'i açılınca başlar (Unity SetActive gibi).
+            if (!ns.instance && !ns.startFailed && !scene.getRegistry().all_of<DisabledTag>(e))
+                pending.push_back(e);
         }
     }
     start(scene, pending);
@@ -112,6 +114,11 @@ void update(Scene& scene, float dt) {
         order.assign(view.begin(), view.end());
     }
     for (const entt::entity entity : order) {
+        if (!reg.valid(entity)) continue;
+        // Kapalı nesnenin başlamamış script'i açılınca başlar (C1.1).
+        const bool enabled = !reg.all_of<DisabledTag>(entity);
+        const auto* existing = reg.try_get<NativeScriptComponent>(entity);
+        if (!existing || (!enabled && !existing->instance)) continue;
         // Fizik adımında (çarpışma geri çağrısında) eklenen script'ler de
         // burada başlar; başlamış olanlar için yalnız bir arama.
         if (!start(scene, entity)) continue;
@@ -122,6 +129,12 @@ void update(Scene& scene, float dt) {
         const std::string scriptName = current->scriptName;
         try {
             ScriptRegistry::RunningScope running(instance);
+            // Etkinlik değiştiyse önce haber ver; kapalı ya da donuk nesne güncellenmez.
+            if (enabled != current->runtimeEnabled) {
+                current->runtimeEnabled = enabled;
+                if (enabled) instance->onEnable(); else instance->onDisable();
+            }
+            if (!enabled || !reg.valid(entity) || reg.all_of<FrozenTag>(entity)) continue;
             instance->onUpdate(dt);
         }
         catch (const std::exception& ex) {

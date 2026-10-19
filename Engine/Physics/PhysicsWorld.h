@@ -107,6 +107,8 @@ private:
     // hızla sürülür, diğerleri ışınlanır), biriken kuvvetler. steps: bu
     // karede atılacak sabit adım sayısı.
     void syncBodiesBeforeStep(int steps);
+    // Kapalı nesnelerin (C1.1, DisabledTag) gövdelerini Box2D'de devre dışı bırakır.
+    void syncEnabledBodies();
     // Gövde ayarlarını (tür, yerçekimi ölçeği, sönüm...) Box2D'ye yazar.
     void applyBodyConfig(entt::entity e, RigidBodyComponent& rb, b2BodyId body);
     // Çarpıştırıcıların Box2D şekillerini kurar. onlyMissing: yalnız şekli
@@ -164,6 +166,7 @@ private:
     Scene* m_scene = nullptr;
 
     float m_accumulator = 0.f;
+    bool  m_hasDisabledBodies = false;   // devre dışı gövde var: açılınca geri alınır
     static constexpr float FIXED_TIMESTEP = 1.f / 60.f;
     static constexpr int   SUB_STEP_COUNT = 4;
     static constexpr int   MAX_STEPS_PER_FRAME = 5; // spiral of death koruması

@@ -61,6 +61,14 @@ int failures = 0;
     }                                                                    \
 } while (false)
 
+// ── C1.1: etkin / görünür / işleme modu ────────────────────────────────
+struct CountingScript final : Script {
+    int updates = 0, enables = 0, disables = 0;
+    void onUpdate(float) override { ++updates; }
+    void onEnable() override { ++enables; }
+    void onDisable() override { ++disables; }
+};
+
 // ── C0-4: başka nesnenin script'i ───────────────────────────────────────
 struct DoorScript final : Script {
     bool created = false;
@@ -2226,6 +2234,82 @@ int main() {
               "the origin round-trips and the old default is not written");
     }
 
+    std::printf("\n[C1.1] Enabled, visible, process mode\n");
+    {
+        ScriptRegistry::registerScript<CountingScript>("CorrectnessCounting");
+        Scene scene("Durum");
+        auto& reg = scene.getRegistry();
+        Entity parent = scene.createEntity("Ebeveyn");
+        Entity child = scene.createChild(parent.getHandle(), "Cocuk");
+        ScriptRegistry::bindTo(reg, child.getHandle(), "CorrectnessCounting");
+        Entity menu = scene.createEntity("Menu");
+        ScriptRegistry::bindTo(reg, menu.getHandle(), "CorrectnessCounting");
+        Entity box = scene.createEntity("Kutu");
+        box.getComponent<TransformComponent>().position = { 0.f, 100.f, 0.f };
+        box.addComponent<RigidBodyComponent>();
+        box.addComponent<BoxColliderComponent>().size = { 20.f, 20.f };
+        scene.enablePhysics({ 0.f, -800.f });
+        scene.onUpdate(1.f / 60.f);
+        auto counter = [&](Entity e) {
+            return dynamic_cast<CountingScript*>(e.getComponent<NativeScriptComponent>().instance);
+        };
+        CHECK(counter(child) && counter(child)->updates == 1 && !(reg.any_of<DisabledTag, HiddenTag>(child.getHandle())),
+              "by default everything runs and is visible");
+
+        scene.setEnabled(parent.getHandle(), false);
+        CHECK((reg.all_of<DisabledTag, HiddenTag>(child.getHandle())) && !scene.isEnabledInTree(child.getHandle()),
+              "disabling a parent disables (and hides) its children");
+        scene.onUpdate(1.f / 60.f);
+        CHECK(counter(child)->updates == 1 && counter(child)->disables == 1, "a disabled script gets onDisable and no updates");
+        scene.setEnabled(parent.getHandle(), true);
+        scene.onUpdate(1.f / 60.f);
+        CHECK(counter(child)->updates == 2 && counter(child)->enables == 1 && !reg.all_of<EntityStateComponent>(parent.getHandle()),
+              "re-enabling resumes with onEnable; back to defaults removes the state component");
+
+        scene.setVisible(child.getHandle(), false);
+        scene.onUpdate(1.f / 60.f);
+        CHECK(reg.all_of<HiddenTag>(child.getHandle()) && !reg.all_of<DisabledTag>(child.getHandle()) &&
+              counter(child)->updates == 3, "a hidden object keeps running, it is only not drawn");
+        scene.setVisible(child.getHandle(), true);
+
+        const float y0 = box.getComponent<TransformComponent>().position.y;
+        scene.setEnabled(box.getHandle(), false);
+        for (int i = 0; i < 20; ++i) scene.onUpdate(1.f / 60.f);
+        CHECK(box.getComponent<TransformComponent>().position.y == y0, "a disabled body does not fall");
+        scene.setEnabled(box.getHandle(), true);
+        for (int i = 0; i < 20; ++i) scene.onUpdate(1.f / 60.f);
+        CHECK(box.getComponent<TransformComponent>().position.y < y0, "re-enabled, it falls again");
+
+        scene.setProcessMode(menu.getHandle(), ProcessMode::WhenPaused);
+        const int menuBefore = counter(menu)->updates, childBefore = counter(child)->updates;
+        scene.onUpdate(1.f / 60.f);
+        CHECK(counter(menu)->updates == menuBefore && counter(child)->updates == childBefore + 1,
+              "a 'when paused' object waits while the game runs");
+        scene.setPaused(true);
+        const float yPaused = box.getComponent<TransformComponent>().position.y;
+        scene.onUpdate(1.f / 60.f);
+        CHECK(counter(menu)->updates == menuBefore + 1 && counter(child)->updates == childBefore + 1 &&
+              box.getComponent<TransformComponent>().position.y == yPaused,
+              "paused: the pause menu runs, pausable objects and physics wait");
+        scene.setProcessMode(child.getHandle(), ProcessMode::Always);
+        scene.onUpdate(1.f / 60.f);
+        CHECK(counter(child)->updates == childBefore + 2, "'always' runs during the pause");
+        scene.setPaused(false);
+
+        std::string text;
+        scene.setEnabled(parent.getHandle(), false);
+        SceneSerializer::serializeToString(scene, text);
+        Scene back("Geri");
+        SceneSerializer::deserializeFromString(back, text);
+        int disabledCount = 0, modes = 0;
+        back.getRegistry().view<EntityStateComponent>().each([&](const EntityStateComponent& st) {
+            disabledCount += !st.enabled;
+            modes += st.processMode != ProcessMode::Inherit;
+        });
+        CHECK(disabledCount == 1 && modes == 2 && text.find("\"whenPaused\"") != std::string::npos,
+              "states round-trip through the scene file");
+    }
+
     std::printf("\n[A7] Editor\n");
     {   // B10c: sahne görünümünde seçim (saf işlev).
         Scene scene("Secim");
@@ -2312,7 +2396,7 @@ int main() {
     std::puts("\n[B6] SystemPipeline");
     {
         Scene scene("Boru");
-        CHECK(scene.systems().stages().size() == 16 && scene.systems().contains("scripts.update"),
+        CHECK(scene.systems().stages().size() == 17 && scene.systems().contains("scripts.update"),
               "a new scene gets the default systems");
         std::vector<std::string> trace;
         int custom = 0;

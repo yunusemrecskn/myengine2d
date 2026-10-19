@@ -448,7 +448,7 @@ void updateAgents(Scene& scene, float dt) {
     // Önce bütün ajanların yeni yolları (ızgara bir kez kurulur).
     std::vector<entt::entity> agents(view.begin(), view.end());
     for (const entt::entity e : agents) {
-        if (!reg.valid(e)) continue;
+        if (!reg.valid(e) || reg.any_of<DisabledTag, FrozenTag>(e)) continue;   // kapalı/donuk ajan yürümez
         auto& agent = reg.get<NavigationAgentComponent>(e);
         const glm::vec2 pos = Hierarchy::world(reg, e).position;
 

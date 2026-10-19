@@ -31,7 +31,7 @@ std::vector<entt::entity> layoutChildren(const entt::registry& reg, entt::entity
     std::vector<entt::entity> out;
     for (entt::entity c : Hierarchy::children(reg, e)) {
         const auto* r = rectOf(reg, c);
-        if (r && r->visible) out.push_back(c);
+        if (r && r->visible && !reg.all_of<HiddenTag>(c)) out.push_back(c);
     }
     return out;
 }
@@ -171,7 +171,7 @@ void layoutNode(entt::registry& reg, entt::entity e, glm::vec2 parentMin, glm::v
             else r->rectMax[axis] += lack;
         }
     }
-    r->shown = parentShown && r->visible;
+    r->shown = parentShown && r->visible && !reg.all_of<HiddenTag>(e);   // nesne gizliyse de (C1.1)
     if (const auto* c = reg.try_get<UIContainerComponent>(e)) {
         arrangeContainer(reg, e, *r, *c, scale);
         return;
@@ -184,7 +184,7 @@ void layoutNode(entt::registry& reg, entt::entity e, glm::vec2 parentMin, glm::v
 
 void collect(const entt::registry& reg, entt::entity e, std::vector<entt::entity>& out) {
     if (const auto* r = rectOf(reg, e)) {
-        if (!r->visible) return;   // gizli dal: çocukları da çizilmez
+        if (!r->visible || reg.all_of<HiddenTag>(e)) return;   // gizli dal: çocukları da çizilmez
         out.push_back(e);
     }
     for (entt::entity c : Hierarchy::children(reg, e)) collect(reg, c, out);

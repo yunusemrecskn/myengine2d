@@ -1179,9 +1179,30 @@ void PhysicsWorld::refreshJoints() {
 }
 
 // ──────────────────────────────────────────────────────────────────────────────
+// Kapalı nesnenin gövdesi Box2D'de devre dışı: çarpışmaz, sorgulara girmez,
+// eklemleri bekler. Nesne açılınca kaldığı yerden sürer.
+void PhysicsWorld::syncEnabledBodies() {
+    auto& reg = m_scene->getRegistry();
+    if (reg.storage<DisabledTag>().empty() && !m_hasDisabledBodies) return;
+    bool anyDisabled = false;
+    for (auto [e, rb] : reg.view<RigidBodyComponent>().each()) {
+        if (!rb.runtimeBody) continue;
+        const b2BodyId id = *static_cast<b2BodyId*>(rb.runtimeBody);
+        if (!b2Body_IsValid(id)) continue;
+        const bool enabled = !reg.all_of<DisabledTag>(e);
+        if (b2Body_IsEnabled(id) != enabled) {
+            if (enabled) b2Body_Enable(id);
+            else b2Body_Disable(id);
+        }
+        anyDisabled = anyDisabled || !enabled;
+    }
+    m_hasDisabledBodies = anyDisabled;
+}
+
 void PhysicsWorld::step(float dt) {
     if (!m_scene) return;
     createPendingBodies();
+    syncEnabledBodies();
 
     // "Spiral of death" koruması
     if (!std::isfinite(dt) || dt <= 0.f) return;

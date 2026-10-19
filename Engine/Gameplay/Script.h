@@ -190,6 +190,26 @@ struct Script : NativeScriptComponent::ScriptBase {
         return scene ? scene->findAllInGroup(group) : std::vector<Entity>{};
     }
 
+    // ── Etkinlik, görünürlük, duraklatma (C1.1) ─────────────────────────
+    // Kapalı nesne çizilmez, script'i güncellenmez (onDisable/onEnable
+    // çağrılır), fizik gövdesi devre dışı; çocukları da kapalıdır. Gizli
+    // nesne yalnız çizilmez. Değişiklik aynı karede geçerlidir.
+    void setEnabled(bool on) { if (scene) scene->setEnabled(entity, on); }
+    void setEnabled(Entity other, bool on) { if (scene && other) scene->setEnabled(other.getHandle(), on); }
+    bool isEnabled() const { return scene && scene->isEnabledInTree(entity); }
+    bool isEnabled(Entity other) const { return scene && other && scene->isEnabledInTree(other.getHandle()); }
+    void setVisible(bool on) { if (scene) scene->setVisible(entity, on); }
+    void setVisible(Entity other, bool on) { if (scene && other) scene->setVisible(other.getHandle(), on); }
+    bool isVisible() const { return scene && scene->isVisibleInTree(entity); }
+    // Oyunu duraklatır: fizik durur, "Duraklatılabilir" nesneler donar;
+    // işleme modu "Her zaman" ya da "Yalnız duraklatılınca" olanlar çalışır.
+    void pauseGame(bool paused = true) { if (scene) scene->setPaused(paused); }
+    bool isGamePaused() const { return scene && scene->isPaused(); }
+    void setProcessMode(ProcessMode mode) { if (scene) scene->setProcessMode(entity, mode); }
+    void setProcessMode(Entity other, ProcessMode mode) {
+        if (scene && other) scene->setProcessMode(other.getHandle(), mode);
+    }
+
     // ── Başka nesnenin script'i ─────────────────────────────────────────
     // Nesnenin script'i T türündeyse ona erişilir; değişkenleri ve işlevleri
     // doğrudan kullanılır:  if (auto* o = scriptOf<OyuncuScript>(diger)) o->hasarAl(1);

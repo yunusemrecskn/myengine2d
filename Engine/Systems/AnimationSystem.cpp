@@ -384,6 +384,7 @@ void update(Scene& scene, float dt) {
     std::vector<AnimationFinished> finished;
 
     for (entt::entity e : view) {
+        if (reg.any_of<DisabledTag, FrozenTag>(e)) continue;   // kapalı/donuk: animasyon bekler (C1.1)
         auto& ap = view.get<AnimationPlayerComponent>(e);
         if (!ap.started) {
             ap.started = true;

@@ -274,6 +274,16 @@ std::vector<ComponentInfo> builtins() {
     // script en sona yakın bağlanır. Yazılan JSON'da anahtarlar sıralıdır.
     std::vector<ComponentInfo> out;
     int order = 0;
+    // Etkin / görünür / işleme modu (C1.1): yalnız varsayılandan farklıysa bulunur.
+    // "Bileşen ekle" menüsünde yoktur (adı yok); Inspector başlığından değişir.
+    out.push_back(describe<EntityStateComponent>("State", order += 10, {
+        MYENGINE_FIELD(EntityStateComponent, enabled, "enabled").ifNotDefault(),
+        MYENGINE_FIELD(EntityStateComponent, visible, "visible").ifNotDefault(),
+        MYENGINE_FIELD(EntityStateComponent, processMode, "processMode").names({
+            { int(ProcessMode::Inherit), "inherit" }, { int(ProcessMode::Pausable), "pausable" },
+            { int(ProcessMode::Always), "always" }, { int(ProcessMode::WhenPaused), "whenPaused" },
+            { int(ProcessMode::Disabled), "disabled" } }, "process mode").ifNotDefault(),
+    }));
     {
         ComponentInfo info = describe<SpriteComponent>("Sprite", order += 10, {
             MYENGINE_FIELD(SpriteComponent, texturePath, "texturePath"),

@@ -65,6 +65,28 @@ struct RelationshipComponent {
     std::vector<entt::entity> children;   // sıralı: hiyerarşi ve dosya sırası
 };
 
+// ─── Nesne durumu: etkin, görünür, işleme modu (C1.1) ─────────────────────
+//  Godot'taki visible + process_mode, Unity'deki SetActive. Bileşen yalnız
+//  varsayılandan farklıysa bulunur. Etkinlik ve görünürlük alt ağaca geçer:
+//  kapalı (ya da gizli) ebeveynin çocukları da kapalıdır (gizlidir).
+//    Kapalı: çizilmez, script'i güncellenmez (başlamamışsa başlamaz), fizik
+//            gövdesi devre dışı, animasyon/parçacık/yol bulma durur.
+//    Gizli : yalnız çizilmez; çalışmaya devam eder.
+//  İşleme modu sahne duraklatıldığında (Scene::setPaused) kimin çalışacağını
+//  söyler: Miras (ebeveyninki; kökte Duraklatılabilir), Duraklatılabilir,
+//  Her zaman (duraklatma menüsü), Yalnız duraklatılınca, Kapalı (hiç işlemez
+//  ama görünür).
+enum class ProcessMode : std::uint8_t { Inherit, Pausable, Always, WhenPaused, Disabled };
+struct EntityStateComponent {
+    bool        enabled = true;
+    bool        visible = true;
+    ProcessMode processMode = ProcessMode::Inherit;
+};
+// Çalışma zamanı etiketleri (Scene::refreshEntityStates kurar; kaydedilmez).
+struct DisabledTag {};   // nesne ya da bir atası kapalı
+struct HiddenTag {};     // çizilmez: kapalı ya da gizli
+struct FrozenTag {};     // işleme moduna göre bu karede işlemez (duraklatma, Kapalı mod)
+
 // ─── Prefab örneği (iç içe sahne) ─────────────────────────────────────────
 // Godot'ta bir sahneyi başka bir sahneye örnek olarak koymanın karşılığı.
 // Örneğin kökünde kaynak dosya tutulur; alt ağaç o dosyadan kurulur. Sahne

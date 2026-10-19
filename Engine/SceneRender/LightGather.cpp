@@ -45,7 +45,7 @@ bool build(entt::registry& reg, const glm::vec4& view, const glm::vec3& ambient,
     lights.clear();
     reg.view<TransformComponent, Light2DComponent>().each(
         [&](entt::entity e, const TransformComponent& t, const Light2DComponent& l) {
-            if (!l.enabled) return;
+            if (!l.enabled || reg.all_of<HiddenTag>(e)) return;   // gizli nesnenin ışığı da yok
             Lighting2D::Light light;
             light.position = worldPosition(reg, e, t);
             light.radius = l.radius;
@@ -67,7 +67,7 @@ bool build(entt::registry& reg, const glm::vec4& view, const glm::vec3& ambient,
         reg.view<TransformComponent, LightOccluder2DComponent>().each(
             [&](entt::entity e, const TransformComponent&, const LightOccluder2DComponent& occ) {
                 const size_t n = occ.points.size();
-                if (n < 2) return;
+                if (n < 2 || reg.all_of<HiddenTag>(e)) return;
                 const Hierarchy::World w = Hierarchy::world(reg, e);
                 const bool closed = occ.closed && n > 2;
                 const size_t edges = closed ? n : n - 1;
@@ -90,7 +90,7 @@ bool build(entt::registry& reg, const glm::vec4& view, const glm::vec3& ambient,
         for (auto& entry : g_outlines) entry.second.touched = false;
         reg.view<TransformComponent, TilemapComponent>().each(
             [&](entt::entity e, const TransformComponent& t, const TilemapComponent& tm) {
-                if (!tm.castShadows) return;
+                if (!tm.castShadows || reg.all_of<HiddenTag>(e)) return;
                 OutlineCache& cache = g_outlines[&tm];
                 cache.touched = true;
                 const std::uint64_t h = hashTilemap(tm);

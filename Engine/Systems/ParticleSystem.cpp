@@ -52,6 +52,7 @@ void ParticleSystem::update(Scene& scene, float dt, bool onlyPreview) {
     for (auto e : view) {
         auto& em = view.get<ParticleEmitterComponent>(e);
         if (onlyPreview && !em.preview) continue;
+        if (!onlyPreview && reg.any_of<DisabledTag, FrozenTag>(e)) continue;   // kapalı/donuk: parçacıklar bekler
 
         const auto& t = view.get<TransformComponent>(e);
         // Parçacıklar dünya uzayında doğar: ağaçtaki yayıcı (ör. geminin
@@ -112,7 +113,7 @@ void ParticleSystem::renderLayer(entt::registry& reg, int layer) {
         for (auto e : view) {
             const auto& em = view.get<ParticleEmitterComponent>(e);
             if (em.layer >= 0 && em.layer < static_cast<int>(cache.buckets.size()) &&
-                !em.pool.empty())
+                !em.pool.empty() && !reg.all_of<HiddenTag>(e))
                 cache.buckets[static_cast<size_t>(em.layer)].push_back(e);
         }
     }

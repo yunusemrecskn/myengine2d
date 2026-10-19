@@ -128,6 +128,30 @@ public:
     static void setCoverHandler(CoverHandler handler);
     bool isCovered() const { return m_covered; }
 
+    // ── Etkinlik, görünürlük, duraklatma (C1.1) ────────────────────────
+    // Oyunun kendi duraklatması (Godot SceneTree.paused): fizik adımı durur,
+    // "Duraklatılabilir" nesneler donar; "Her zaman" ve "Yalnız duraklatılınca"
+    // işleme modundakiler (duraklatma menüsü) çalışır. Arayüz girdisi sürer.
+    void setPaused(bool paused) { m_paused = paused; }
+    bool isPaused() const { return m_paused; }
+    // EntityStateComponent'lerden ve duraklatmadan DisabledTag / HiddenTag /
+    // FrozenTag'i yeniden kurar. Sahne kare başında ve çizim öncesi çağırır;
+    // durumu olan nesne yoksa hemen döner.
+    void refreshEntityStates();
+    // Nesnenin kendi bayrakları (bileşen yoksa varsayılanlar). Ayarlayıcılar
+    // bileşeni gerekince ekler, varsayılana dönünce kaldırır ve etiketleri
+    // hemen tazeler (aynı karedeki sonraki sistemler görür).
+    void setEnabled(entt::entity e, bool enabled);
+    void setVisible(entt::entity e, bool visible);
+    void setProcessMode(entt::entity e, ProcessMode mode);
+    // Ağaçta etkin / görünür mü (kendisi ve bütün ataları).
+    bool isEnabledInTree(entt::entity e) const;
+    bool isVisibleInTree(entt::entity e) const;
+    // Nesne bu karede işler mi (kapalı ya da donuk değil).
+    bool isProcessing(entt::entity e) const {
+        return m_registry.valid(e) && !m_registry.any_of<DisabledTag, FrozenTag>(e);
+    }
+
     // Testler için: onUpdate her sistem adımının adını (çağrı sırasıyla) bu
     // listeye ekler. nullptr kapatır. Mimari değişiklikleri sırayı korumalı.
     void setSystemTrace(std::vector<std::string>* out) { m_systemTrace = out; }
@@ -279,6 +303,7 @@ protected:
     std::vector<entt::entity> m_destroyQueue;   // queueDestroy: kare sonunda (sırayla)
     std::unordered_set<entt::entity> m_destroySet;   // isQueuedForDestroy: O(1)
     bool m_covered = false;
+    bool m_paused = false;
     std::vector<std::string>* m_systemTrace = nullptr;
     SystemPipeline m_systems;
     bool m_systemsInstalled = false;

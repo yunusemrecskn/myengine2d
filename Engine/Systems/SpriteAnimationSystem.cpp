@@ -29,7 +29,8 @@ void advance(int& index, int count, float fps, bool loop, float& timer, bool& pl
 } // namespace
 
 void SpriteAnimationSystem::update(Scene& scene, float dt) {
-    scene.getRegistry().view<SpriteAnimationComponent, SpriteComponent>().each(
+    // Kapalı ya da donuk (duraklatılmış) nesnenin karesi ilerlemez (C1.1).
+    scene.getRegistry().view<SpriteAnimationComponent, SpriteComponent>(entt::exclude<DisabledTag, FrozenTag>).each(
         [dt](auto& anim, auto& sprite) {
             if (anim.columns < 1 || anim.rows < 1) return;
             // Adlı klip: kendi kareleri, hızı ve döngüsü.

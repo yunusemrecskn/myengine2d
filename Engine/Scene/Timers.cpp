@@ -1,4 +1,5 @@
 #include "Scene/Timers.h"
+#include "Scene/Components/CoreComponents.h"
 #include <cmath>
 #include "Core/SafeCall.h"
 #include <algorithm>
@@ -90,6 +91,8 @@ void TimerManager::update(float dt, const entt::registry* registry) {
             t.alive = false;
             continue;
         }
+        // Sahibi kapalı ya da donuksa (duraklatma) sayaç bekler (C1.1).
+        if (t.owner != entt::null && registry && registry->any_of<DisabledTag, FrozenTag>(t.owner)) continue;
 
         t.remaining -= dt;
         if (t.remaining > 0.f) continue;

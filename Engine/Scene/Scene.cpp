@@ -111,7 +111,7 @@ void Scene::destroyEntity(Entity entity) {
 }
 
 entt::entity Scene::getPrimaryCamera() const {
-    auto view = m_registry.view<CameraComponent, TransformComponent>();
+    auto view = m_registry.view<CameraComponent, TransformComponent>(entt::exclude<DisabledTag>);
     for (auto e : view) {
         if (view.get<CameraComponent>(e).primary)
             return e;
@@ -223,6 +223,78 @@ void Scene::setCovered(bool covered) {
     if (covered == m_covered) return;
     m_covered = covered;
     if (s_coverHandler) s_coverHandler(*this, covered);   // ör. sesleri beklet / sürdür
+}
+
+void Scene::refreshEntityStates() {
+    auto& reg = m_registry;
+    // Hızlı yol: durum bileşeni yok, önceki karelerden etiket yok, duraklatma yok.
+    if (reg.storage<EntityStateComponent>().empty() && reg.storage<DisabledTag>().empty() &&
+        reg.storage<HiddenTag>().empty() && reg.storage<FrozenTag>().empty() && !m_paused)
+        return;
+    reg.clear<DisabledTag>();
+    reg.clear<HiddenTag>();
+    reg.clear<FrozenTag>();
+    // Köklerden aşağı tek geçiş: kapalı/gizli ve işleme modu miras geçer.
+    struct Item { entt::entity e; bool enabled; bool visible; ProcessMode mode; };
+    std::vector<Item> stack;
+    for (const entt::entity root : Hierarchy::roots(reg))
+        stack.push_back({ root, true, true, ProcessMode::Pausable });
+    while (!stack.empty()) {
+        Item it = stack.back();
+        stack.pop_back();
+        if (const auto* st = reg.try_get<EntityStateComponent>(it.e)) {
+            it.enabled = it.enabled && st->enabled;
+            it.visible = it.visible && st->visible;
+            if (st->processMode != ProcessMode::Inherit) it.mode = st->processMode;
+        }
+        if (!it.enabled) reg.emplace<DisabledTag>(it.e);
+        if (!it.enabled || !it.visible) reg.emplace<HiddenTag>(it.e);
+        const bool frozen = it.mode == ProcessMode::Disabled ||
+                            (m_paused && it.mode == ProcessMode::Pausable) ||
+                            (!m_paused && it.mode == ProcessMode::WhenPaused);
+        if (frozen) reg.emplace<FrozenTag>(it.e);
+        for (const entt::entity child : Hierarchy::children(reg, it.e))
+            if (reg.valid(child)) stack.push_back({ child, it.enabled, it.visible, it.mode });
+    }
+}
+
+namespace {
+void setState(entt::registry& reg, entt::entity e, const std::function<void(EntityStateComponent&)>& change) {
+    if (!reg.valid(e)) return;
+    EntityStateComponent state = reg.all_of<EntityStateComponent>(e) ? reg.get<EntityStateComponent>(e)
+                                                                     : EntityStateComponent{};
+    change(state);
+    const bool defaults = state.enabled && state.visible && state.processMode == ProcessMode::Inherit;
+    if (defaults) reg.remove<EntityStateComponent>(e);
+    else reg.emplace_or_replace<EntityStateComponent>(e, state);
+}
+
+template <bool EntityStateComponent::*Flag>
+bool flagInTree(const entt::registry& reg, entt::entity e) {
+    for (int guard = 0; guard < 256 && reg.valid(e); ++guard, e = Hierarchy::parent(reg, e))
+        if (const auto* st = reg.try_get<EntityStateComponent>(e); st && !(st->*Flag)) return false;
+    return true;
+}
+} // namespace
+
+void Scene::setEnabled(entt::entity e, bool enabled) {
+    setState(m_registry, e, [enabled](EntityStateComponent& s) { s.enabled = enabled; });
+    refreshEntityStates();
+}
+
+void Scene::setVisible(entt::entity e, bool visible) {
+    setState(m_registry, e, [visible](EntityStateComponent& s) { s.visible = visible; });
+    refreshEntityStates();
+}
+
+void Scene::setProcessMode(entt::entity e, ProcessMode mode) {
+    setState(m_registry, e, [mode](EntityStateComponent& s) { s.processMode = mode; });
+    refreshEntityStates();
+}
+
+bool Scene::isEnabledInTree(entt::entity e) const { return flagInTree<&EntityStateComponent::enabled>(m_registry, e); }
+bool Scene::isVisibleInTree(entt::entity e) const {
+    return isEnabledInTree(e) && flagInTree<&EntityStateComponent::visible>(m_registry, e);
 }
 
 void Scene::flushDestroyQueue() {

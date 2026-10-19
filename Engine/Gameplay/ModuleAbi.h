@@ -33,13 +33,21 @@ namespace ModuleAbi {
 constexpr int kVersion = 1;
 constexpr const char* kSymbol = "myengine_module_abi";
 
+// Script arayüzünün sürümü: boyutu değiştirmeyen değişikliklerde (ScriptBase'e
+// sanal işlev eklemek sanal tabloyu kaydırır) el ile artırılır.
+// 2: onEnable/onDisable (C1.1).
+constexpr std::uint64_t kInterfaceRevision = 2;
+
 // Script'lerin doğrudan kullandığı türlerin boyutlarının özeti (FNV-1a).
 constexpr std::uint64_t layout() {
     const std::uint64_t sizes[] = {
+        kInterfaceRevision,
         sizeof(NativeScriptComponent::ScriptBase), sizeof(NativeScriptComponent), sizeof(Entity), sizeof(Scene),
         sizeof(TransformComponent), sizeof(SpriteComponent), sizeof(RigidBodyComponent),
         sizeof(BoxColliderComponent), sizeof(CharacterBodyComponent), sizeof(TextComponent),
         sizeof(AnimationPlayerComponent), sizeof(UIButtonComponent), sizeof(std::string),
+        sizeof(SpriteAnimationComponent), sizeof(CameraComponent), sizeof(ParticleEmitterComponent),
+        sizeof(EntityStateComponent),
     };
     std::uint64_t hash = 1469598103934665603ull;
     for (const std::uint64_t size : sizes) {

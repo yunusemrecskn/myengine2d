@@ -16,6 +16,8 @@ namespace Runtime {
 void installDefaultSystems(Scene& scene) {
     SystemPipeline& systems = scene.systems();
     systems.clear();
+    // Etkin/görünür/işleme modu etiketleri (C1.1): sonraki sistemler bunlara bakar.
+    systems.add("states", [](Scene& s, float) { s.refreshEntityStates(); });
     // Arayüz girdisi (fare, odak): script'ler bu karenin tıklamalarını görür.
     systems.add("ui", [](Scene& s, float) { UI::update(s); });
     // Yeni script'ler fizikten ÖNCE başlar: onCreate'te kurulan çarpışma
@@ -24,7 +26,8 @@ void installDefaultSystems(Scene& scene) {
     // Zincirlerin halkaları ilk karede, fizik adımından önce kurulur.
     systems.add("chains.build", [](Scene& s, float) { ChainSystem::build(s); });
     systems.add("physics", [](Scene& s, float dt) {
-        if (PhysicsWorld* world = s.getPhysicsWorld()) world->step(dt);
+        // Oyun duraklatıldıysa dünya ilerlemez (gövdeler yerinde bekler).
+        if (PhysicsWorld* world = s.getPhysicsWorld(); world && !s.isPaused()) world->step(dt);
     });
     systems.add("chains.line", [](Scene& s, float) { ChainSystem::updateLines(s); });
     systems.add("parallax", &ParallaxScroll::update);
@@ -35,7 +38,9 @@ void installDefaultSystems(Scene& scene) {
     systems.add("particles", [](Scene& s, float dt) { ParticleSystem::update(s, dt, /*onlyPreview=*/false); });
     // Ses kaynakları: "başlangıçta çal" ve ses düzeyi.
     systems.add("audio_sources", [](Scene& s, float) {
-        s.getRegistry().view<AudioSourceComponent>().each([](AudioSourceComponent& a) { AudioSource::update(a); });
+        // Kapalı ya da donuk nesnenin sesi kendiliğinden başlamaz (C1.1).
+        s.getRegistry().view<AudioSourceComponent>(entt::exclude<DisabledTag, FrozenTag>).each(
+            [](AudioSourceComponent& a) { AudioSource::update(a); });
     });
     // Sahne servisleri script'lerden SONRA: aynı karede kurulan bir
     // zamanlayıcı/tween hemen bir kare ilerlemiş olmasın.

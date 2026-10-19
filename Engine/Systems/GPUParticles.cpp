@@ -191,8 +191,9 @@ float reach(const GPUParticlesComponent& p) {
 
 void update(Scene& scene, float dt, bool onlyPreview) {
     auto& reg = scene.getRegistry();
-    reg.view<GPUParticlesComponent>().each([&](GPUParticlesComponent& p) {
+    reg.view<GPUParticlesComponent>().each([&](entt::entity e, GPUParticlesComponent& p) {
         if (onlyPreview && !p.preview) return;
+        if (!onlyPreview && reg.any_of<DisabledTag, FrozenTag>(e)) return;   // kapalı/donuk: saat durur
         if (!p.started) {
             p.started = true;
             p.time = std::max(0.f, p.preprocess);
@@ -214,7 +215,7 @@ void renderLayer(entt::registry& reg, int layer) {
     ensureShader();
     for (entt::entity e : view) {
         auto& p = view.get<GPUParticlesComponent>(e);
-        if (p.layer != layer || p.amount <= 0 || p.lifetime <= 0.f) continue;
+        if (p.layer != layer || p.amount <= 0 || p.lifetime <= 0.f || reg.all_of<HiddenTag>(e)) continue;
         // Durdurulmuş ve bütün parçacıkları ölmüş yayıcı çizilmez.
         if (p.stopTime >= 0.f && p.time - p.stopTime > p.lifetime) continue;
 

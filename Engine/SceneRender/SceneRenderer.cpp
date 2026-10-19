@@ -166,6 +166,9 @@ bool SceneRenderer::cameraViewProjection(Scene& scene, float width, float height
 bool SceneRenderer::render(Scene& scene, int width, int height, const Options& options) {
     const auto cpuStart = std::chrono::steady_clock::now();
     auto& reg = scene.getRegistry();
+    // Görünürlük etiketleri bu karenin durumuyla (script'ler kare içinde değiştirmiş
+    // olabilir; editörde sahne güncellenmez). Durum yoksa hemen döner.
+    scene.refreshEntityStates();
 
     glm::mat4 viewProj;
     if (options.overrideViewProj) {
@@ -258,6 +261,10 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
     auto isChild = [&](entt::entity e) {
         return relations.contains(e) && Hierarchy::hasParent(reg, e);
     };
+    // Gizli (ya da kapalı) nesne ve alt ağacı çizilmez (C1.1).
+    const auto& hiddenPool = reg.storage<HiddenTag>();
+    const bool anyHidden = !hiddenPool.empty();
+    auto hidden = [&](entt::entity e) { return anyHidden && hiddenPool.contains(e); };
     auto rootKey = [](entt::entity e) {
         return static_cast<std::uint64_t>(static_cast<std::uint32_t>(e)) << 32;
     };
@@ -298,7 +305,7 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
     // 1) Ebeveyni olmayan sprite'lar — en yaygın durum, ağaç maliyeti yok.
     reg.view<TransformComponent, SpriteComponent>().each(
         [&](entt::entity e, const TransformComponent& t, const SpriteComponent& s) {
-            if (isChild(e)) return;   // 2. adımda, ağaç sırasıyla eklenir
+            if (isChild(e) || hidden(e)) return;   // çocuklar 2. adımda, ağaç sırasıyla
             if (const ParallaxComponent* px = parallaxOf(e)) {
                 const glm::vec2 ext{ std::abs(s.size.x * t.scale.x) * 0.5f,
                                      std::abs(s.size.y * t.scale.y) * 0.5f };
@@ -348,12 +355,12 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
     };
     reg.view<TransformComponent, Polygon2DComponent>().each(
         [&](entt::entity e, const TransformComponent& t, const Polygon2DComponent& p) {
-            if (isChild(e)) return;
+            if (isChild(e) || hidden(e)) return;
             pushShape(e, t, ItemKind::Polygon, &p, p.points, 0.f, p.layer);
         });
     reg.view<TransformComponent, Line2DComponent>().each(
         [&](entt::entity e, const TransformComponent& t, const Line2DComponent& l) {
-            if (isChild(e)) return;
+            if (isChild(e) || hidden(e)) return;
             pushShape(e, t, ItemKind::Line, &l, l.points, l.width, l.layer);
         });
 
@@ -374,7 +381,7 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
     //    kez türetilir (ebeveyn zinciri her çocuk için yeniden yürünmez).
     s_treeRoots.clear();
     reg.view<RelationshipComponent>().each([&](entt::entity e, const RelationshipComponent& rel) {
-        if (!rel.children.empty() && !Hierarchy::hasParent(reg, e)) s_treeRoots.push_back(e);
+        if (!rel.children.empty() && !Hierarchy::hasParent(reg, e) && !hidden(e)) s_treeRoots.push_back(e);
     });
     std::sort(s_treeRoots.begin(), s_treeRoots.end(), [](entt::entity a, entt::entity b) {
         return static_cast<std::uint32_t>(a) < static_cast<std::uint32_t>(b);
@@ -401,6 +408,7 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
         while (!s_stack.empty()) {
             const TreeItem item = s_stack.back();
             s_stack.pop_back();
+            if (hidden(item.e)) continue;   // gizlilik miras: alt ağaç da gizli
             const auto* nt = reg.try_get<TransformComponent>(item.e);
             const Hierarchy::World w = nt ? item.parentWorld * Hierarchy::local(*nt)
                                           : item.parentWorld;
@@ -474,6 +482,7 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
     s_placedMaps.clear();
     reg.view<TransformComponent, TilemapComponent>().each(
         [&](entt::entity e, const TransformComponent& t, const TilemapComponent& tm) {
+            if (hidden(e)) return;
             if (isChild(e)) {
                 const Hierarchy::World w = Hierarchy::world(reg, e);
                 TransformComponent wt = t;
@@ -548,7 +557,7 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
     auto textView = reg.view<TransformComponent, TextComponent>();
     bool hasScreenText = false;
     textView.each([&](entt::entity e, const TransformComponent& t, TextComponent& txt) {
-        if (txt.text.empty()) return;
+        if (txt.text.empty() || hidden(e)) return;
         // Font koddan eklenmiş ya da yolu/puntosu değişmişse burada yüklenir.
         if (!txt.fontPath.empty() &&
             (!txt.font || txt.fontPath != txt.loadedFontPath || txt.fontSize != txt.loadedFontSize)) {

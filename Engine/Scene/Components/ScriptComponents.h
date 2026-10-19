@@ -25,6 +25,10 @@ struct NativeScriptComponent {
         virtual void onCreate() {}
         virtual void onUpdate(float /*dt*/) {}
         virtual void onDestroy() {}
+        // Nesne (ya da bir atası) kapatılınca / yeniden açılınca (C1.1).
+        // Duraklatmada çağrılmaz: donan nesne yalnız güncellenmez.
+        virtual void onEnable() {}
+        virtual void onDisable() {}
         virtual ~ScriptBase() = default;
         // Inspector'da düzenlenen değişkenler (Scene/ScriptProperties.h).
         virtual void properties(ScriptProperties& /*p*/) {}
@@ -36,6 +40,8 @@ struct NativeScriptComponent {
     // daha kurulmaz (her kare yeniden kurulup aynı hatayı vermesin). Yeniden
     // bağlama (başka script, hot reload) sıfırlar. Kaydedilmez.
     bool startFailed = false;
+    // Son karede etkin miydi (onEnable/onDisable geçişi için). Kaydedilmez.
+    bool runtimeEnabled = true;
     // Bu nesneye özel script ayarları (Inspector'da değiştirilenler; sahne
     // dosyasına yazılır, script başlarken değişkenlere konur).
     ScriptValueMap propertyValues;
