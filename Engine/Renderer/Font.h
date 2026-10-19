@@ -16,10 +16,13 @@
 //  biti 1024, RHITypes.h). Yazı büyütülse, döndürülse ya da kamera yaklaşsa da
 //  keskin kalır; puntolar arasında atlas yeniden üretilmez.
 //
-//  Atlasa ASCII'nin yanında Latin-1 ve Latin Genişletilmiş-A (Türkçe ş ğ ı İ,
-//  Almanca ä ö ü ß, Fransızca é è ç ...) ile yaygın noktalama (– — “ ” … €)
-//  konur. Fontta olmayan bir harf "?" ile çizilir. Metinler UTF-8'dir; harf
-//  çiftleri arasındaki aralık fontun kerning tablosundan gelir.
+//  Atlas ASCII, Latin-1, Latin Genişletilmiş-A (Türkçe ş ğ ı İ, Almanca ä ö ü
+//  ß, Fransızca é è ç ...) ve yaygın noktalamayla (– — “ ” … €) başlar. Diğer
+//  harfler (Kiril, Yunan, CJK...) ilk istendiklerinde fonttan çizilip atlasın
+//  boş yerine eklenir; atlas gerekirse büyür (C1.7). GPU'ya yükleme metin
+//  çiziminin başında, metin başına en çok bir kez yapılır (prepare). Fontta
+//  gerçekten olmayan harf "?" ile çizilir. Metinler UTF-8'dir; harf çiftleri
+//  arasındaki aralık fontun kerning tablosundan gelir.
 //
 //  Kullanım:
 //    Font font;
@@ -49,8 +52,12 @@ public:
     // (başlıksız testler ve ölçüm için). loadFromFile bunu çağırır.
     bool buildFromFile(const std::string& path, float pixelHeight = 32.f);
 
-    // Kod noktasının glyph'i; fontta yoksa "?" glyph'i, o da yoksa nullptr.
+    // Kod noktasının glyph'i; atlasta yoksa fonttan eklenir, fontta da yoksa
+    // "?" glyph'i, o da yoksa nullptr.
     const GlyphInfo* getGlyph(uint32_t codepoint) const;
+    // Metnin bütün harflerini atlasa ekler ve değişen atlası GPU'ya yükler
+    // (Renderer2D::drawText çizimden önce çağırır).
+    void prepare(const std::string& text) const;
     // İki harf arasındaki ek aralık (piksel, çoğunlukla negatif).
     float kerning(uint32_t left, uint32_t right) const;
     // Fontta bu harf gerçekten var mı ("?" yedeğine düşmeden)?
@@ -67,15 +74,23 @@ public:
     float measureWidth(const std::string& text) const;
 
 private:
+    // Atlasa sonradan eklenen harften yeni glyph; eklenemezse nullptr.
+    const GlyphInfo* addGlyph(uint32_t codepoint) const;
+    // Atlas büyüyünce glyph'lerin UV'leri yeni boyuta göre yeniden hesaplanır.
+    void refreshUvs() const;
+
     unsigned int m_atlasTexture = 0;
-    int          m_atlasSize    = 0;
+    mutable int  m_atlasSize    = 0;
     float        m_lineHeight   = 0.f;
     float        m_ascent       = 0.f;
     float        m_scale        = 0.f;   // font birimi → piksel
+    float        m_pixelHeight  = 0.f;
 
-    std::unordered_map<uint32_t, GlyphInfo> m_glyphs;
+    // Glyph tablosu sonradan eklenen harflerle büyür (getGlyph const kalır).
+    mutable std::unordered_map<uint32_t, GlyphInfo> m_glyphs;
     const GlyphInfo* m_fallback = nullptr;
-    const GlyphInfo* m_ascii[128] = {};  // sık yol: doğrudan erişim
+    mutable const GlyphInfo* m_ascii[128] = {};  // sık yol: doğrudan erişim
+    mutable unsigned m_atlasVersion = 0;         // UV'lerin hesaplandığı atlas boyutu sürümü
 
     // Kerning için font verisi yükten sonra da tutulur (stb_truetype türleri
     // başlığa sızmasın diye Font.cpp'de tanımlı); sonuçlar önbellekte.

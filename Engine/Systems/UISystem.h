@@ -68,6 +68,9 @@ Font*     fontFor(const std::string& path, float fontSize, float scale);
 glm::vec2 measureText(const Font& font, const std::string& text);   // piksel, çok satırlı
 // maxWidth (piksel) aşılırsa kelime sınırından böler (çok uzun kelime de bölünür).
 std::vector<std::string> wrapText(const Font& font, const std::string& text, float maxWidth);
+// Zengin metnin [img] simgeleri (C1.7): doku (varlık yöneticisinden) ve en-boy oranı.
+unsigned richImageTexture(const std::string& path);
+float    richImageAspect(const std::string& path);
 
 // İçerik + minSize'tan en küçük boyut (UI birimi).
 glm::vec2 minimumSize(const entt::registry& reg, entt::entity e, float scale);

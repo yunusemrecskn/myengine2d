@@ -191,6 +191,11 @@ struct TextComponent {
     // Dünya metni ışıktan ve ortam ışığından etkilenmez (karanlık sahnedeki
     // başlık, tabela, ipucu). Ekrana sabit metin zaten etkilenmez.
     bool         unshaded = false;
+    // Zengin metin (C1.7; Renderer/RichText.h): [color=#ffcc00]…[/color], [b]…[/b],
+    // [img]simge.png[/img]. Kapalıyken köşeli parantezler olduğu gibi yazılır.
+    bool         rich = false;
+    // > 0: satırlar bu genişlikte (px) kelime sınırından kaydırılır.
+    float        wrapWidth = 0.f;
 
     // Çalışma zamanı: font hangi yol/puntoyla yüklendi. Çizici, script fontu
     // ya da puntoyu değiştirince (ya da bileşen koddan eklenince) yeniden yükler.

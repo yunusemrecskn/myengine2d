@@ -438,6 +438,8 @@ std::vector<ComponentInfo> builtins() {
             MYENGINE_FIELD(TextComponent, screenSpace, "screenSpace"),
             MYENGINE_FIELD(TextComponent, anchor, "anchor"),
             MYENGINE_FIELD(TextComponent, unshaded, "unshaded").ifNotDefault(),
+            MYENGINE_FIELD(TextComponent, rich, "rich").ifNotDefault(),
+            MYENGINE_FIELD(TextComponent, wrapWidth, "wrapWidth").ifNotDefault().clampOnLoad(0.f),
         });
         info.afterRead = [](Scene&, Entity, void* c, const json&) {
             auto& t = *static_cast<TextComponent*>(c);
@@ -485,6 +487,8 @@ std::vector<ComponentInfo> builtins() {
         MYENGINE_FIELD(UILabelComponent, hAlign, "hAlign").names(aligns, "alignment"),
         MYENGINE_FIELD(UILabelComponent, vAlign, "vAlign").names(aligns, "alignment"),
         MYENGINE_FIELD(UILabelComponent, wrap, "wrap"),
+        MYENGINE_FIELD(UILabelComponent, rich, "rich").ifNotDefault(),
+        MYENGINE_FIELD(UILabelComponent, fit, "fit").ifNotDefault(),
     }).menu("Arayüz", "Etiket", "text", "ui label etiket yazı").entityIcon(94));
     {
         ComponentInfo info = describe<UIImageComponent>("UIImage", order += 10, {

@@ -7,6 +7,8 @@
 #include "SceneRender/UIRenderer.h"
 #include "Systems/GPUParticles.h"
 #include "Renderer/Renderer2D.h"
+#include "Renderer/RichText.h"
+#include "Systems/UISystem.h"
 #include "SceneRender/DebugDraw.h"
 #include "Renderer/Font.h"
 #include "Renderer/PostProcess.h"
@@ -554,12 +556,23 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
     auto drawTextAt = [](const TextComponent& txt, glm::vec2 pos, float scaleMul = 1.f) {
         const float scale = txt.scale * scaleMul;
         const std::string& shown = Localization::translate(txt.text);
-        if (txt.centered) {
-            pos.x -= txt.font->measureWidth(shown) * scale * 0.5f;
-            pos.y += txt.font->getAscent() * scale * 0.5f;
-        }
         Renderer2D::setUnshaded(txt.unshaded);
-        Renderer2D::drawText(*txt.font, shown, pos, txt.color, scale);
+        if (txt.rich || txt.wrapWidth > 0.f) {
+            // Zengin metin ve satır kaydırma (C1.7): ortalanmışsa bloğun merkezi.
+            const RichText::Block block = RichText::layout(*txt.font, RichText::parse(shown, txt.color, txt.rich),
+                                                           scale, txt.wrapWidth * scaleMul, &UI::richImageAspect);
+            if (txt.centered) {
+                pos.x -= block.width * 0.5f;
+                pos.y += block.height * 0.5f;
+            }
+            RichText::draw(*txt.font, block, pos, scale, txt.centered ? 0.5f : 0.f, &UI::richImageTexture);
+        } else {
+            if (txt.centered) {
+                pos.x -= txt.font->measureWidth(shown) * scale * 0.5f;
+                pos.y += txt.font->getAscent() * scale * 0.5f;
+            }
+            Renderer2D::drawText(*txt.font, shown, pos, txt.color, scale);
+        }
         Renderer2D::setUnshaded(false);
     };
 

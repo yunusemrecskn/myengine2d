@@ -555,6 +555,7 @@ void Renderer2D::drawText(const Font& font,
     const glm::vec2& position,
     const glm::vec4& color,
     float scale) {
+    font.prepare(text);   // eksik harfler atlasa, değişen atlas GPU'ya (metin başına bir kez)
     unsigned int atlas = font.getAtlasTexture();
     if (!atlas) return;
     s_sdf = font.isSdf();   // harf quad'ları mesafe alanıyla çizilir

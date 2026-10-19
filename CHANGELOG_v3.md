@@ -53,6 +53,12 @@
 - Üst katman sahne (Görüntü > Üst katman): üstüne açıldığı sahne donuk olarak görünmeye
   devam eder; yarı saydam duraklatma menüsü, envanter. Son Fener'in duraklatması böyle.
 
+## Yazı
+- Yazı tipindeki her harf çizilir: atlasta olmayan harfler (Kiril, Yunan, CJK…) ilk
+  kullanıldıklarında eklenir, atlas gerekirse büyür. Eskiden sabit kümenin dışı "?" idi.
+- Zengin metin: `[color=…]`, `[b]`, `[img]` (etikette ve metin bileşeninde *Zengin metin*).
+- Metin bileşenine satır genişliği (kaydırma), etikete *Kutuya sığdır*.
+
 ## Ekran ölçekleme
 - Ayarlar > Görüntü > Ekran ölçekleme: Kapalı / Tuval / Görüntü alanı; en-boy oranı Koru /
   Genişlet / Ger; tam sayı ölçek, piksele oturtma, açılış penceresi. Pixel-art tabanı

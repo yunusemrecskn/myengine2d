@@ -897,6 +897,11 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
             Property("Ölçek");  ImGui::DragFloat("##tscale", &tx.scale, 0.01f, 0.05f, 10.f);
             Property("Hizalama");
             ImGui::Checkbox("Ortala", &tx.centered);
+            Property("Zengin metin", "[color=#ffcc00]altın[/color], [color=red]…[/color]\n[b]kalın[/b]\n[img]ui/coin.png[/img] satır boyunda simge\nKöşeli parantezin kendisi: [[");
+            ImGui::Checkbox("##trich", &tx.rich);
+            Property("Satır genişliği", "Bu genişlikte (px) kelime sınırından alt satıra geçer. 0 = kapalı.");
+            ImGui::DragFloat("##twrap", &tx.wrapWidth, 2.f, 0.f, 10000.f, tx.wrapWidth > 0.f ? "%.0f px" : "kapalı");
+            tx.wrapWidth = std::max(0.f, tx.wrapWidth);
             if (!tx.screenSpace) {
                 Property("Katman", "Aynı katmandaki sprite'ların üstünde, daha yüksek katmanların\n"
                                    "altında çizilir (0-15).");
@@ -1046,6 +1051,10 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
             Property("Dikey");  alignCombo("##lv", l.vAlign, "Alt", "Orta", "Üst");
             Property("Satır kaydır", "Kutuya sığmayan yazı kelime sınırından alt satıra geçer.");
             ImGui::Checkbox("##wrap", &l.wrap);
+            Property("Kutuya sığdır", "Sığmayan yazı küçültülür; kutu yazıya göre büyümez.");
+            ImGui::Checkbox("##lfit", &l.fit);
+            Property("Zengin metin", "[color=#ffcc00]altın[/color], [color=red]…[/color]\n[b]kalın[/b]\n[img]ui/coin.png[/img] satır boyunda simge\nKöşeli parantezin kendisi: [[");
+            ImGui::Checkbox("##lrich", &l.rich);
         });
 
     componentCard<UIImageComponent>(reg, e, "uii", true,

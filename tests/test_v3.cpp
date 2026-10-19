@@ -17,6 +17,7 @@
 #include "Platform/Input.h"
 #include "Physics/PhysicsWorld.h"
 #include "Renderer/Font.h"
+#include "Renderer/RichText.h"
 #include "Scene/Hierarchy.h"
 #include "Core/Utf8.h"
 #include "Core/JobSystem.h"
@@ -475,6 +476,55 @@ int main() {
         CHECK(std::fabs(font.measureWidth("abc\nabcdef") - font.measureWidth("abcdef")) < 0.01f,
               "cok satirli metinde en genis satir olculur");
         CHECK(font.kerning('A', 'V') < 0.f, "kerning uygulanir (AV)");
+
+        // C1.7: atlasta olmayan ama fontta bulunan harfler istenince eklenir.
+        const std::size_t before = font.glyphCount();
+        const GlyphInfo* zhe = font.getGlyph(0x416);   // Ж (Kiril)
+        CHECK(zhe && zhe != font.getGlyph('?') && font.glyphCount() == before + 1 && zhe->advance > 0.f,
+              "Kiril harf atlasa sonradan eklenir");
+        const int sizeBefore = font.getAtlasSize();
+        for (uint32_t cp = 0x370; cp <= 0x52F; ++cp) (void)font.getGlyph(cp);   // Yunan + Kiril
+        const GlyphInfo* a = font.getGlyph('A');
+        const GlyphInfo* last = font.getGlyph(0x44F);   // я
+        CHECK(font.getAtlasSize() >= sizeBefore && font.glyphCount() > before + 200 &&
+              a->uv1.x <= 1.f && a->uv1.y <= 1.f && last->uv1.y <= 1.f && last->uv0.y >= 0.f &&
+              last->uv1.y > last->uv0.y,
+              "atlas buyur, eski ve yeni harflerin UV'leri gecerli kalir");
+        Font big;
+        CHECK(big.buildFromFile(path, 64.f) && big.hasGlyph(0x416) &&
+              std::fabs(big.getGlyph(0x416)->size.y - zhe->size.y * 2.f) < 0.5f,
+              "ayni dosyanin baska puntosu eklenen harfi paylasir");
+        CHECK(font.getGlyph(0x4E2D) == font.getGlyph('?'), "fontta olmayan harf yine '?' (tekrar aranmaz)");
+
+        // C1.7: zengin metin ve satır düzeni
+        const glm::vec4 white(1.f);
+        const auto colored = RichText::parse("a[color=#ff0000]b[b]c[/b][/color]d", white);
+        CHECK(colored.size() == 4 && colored[1].text == "b" && colored[1].color == glm::vec4(1.f, 0.f, 0.f, 1.f) &&
+              colored[2].bold && colored[2].color.r == 1.f && colored[2].color.g == 0.f &&
+              colored[3].text == "d" && colored[3].color == white && !colored[3].bold,
+              "zengin metin: renk ve kalin ic ice, etiket kapaninca eski stil");
+        const auto icon = RichText::parse("x[img] ui/coin.png [/img]y", white);
+        CHECK(icon.size() == 3 && icon[1].image == "ui/coin.png" && icon[1].text.empty(), "zengin metin: simge");
+        CHECK(RichText::plain(RichText::parse("[foo]a[[b] [color=nope]c", white)) == "[foo]a[b] [color=nope]c",
+              "taninmayan etiket ve [[ oldugu gibi yazilir");
+        CHECK(RichText::parse("[b]x[/b]", white, /*rich=*/false)[0].text == "[b]x[/b]", "zengin metin kapali: duz yazi");
+        const auto half = RichText::parse("[color=#fff8]s[/color]", glm::vec4(1.f, 1.f, 1.f, 0.5f));
+        CHECK(std::fabs(half[0].color.a - (8.f / 15.f) * 0.5f) < 0.01f, "etiketli renk de yazinin saydamligiyla solar");
+
+        const float twoWords = font.measureWidth("bir iki");
+        const RichText::Block wrapped = RichText::layout(font, RichText::parse("bir iki uc dort bes alti", white),
+                                                         1.f, twoWords + 2.f);
+        bool fits = true;
+        for (const auto& l : wrapped.lines) fits = fits && l.width <= twoWords + 2.5f;
+        CHECK(wrapped.lines.size() >= 3 && fits && wrapped.lines[0].spans[0].text == "bir iki" &&
+              std::fabs(wrapped.height - font.getLineHeight() * static_cast<float>(wrapped.lines.size())) < 0.01f,
+              "satir kaydirma kelime sinirindan, satirlar genislige sigar");
+        const RichText::Block lines = RichText::layout(font, RichText::parse("kisa\nuzun satir", white), 2.f);
+        CHECK(lines.lines.size() == 2 && std::fabs(lines.width - font.measureWidth("uzun satir") * 2.f) < 0.01f,
+              "kaydirmasiz: '\\n' satir boler, en genis satir olculur (olcekle)");
+        const RichText::Block split = RichText::layout(font, RichText::parse("aaaaaaaaaaaaaaaaaaaa", white), 1.f,
+                                                       font.measureWidth("aaaaa") + 0.5f);
+        CHECK(split.lines.size() >= 4, "sigmayan uzun kelime harften bolunur");
     }
 
     // ── Malzeme ayarları: örnekleme kodu + serileştirme ────────────────

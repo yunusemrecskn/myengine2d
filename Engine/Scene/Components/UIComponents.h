@@ -106,6 +106,8 @@ struct UILabelComponent {
     UIAlign     hAlign = UIAlign::Begin;
     UIAlign     vAlign = UIAlign::Center;
     bool        wrap = false;       // sığmayan satır kelime sınırından bölünür
+    bool        rich = false;       // zengin metin: [color=…], [b], [img] (Renderer/RichText.h)
+    bool        fit = false;        // kutuya sığmayan yazı küçültülür (kutuyu büyütmez)
 };
 
 struct UIImageComponent {

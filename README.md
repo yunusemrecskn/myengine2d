@@ -484,6 +484,9 @@ Godot'nun Control düğümlerine karşılık gelen arayüz nesneleri **Ekle → 
 - **Görünüm:** panel ve düğme durumları (normal, üzerinde, basılı, devre dışı) için renk, çerçeve, yuvarlak köşe ya da 9 dilimli resim seçilir. Yazılar çeviri anahtarı olabilir.
 - **Etkileşim:** fare (editörün Oynat görüntüsünde de), klavye ve gamepad. Ok tuşları ve Enter/A odaktaki kontrolü kullanır; **Açılınca odaklan** işaretli düğme menü açılınca odağı alır. Odak oyun tuşlarına kendiliğinden geçmez: HUD'daki bir düğme zıplama tuşuyla basılmaz. Üstteki panel (Fare: Yakala) altındakilere ve oyuna tıklama geçirmez.
 - **Sahnede:** arayüz nesneleri tıklanıp seçilir ve sürüklenerek taşınır. Kapsayıcının içindekileri kapsayıcı yerleştirir.
+- **Yazı:** etiket *Satır kaydır* ile kutu genişliğinde alt satırlara geçer, *Kutuya sığdır* ile sığmayan yazı küçülür (kutu yazıya göre büyümez). Metin bileşeninde *Satır genişliği* (px) aynı kaydırmayı dünya ve HUD yazısına verir.
+- **Zengin metin** (etiket ve metin bileşeninde *Zengin metin* açılınca): `[color=#ffcc00]altın[/color]` (ya da `red`, `gold`… adları; `#rgb`, `#rrggbbaa`), `[b]kalın[/b]`, `[img]ui/coin.png[/img]` (satır yüksekliğinde simge; dokunun tamamı çizilir). Etiketler iç içe geçebilir; köşeli parantezin kendisi `[[`.
+- **Harfler:** yazı tipinde bulunan her harf çizilir: Kiril, Yunan ve CJK gibi alfabeler (yazı tipi içeriyorsa) ilk göründüklerinde atlasa eklenir. Yazı tipinde olmayan harf `?` görünür; o dil için o harfleri içeren bir yazı tipi seçilir. Sağdan sola yazılan ve harf birleştirme gerektiren yazılar (Arapça, İbranice, Hintçe) desteklenmez.
 
 ```cpp
 void onCreate() override {

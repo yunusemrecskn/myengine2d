@@ -5,6 +5,7 @@
 #include "Core/Localization.h"
 #include "Renderer/Font.h"
 #include "Renderer/Renderer2D.h"
+#include "Renderer/RichText.h"
 #include "RHI/GraphicsDevice.h"
 #include <glm/gtc/matrix_transform.hpp>
 #include <algorithm>
@@ -167,38 +168,33 @@ void styledBox(UIStyle& style, glm::vec2 mn, glm::vec2 mx, float scale, float al
     roundedBox(mn, mx, style.cornerRadius * scale, color, style.borderWidth * scale, border);
 }
 
-// Yazı kutuya hizalı (piksel uzayı). wrap: kutu genişliğinde satırlara bölünür.
+// Yazı kutuya hizalı (piksel uzayı). wrap: kutu genişliğinde satırlara bölünür;
+// rich: zengin metin etiketleri; fit: kutuya sığmayan yazı küçültülür (C1.7).
 void alignedText(const std::string& path, float fontSize, float scale, const std::string& rawText,
                  glm::vec2 mn, glm::vec2 mx, UIAlign h, UIAlign v, const glm::vec4& color,
-                 bool wrap = false) {
+                 bool wrap = false, bool rich = false, bool fit = false) {
     if (rawText.empty() || color.a <= 0.f) return;
     Font* font = UI::fontFor(path, fontSize, scale);
     if (!font) return;
     const std::string& text = Localization::translate(rawText);
-    std::vector<std::string> lines;
-    if (wrap) lines = UI::wrapText(*font, text, std::max(1.f, mx.x - mn.x));
-    else {
-        size_t start = 0;
-        for (;;) {
-            const size_t nl = text.find('\n', start);
-            lines.push_back(text.substr(start, nl == std::string::npos ? std::string::npos : nl - start));
-            if (nl == std::string::npos) break;
-            start = nl + 1;
-        }
+    const std::vector<RichText::Span> spans = RichText::parse(text, color, rich);
+    const float boxW = std::max(1.f, mx.x - mn.x), boxH = std::max(1.f, mx.y - mn.y);
+    float k = 1.f;   // yazının ölçeği (SDF: küçültmede de keskin)
+    RichText::Block block = RichText::layout(*font, spans, k, wrap ? boxW : 0.f, &UI::richImageAspect);
+    for (int i = 0; fit && i < 16 && (block.width > boxW + 0.5f || block.height > boxH + 0.5f); ++i) {
+        // Tek satırda oran doğrudan bulunur; kaydırılan yazıda satır sayısı değiştiği için adım adım.
+        const float need = std::min(boxW / std::max(block.width, 1.f), boxH / std::max(block.height, 1.f));
+        k *= wrap ? std::min(0.92f, std::max(need, 0.5f)) : std::min(need, 0.98f);
+        block = RichText::layout(*font, spans, k, wrap ? boxW : 0.f, &UI::richImageAspect);
     }
     flush();
-    const float lineH = font->getLineHeight();
-    const float total = lineH * static_cast<float>(lines.size());
-    float top = v == UIAlign::End ? mx.y : (v == UIAlign::Center ? (mn.y + mx.y + total) * 0.5f
-                                                                 : mn.y + total);
-    for (const std::string& line : lines) {
-        const float w = font->measureWidth(line);
-        const float x = h == UIAlign::Begin ? mn.x
-                      : (h == UIAlign::Center ? (mn.x + mx.x - w) * 0.5f : mx.x - w);
-        // Piksele oturtulur: küçük yazı bulanıklaşmasın.
-        Renderer2D::drawText(*font, line, { std::round(x), std::round(top) }, color, 1.f);
-        top -= lineH;
-    }
+    const float total = block.height;
+    const float top = v == UIAlign::End ? mx.y : (v == UIAlign::Center ? (mn.y + mx.y + total) * 0.5f
+                                                                       : mn.y + total);
+    const float align = h == UIAlign::Begin ? 0.f : (h == UIAlign::Center ? 0.5f : 1.f);
+    // Piksele oturtulur: küçük yazı bulanıklaşmasın.
+    RichText::draw(*font, block, { mn.x + (boxW - block.width) * align, top }, k, align,
+                   &UI::richImageTexture, 1.f, /*pixelSnap=*/true);
 }
 
 // Kalın çizgi (onay işareti).
@@ -337,7 +333,7 @@ bool UIRenderer::render(entt::registry& reg, int width, int height) {
 
         if (auto* l = reg.try_get<UILabelComponent>(e))
             alignedText(l->fontPath, l->fontSize, scale, l->text, mn, mx, l->hAlign, l->vAlign,
-                        l->color, l->wrap);
+                        l->color, l->wrap, l->rich, l->fit);
     }
     flush();
     Renderer2D::endScene();

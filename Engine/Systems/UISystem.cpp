@@ -1,4 +1,6 @@
 #include "Systems/UISystem.h"
+#include "Renderer/RichText.h"
+#include "RHI/GraphicsDevice.h"
 #include "Scene/Components/Components.h"
 #include "Scene/Scene.h"
 #include "Scene/Hierarchy.h"
@@ -295,12 +297,33 @@ std::vector<std::string> wrapText(const Font& font, const std::string& text, flo
     return out;
 }
 
+unsigned richImageTexture(const std::string& path) {
+    return path.empty() ? 0u : AssetManager::loadTexture(path);
+}
+
+float richImageAspect(const std::string& path) {
+    int w = 0, h = 0;
+    const unsigned tex = richImageTexture(path);
+    if (tex && RHI::device() && RHI::device()->getTextureSize(tex, w, h) && h > 0)
+        return static_cast<float>(w) / static_cast<float>(h);
+    return 1.f;
+}
+
 glm::vec2 minimumSize(const entt::registry& reg, entt::entity e, float scale) {
     const auto* r = rectOf(reg, e);
     if (!r) return { 0.f, 0.f };
     glm::vec2 content{ 0.f, 0.f };
     if (const auto* l = reg.try_get<UILabelComponent>(e)) {
-        if (l->wrap) {
+        if (l->fit) {
+            // Sığdırılan yazı kutuyu büyütmez: kutuya göre küçülür.
+        } else if (l->rich) {
+            if (Font* font = fontFor(l->fontPath, l->fontSize, scale)) {
+                const auto spans = RichText::parse(Localization::translate(l->text), l->color, true);
+                const float width = l->wrap ? std::max(r->size().x, r->minSize.x) * scale : 0.f;
+                const RichText::Block block = RichText::layout(*font, spans, 1.f, width, &richImageAspect);
+                content = { l->wrap ? 0.f : block.width / scale, block.height / scale };
+            }
+        } else if (l->wrap) {
             // Sarılan yazı: genişlik kutudan gelir, yükseklik o genişlikteki satırlar.
             if (Font* font = fontFor(l->fontPath, l->fontSize, scale)) {
                 const float width = std::max(r->size().x, r->minSize.x);
