@@ -118,9 +118,16 @@ void EditorApp::setupActions() {
         .keys({ ImGuiKey_R }).when(editing).does([this] { m_gizmo.mode = Gizmo::Mode::Scale; });
 
     // ── Proje ──
+    a.add({ "project.quickOpen", "Hızlı Aç (dosya ya da @nesne)" }).menu("Hızlı Aç...")
+        .search("quick open dosya bul ac goto file").icon(Icon::Crosshair)
+        .keys({ ImGuiKey_P, true, false, true }).when(editing)
+        .does([this] { m_openQuickOpen = true; });
+    a.add({ "project.findInFiles", "Dosyalarda ara" }).menu("Dosyalarda ara...")
+        .search("find in files grep ara metin").icon(Icon::Crosshair)
+        .keys({ ImGuiKey_F, true, true, true })
+        .does([this] { m_showFindInFiles = true; m_focusFindInFiles = true; });
     a.add({ "project.files", "Proje dosyalarını göster" }).search("asset browser klasor panel")
-        .icon(Icon::Folder).keys({ ImGuiKey_P, true, false, true })
-        .does([this] { m_focusProjectPanel = true; });
+        .icon(Icon::Folder).does([this] { m_focusProjectPanel = true; });
     a.add({ "project.manager", "Proje Yöneticisi..." }).search("project manager sablon yeni proje")
         .icon(Icon::Home).when(editing).does([this] { showProjectManager(); });
     a.add({ "project.open", "Başka proje klasörü aç..." }).menu("Proje aç...")

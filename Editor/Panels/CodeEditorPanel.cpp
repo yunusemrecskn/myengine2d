@@ -1237,7 +1237,10 @@ void CodeEditorPanel::drawDocument(Doc& d, float reserveBottom) {
                 byte = std::min(line.begin + static_cast<std::size_t>(std::max(0, d.jumpColumn - 1)),
                                 line.end);
             }
-            state->SetSelection(static_cast<int>(byte), static_cast<int>(byte));
+            const int selectEnd = static_cast<int>(std::min(byte + static_cast<std::size_t>(std::max(0, d.jumpSelect)),
+                                                            d.text.size()));
+            state->SetSelection(static_cast<int>(byte), selectEnd);
+            d.jumpSelect = 0;
             state->CursorFollow = true;
             state->CursorCenterY = true;
             state->CursorAnimReset();
@@ -1340,6 +1343,27 @@ void CodeEditorPanel::drawDocument(Doc& d, float reserveBottom) {
                           ((ImU32)(inputActive ? 210 : 90) << IM_COL32_A_SHIFT);
         codeDrawList->AddRectFilled(ImVec2(clip.Min.x, currentY),
                                     ImVec2(clip.Min.x + 2.0f, currentY + lineHeight), bar);
+    }
+
+    // Bul: görünen eşleşmeler (etkin olan daha belirgin).
+    if (m_findOpen && !m_findMatches.empty() && m_findKey.rfind(std::to_string(d.uid) + ":", 0) == 0) {
+        ImFont* measure = ImGui::GetFont();
+        for (std::size_t k = 0; k < m_findMatches.size(); ++k) {
+            const TextSearch::Match& m = m_findMatches[k];
+            const int row = m.line - 1;
+            if (row < firstVisible || row >= lastVisible || row >= static_cast<int>(d.lines.size())) continue;
+            const Line& line = d.lines[static_cast<std::size_t>(row)];
+            if (m.begin < line.begin || m.begin > line.end) continue;
+            const char* base = d.text.data();
+            const float x0 = textOrigin.x + measure->CalcTextSizeA(lineHeight, FLT_MAX, 0.0f, base + line.begin, base + m.begin).x;
+            const std::size_t endByte = std::min(m.begin + m.length, line.end);
+            const float x1 = x0 + measure->CalcTextSizeA(lineHeight, FLT_MAX, 0.0f, base + m.begin, base + endByte).x;
+            const float y = textOrigin.y + static_cast<float>(row) * lineHeight;
+            const bool current = static_cast<int>(k) == m_findCurrent;
+            codeDrawList->AddRectFilled(ImVec2(x0 - 1.f, y), ImVec2(x1 + 1.f, y + lineHeight),
+                                        current ? IM_COL32(255, 196, 64, 110) : IM_COL32(255, 196, 64, 45), 2.f);
+            if (current) codeDrawList->AddRect(ImVec2(x0 - 1.f, y), ImVec2(x1 + 1.f, y + lineHeight), IM_COL32(255, 196, 64, 200), 2.f);
+        }
     }
 
     // Görünen satırlardaki hata/uyarılar (satır başına; hata uyarıdan önce).
@@ -1754,6 +1778,101 @@ void CodeEditorPanel::drawAppearanceMenu() {
     ImGui::EndPopup();
 }
 
+// ── Bul / değiştir (C2.4) ───────────────────────────────────────────────────
+void CodeEditorPanel::refreshFind(Doc& d) {
+    const std::string key = std::to_string(d.uid) + ":" + std::to_string(d.textVersion) + ":" +
+                            (m_findCase ? "1" : "0") + (m_findWord ? "1" : "0") + ":" + m_findText;
+    if (key == m_findKey) return;
+    m_findKey = key;
+    m_findMatches = TextSearch::findAll(d.text, m_findText, m_findCase, m_findWord);
+    if (m_findCurrent >= static_cast<int>(m_findMatches.size())) m_findCurrent = -1;
+}
+
+void CodeEditorPanel::findStep(Doc& d, bool forward) {
+    refreshFind(d);
+    if (m_findMatches.empty()) { m_findCurrent = -1; return; }
+    const int n = static_cast<int>(m_findMatches.size());
+    const bool onCurrent = m_findCurrent >= 0 && m_findCurrent < n &&
+                           m_findMatches[static_cast<std::size_t>(m_findCurrent)].begin == d.cursorByte;
+    if (onCurrent) m_findCurrent = (m_findCurrent + (forward ? 1 : n - 1)) % n;
+    else m_findCurrent = TextSearch::nearest(m_findMatches, d.cursorByte, forward);
+    const TextSearch::Match& m = m_findMatches[static_cast<std::size_t>(m_findCurrent)];
+    d.jumpLine = m.line;
+    d.jumpColumn = m.column;
+    d.jumpFrames = 4;
+    d.jumpSelect = static_cast<int>(m.length);
+    m_findRefocus = true;   // atlama bitince arama kutusuna dön (Enter ile sürsün)
+}
+
+void CodeEditorPanel::drawFindBar(Doc& d) {
+    if (m_findRefocus && d.jumpLine == 0) {
+        m_findFocus = true;
+        m_findRefocus = false;
+    }
+    ImGui::PushID("##findbar");
+    if (m_findFocus) {
+        ImGui::SetKeyboardFocusHere();
+        m_findFocus = false;
+    }
+    ImGui::SetNextItemWidth(std::max(140.f, ImGui::GetContentRegionAvail().x * 0.35f));
+    const bool enter = ImGui::InputTextWithHint("##find", "Bul", m_findText, sizeof(m_findText),
+                                                ImGuiInputTextFlags_EnterReturnsTrue);
+    const bool findActive = ImGui::IsItemActive();
+    refreshFind(d);
+    if (std::exchange(m_findStepPending, false)) findStep(d, true);
+    if (enter) findStep(d, !ImGui::GetIO().KeyShift);
+    ImGui::SameLine();
+    if (ImGui::SmallButton("<")) findStep(d, false);
+    ImGui::SameLine();
+    if (ImGui::SmallButton(">")) findStep(d, true);
+    ImGui::SameLine();
+    ImGui::Checkbox("Aa", &m_findCase);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Büyük/küçük harf duyarlı");
+    ImGui::SameLine();
+    ImGui::Checkbox("Sözcük", &m_findWord);
+    ImGui::SameLine();
+    if (m_findText[0])
+        ImGui::TextDisabled(m_findMatches.empty() ? "yok" : "%d/%zu", m_findCurrent + 1, m_findMatches.size());
+    ImGui::SameLine();
+    if (ImGui::SmallButton(m_replaceOpen ? "Değiştirmeyi gizle" : "Değiştir...")) m_replaceOpen = !m_replaceOpen;
+    ImGui::SameLine();
+    if (ImGui::SmallButton("x") || (findActive && ImGui::IsKeyPressed(ImGuiKey_Escape, false))) m_findOpen = false;
+    if (m_replaceOpen) {
+        ImGui::SetNextItemWidth(std::max(140.f, ImGui::GetContentRegionAvail().x * 0.35f));
+        ImGui::InputTextWithHint("##replace", "Yerine", m_replaceText, sizeof(m_replaceText));
+        auto edited = [&] {
+            d.dirty = true;
+            d.syntaxDirty = true;
+            ++d.textVersion;
+            if (!d.diagnostics.empty()) d.diagnosticsStale = true;
+            if (checkable(d)) {
+                d.checkWanted = true;
+                d.lastEdit = ImGui::GetTime();
+            }
+        };
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Değiştir") && m_findCurrent >= 0 && m_findCurrent < static_cast<int>(m_findMatches.size())) {
+            const TextSearch::Match m = m_findMatches[static_cast<std::size_t>(m_findCurrent)];
+            d.text.replace(m.begin, m.length, m_replaceText);
+            d.cursorByte = m.begin + std::strlen(m_replaceText);
+            edited();
+            refreshFind(d);
+            m_findCurrent = -1;
+            findStep(d, true);
+        }
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Tümünü değiştir") && m_findText[0]) {
+            int count = 0;
+            d.text = TextSearch::replaceAll(d.text, m_findText, m_replaceText, m_findCase, m_findWord, &count);
+            if (count > 0) edited();
+            refreshFind(d);
+            m_findCurrent = -1;
+        }
+    }
+    ImGui::PopID();
+    ImGui::Separator();
+}
+
 void CodeEditorPanel::draw(bool* open) {
     if (open && !*open) return;
     pumpChecks();
@@ -1817,6 +1936,42 @@ void CodeEditorPanel::draw(bool* open) {
         }
     }
     ImGui::Separator();
+    if (m_active >= 0 && m_active < static_cast<int>(m_docs.size())) {
+        Doc& active = m_docs[m_active];
+        const ImGuiIO& io = ImGui::GetIO();
+        const bool primary = io.KeyCtrl || io.KeySuper;
+        if (m_focused && primary && ImGui::IsKeyPressed(ImGuiKey_F, false)) {
+            m_findOpen = true;
+            m_findFocus = true;
+        }
+        if (m_focused && primary && ImGui::IsKeyPressed(ImGuiKey_G, false)) {
+            m_gotoOpen = true;
+            m_gotoText[0] = '\0';
+        }
+        if (m_focused && m_findOpen && ImGui::IsKeyPressed(ImGuiKey_F3, false)) findStep(active, !io.KeyShift);
+        if (m_findOpen) drawFindBar(active);
+        if (m_gotoOpen) {
+            ImGui::OpenPopup("##goto_line");
+            m_gotoOpen = false;
+        }
+        if (ImGui::BeginPopup("##goto_line")) {
+            ImGui::TextDisabled("Satıra git (1-%zu)", std::max<std::size_t>(1, active.lines.size()));
+            if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
+            ImGui::SetNextItemWidth(160.f);
+            if (ImGui::InputText("##goto", m_gotoText, sizeof(m_gotoText),
+                                 ImGuiInputTextFlags_CharsDecimal | ImGuiInputTextFlags_EnterReturnsTrue)) {
+                const int line = std::atoi(m_gotoText);
+                if (line > 0) {
+                    active.jumpLine = line;
+                    active.jumpColumn = 1;
+                    active.jumpFrames = 4;
+                }
+                ImGui::CloseCurrentPopup();
+            }
+            if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) ImGui::CloseCurrentPopup();
+            ImGui::EndPopup();
+        }
+    }
 
     if (ImGui::BeginTabBar("##codetabs", ImGuiTabBarFlags_Reorderable |
                                            ImGuiTabBarFlags_AutoSelectNewTabs)) {

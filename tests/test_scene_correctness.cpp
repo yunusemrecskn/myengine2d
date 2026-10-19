@@ -14,6 +14,7 @@
 #include "Scene/Autotile.h"
 #include "Editor/Viewport/Picking.h"
 #include "Editor/App/Selection.h"
+#include "Editor/Tools/TextSearch.h"
 #include "Runtime/GameSession.h"
 #include "Core/Localization.h"
 #include "Editor/Content/EntityTemplates.h"
@@ -3586,6 +3587,37 @@ int main() {
               Hierarchy::children(treg, box).size() == 1 && !treg.get<CameraComponent>(pasted[1]).primary,
               "pasting keeps world position and children, makes names unique and avoids a second primary camera");
         (void)reg;
+    }
+    {   // C2.4: arama çekirdeği — bul/değiştir, bulanık eşleşme, dosyalarda ara.
+        const std::string text = "int hiz = 3;\nfloat Hiz2 = hiz * 2;\n// hizli\n";
+        const auto all = TextSearch::findAll(text, "hiz", false);
+        const auto exact = TextSearch::findAll(text, "hiz", true, /*wholeWord=*/true);
+        CHECK(all.size() == 4 && all[1].line == 2 && all[1].column == 7 && exact.size() == 2 &&
+              exact[1].line == 2 && exact[1].column == 14, "find reports line/column; case and whole-word filters work");
+        CHECK(TextSearch::nearest(all, 13, true) == 1 && TextSearch::nearest(all, 0, false) == 3,
+              "find next/previous wraps around");
+        int replaced = 0;
+        const std::string out = TextSearch::replaceAll(text, "hiz", "speed", true, true, &replaced);
+        CHECK(replaced == 2 && out.find("int speed = 3;") == 0 && out.find("Hiz2 = speed * 2") != std::string::npos &&
+              out.find("hizli") != std::string::npos, "replace all honours whole words");
+        const int good = TextSearch::fuzzyScore("plyr", "Scripts/Player.cpp");
+        const int weaker = TextSearch::fuzzyScore("plyr", "art/palyaco_yaratik.png");
+        CHECK(good > weaker && weaker >= 0 && TextSearch::fuzzyScore("xyz", "Player.cpp") < 0 &&
+              TextSearch::fuzzyScore("lev", "Level1.json") > TextSearch::fuzzyScore("lev", "art/yellow.png"),
+              "fuzzy score prefers file-name and word-start matches");
+        namespace fs = std::filesystem;
+        const fs::path dir = fs::temp_directory_path() / "myengine_textsearch";
+        fs::remove_all(dir);
+        fs::create_directories(dir / "Scripts");
+        fs::create_directories(dir / ".myengine");
+        std::ofstream(dir / "Scripts" / "Oyuncu.cpp") << "void f() {\n    zipla();\n}\n";
+        std::ofstream(dir / ".myengine" / "gizli.cpp") << "zipla();\n";
+        std::ofstream(dir / "resim.png") << "zipla";
+        const auto files = TextSearch::listProjectFiles(dir);
+        const auto hits = TextSearch::searchFiles(dir, "zipla", true);
+        CHECK(files.size() == 2 && hits.size() == 1 && hits[0].path == "Scripts/Oyuncu.cpp" && hits[0].line == 2 &&
+              hits[0].snippet == "zipla();", "find in files skips hidden folders and non-text files");
+        fs::remove_all(dir);
     }
     {   // B10: editör eylem kaydı — tek tanım, koşul, kısayol yazısı.
         EditorActions actions;

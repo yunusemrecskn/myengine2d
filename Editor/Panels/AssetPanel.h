@@ -58,6 +58,8 @@ public:
     // kopyalar. Hemen eklendiyse projedeki yolu döner; üzerine yazma onayı
     // beklenirse ya da eklenemediyse boş.
     std::string importExternalFile(const std::filesystem::path& source);
+    // Dosyanın klasörüne gider ve onu seçili gösterir (Hızlı Aç, C2.4).
+    bool reveal(const std::filesystem::path& file);
 
 private:
     bool setRootPath(const std::filesystem::path& root, bool notify);

@@ -1055,6 +1055,23 @@ void EditorApp::onUpdate(float) {
     }();
     if (envAddComponent && ImGui::GetFrameCount() == 30)
         m_inspector.openAddComponentMenu(std::getenv("MYENGINE_EDITOR_ADD_FILTER"));
+    // Görsel doğrulama: _FOCUS=quick-open | find-files (arama metni _ADD_FILTER).
+    if (ImGui::GetFrameCount() == 30)
+        if (const char* focus = std::getenv("MYENGINE_EDITOR_FOCUS")) {
+            const char* text = std::getenv("MYENGINE_EDITOR_ADD_FILTER");
+            if (std::strcmp(focus, "quick-open") == 0) m_openQuickOpen = true;
+            if (std::strcmp(focus, "code-find") == 0 && text) m_code.openFind(text);
+            if (std::strcmp(focus, "find-files") == 0 && text && m_hasProject) {
+                m_showFindInFiles = true;
+                std::snprintf(m_findFilesQuery, sizeof(m_findFilesQuery), "%s", text);
+                m_findFilesHits = TextSearch::searchFiles(std::filesystem::path(m_projectRoot), text, false);
+                m_findFilesDone = text;
+            }
+        }
+    if (ImGui::GetFrameCount() == 31)   // açıldıktan sonra arama kutusuna
+        if (const char* focus = std::getenv("MYENGINE_EDITOR_FOCUS"); focus && std::strcmp(focus, "quick-open") == 0)
+            if (const char* text = std::getenv("MYENGINE_EDITOR_ADD_FILTER"))
+                std::snprintf(m_quickFilter, sizeof(m_quickFilter), "%s", text);
     // Görsel doğrulama: _FOCUS=tab-N → 25. karede N. sahne sekmesine geçilir.
     if (ImGui::GetFrameCount() == 25)
         if (const char* focus = std::getenv("MYENGINE_EDITOR_FOCUS"); focus && std::strncmp(focus, "tab-", 4) == 0)
@@ -1496,6 +1513,8 @@ void EditorApp::onRender() {
     drawExportPopup();
     m_settings.draw();
     drawCommandPalette();
+    drawQuickOpen();
+    drawFindInFiles();
     drawSceneChangedPopup();
     drawAboutPopup();
     drawQuitConfirmPopup();

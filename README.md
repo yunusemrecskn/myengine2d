@@ -970,7 +970,9 @@ Birden çok nesne seçiliyken sahnede sürüklemek ya da gizmo hepsini birlikte 
 | Kısayol | İşlem |
 |---|---|
 | `Ctrl/⌘+K` | Komut paletini aç |
-| `Ctrl/⌘+P` | Proje panelini öne getir |
+| `Ctrl/⌘+P` | Hızlı Aç: dosya adının birkaç harfi ("lvl" → Level1.json); `@` ile açık sahnedeki nesne |
+| `Ctrl/⌘+Shift+F` | Dosyalarda ara (sonuca tıklayınca kod editöründe o satır) |
+| `Ctrl/⌘+F`, `Ctrl/⌘+G` (kod editöründe) | Bul / değiştir (Enter sonraki, Shift+Enter önceki, F3), satıra git |
 | `Ctrl/⌘+N` | Yeni sahne |
 | `Ctrl/⌘+O` | Sahne aç |
 | `Ctrl/⌘+S` | Etkin belgeyi/sahneyi kaydet |

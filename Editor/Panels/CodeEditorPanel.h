@@ -1,7 +1,9 @@
 #pragma once
 #include "Editor/UI/CodeTheme.h"
 #include "Editor/Tools/CodeCompletion.h"
+#include "Editor/Tools/TextSearch.h"
 #include <atomic>
+#include <cstdio>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -57,6 +59,12 @@ public:
     // *open false olur (Konsol/Profiler panelleriyle aynı davranış).
     void draw(bool* open = nullptr);
     bool hasFocus() const { return m_focused; }
+    // Bul çubuğunu verilen metinle açar ve ilk eşleşmeye gider (görsel doğrulama).
+    void openFind(const char* text) {
+        m_findOpen = true;
+        std::snprintf(m_findText, sizeof(m_findText), "%s", text ? text : "");
+        m_findStepPending = true;
+    }
     bool saveActive();                  // false: disk yazma/değiştirme başarısız
     bool saveAll();                     // false: en az bir kirli dosya kaydedilemedi
     bool closeAll();                    // yalnız tüm belgeler temizse kapatır
@@ -136,6 +144,7 @@ private:
         double        lastEdit = 0.0;             // ImGui::GetTime()
         std::uint64_t textVersion = 0;
         int           jumpLine = 0, jumpColumn = 0, jumpFrames = 0;
+        int           jumpSelect = 0;              // atlanınca seçilecek bayt sayısı (Bul)
         int           diagnosticCursor = -1;      // F8 / sayaç: son gidilen hata
 
         // Kod tamamlama: kabul edilen öneri InputText'in kendi geri çağrısında
@@ -194,6 +203,22 @@ private:
     std::uint64_t m_selectTabUid = 0;   // bir sonraki karede seçilecek sekme
     bool m_focused = false;
     std::string m_error;
+
+    // Bul / değiştir / satıra git (C2.4): Ctrl/⌘+F, Ctrl/⌘+G; Enter sonraki,
+    // Shift+Enter önceki, F3. Eşleşmeler kodun üstünde vurgulanır.
+    bool m_findOpen = false, m_findFocus = false, m_findRefocus = false, m_replaceOpen = false;
+    bool m_findCase = false, m_findWord = false;
+    char m_findText[256] = "";
+    char m_replaceText[256] = "";
+    std::vector<TextSearch::Match> m_findMatches;
+    std::string m_findKey;          // eşleşmelerin hesaplandığı belge+sürüm+arama
+    int  m_findCurrent = -1;
+    bool m_gotoOpen = false;
+    char m_gotoText[16] = "";
+    bool m_findStepPending = false;
+    void refreshFind(Doc& d);
+    void findStep(Doc& d, bool forward);
+    void drawFindBar(Doc& d);
     CodeTheme::Id m_theme = CodeTheme::Id::OneDark;
     std::string   m_fontName;
 

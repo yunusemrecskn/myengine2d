@@ -79,6 +79,8 @@
   çoğalt/sil bütün seçime.
 - Sahne sekmeleri: birden çok sahne/prefab açık, her birinin kendi geçmişi, seçimi ve
   görünümü; kaydedilmemiş sekmede kapatırken soru, çıkışta bütün sekmeler.
+- Hızlı Aç (Ctrl/⌘+P; bulanık dosya adı, @ ile nesne), Dosyalarda ara (Ctrl/⌘+Shift+F),
+  kod editöründe bul/değiştir (eşleşmeler vurgulu) ve satıra git (Ctrl/⌘+G).
 - Pano: kes/kopyala/yapıştır (sistem panosunda JSON; sahneler ve editör pencereleri
   arasında, dünya konumu ve alt ağaçla); sağ tıkta "Buraya yapıştır".
 

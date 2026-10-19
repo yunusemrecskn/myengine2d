@@ -391,6 +391,14 @@ void AssetPanel::drawBreadcrumbs() {
     ImGui::PopStyleVar();
 }
 
+bool AssetPanel::reveal(const std::filesystem::path& file) {
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(file, ec) || !isInsideRoot(file)) return false;
+    if (!navigateTo(file.parent_path())) return false;
+    m_selected = file.string();
+    return true;
+}
+
 void AssetPanel::openEntry(const Entry& entry) {
     if (entry.directory) {
         navigateTo(entry.path);

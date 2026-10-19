@@ -11,6 +11,7 @@
 #include "Editor/UI/Gizmo.h"
 #include "Editor/App/EditorActions.h"
 #include "Editor/App/Selection.h"
+#include "Editor/Tools/TextSearch.h"
 #include "Editor/Panels/ConsolePanel.h"
 #include "Editor/Panels/ProfilerPanel.h"
 #include "Editor/Panels/TilePalettePanel.h"
@@ -114,6 +115,9 @@ private:
     void playInSeparateWindow();
     void drawAboutPopup();
     void drawCommandPalette();
+    void drawQuickOpen();          // Ctrl/⌘+P: dosya ya da @nesne (C2.4)
+    void openProjectFile(const std::string& relativePath);
+    void drawFindInFiles();        // Ctrl/⌘+Shift+F
     void requestQuit();
     // Eylem kaydını kurar (Editor/App/EditorAppActions.cpp); bir kez, onInit'te.
     void setupActions();
@@ -399,6 +403,17 @@ private:
     bool m_openCommandPalette = false;
     int  m_commandSelection = 0;
     char m_commandFilter[128]{};
+    // Hızlı Aç ve Dosyalarda Ara (C2.4)
+    bool m_openQuickOpen = false;
+    char m_quickFilter[160]{};
+    int  m_quickSelection = 0;
+    std::vector<std::string> m_quickFiles;   // açılışta taranan proje dosyaları
+    bool m_showFindInFiles = false;
+    bool m_focusFindInFiles = false;
+    char m_findFilesQuery[160]{};
+    bool m_findFilesCase = false;
+    std::vector<TextSearch::FileHit> m_findFilesHits;
+    std::string m_findFilesDone;             // son aranan metin
     char m_expDir[512]  = "export";
     char m_expName[96]  = "Oyunum";
     char m_expTitle[128] = "Oyunum";
