@@ -83,6 +83,9 @@
   kod editöründe bul/değiştir (eşleşmeler vurgulu) ve satıra git (Ctrl/⌘+G).
 - Pano: kes/kopyala/yapıştır (sistem panosunda JSON; sahneler ve editör pencereleri
   arasında, dünya konumu ve alt ağaçla); sağ tıkta "Buraya yapıştır".
+- `tools/install_mac.sh`: kaynağın son halini Release derleyip /Applications/MyEngine.app
+  olarak kurar (Launchpad/Spotlight hep güncel motoru açar; önceki yabancı kurulum Çöp
+  Sepeti'ne taşınır).
 
 ## Kayıt
 - Kayıt sürümü: `GameData::setVersion`, `loadedVersion`, `saveVersion(yuva)`.

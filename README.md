@@ -883,6 +883,14 @@ Temel bağımlılıklar:
 brew install cmake ninja sdl2 glew glm box2d
 ```
 
+Motoru Launchpad'den, Spotlight'tan ya da Dock'tan açmak için Uygulamalar klasörüne kurun:
+
+```bash
+./tools/install_mac.sh    # Release derler, /Applications/MyEngine.app olarak kurar
+```
+
+Betiği yeniden çalıştırmak kurulumu kaynağın son haliyle günceller (editör açıksa kurmaz). Bu bir geliştirme kurulumudur: şablonları ve script başlıklarını kaynak klasöründen okur. Başka bir bilgisayar için `tools/package_mac.sh` ile .dmg üretin. Uygulamalar'da daha önce başka bir MyEngine varsa (ör. eski bir .dmg'den) silinmez, Çöp Sepeti'ne taşınır. Hangi commit'in kurulu olduğu `MyEngine.app/Contents/Resources/dev_install.txt` dosyasında yazar.
+
 Bağımlılıklar kurulduktan sonra motoru elle derlemeden açmak için Finder'da **MyEngine.command** dosyasına çift tıklayın. Betik proje klasörüne geçer, `mac-debug` ön ayarını yapılandırıp derler ve editörü başlatır.
 
 Editör Terminal'den bağımsız çalışır: açılış penceresini kapatmak motoru kapatmaz. Motor günlükleri `build/<ön ayar>/MyEngine.log` dosyasına yazılır ve betik çıkarken yolu bildirir. Canlı izlemek için:
@@ -1158,7 +1166,7 @@ Motor katmanlara ayrılmıştır (Core → RHI → Platform → Renderer/Audio �
 ├── templates/        Proje şablonları: sonfener/ (örnek oyun: sahneler, prefab'lar, varlıklar, Scripts/), empty/
 ├── tests/            Başlıksız testler, RHI paritesi, render ölçüm aracı
 ├── bench/godot/      Ölçüm senaryolarının Godot 4 karşılığı (tools/compare_godot.sh)
-├── tools/            Paketleme (package_mac.sh, build_deps_mac.sh, make_script_sdk.py, make_icon.cpp),
+├── tools/            Kurulum ve paketleme (install_mac.sh, package_mac.sh, build_deps_mac.sh, make_script_sdk.py, make_icon.cpp),
 │                     ölçüm araçları; tools/windows/ Windows başlatıcı ve paketleyici
 │                     tools/sonfener/ örnek oyunun görsel, ses ve bölüm üreticileri
 ├── cmake/            Info.plist, uygulama ikonu, Windows manifesti, üçüncü taraf lisansları
