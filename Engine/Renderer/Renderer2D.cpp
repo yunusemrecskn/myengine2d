@@ -665,20 +665,21 @@ unsigned char* decodeImage(const std::string& path, int& w, int& h, int& ch) {
     return data;
 }
 
-TextureDesc fileTextureDesc(const unsigned char* data, int w, int h, int ch, const std::string& path) {
+TextureDesc fileTextureDesc(const unsigned char* data, int w, int h, int ch, const std::string& path,
+                            TextureFilter filter, bool mipmaps) {
     TextureDesc desc;
     desc.pixels    = data;
     desc.width     = w;
     desc.height    = h;
     desc.channels  = ch;
-    desc.filter    = TextureFilter::LinearMipmap;
-    desc.generateMipmaps = true;
+    desc.filter    = filter;
+    desc.generateMipmaps = mipmaps;
     desc.debugName = path;
     return desc;
 }
 } // namespace
 
-unsigned int Renderer2D::loadTexture(const std::string& path) {
+unsigned int Renderer2D::loadTexture(const std::string& path, TextureFilter filter, bool mipmaps) {
     GraphicsDevice* dev = RHI::device();
     if (!dev) {
         LOG_ERROR("Doku yüklenemedi (cihaz yok): " << path);
@@ -691,7 +692,7 @@ unsigned int Renderer2D::loadTexture(const std::string& path) {
     // AssetManager'ın onu bu dosyanın sahibi sanıp silmesine yol açıyordu.
     if (!data) return kInvalidTexture;
 
-    const TextureHandle id = dev->createTexture(fileTextureDesc(data, w, h, ch, path));
+    const TextureHandle id = dev->createTexture(fileTextureDesc(data, w, h, ch, path, filter, mipmaps));
     stbi_image_free(data);
 
     if (id == kInvalidTexture) {
@@ -702,7 +703,8 @@ unsigned int Renderer2D::loadTexture(const std::string& path) {
     return id;
 }
 
-bool Renderer2D::reloadTexture(unsigned int textureID, const std::string& path) {
+bool Renderer2D::reloadTexture(unsigned int textureID, const std::string& path, TextureFilter filter,
+                               bool mipmaps) {
     GraphicsDevice* dev = RHI::device();
     if (!dev || textureID == kInvalidTexture || textureID == s_whiteTexture) return false;
     int w = 0, h = 0, ch = 0;
@@ -711,7 +713,7 @@ bool Renderer2D::reloadTexture(unsigned int textureID, const std::string& path) 
     // Bekleyen batch eski içerikle çizilsin (GL'de içerik hemen değişir).
     for (size_t i = 1; i < s_textureSlotCount; ++i)
         if (s_textureSlots[i] == textureID) { flushBatch(); break; }
-    const bool ok = dev->replaceTexture(textureID, fileTextureDesc(data, w, h, ch, path));
+    const bool ok = dev->replaceTexture(textureID, fileTextureDesc(data, w, h, ch, path, filter, mipmaps));
     stbi_image_free(data);
     if (ok) LOG_INFO("Texture reloaded: " << path << " (" << w << "x" << h << ")");
     return ok;

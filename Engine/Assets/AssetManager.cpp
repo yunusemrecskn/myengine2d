@@ -1,4 +1,5 @@
 #include "Assets/AssetManager.h"
+#include "Assets/AssetMeta.h"
 #include "Renderer/ShaderLibrary.h"
 #include "Renderer/Renderer2D.h"
 #include "Renderer/Font.h"
@@ -12,6 +13,12 @@ static std::unordered_map<std::string, unsigned int>         s_textures;
 static std::unordered_map<std::string, long long>            s_textureStamps;
 
 namespace {
+// Varlığın içe aktarma ayarına göre doku örneklemesi (yan dosya yoksa varsayılan).
+void importSettings(const std::string& path, TextureFilter& filter, bool& mipmaps) {
+    AssetMeta::Meta meta;
+    AssetMeta::load(path, meta);
+    AssetMeta::textureSettings(meta.texture, filter, mipmaps);
+}
 // Dosyanın değişiklik zamanı (okunamazsa 0). Paketteki dosyalar değişmez.
 long long fileStamp(const std::string& path) {
     if (VirtualFS::mounted()) return 0;
@@ -47,12 +54,15 @@ void AssetManager::shutdown() {
 unsigned int AssetManager::loadTexture(const std::string& path) {
     auto it = s_textures.find(path);
     if (it != s_textures.end()) return it->second;
-    unsigned int id = Renderer2D::loadTexture(path);
+    TextureFilter filter;
+    bool mipmaps;
+    importSettings(path, filter, mipmaps);
+    unsigned int id = Renderer2D::loadTexture(path, filter, mipmaps);
     // Başarısız yüklemeyi cache'leme: dosya daha sonra oluşturulur/değiştirilirse
     // yeniden denenebilsin ve cache hiçbir renderer-owned fallback'e sahip olmasın.
     if (id != 0 && id != Renderer2D::getWhiteTextureID()) {
         s_textures[path] = id;
-        s_textureStamps[path] = fileStamp(path);
+        s_textureStamps[path] = fileStamp(path) ^ (fileStamp(AssetMeta::metaPath(path)) * 31);
     }
     return id;
 }
@@ -61,13 +71,27 @@ int AssetManager::reloadChanged() {
     if (VirtualFS::mounted()) return 0;
     int reloaded = 0;
     for (const auto& [path, id] : s_textures) {
-        const long long stamp = fileStamp(path);
+        // Resim ya da içe aktarma ayarı (yan dosya) değiştiyse.
+        const long long stamp = fileStamp(path) ^ (fileStamp(AssetMeta::metaPath(path)) * 31);
         long long& known = s_textureStamps[path];
         if (stamp == 0 || stamp == known) continue;
         known = stamp;   // bozuk dosya her çağrıda yeniden denenmesin
-        if (Renderer2D::reloadTexture(id, path)) ++reloaded;
+        TextureFilter filter;
+        bool mipmaps;
+        importSettings(path, filter, mipmaps);
+        if (Renderer2D::reloadTexture(id, path, filter, mipmaps)) ++reloaded;
     }
     return reloaded;
+}
+
+bool AssetManager::reimport(const std::string& path) {
+    const auto it = s_textures.find(path);
+    if (it == s_textures.end()) return false;
+    TextureFilter filter;
+    bool mipmaps;
+    importSettings(path, filter, mipmaps);
+    s_textureStamps[path] = fileStamp(path) ^ (fileStamp(AssetMeta::metaPath(path)) * 31);
+    return Renderer2D::reloadTexture(it->second, path, filter, mipmaps);
 }
 
 unsigned int AssetManager::getTexture(const std::string& path) {

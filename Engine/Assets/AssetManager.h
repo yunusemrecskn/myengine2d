@@ -26,6 +26,9 @@ public:
     // tanıtıcılar aynı kalır, sahnedeki sprite'lar yeni resmi çizer. Paketli
     // oyunda bir şey yapmaz. Dönen değer: yenilenen doku sayısı.
     static int          reloadChanged();
+    // İçe aktarma ayarı (Assets/AssetMeta) değişince yüklü dokuyu yeniden kurar
+    // (tanıtıcı aynı kalır). Doku yüklü değilse false.
+    static bool         reimport(const std::string& path);
 
     // ── Font ─────────────────────────────────────────────────────────────
     // Key: path + "@" + pixelSize. Aynı font iki boyutta ayrı ayrı cache'lenir.

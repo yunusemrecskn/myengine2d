@@ -574,6 +574,7 @@ Inspector'da Sprite kartının altında:
 
 - **Karışım:** *Normal* (saydamlık), *Toplama* (ışık, ateş, parıltı — üst üste bindikçe parlar), *Çıkarma* (karartma), *Çarpma* (gölge, renklendirme). Parçacık yayıcıda da vardır; ateş şablonu toplamalı gelir.
 - **Filtre:** *Doku* (dokunun kendi ayarı), *Keskin* (pixel-art), *Yumuşak* (büyütünce de pürüzsüz). Tilemap'te *Keskin*, karo kenarına komşu karonun renginin sızmasını da önler.
+- **Dokunun kendi ayarı (içe aktarma):** Proje panelinde resme sağ tık > **İçe aktarma**: *Varsayılan*, *Piksel sanatı (keskin)* ya da *Yumuşak*. Seçim resmin yanındaki `resim.png.meta` dosyasına yazılır ve oyunla gider. Bu dosya kalıcı bir kimlik (UUID) de taşır. Doku hemen yeniden yüklenir; *Doku* filtreli bütün sprite'lar onu kullanır. Resim başka bir programda kaydedilince editör onu bir saniye içinde yeniler.
 - **Tekrar ve Döşeme:** *Tekrarla* ya da *Aynala* seçilince doku sprite üzerinde Döşeme kadar tekrarlanır (zemin, duvar, kayan arka plan).
 
 Script'ten: `get<SpriteComponent>().blend = BlendMode::Add;`

@@ -167,10 +167,14 @@ public:
         float screenH = 720.f);
 
     // ── Texture yükleme ─────────────────────────────────────────────────
-    static unsigned int loadTexture(const std::string& path);
+    // filter/mipmaps: dokunun kendi örnekleme ayarı (varlığın içe aktarma
+    // ayarı, Assets/AssetMeta); sprite'ın Filtre seçimi bunun üstüne yazar.
+    static unsigned int loadTexture(const std::string& path,
+                                    TextureFilter filter = TextureFilter::LinearMipmap, bool mipmaps = true);
     // Dosyayı yeniden okuyup aynı tanıtıcının içeriğini değiştirir (boyutu
     // farklı olabilir). Okunamazsa eski resim kalır ve false döner.
-    static bool reloadTexture(unsigned int textureID, const std::string& path);
+    static bool reloadTexture(unsigned int textureID, const std::string& path,
+                              TextureFilter filter = TextureFilter::LinearMipmap, bool mipmaps = true);
 
     // Ham piksel verisinden doku oluşturur (Font atlası, prosedürel dokular).
     static unsigned int createTexture(const void* pixels, int width, int height,

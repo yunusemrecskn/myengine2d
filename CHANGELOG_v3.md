@@ -32,6 +32,11 @@
 - Tween her canlandırılabilir özelliğe uygulanır: `tween(fener).propertyTo("light.energy", 0.f, 1.f)`
   (arayüz rengi/konumu/boyutu, ışık, kamera yakınlığı ve kayması, ses düzeyi, shader parametreleri).
 
+## Varlıklar
+- Doku içe aktarma ayarı (Proje paneli > sağ tık > İçe aktarma: Varsayılan, Piksel sanatı,
+  Yumuşak) `resim.png.meta` yan dosyasında; dosya kalıcı bir UUID taşır.
+- Editör, başka programda kaydedilen resimleri bir saniye içinde yeniler.
+
 ## Script yaşam döngüsü ve fizik
 - `onFixedUpdate` (sabit fizik adımında; kuvvetler o adıma), `onReady`, `onLateUpdate`.
 - Fizik interpolasyonu: yüksek tazelemeli ekranda dinamik gövdeler akıcı (Ayarlar > Fizik);

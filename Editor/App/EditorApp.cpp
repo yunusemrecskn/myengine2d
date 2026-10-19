@@ -923,6 +923,17 @@ bool EditorApp::onEvent(const SDL_Event& e) {
 // ════════════════════════════════════════════════════════════════════════════
 void EditorApp::onUpdate(float) {
     m_console.drainPending();
+    // Düzenlerken değişen dokular ve içe aktarma ayarları (yan dosya) saniyede
+    // bir denetlenir: resim yan yana açık bir programda kaydedilince sahne
+    // hemen güncellenir (odak değişimi beklenmez). Yüklü doku başına bir stat.
+    {
+        static auto lastCheck = std::chrono::steady_clock::now();
+        const auto now = std::chrono::steady_clock::now();
+        if (!m_playing && now - lastCheck > std::chrono::seconds(1)) {
+            lastCheck = now;
+            AssetManager::reloadChanged();
+        }
+    }
     // Pencereye bırakılan dosyalar: Proje panelinin açık klasörüne kopyalanır;
     // sahne görünümüne bırakıldıysa sahneye de konur (görsel → sprite, ses →
     // ses kaynağı, prefab → örnek).

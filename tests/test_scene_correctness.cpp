@@ -30,6 +30,7 @@
 #include "RHI/RHITypes.h"
 #include "Scene/Hierarchy.h"
 #include "Scene/Settings.h"
+#include "Assets/AssetMeta.h"
 #include "Scene/GameData.h"
 #include "Core/FileUtil.h"
 #include "SceneRender/TilemapRenderer.h"
@@ -2394,6 +2395,37 @@ int main() {
         PhysicsWorld::setInterpolationEnabled(false);
         CHECK(!world->renderPose(ball.getHandle(), drawn), "the project setting turns interpolation off");
         PhysicsWorld::setInterpolationEnabled(true);
+    }
+
+    std::printf("\n[C1.3] Asset meta and import settings\n");
+    {
+        namespace fs = std::filesystem;
+        std::error_code ec;
+        const fs::path dir = fs::temp_directory_path() / "myengine_asset_meta";
+        fs::create_directories(dir);
+        const std::string image = (dir / "oyuncu.png").generic_string();
+        AssetMeta::Meta meta;
+        CHECK(!AssetMeta::load(image, meta) && meta.isDefault() && meta.uuid.empty(),
+              "without a side file everything is default");
+        meta.texture = AssetMeta::TextureImport::Pixel;
+        CHECK(AssetMeta::save(image, meta) && fs::exists(AssetMeta::metaPath(image)), "a non-default setting writes image.png.meta");
+        AssetMeta::Meta back;
+        CHECK(AssetMeta::load(image, back) && back.texture == AssetMeta::TextureImport::Pixel && back.uuid.size() == 36 &&
+              back.uuid[14] == '4', "the setting and a v4 UUID come back");
+        const std::string uuid = back.uuid;
+        back.texture = AssetMeta::TextureImport::Default;
+        AssetMeta::save(image, back);
+        AssetMeta::Meta again;
+        CHECK(AssetMeta::load(image, again) && again.uuid == uuid && again.isDefault(),
+              "the UUID stays when the setting goes back to default");
+        TextureFilter filter;
+        bool mipmaps = true;
+        AssetMeta::textureSettings(AssetMeta::TextureImport::Pixel, filter, mipmaps);
+        CHECK(filter == TextureFilter::Nearest && !mipmaps, "pixel art: nearest filtering, no mipmaps");
+        CHECK(AssetMeta::newUuid() != AssetMeta::newUuid(), "UUIDs are unique");
+        FileUtil::writeFileAtomically(fs::u8path(AssetMeta::metaPath(image)), "{bozuk");
+        CHECK(!AssetMeta::load(image, again) && again.isDefault(), "a corrupt side file falls back to defaults");
+        fs::remove_all(dir, ec);
     }
 
     std::printf("\n[A7] Editor\n");

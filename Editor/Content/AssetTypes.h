@@ -60,7 +60,8 @@ inline bool isText(const std::string& ext) {
 inline bool isGameAsset(const std::string& ext) {
     return isImage(ext) || isAudio(ext) || isFont(ext) || isShader(ext) ||
            ext == ".json" || ext == ".tmj" || ext == ".tsj" || ext == ".metallib" ||
-           ext == ".spv" || ext == ".txt" || ext == ".csv";
+           ext == ".spv" || ext == ".txt" || ext == ".csv" ||
+           ext == ".meta";   // içe aktarma ayarı (Assets/AssetMeta): oyunla gider
 }
 
 } // namespace AssetTypes

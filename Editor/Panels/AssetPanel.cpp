@@ -1,4 +1,6 @@
 #include "Editor/Panels/AssetPanel.h"
+#include "Assets/AssetManager.h"
+#include "Assets/AssetMeta.h"
 #include "Editor/Content/AssetTypes.h"
 #include "Editor/Content/ScriptTemplates.h"
 #include "Renderer/ShaderCompiler.h"
@@ -266,6 +268,7 @@ bool AssetPanel::isHidden(const fs::directory_entry& entry) const {
         ".o", ".obj", ".a", ".lib", ".dll", ".exe", ".dylib", ".so", ".pdb",
         ".ilk", ".exp", ".sln", ".vcxproj", ".filters", ".user", ".cmake",
         ".ninja", ".make", ".log", ".tmp", ".bak",
+        ".meta",   // varlığın içe aktarma ayarı: dosyanın sağ tık menüsünden değişir
     };
     const std::string extension = lower(entry.path().extension().string());
     return !directory && blockedExtensions.count(extension) != 0;
@@ -462,6 +465,29 @@ void AssetPanel::drawEntries() {
                 if (isImage(entry.extension) &&
                     ImGui::MenuItem("Sahneye Sprite Ekle") && onSpawnSprite)
                     onSpawnSprite(entry.path.string());
+                // İçe aktarma ayarı (C1.3): dokunun kendi filtresi, yan dosyaya (.meta) yazılır.
+                if (isImage(entry.extension) && ImGui::BeginMenu("İçe aktarma")) {
+                    std::error_code relEc;
+                    const std::string rel = fs::relative(entry.path, fs::current_path(relEc), relEc).generic_string();
+                    const std::string key = relEc || rel.empty() ? entry.path.generic_string() : rel;
+                    AssetMeta::Meta meta;
+                    AssetMeta::load(key, meta);
+                    struct Option { AssetMeta::TextureImport mode; const char* label; const char* hint; };
+                    static const Option kOptions[] = {
+                        { AssetMeta::TextureImport::Default, "Varsayılan", "Küçültürken yumuşak, büyütürken keskin." },
+                        { AssetMeta::TextureImport::Pixel, "Piksel sanatı (keskin)", "Her boyutta keskin, bulanıklık yok." },
+                        { AssetMeta::TextureImport::Smooth, "Yumuşak", "Büyütürken de yumuşak (fotoğraf, büyük arka plan)." },
+                    };
+                    for (const Option& o : kOptions) {
+                        if (ImGui::MenuItem(o.label, nullptr, meta.texture == o.mode) && meta.texture != o.mode) {
+                            meta.texture = o.mode;
+                            AssetMeta::save(key, meta);
+                            AssetManager::reimport(key);
+                        }
+                        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", o.hint);
+                    }
+                    ImGui::EndMenu();
+                }
                 if (isEditableText(entry.extension) &&
                     ImGui::MenuItem(entry.scene || entry.prefab ? "Metin olarak aç" : "Editörde Aç") &&
                     onOpenText)
