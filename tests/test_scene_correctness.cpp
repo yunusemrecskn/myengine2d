@@ -2845,6 +2845,109 @@ int main() {
         CHECK(!UI::isEditingText(reg) && !Input::isKeyboardCaptured(), "deleting the box gives the keyboard back");
     }
 
+    std::printf("\n[C1.8c] UI dropdown and tabs\n");
+    {
+        InputMap::clearAll();
+        InputMap::setupDefaults();
+        Scene scene("Liste");
+        auto& reg = scene.getRegistry();
+        auto ui = [&](const char* name, entt::entity parent, glm::vec2 anchor, glm::vec2 size) {
+            Entity e = scene.createEntity(name);
+            e.addComponent<UIRectComponent>().setAnchored(anchor, size);
+            if (parent != entt::null) Hierarchy::setParent(reg, e.getHandle(), parent);
+            return e;
+        };
+        Entity tabs = ui("Sekmeler", entt::null, { 0.3f, 0.5f }, { 300.f, 200.f });
+        auto& tc = tabs.addComponent<UITabsComponent>();
+        std::vector<entt::entity> pages;
+        for (const char* name : { "Ses", "Goruntu", "Kontroller" }) {
+            Entity page = ui(name, tabs.getHandle(), { 0.5f, 0.5f }, { 0.f, 0.f });
+            page.getComponent<UIRectComponent>().setFullRect();
+            pages.push_back(page.getHandle());
+        }
+        Entity drop = ui("Zorluk", entt::null, { 0.75f, 0.7f }, { 200.f, 40.f });
+        auto& dd = drop.addComponent<UIDropdownComponent>();
+        dd.items = "Kolay\nOrta\nZor";
+        Entity under = ui("Alttaki", entt::null, { 0.75f, 0.5f }, { 200.f, 120.f });
+        under.addComponent<UIButtonComponent>();
+        int tabEvent = -1, itemEvent = -1, presses = 0;
+        std::string itemText;
+        scene.events().on<UITabChanged>([&](const UITabChanged& ev) { tabEvent = ev.index; });
+        scene.events().on<UIItemSelected>([&](const UIItemSelected& ev) { itemEvent = ev.index; itemText = ev.text; });
+        scene.events().on<UIButtonPressed>([&](const UIButtonPressed&) { ++presses; });
+        Input::setGameView({ 0.f, 0.f }, { 800.f, 600.f });
+        auto frame = [&](std::initializer_list<SDL_Event> events) {
+            UI::layout(reg, { 800.f, 600.f }, 1.f);
+            Input::beginFrame();
+            for (const SDL_Event& ev : events) Input::processEvent(ev);
+            UI::update(scene);
+        };
+        auto at = [](glm::vec2 ui) {   // UI noktası → pencere noktası (sol üst köken)
+            SDL_Event ev{};
+            ev.type = SDL_MOUSEMOTION;
+            ev.motion.x = static_cast<int>(ui.x);
+            ev.motion.y = static_cast<int>(600.f - ui.y);
+            return ev;
+        };
+        auto mouse = [](bool down) {
+            SDL_Event ev{};
+            ev.type = down ? SDL_MOUSEBUTTONDOWN : SDL_MOUSEBUTTONUP;
+            ev.button.button = SDL_BUTTON_LEFT;
+            return ev;
+        };
+        auto key = [](SDL_Keycode k, bool down = true) {
+            SDL_Event ev{};
+            ev.type = down ? SDL_KEYDOWN : SDL_KEYUP;
+            ev.key.keysym.sym = k;
+            return ev;
+        };
+        UI::layout(reg, { 800.f, 600.f }, 1.f);
+        UI::layout(reg, { 800.f, 600.f }, 1.f);   // sekme ölçüleri ilk yerleşimden
+        CHECK(tc.titles.size() == 3 && tc.titles[1] == "Goruntu" && reg.get<UIRectComponent>(pages[0]).shown &&
+              !reg.get<UIRectComponent>(pages[1]).shown,
+              "tabs take their titles from the pages; only the current page is shown");
+        const glm::vec4 t2 = tc.tabRects[2];
+        frame({ at({ (t2.x + t2.z) * 0.5f, (t2.y + t2.w) * 0.5f }), mouse(true) });
+        frame({ mouse(false) });
+        CHECK(tc.current == 2 && tabEvent == 2 && reg.get<UIRectComponent>(pages[2]).shown &&
+              !reg.get<UIRectComponent>(pages[0]).shown && reg.get<UIRectComponent>(pages[2]).rectMax.y <= t2.y + 0.01f,
+              "clicking a tab switches the page; pages sit below the tab bar");
+        UI::focus(reg, tabs.getHandle());
+        frame({ key(SDLK_LEFT) });
+        frame({ key(SDLK_LEFT, false) });
+        CHECK(tc.current == 1, "arrow keys switch tabs when the tab bar has focus");
+
+        const glm::vec2 dropCenter = reg.get<UIRectComponent>(drop.getHandle()).center();
+        frame({ at(dropCenter), mouse(true) });
+        frame({ mouse(false) });
+        CHECK(dd.open && UI::state(reg).openDropdown == drop.getHandle(), "clicking the dropdown opens its list");
+        glm::vec2 lmn, lmx;
+        float rowH = 0.f;
+        UI::dropdownList(reg.get<UIRectComponent>(drop.getHandle()), dd, { 800.f, 600.f }, lmn, lmx, rowH);
+        const glm::vec2 row2{ (lmn.x + lmx.x) * 0.5f, lmx.y - 4.f - rowH * 2.5f };
+        frame({ at(row2), mouse(true) });
+        frame({ mouse(false) });
+        CHECK(dd.selected == 2 && itemEvent == 2 && itemText == "Zor" && !dd.open && presses == 0,
+              "a row is picked with the mouse; the button under the list is not pressed");
+        UI::focus(reg, drop.getHandle());
+        frame({ key(SDLK_RETURN) });
+        frame({ key(SDLK_RETURN, false), key(SDLK_UP) });
+        frame({ key(SDLK_UP, false), key(SDLK_RETURN) });
+
+        frame({ key(SDLK_RETURN, false) });
+        CHECK(dd.selected == 1 && !dd.open, "keyboard: Enter opens, arrows move, Enter picks");
+        frame({ key(SDLK_RETURN) });
+        frame({ key(SDLK_RETURN, false), key(SDLK_ESCAPE) });
+        frame({ key(SDLK_ESCAPE, false), at({ 5.f, 5.f }), mouse(true) });
+        frame({ mouse(false) });
+        CHECK(!dd.open && dd.selected == 1, "Esc closes without picking");
+        Input::clearGameView();
+        std::string saved;
+        SceneSerializer::serializeToString(scene, saved);
+        CHECK(saved.find("\"UIDropdown\"") != std::string::npos && saved.find("\"UITabs\"") != std::string::npos,
+              "dropdown and tabs are saved");
+    }
+
     std::printf("\n[A7] Editor\n");
     {   // B10c: sahne görünümünde seçim (saf işlev).
         Scene scene("Secim");

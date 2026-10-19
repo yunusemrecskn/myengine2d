@@ -577,6 +577,34 @@ struct Script : NativeScriptComponent::ScriptBase {
             if (ev.control == target) fn(ev.text);
         });
     }
+    // Açılır listenin seçili öğesi ya da sekmelerin seçili sayfası (yoksa -1).
+    int uiSelected(const std::string& name) const {
+        if (const auto* d = uiComponent<UIDropdownComponent>(name)) return d->selected;
+        if (const auto* t = uiComponent<UITabsComponent>(name)) return t->current;
+        return -1;
+    }
+    void setUISelected(const std::string& name, int index) {
+        if (auto* d = uiComponent<UIDropdownComponent>(name)) d->selected = index;
+        if (auto* t = uiComponent<UITabsComponent>(name)) t->current = index;
+    }
+    // Açılır listede seçim değişince (sıra ve yazı).
+    void onItemSelected(const std::string& name, std::function<void(int, const std::string&)> fn) {
+        const Entity list = find(name);
+        if (!scene || !list) return;
+        const entt::entity target = list.getHandle();
+        listen<UIItemSelected>([target, fn = std::move(fn)](const UIItemSelected& ev) {
+            if (ev.control == target) fn(ev.index, ev.text);
+        });
+    }
+    // Sekme değişince.
+    void onTabChanged(const std::string& name, std::function<void(int)> fn) {
+        const Entity tabs = find(name);
+        if (!scene || !tabs) return;
+        const entt::entity target = tabs.getHandle();
+        listen<UITabChanged>([target, fn = std::move(fn)](const UITabChanged& ev) {
+            if (ev.control == target) fn(ev.index);
+        });
+    }
     // Bir metin kutusuna yazılıyor mu: yazarken klavyeyle oynanan şeyleri (ham
     // Input::isKeyHeld) atlamak için. Eylemler (Input::action) zaten susar.
     bool isTypingText() const { return registry && UI::isEditingText(*registry); }

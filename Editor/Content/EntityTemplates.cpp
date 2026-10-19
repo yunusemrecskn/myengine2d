@@ -100,7 +100,7 @@ entt::entity createFor(Scene& scene, Kind kind, const glm::vec2& position, entt:
     const entt::entity e = create(scene, kind, position);
     auto& reg = scene.getRegistry();
     if (isUIKind(kind) && e != entt::null && selected != entt::null && reg.valid(selected) &&
-        reg.any_of<UIPanelComponent, UIContainerComponent, UIScrollComponent>(selected))
+        reg.any_of<UIPanelComponent, UIContainerComponent, UIScrollComponent, UITabsComponent>(selected))
     {
         Hierarchy::setParent(reg, e, selected, /*keepWorld=*/false);
         Hierarchy::makeNameUnique(reg, e);   // yeni kardeşleri arasında
@@ -379,6 +379,33 @@ entt::entity createRaw(Scene& scene, Kind kind, const glm::vec2& at) {
             e.addComponent<UILineEditComponent>().fontPath = projectFont();
             return e.getHandle();
         }
+        case Kind::UIDropdown: {
+            Entity e = uiNode(scene, "Açılır Liste", { 260.f, 44.f });
+            e.addComponent<UIDropdownComponent>().fontPath = projectFont();
+            return e.getHandle();
+        }
+        case Kind::UITabs: {
+            // Panel + sekmeler; iki örnek sayfa (sekme başlığı sayfanın adıdır).
+            auto& reg = scene.getRegistry();
+            Entity tabs = uiNode(scene, "Sekmeler", { 460.f, 300.f });
+            tabs.addComponent<UIPanelComponent>();
+            tabs.addComponent<UITabsComponent>().fontPath = projectFont();
+            for (const char* name : { "Ses", "Görüntü" }) {
+                Entity page = uiNode(scene, name, { 0.f, 0.f }, UIMouseFilter::Ignore);
+                page.getComponent<UIRectComponent>().setFullRect();
+                auto& c = page.addComponent<UIContainerComponent>();
+                c.type = UIContainerComponent::Type::VBox;
+                c.padding = { 18.f, 16.f, 18.f, 16.f };
+                c.spacing = 10.f;
+                Entity label = uiNode(scene, (std::string(name) + " ayarları").c_str(), { 0.f, 0.f }, UIMouseFilter::Ignore);
+                auto& l = label.addComponent<UILabelComponent>();
+                l.text = std::string(name) + " ayarları";
+                l.fontPath = projectFont();
+                Hierarchy::setParent(reg, label.getHandle(), page.getHandle());
+                Hierarchy::setParent(reg, page.getHandle(), tabs.getHandle());
+            }
+            return tabs.getHandle();
+        }
         case Kind::UIMenu: {
             // Ortada panel: başlık ve üç düğme alt alta. İlk düğme klavye ve
             // gamepad odağını alır (ok tuşları + Enter hemen çalışır).
@@ -454,6 +481,10 @@ bool drawMenu(Kind& chosen) {
                                                                "günlük). Tekerlek, çubuk ve odak kaydırır." },
         { Kind::UILineEdit, "Metin kutusu",  Icon::Text,       "Oyuncunun yazdığı tek satır (isim, sohbet, parola).\n"
                                                                "Script'te onTextSubmitted(\"Metin Kutusu\", ...)." },
+        { Kind::UIDropdown, "Açılır liste",  Icon::UIButton,   "Seçeneklerden biri (zorluk, dil, çözünürlük).\n"
+                                                               "Script'te onItemSelected(\"Açılır Liste\", ...)." },
+        { Kind::UITabs,     "Sekmeler",      Icon::UILayout,   "Sayfalar arasında sekmeyle geçiş (ayarlar ekranı).\n"
+                                                               "Her çocuk bir sayfa, başlığı adıdır." },
     };
     static const Item kLights[] = {
         { Kind::Light,    "Işık",             Icon::Light, "Çevresini aydınlatan, gölge düşüren 2D ışık.\n"

@@ -24,7 +24,7 @@ enum class Kind {
     Polygon, Line,
     // Arayüz (UI): ekrana sabit, çapalı kutular
     UIPanel, UILabel, UIButton, UIImage, UIProgress, UISlider, UICheckBox,
-    UIVBox, UIHBox, UIScroll, UILineEdit, UIMenu,
+    UIVBox, UIHBox, UIScroll, UILineEdit, UIDropdown, UITabs, UIMenu,
 };
 
 // Arayüz nesnesi mi (seçili arayüz nesnesinin içine eklenir)?

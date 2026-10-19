@@ -649,6 +649,29 @@ std::vector<ComponentInfo> builtins() {
         MYENGINE_FIELD(UILineEditComponent, secret, "secret").ifNotDefault(),
         MYENGINE_FIELD(UILineEditComponent, disabled, "disabled").ifNotDefault(),
     }).menu("Arayüz", "Metin Kutusu", "text", "ui line edit input metin kutusu yazı girişi isim parola").entityIcon(98));
+    out.push_back(describe<UIDropdownComponent>("UIDropdown", order += 10, {
+        MYENGINE_FIELD(UIDropdownComponent, items, "items"),
+        MYENGINE_FIELD(UIDropdownComponent, selected, "selected"),
+        MYENGINE_FIELD(UIDropdownComponent, fontPath, "fontPath"),
+        MYENGINE_FIELD(UIDropdownComponent, fontSize, "fontSize").clampOnLoad(1.f),
+        MYENGINE_FIELD(UIDropdownComponent, textColor, "textColor").ifNotDefault(),
+        MYENGINE_FIELD(UIDropdownComponent, boxColor, "boxColor").ifNotDefault(),
+        MYENGINE_FIELD(UIDropdownComponent, hoverColor, "hoverColor").ifNotDefault(),
+        MYENGINE_FIELD(UIDropdownComponent, listColor, "listColor").ifNotDefault(),
+        MYENGINE_FIELD(UIDropdownComponent, highlightColor, "highlightColor").ifNotDefault(),
+        MYENGINE_FIELD(UIDropdownComponent, cornerRadius, "cornerRadius").clampOnLoad(0.f).ifNotDefault(),
+        MYENGINE_FIELD(UIDropdownComponent, disabled, "disabled").ifNotDefault(),
+    }).menu("Arayüz", "Açılır Liste", "ui-button", "ui dropdown option açılır liste seçenek zorluk").entityIcon(98));
+    out.push_back(describe<UITabsComponent>("UITabs", order += 10, {
+        MYENGINE_FIELD(UITabsComponent, current, "current").ifNotDefault(),
+        MYENGINE_FIELD(UITabsComponent, fontPath, "fontPath"),
+        MYENGINE_FIELD(UITabsComponent, fontSize, "fontSize").clampOnLoad(1.f),
+        MYENGINE_FIELD(UITabsComponent, textColor, "textColor").ifNotDefault(),
+        MYENGINE_FIELD(UITabsComponent, tabColor, "tabColor").ifNotDefault(),
+        MYENGINE_FIELD(UITabsComponent, activeColor, "activeColor").ifNotDefault(),
+        MYENGINE_FIELD(UITabsComponent, hoverColor, "hoverColor").ifNotDefault(),
+        MYENGINE_FIELD(UITabsComponent, tabHeight, "tabHeight").clampOnLoad(8.f).ifNotDefault(),
+    }).menu("Arayüz", "Sekmeler", "ui-layout", "ui tabs sekme sayfa tab container ayarlar").entityIcon(96));
     out.push_back(describe<UIScrollComponent>("UIScroll", order += 10, {
         MYENGINE_FIELD(UIScrollComponent, vertical, "vertical"),
         MYENGINE_FIELD(UIScrollComponent, horizontal, "horizontal"),

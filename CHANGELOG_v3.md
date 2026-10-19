@@ -59,6 +59,8 @@
 - Metin kutusu: yazma, silme, ok tuşları, yapıştırma, parola, harf sınırı, IME. Yazarken
   klavye eylemleri susar. Script'te `onTextSubmitted`, `onTextChanged`, `uiText`,
   `isTypingText`.
+- Açılır liste ve sekmeler (fare ve klavye). Script'te `onItemSelected`, `onTabChanged`,
+  `uiSelected`, `setUISelected`.
 
 ## Yazı
 - Yazı tipindeki her harf çizilir: atlasta olmayan harfler (Kiril, Yunan, CJK…) ilk

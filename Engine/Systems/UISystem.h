@@ -9,6 +9,7 @@ class Font;
 struct UIRectComponent;
 struct UIScrollComponent;
 struct UILineEditComponent;
+struct UIDropdownComponent;
 
 // ══════════════════════════════════════════════════════════════════════════════
 //  UISystem — arayüz yerleşimi ve etkileşimi (bileşenler: Scene/Components/UIComponents.h)
@@ -28,6 +29,8 @@ struct UIValueChanged  { entt::entity control; float value; };   // kaydırıcı
 struct UIToggled       { entt::entity control; bool on; };       // onay kutusu, açılır düğme
 struct UITextChanged   { entt::entity control; std::string text; };   // metin kutusu: her değişiklikte
 struct UITextSubmitted { entt::entity control; std::string text; };   // metin kutusu: Enter
+struct UIItemSelected  { entt::entity control; int index; std::string text; };   // açılır liste
+struct UITabChanged    { entt::entity control; int index; };                       // sekmeler
 
 namespace UI {
 
@@ -55,6 +58,7 @@ struct State {
     glm::vec2    tipAt{ 0.f, 0.f };           // UI birimi (fare)
     entt::entity scrollDrag = entt::null;     // çubuğu sürüklenen kaydırma kutusu
     entt::entity editing = entt::null;        // yazılan metin kutusu
+    entt::entity openDropdown = entt::null;   // açık açılır liste (en üstte çizilir, tıklamayı alır)
     State() = default;
     State(const State&) = delete;
     State& operator=(const State&) = delete;
@@ -111,5 +115,10 @@ std::string tooltipFont(const entt::registry& reg, entt::entity e, float& fontSi
 inline constexpr double kTooltipDelay = 0.5;
 // Metin kutusunda yazının kenardan uzaklığı (UI birimi).
 inline constexpr float kLineEditPadding = 10.f;
+
+// Açık açılır listenin dikdörtgeni ve satır yüksekliği (UI birimi): kutunun
+// altında, sığmazsa üstünde.
+void dropdownList(const UIRectComponent& rect, const UIDropdownComponent& dropdown, const glm::vec2& rootSize,
+                  glm::vec2& listMin, glm::vec2& listMax, float& rowHeight);
 
 }  // namespace UI

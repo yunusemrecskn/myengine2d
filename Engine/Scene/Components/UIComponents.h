@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 // ══════════════════════════════════════════════════════════════════════════════
 //  Arayüz (UI) — menüler, HUD, ayar ekranları (Godot Control karşılığı)
@@ -238,6 +239,65 @@ struct UILineEditComponent {
     double      blinkStart = 0.0;           // imlecin yanıp sönmesi (saniye)
     bool        justChanged = false;        // bu karede yazı değişti
     bool        justSubmitted = false;      // bu karede Enter'a basıldı
+};
+
+// ─── Açılır liste (Godot OptionButton) ─────────────────────────────────────
+//  Tıklayınca (ya da odaktayken Enter ile) seçenekler kutunun altında açılır
+//  (sığmazsa üstünde); fare ya da ok tuşları + Enter seçer, Esc ya da dışarı
+//  tıklamak kapatır. Seçenekler satır başına bir tane (çeviri anahtarı olabilir).
+struct UIDropdownComponent {
+    std::string items = "Kolay\nOrta\nZor";
+    int         selected = 0;
+    std::string fontPath;
+    float       fontSize = 24.f;
+    glm::vec4   textColor{ 1.f, 1.f, 1.f, 1.f };
+    glm::vec4   boxColor{ 0.20f, 0.25f, 0.34f, 1.f };
+    glm::vec4   hoverColor{ 0.26f, 0.32f, 0.44f, 1.f };
+    glm::vec4   listColor{ 0.09f, 0.10f, 0.14f, 0.98f };
+    glm::vec4   highlightColor{ 0.40f, 0.80f, 0.98f, 0.30f };
+    float       cornerRadius = 8.f;
+    bool        disabled = false;
+
+    // Çalışma zamanı
+    bool open = false;
+    int  highlighted = -1;      // açıkken farenin/okların üstündeki seçenek
+    bool hovered = false;
+    bool justChanged = false;   // bu karede seçim değişti
+
+    std::vector<std::string> itemList() const {
+        std::vector<std::string> out;
+        std::size_t start = 0;
+        while (start <= items.size()) {
+            std::size_t end = items.find('\n', start);
+            if (end == std::string::npos) end = items.size();
+            std::string item = items.substr(start, end - start);
+            if (!item.empty() && item.back() == '\r') item.pop_back();
+            if (!item.empty()) out.push_back(item);
+            start = end + 1;
+        }
+        return out;
+    }
+};
+
+// ─── Sekmeler (Godot TabContainer) ─────────────────────────────────────────
+//  Arayüz çocuklarının her biri bir sayfadır, sekme başlığı çocuğun adıdır.
+//  Yalnız seçili sayfa görünür; sayfalar sekme çubuğunun altındaki alana
+//  tutunur. Sekmeye tıklamak ya da odaktayken sol/sağ değiştirir.
+struct UITabsComponent {
+    int         current = 0;
+    std::string fontPath;
+    float       fontSize = 22.f;
+    glm::vec4   textColor{ 1.f, 1.f, 1.f, 1.f };
+    glm::vec4   tabColor{ 0.13f, 0.15f, 0.20f, 1.f };
+    glm::vec4   activeColor{ 0.22f, 0.27f, 0.37f, 1.f };
+    glm::vec4   hoverColor{ 0.17f, 0.20f, 0.27f, 1.f };
+    float       tabHeight = 40.f;
+
+    // Çalışma zamanı: UI::layout yazar (UI birimi)
+    std::vector<glm::vec4>   tabRects;      // minX, minY, maxX, maxY
+    std::vector<std::string> titles;
+    int  hoveredTab = -1;
+    bool justChanged = false;
 };
 
 // ─── Kaydırma kutusu (Godot ScrollContainer) ───────────────────────────────

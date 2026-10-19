@@ -41,6 +41,14 @@ bool InputTextStd(const char* label, std::string& s, size_t cap = 256) {
     return false;
 }
 
+bool InputTextMultilineStd(const char* label, std::string& s, ImVec2 size, size_t cap = 2048) {
+    static char buf[2048];
+    const size_t n = s.size() < cap - 1 ? s.size() : cap - 1;
+    std::memcpy(buf, s.c_str(), n); buf[n] = '\0';
+    if (ImGui::InputTextMultiline(label, buf, cap, size)) { s = buf; return true; }
+    return false;
+}
+
 void drawEmptyState(Icon icon, const char* title, const char* line1, const char* line2) {
     const ImVec2 origin = ImGui::GetCursorScreenPos();
     const ImVec2 avail = ImGui::GetContentRegionAvail();
@@ -1031,6 +1039,39 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
             Property("Parola", "Harfler • olarak görünür (kopyalanamaz).");
             ImGui::Checkbox("##esecret", &le.secret);
             Property("Devre dışı"); ImGui::Checkbox("##edis", &le.disabled);
+        });
+
+    componentCard<UIDropdownComponent>(reg, e, "uidrop", true,
+        [](UIDropdownComponent& d) {
+            Property("Seçenekler", "Satır başına bir seçenek (çeviri anahtarı olabilir).");
+            InputTextMultilineStd("##ditems", d.items, ImVec2(-FLT_MIN, ImGui::GetTextLineHeight() * 5.f));
+            const int count = static_cast<int>(d.itemList().size());
+            Property("Seçili", "Başlangıçta seçili seçeneğin sırası (0'dan).");
+            ImGui::DragInt("##dsel", &d.selected, 0.1f, 0, std::max(0, count - 1));
+            d.selected = std::clamp(d.selected, 0, std::max(0, count - 1));
+            fontFields(d.fontPath, d.fontSize, d.textColor);
+            Property("Zemin");          EditorUI::ColorField("##dbox", &d.boxColor.x);
+            Property("Üzerindeyken");   EditorUI::ColorField("##dhover", &d.hoverColor.x);
+            Property("Liste zemini");   EditorUI::ColorField("##dlist", &d.listColor.x);
+            Property("Vurgu");          EditorUI::ColorField("##dhl", &d.highlightColor.x);
+            Property("Köşe yarıçapı");  ImGui::DragFloat("##drad", &d.cornerRadius, 0.25f, 0.f, 60.f, "%.1f");
+            Property("Devre dışı");     ImGui::Checkbox("##ddis", &d.disabled);
+        });
+
+    componentCard<UITabsComponent>(reg, e, "uitabs", true,
+        [](UITabsComponent& t) {
+            Property("Sayfalar", "Bu nesnenin arayüz çocuklarının her biri bir sayfadır;\n"
+                                 "sekme başlığı çocuğun adıdır (çeviri anahtarı olabilir).");
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextDisabled("%d sayfa", static_cast<int>(t.titles.size()));
+            Property("Seçili", "Başlangıçta açık sayfanın sırası (0'dan).");
+            ImGui::DragInt("##tcur", &t.current, 0.1f, 0, std::max(0, static_cast<int>(t.titles.size()) - 1));
+            t.current = std::max(0, t.current);
+            fontFields(t.fontPath, t.fontSize, t.textColor);
+            Property("Sekme");          EditorUI::ColorField("##ttab", &t.tabColor.x);
+            Property("Seçili sekme");   EditorUI::ColorField("##tact", &t.activeColor.x);
+            Property("Üzerindeyken");   EditorUI::ColorField("##thov", &t.hoverColor.x);
+            Property("Çubuk yüksekliği"); ImGui::DragFloat("##th", &t.tabHeight, 0.5f, 8.f, 200.f, "%.0f");
         });
 
     componentCard<UIScrollComponent>(reg, e, "uiscroll", true,

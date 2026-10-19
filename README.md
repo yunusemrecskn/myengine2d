@@ -491,6 +491,8 @@ Godot'nun Control düğümlerine karşılık gelen arayüz nesneleri **Ekle → 
   if (!isTypingText() && Input::isKeyHeld(SDLK_e)) etkiles();   // ham tuşlar için
   std::string ad = uiText("Ad");
   ```
+- **Açılır liste** (*Ekle → Arayüz → Açılır liste*): satır başına bir seçenek; liste kutunun altında (sığmazsa üstünde) açılır, her şeyin üstünde çizilir. Fare ya da ok tuşları + Enter seçer, Esc ya da dışarı tıklamak kapatır. `onItemSelected("Zorluk", [](int sira, const std::string& yazi) { ... })`, `uiSelected("Zorluk")`, `setUISelected("Zorluk", 2)`.
+- **Sekmeler** (*Ekle → Arayüz → Sekmeler*): nesnenin arayüz çocuklarının her biri bir sayfadır, sekme başlığı çocuğun adıdır; yalnız seçili sayfa görünür. Sekmeye tıklamak ya da odaktayken sol/sağ değiştirir. `onTabChanged("Ayarlar", [](int sayfa) { ... })`.
 - **İpucu:** her arayüz nesnesinin *İpucu* alanı; fare yarım saniye bekleyince imlecin yanında çıkar (çeviri anahtarı da olabilir).
 - **Yazı:** etiket *Satır kaydır* ile kutu genişliğinde alt satırlara geçer, *Kutuya sığdır* ile sığmayan yazı küçülür (kutu yazıya göre büyümez). Metin bileşeninde *Satır genişliği* (px) aynı kaydırmayı dünya ve HUD yazısına verir.
 - **Zengin metin** (etiket ve metin bileşeninde *Zengin metin* açılınca): `[color=#ffcc00]altın[/color]` (ya da `red`, `gold`… adları; `#rgb`, `#rrggbbaa`), `[b]kalın[/b]`, `[img]ui/coin.png[/img]` (satır yüksekliğinde simge; dokunun tamamı çizilir). Etiketler iç içe geçebilir; köşeli parantezin kendisi `[[`.

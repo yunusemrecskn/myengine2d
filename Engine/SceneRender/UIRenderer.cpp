@@ -370,6 +370,53 @@ bool UIRenderer::render(entt::registry& reg, int width, int height) {
             alignedText(l->fontPath, l->fontSize, scale, l->text, mn, mx, l->hAlign, l->vAlign,
                         l->color, l->wrap, l->rich, l->fit);
 
+        if (auto* d = reg.try_get<UIDropdownComponent>(e)) {
+            const float alpha = d->disabled ? 0.45f : 1.f;
+            glm::vec4 box = (d->hovered || d->open) && !d->disabled ? d->hoverColor : d->boxColor;
+            box.a *= alpha;
+            const float radius = d->cornerRadius * scale;
+            if (focused) outline(mn, mx, radius, 2.f * scale, 2.f * scale, kFocusDefault);
+            roundedBox(mn, mx, radius, box, 1.f * scale, { 1.f, 1.f, 1.f, 0.12f * alpha });
+            const std::vector<std::string> items = d->itemList();
+            glm::vec4 tc = d->textColor;
+            tc.a *= alpha;
+            const float arrow = d->fontSize * 0.32f * scale;
+            const glm::vec2 textMax{ mx.x - arrow * 2.f - 14.f * scale, mx.y };
+            if (d->selected >= 0 && d->selected < static_cast<int>(items.size()))
+                alignedText(d->fontPath, d->fontSize, scale, items[static_cast<std::size_t>(d->selected)],
+                            { mn.x + 14.f * scale, mn.y }, textMax, UIAlign::Begin, UIAlign::Center, tc);
+            // Ok: açıkken yukarı bakar.
+            flush();
+            const glm::vec2 c{ mx.x - 14.f * scale - arrow, (mn.y + mx.y) * 0.5f };
+            const float dy = d->open ? -arrow * 0.5f : arrow * 0.5f;
+            const float w = std::max(1.5f, 2.f * scale);
+            thickLine({ c.x - arrow, c.y + dy }, { c.x, c.y - dy }, w, tc);
+            thickLine({ c.x, c.y - dy }, { c.x + arrow, c.y + dy }, w, tc);
+        }
+
+        if (auto* tabs = reg.try_get<UITabsComponent>(e)) {
+            const float radius = 6.f * scale;
+            for (std::size_t i = 0; i < tabs->tabRects.size(); ++i) {
+                const glm::vec4& t = tabs->tabRects[i];
+                const bool active = static_cast<int>(i) == tabs->current;
+                const glm::vec4 col = active ? tabs->activeColor
+                                             : (static_cast<int>(i) == tabs->hoveredTab ? tabs->hoverColor : tabs->tabColor);
+                const glm::vec2 tmn = glm::vec2(t.x, t.y) * scale, tmx = glm::vec2(t.z, t.w) * scale;
+                roundedBox(tmn, { tmx.x, tmx.y }, radius, col);
+                if (active) roundedBox({ tmn.x + radius, tmn.y }, { tmx.x - radius, tmn.y + std::max(2.f, 2.5f * scale) }, 0.f,
+                                       kFocusDefault);
+                if (focused && active) outline(tmn, tmx, radius, 2.f * scale, 2.f * scale, kFocusDefault);
+                glm::vec4 tc = tabs->textColor;
+                if (!active) tc.a *= 0.7f;
+                alignedText(tabs->fontPath, tabs->fontSize, scale, tabs->titles[i], tmn, tmx, UIAlign::Center,
+                            UIAlign::Center, tc);
+            }
+            // Sekmelerin altında ince ayraç.
+            flush();
+            const float barBottom = (r.rectMax.y - tabs->tabHeight) * scale;
+            roundedBox({ mn.x, barBottom - 1.f * scale }, { mx.x, barBottom }, 0.f, { 1.f, 1.f, 1.f, 0.10f });
+        }
+
         if (auto* le = reg.try_get<UILineEditComponent>(e)) {
             const float alpha = le->disabled ? 0.45f : 1.f;
             const float radius = le->cornerRadius * scale;
@@ -458,6 +505,31 @@ bool UIRenderer::render(entt::registry& reg, int width, int height) {
     if (scissorOn && dev) {
         Renderer2D::flush();
         dev->clearScissor();
+    }
+
+    // ── Açık açılır liste: en üstte, kırpılmadan ─────────────────────────
+    if (st.openDropdown != entt::null && reg.valid(st.openDropdown)) {
+        const auto* d = reg.try_get<UIDropdownComponent>(st.openDropdown);
+        const auto* dr = reg.try_get<UIRectComponent>(st.openDropdown);
+        if (d && dr && dr->shown) {
+            glm::vec2 lmn, lmx;
+            float rowH = 0.f;
+            UI::dropdownList(*dr, *d, st.rootSize, lmn, lmx, rowH);
+            const float radius = d->cornerRadius * scale;
+            roundedBox(lmn * scale, lmx * scale, radius, d->listColor, 1.f * scale, { 1.f, 1.f, 1.f, 0.14f });
+            const std::vector<std::string> items = d->itemList();
+            for (std::size_t i = 0; i < items.size(); ++i) {
+                const float top = lmx.y - 4.f - rowH * static_cast<float>(i);
+                const glm::vec2 rmn{ lmn.x + 4.f, top - rowH }, rmx{ lmx.x - 4.f, top };
+                if (static_cast<int>(i) == d->highlighted)
+                    roundedBox(rmn * scale, rmx * scale, std::max(0.f, radius - 2.f * scale), d->highlightColor);
+                glm::vec4 tc = d->textColor;
+                if (static_cast<int>(i) == d->selected) tc = glm::mix(tc, kFocusDefault, 0.5f);
+                alignedText(d->fontPath, d->fontSize, scale, items[i], { (rmn.x + 10.f) * scale, rmn.y * scale },
+                            rmx * scale, UIAlign::Begin, UIAlign::Center, tc);
+            }
+            flush();
+        }
     }
 
     // ── İpucu: fareden biraz aşağıda, ekranın içinde ─────────────────────

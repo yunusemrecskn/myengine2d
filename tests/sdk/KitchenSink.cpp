@@ -151,6 +151,9 @@ struct KitchenSink : Script {
         onTextChanged("KitchenEdit", [](const std::string&) {});
         (void)uiText("KitchenEdit");
         (void)isTypingText();
+        onItemSelected("KitchenDrop", [](int, const std::string&) {});
+        onTabChanged("KitchenTabs", [](int) {});
+        setUISelected("KitchenDrop", (std::max)(0, uiSelected("KitchenDrop")));
 
         // Sahne yöneticisi (istek kuyruğa girer; test sonra temizler)
         (void)SceneManager::getStackSize();

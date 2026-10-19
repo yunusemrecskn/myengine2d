@@ -2493,6 +2493,336 @@
    }
   },
   {
+   "Tag": {
+    "name": "Açılır Liste"
+   },
+   "Transform": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   },
+   "UIDropdown": {
+    "fontPath": "fonts/Inter.ttf",
+    "fontSize": 24.0,
+    "items": "Kolay\nOrta\nZor",
+    "selected": 0
+   },
+   "UIRect": {
+    "anchorMax": [
+     0.5,
+     0.5
+    ],
+    "anchorMin": [
+     0.5,
+     0.5
+    ],
+    "offsetMax": [
+     130.0,
+     22.0
+    ],
+    "offsetMin": [
+     -130.0,
+     -22.0
+    ]
+   }
+  },
+  {
+   "Children": [
+    {
+     "Children": [
+      {
+       "Tag": {
+        "name": "Ses ayarları"
+       },
+       "Transform": {
+        "position": [
+         0.0,
+         0.0,
+         0.0
+        ],
+        "rotation": [
+         0.0,
+         0.0,
+         0.0
+        ],
+        "scale": [
+         1.0,
+         1.0,
+         1.0
+        ]
+       },
+       "UILabel": {
+        "color": [
+         1.0,
+         1.0,
+         1.0,
+         1.0
+        ],
+        "fontPath": "fonts/Inter.ttf",
+        "fontSize": 26.0,
+        "hAlign": "begin",
+        "text": "Ses ayarları",
+        "vAlign": "center",
+        "wrap": false
+       },
+       "UIRect": {
+        "anchorMax": [
+         0.5,
+         0.5
+        ],
+        "anchorMin": [
+         0.5,
+         0.5
+        ],
+        "mouseFilter": "ignore",
+        "offsetMax": [
+         0.0,
+         0.0
+        ],
+        "offsetMin": [
+         0.0,
+         0.0
+        ]
+       }
+      }
+     ],
+     "Tag": {
+      "name": "Ses"
+     },
+     "Transform": {
+      "position": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "rotation": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "scale": [
+       1.0,
+       1.0,
+       1.0
+      ]
+     },
+     "UIContainer": {
+      "align": "begin",
+      "columns": 2,
+      "padding": [
+       18.0,
+       16.0,
+       18.0,
+       16.0
+      ],
+      "spacing": 10.0,
+      "type": "vbox"
+     },
+     "UIRect": {
+      "anchorMax": [
+       1.0,
+       1.0
+      ],
+      "anchorMin": [
+       0.0,
+       0.0
+      ],
+      "mouseFilter": "ignore",
+      "offsetMax": [
+       -0.0,
+       -0.0
+      ],
+      "offsetMin": [
+       0.0,
+       0.0
+      ]
+     }
+    },
+    {
+     "Children": [
+      {
+       "Tag": {
+        "name": "Görüntü ayarları"
+       },
+       "Transform": {
+        "position": [
+         0.0,
+         0.0,
+         0.0
+        ],
+        "rotation": [
+         0.0,
+         0.0,
+         0.0
+        ],
+        "scale": [
+         1.0,
+         1.0,
+         1.0
+        ]
+       },
+       "UILabel": {
+        "color": [
+         1.0,
+         1.0,
+         1.0,
+         1.0
+        ],
+        "fontPath": "fonts/Inter.ttf",
+        "fontSize": 26.0,
+        "hAlign": "begin",
+        "text": "Görüntü ayarları",
+        "vAlign": "center",
+        "wrap": false
+       },
+       "UIRect": {
+        "anchorMax": [
+         0.5,
+         0.5
+        ],
+        "anchorMin": [
+         0.5,
+         0.5
+        ],
+        "mouseFilter": "ignore",
+        "offsetMax": [
+         0.0,
+         0.0
+        ],
+        "offsetMin": [
+         0.0,
+         0.0
+        ]
+       }
+      }
+     ],
+     "Tag": {
+      "name": "Görüntü"
+     },
+     "Transform": {
+      "position": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "rotation": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "scale": [
+       1.0,
+       1.0,
+       1.0
+      ]
+     },
+     "UIContainer": {
+      "align": "begin",
+      "columns": 2,
+      "padding": [
+       18.0,
+       16.0,
+       18.0,
+       16.0
+      ],
+      "spacing": 10.0,
+      "type": "vbox"
+     },
+     "UIRect": {
+      "anchorMax": [
+       1.0,
+       1.0
+      ],
+      "anchorMin": [
+       0.0,
+       0.0
+      ],
+      "mouseFilter": "ignore",
+      "offsetMax": [
+       -0.0,
+       -0.0
+      ],
+      "offsetMin": [
+       0.0,
+       0.0
+      ]
+     }
+    }
+   ],
+   "Tag": {
+    "name": "Sekmeler"
+   },
+   "Transform": {
+    "position": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   },
+   "UIPanel": {
+    "style": {
+     "borderColor": [
+      1.0,
+      1.0,
+      1.0,
+      0.10000000149011612
+     ],
+     "borderWidth": 1.0,
+     "color": [
+      0.10999999940395355,
+      0.12999999523162842,
+      0.18000000715255737,
+      0.9399999976158142
+     ],
+     "cornerRadius": 10.0
+    }
+   },
+   "UIRect": {
+    "anchorMax": [
+     0.5,
+     0.5
+    ],
+    "anchorMin": [
+     0.5,
+     0.5
+    ],
+    "offsetMax": [
+     230.0,
+     150.0
+    ],
+    "offsetMin": [
+     -230.0,
+     -150.0
+    ]
+   },
+   "UITabs": {
+    "fontPath": "fonts/Inter.ttf",
+    "fontSize": 22.0
+   }
+  },
+  {
    "Children": [
     {
      "Tag": {

@@ -84,6 +84,35 @@ void arrangeScroll(entt::registry& reg, entt::entity e, const UIRectComponent& r
         layoutNode(reg, k, contentMin, contentMax, r.shown, false, scale, inner);
 }
 
+// Sekmeler: başlıklar çocukların adlarından; yalnız seçili sayfa görünür ve
+// sekme çubuğunun altındaki alana tutunur.
+constexpr float kTabPadding = 16.f;
+void arrangeTabs(entt::registry& reg, entt::entity e, const UIRectComponent& r, UITabsComponent& tabs,
+                 float scale, const Clip& clip) {
+    const std::vector<entt::entity> pages = layoutChildren(reg, e);
+    if (!pages.empty()) tabs.current = std::clamp(tabs.current, 0, static_cast<int>(pages.size()) - 1);
+    tabs.titles.clear();
+    tabs.tabRects.clear();
+    Font* font = fontFor(tabs.fontPath, tabs.fontSize, scale);
+    float x = r.rectMin.x;
+    const float top = r.rectMax.y, bottom = r.rectMax.y - tabs.tabHeight;
+    for (entt::entity page : pages) {
+        const auto* tag = reg.try_get<TagComponent>(page);
+        const std::string title = Localization::translate(tag ? tag->name : std::string("Sayfa"));
+        const float w = (font ? font->measureWidth(title) / scale : tabs.fontSize * 0.6f * static_cast<float>(title.size())) +
+                        kTabPadding * 2.f;
+        tabs.titles.push_back(title);
+        tabs.tabRects.push_back({ x, bottom, x + w, top });
+        x += w + 2.f;
+    }
+    const glm::vec2 contentMin = r.rectMin, contentMax{ r.rectMax.x, bottom };
+    for (entt::entity k : Hierarchy::children(reg, e)) {
+        const auto it = std::find(pages.begin(), pages.end(), k);
+        const bool current = it != pages.end() && static_cast<int>(it - pages.begin()) == tabs.current;
+        layoutNode(reg, k, contentMin, contentMax, r.shown && current, false, scale, clip);
+    }
+}
+
 // Kapsayıcı: çocukların dikdörtgenlerini yazar, sonra her çocuğun altını dizer.
 void arrangeContainer(entt::registry& reg, entt::entity e, const UIRectComponent& r,
                       const UIContainerComponent& c, float scale, const Clip& clip) {
@@ -217,6 +246,10 @@ void layoutNode(entt::registry& reg, entt::entity e, glm::vec2 parentMin, glm::v
         arrangeScroll(reg, e, *r, *sc, scale, clip);
         return;
     }
+    if (auto* tabs = reg.try_get<UITabsComponent>(e)) {
+        arrangeTabs(reg, e, *r, *tabs, scale, clip);
+        return;
+    }
     if (const auto* c = reg.try_get<UIContainerComponent>(e)) {
         arrangeContainer(reg, e, *r, *c, scale, clip);
         return;
@@ -237,6 +270,8 @@ void collect(const entt::registry& reg, entt::entity e, std::vector<entt::entity
 
 bool enabledControl(const entt::registry& reg, entt::entity e) {
     if (const auto* le = reg.try_get<UILineEditComponent>(e)) return !le->disabled;
+    if (const auto* d = reg.try_get<UIDropdownComponent>(e)) return !d->disabled;
+    if (reg.all_of<UITabsComponent>(e)) return true;
     if (const auto* b = reg.try_get<UIButtonComponent>(e)) return !b->disabled;
     if (const auto* s = reg.try_get<UISliderComponent>(e)) return !s->disabled;
     if (const auto* c = reg.try_get<UICheckBoxComponent>(e)) return !c->disabled;
@@ -459,6 +494,19 @@ glm::vec2 minimumSize(const entt::registry& reg, entt::entity e, float scale) {
         content = glm::max(content, glm::vec2(kEditPadding * 2.f + 80.f, le->fontSize + 14.f));
     if (const auto* p = reg.try_get<UIProgressBarComponent>(e))
         content = glm::max(content, p->vertical ? glm::vec2(12.f, 60.f) : glm::vec2(60.f, 12.f));
+    if (const auto* d = reg.try_get<UIDropdownComponent>(e)) {
+        float widest = 0.f;
+        for (const std::string& item : d->itemList())
+            widest = std::max(widest, textMin(d->fontPath, d->fontSize, item, scale).x);
+        content = glm::max(content, glm::vec2(widest + kButtonPadding.x * 2.f + d->fontSize, d->fontSize + kButtonPadding.y * 2.f));
+    }
+    if (const auto* tabs = reg.try_get<UITabsComponent>(e)) {
+        glm::vec2 page{ 0.f, 0.f };
+        for (entt::entity k : layoutChildren(reg, e)) page = glm::max(page, minimumSize(reg, k, scale));
+        float bar = 0.f;
+        for (const glm::vec4& t : tabs->tabRects) bar += t.z - t.x + 2.f;
+        return glm::max(r->minSize, glm::max(content, glm::vec2(std::max(page.x, bar), page.y + tabs->tabHeight)));
+    }
     if (reg.all_of<UIScrollComponent>(e)) return glm::max(r->minSize, content);   // içerik kaydırılır
     if (const auto* c = reg.try_get<UIContainerComponent>(e)) {
         const std::vector<entt::entity> kids = layoutChildren(reg, e);
@@ -493,6 +541,20 @@ glm::vec2 minimumSize(const entt::registry& reg, entt::entity e, float scale) {
         content += glm::vec2(c->padding.x + c->padding.z, c->padding.y + c->padding.w);
     }
     return glm::max(r->minSize, content);
+}
+
+void dropdownList(const UIRectComponent& r, const UIDropdownComponent& d, const glm::vec2& rootSize,
+                  glm::vec2& listMin, glm::vec2& listMax, float& rowHeight) {
+    rowHeight = d.fontSize + 14.f;
+    const float pad = 4.f;
+    const int count = std::max(1, static_cast<int>(d.itemList().size()));
+    const float height = rowHeight * static_cast<float>(count) + pad * 2.f;
+    listMin = { r.rectMin.x, r.rectMin.y - 3.f - height };
+    listMax = { r.rectMax.x, r.rectMin.y - 3.f };
+    if (listMin.y < 0.f && r.rectMax.y + 3.f + height <= rootSize.y) {   // altta yer yok: üstte
+        listMin.y = r.rectMax.y + 3.f;
+        listMax.y = listMin.y + height;
+    }
 }
 
 bool scrollBar(const UIRectComponent& r, const UIScrollComponent& sc, int axis,
@@ -656,6 +718,8 @@ void update(Scene& scene) {
     reg.view<UISliderComponent>().each([](UISliderComponent& s) { s.justChanged = false; });
     reg.view<UICheckBoxComponent>().each([](UICheckBoxComponent& c) { c.justToggled = false; });
     reg.view<UILineEditComponent>().each([](UILineEditComponent& le) { le.justChanged = le.justSubmitted = false; });
+    reg.view<UIDropdownComponent>().each([](UIDropdownComponent& d) { d.justChanged = false; });
+    reg.view<UITabsComponent>().each([](UITabsComponent& t) { t.justChanged = false; });
     // Yazılan kutu silindi, gizlendi ya da kapatıldıysa klavye oyuna döner.
     if (st.editing != entt::null) {
         const auto* le = reg.valid(st.editing) ? reg.try_get<UILineEditComponent>(st.editing) : nullptr;
@@ -669,6 +733,35 @@ void update(Scene& scene) {
     std::vector<UIToggled>       toggleEvents;
     std::vector<UITextChanged>   textEvents;
     std::vector<UITextSubmitted> submitEvents;
+    std::vector<UIItemSelected>  itemEvents;
+    std::vector<UITabChanged>    tabEvents;
+    auto closeDropdown = [&] {
+        if (st.openDropdown != entt::null && reg.valid(st.openDropdown))
+            if (auto* d = reg.try_get<UIDropdownComponent>(st.openDropdown)) d->open = false;
+        st.openDropdown = entt::null;
+    };
+    auto selectItem = [&](entt::entity e, int index) {
+        auto* d = reg.try_get<UIDropdownComponent>(e);
+        if (!d) return;
+        const std::vector<std::string> items = d->itemList();
+        if (index < 0 || index >= static_cast<int>(items.size()) || index == d->selected) return;
+        d->selected = index;
+        d->justChanged = true;
+        itemEvents.push_back({ e, index, items[static_cast<std::size_t>(index)] });
+    };
+    auto switchTab = [&](entt::entity e, int index) {
+        auto* t = reg.try_get<UITabsComponent>(e);
+        if (!t || index < 0 || index >= static_cast<int>(t->titles.size()) || index == t->current) return;
+        t->current = index;
+        t->justChanged = true;
+        tabEvents.push_back({ e, index });
+    };
+    // Açık liste kaybolduysa (gizlendi, silindi, kapatıldı) durum temizlenir.
+    if (st.openDropdown != entt::null) {
+        const auto* d = reg.valid(st.openDropdown) ? reg.try_get<UIDropdownComponent>(st.openDropdown) : nullptr;
+        const auto* dr = reg.valid(st.openDropdown) ? rectOf(reg, st.openDropdown) : nullptr;
+        if (!d || !dr || !dr->shown || d->disabled || !d->open) closeDropdown();
+    }
     auto beginEditing = [&](entt::entity e) {
         auto* le = reg.try_get<UILineEditComponent>(e);
         if (!le || le->disabled) return;
@@ -687,6 +780,17 @@ void update(Scene& scene) {
         return r && r->shown ? r : nullptr;
     };
     auto activate = [&](entt::entity e) {
+        if (auto* d = reg.try_get<UIDropdownComponent>(e); d && !d->disabled) {
+            if (d->open) {
+                closeDropdown();
+            } else {
+                closeDropdown();
+                d->open = true;
+                d->highlighted = d->selected;
+                st.openDropdown = e;
+            }
+            return;
+        }
         if (auto* le = reg.try_get<UILineEditComponent>(e); le && !le->disabled) {
             le->caret = le->text.size();
             beginEditing(e);
@@ -721,13 +825,37 @@ void update(Scene& scene) {
         const auto* r = rectOf(reg, e);
         if (r && r->mouseFilter == UIMouseFilter::Stop && e != top) break;
     }
-    st.hovered = hoveredControl;
-    if (mouseN != st.lastMouse && st.lastMouse.x >= 0.f) st.keyboardFocus = false;
+    const bool mouseMoved = mouseN != st.lastMouse;
+    if (mouseMoved && st.lastMouse.x >= 0.f) st.keyboardFocus = false;
     st.lastMouse = mouseN;
 
     const bool down = Input::isMouseButtonPressed(SDL_BUTTON_LEFT);
     const bool held = Input::isMouseButtonHeld(SDL_BUTTON_LEFT);
     const bool up = Input::isMouseButtonReleased(SDL_BUTTON_LEFT);
+
+    // ── Açık açılır liste: her şeyin üstünde, tıklamayı o alır ──────────
+    bool dropdownTook = false;
+    if (st.openDropdown != entt::null) {
+        auto& d = reg.get<UIDropdownComponent>(st.openDropdown);
+        glm::vec2 lmn, lmx;
+        float rowH = 0.f;
+        dropdownList(reg.get<UIRectComponent>(st.openDropdown), d, st.rootSize, lmn, lmx, rowH);
+        const bool inList = inView && pointer.x >= lmn.x && pointer.x <= lmx.x && pointer.y >= lmn.y && pointer.y <= lmx.y;
+        if (inList) {
+            // Vurgu yalnız fare oynayınca (ya da tıklayınca) fareye geçer: duran fare
+            // klavyeyle seçilen satırı ezmesin.
+            const int row = static_cast<int>((lmx.y - 4.f - pointer.y) / rowH);
+            if ((mouseMoved || down) && row >= 0 && row < static_cast<int>(d.itemList().size())) d.highlighted = row;
+            hoveredControl = st.openDropdown;
+            st.pointerOver = true;
+        }
+        if (down) {   // listeden seçer ya da (kutu dahil) her yere tıklamak kapatır
+            dropdownTook = true;
+            if (inList) selectItem(st.openDropdown, d.highlighted);
+            closeDropdown();
+        }
+    }
+    st.hovered = hoveredControl;
 
     // ── Kaydırma kutuları: tekerlek ve çubuk ────────────────────────────
     bool barTaken = false;   // basış bir kaydırma çubuğuna geldi: altındaki kontrol basılmaz
@@ -817,7 +945,15 @@ void update(Scene& scene) {
             le.caret = caretFromPoint(*font, le, reg.get<UIRectComponent>(hoveredControl), st.scale, pointer.x);
         beginEditing(hoveredControl);
     }
-    if (down && hoveredControl != entt::null && !barTaken) {
+    // Sekme çubuğu: basınca sekme değişir.
+    if (down && !barTaken && !dropdownTook && hoveredControl != entt::null)
+        if (const auto* tabs = reg.try_get<UITabsComponent>(hoveredControl))
+            for (std::size_t i = 0; i < tabs->tabRects.size(); ++i) {
+                const glm::vec4& t = tabs->tabRects[i];
+                if (pointer.x >= t.x && pointer.x <= t.z && pointer.y >= t.y && pointer.y <= t.w)
+                    switchTab(hoveredControl, static_cast<int>(i));
+            }
+    if (down && hoveredControl != entt::null && !barTaken && !dropdownTook) {
         st.pressedOn = hoveredControl;
         st.keyboardFocus = false;
         if (auto* s = reg.try_get<UISliderComponent>(hoveredControl)) {
@@ -855,6 +991,17 @@ void update(Scene& scene) {
     });
     reg.view<UICheckBoxComponent>().each([&](entt::entity e, UICheckBoxComponent& c) {
         c.hovered = e == hoveredControl;
+    });
+    reg.view<UIDropdownComponent>().each([&](entt::entity e, UIDropdownComponent& d) {
+        d.hovered = e == hoveredControl;
+    });
+    reg.view<UITabsComponent>().each([&](entt::entity e, UITabsComponent& t) {
+        t.hoveredTab = -1;
+        if (e != hoveredControl) return;
+        for (std::size_t i = 0; i < t.tabRects.size(); ++i) {
+            const glm::vec4& r = t.tabRects[i];
+            if (pointer.x >= r.x && pointer.x <= r.z && pointer.y >= r.y && pointer.y <= r.w) t.hoveredTab = static_cast<int>(i);
+        }
     });
 
     // ── Klavye / gamepad odağı ──────────────────────────────────────────
@@ -955,6 +1102,31 @@ void update(Scene& scene) {
     if (st.focused == entt::null)
         for (entt::entity e : focusable)
             if (reg.get<UIRectComponent>(e).autoFocus) { st.focused = e; break; }
+    // Açık açılır liste klavyeyi alır: yukarı/aşağı gezinir, Enter seçer, Esc kapatır.
+    bool listKeys = false;
+    if (st.openDropdown != entt::null && reg.valid(st.openDropdown)) {
+        listKeys = true;
+        auto& d = reg.get<UIDropdownComponent>(st.openDropdown);
+        const int count = static_cast<int>(d.itemList().size());
+        if (dir.y != 0.f && count > 0) {
+            st.keyboardFocus = true;
+            d.highlighted = std::clamp((d.highlighted < 0 ? d.selected : d.highlighted) + (dir.y < 0.f ? 1 : -1), 0, count - 1);
+        }
+        if (accept) {
+            selectItem(st.openDropdown, d.highlighted);
+            closeDropdown();
+        } else if (Input::isKeyPressed(SDLK_ESCAPE)) {
+            closeDropdown();
+        }
+        dir = { 0.f, 0.f };
+    }
+    // Sekmeler odaktayken sol/sağ sekme değiştirir.
+    if (st.focused != entt::null && dir.x != 0.f)
+        if (const auto* tabs = reg.try_get<UITabsComponent>(st.focused)) {
+            st.keyboardFocus = true;
+            switchTab(st.focused, tabs->current + (dir.x > 0.f ? 1 : -1));
+            dir = { 0.f, 0.f };
+        }
     if (st.focused != entt::null && dir != glm::vec2(0.f)) {
         st.keyboardFocus = true;
         // Kaydırıcı sola/sağa değer değiştirir (adım yoksa aralığın %5'i).
@@ -985,13 +1157,17 @@ void update(Scene& scene) {
         }
         if (st.focused != entt::null) scrollIntoView(reg, st.focused);   // kaydırma kutusunda görünür olsun
     }
-    if (accept && st.focused != entt::null) {
+    if (accept && !listKeys && st.focused != entt::null) {
         st.keyboardFocus = true;
         activate(st.focused);
     }
 
     // ── Olaylar (tarama bitti: işleyiciler nesne silebilir, sahne değiştirebilir)
     for (const UITextChanged& ev : textEvents)
+        if (reg.valid(ev.control)) scene.events().emit(ev);
+    for (const UIItemSelected& ev : itemEvents)
+        if (reg.valid(ev.control)) scene.events().emit(ev);
+    for (const UITabChanged& ev : tabEvents)
         if (reg.valid(ev.control)) scene.events().emit(ev);
     for (const UITextSubmitted& ev : submitEvents)
         if (reg.valid(ev.control)) scene.events().emit(ev);
