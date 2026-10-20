@@ -1226,7 +1226,7 @@ MyEngine --build-scripts "<proje klasörü>" [--release]
 
 ## Mimari
 
-Motor katmanlara ayrılmıştır (Core → RHI → Platform → Renderer/Audio → Assets → Scene → Physics → Systems → SceneRender → Gameplay → Runtime); bir katman yalnız altındakileri kullanır ve kural testle denetlenir. Süreç düzeyindeki sistemler (pencere, GPU, doku önbelleği, ses aygıtı) `EngineContext`'te, oyunun değiştirdiği durum (sahne yığını, GameData, girdi, dil, sesler) `GameSession`'dadır. Her bileşen tek yerde tanımlıdır; sahne dosyası, editör menüsü ve animasyon izleri bu tanımdan üretilir. Ayrıntılar ve "yeni bileşen/sistem nasıl eklenir": [`docs/MIMARI.md`](docs/MIMARI.md).
+Motor katmanlara ayrılmıştır (Core → RHI → Platform → Renderer/Audio → Assets → Scene → Physics → Systems → SceneRender → Gameplay → Runtime); bir katman yalnız altındakileri kullanır ve kural testle denetlenir. Süreç düzeyindeki sistemler (pencere, GPU, doku önbelleği, ses aygıtı) `EngineContext`'te, oyunun değiştirdiği durum (sahne yığını, GameData, girdi, dil, sesler) `GameSession`'dadır. Her bileşen tek yerde tanımlıdır; sahne dosyası, editör menüsü ve animasyon izleri bu tanımdan üretilir. Ayrıntılar ve "yeni bileşen/sistem nasıl eklenir": [`docs/MIMARI.md`](docs/MIMARI.md). Bütün özelliklerin mekanizmalarıyla anlatımı: [`docs/BITIRME.md`](docs/BITIRME.md) (Word sürümü `docs/BITIRME.docx`, `python3 tools/md_to_docx.py docs/BITIRME.md docs/BITIRME.docx` ile üretilir).
 
 ## Depo yapısı
 
@@ -1262,7 +1262,8 @@ Motor katmanlara ayrılmıştır (Core → RHI → Platform → Renderer/Audio �
 │                     ölçüm araçları; tools/windows/ Windows başlatıcı ve paketleyici
 │                     tools/sonfener/ örnek oyunun görsel, ses ve bölüm üreticileri
 ├── cmake/            Info.plist, uygulama ikonu, Windows manifesti, üçüncü taraf lisansları
-├── docs/             Mimari belgeleri, büyük plan (BUYUK_PLAN.md), eski sürüm belgeleri (gecmis/)
+├── docs/             Mimari (MIMARI.md), script API başvurusu (API.md, üretilir), bitirme belgesi (BITIRME.md + .docx),
+│                     sunum ve demo videosu planı (SUNUM_VE_DEMO.md), büyük plan (BUYUK_PLAN.md), eski sürüm belgeleri (gecmis/)
 ├── ThirdParty/       Dear ImGui, EnTT, nlohmann/json, stb (image, image_write, truetype, vorbis), miniaudio
 ├── CMakeLists.txt, CMakePresets.json, vcpkg.json
 ├── MyEngine.command  macOS başlatıcısı (Finder'dan çift tıklama)

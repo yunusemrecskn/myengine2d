@@ -165,6 +165,10 @@
   çöken girdiler `tests/fuzz/corpus/` altında gerileme çekirdeğidir. Ortak `tests/TestHarness.h`;
   editör testleri ayrı `editor_tools` programında. Script API başvurusu `docs/API.md`
   (`tools/make_api_doc.py`, ctest `api_doc`) ve SDK sürüm/kararlılık politikası.
+- Bitirme belgesi: `docs/BITIRME.md` (19 bölüm: mimari, kare döngüsü, sahne modeli, script'ler,
+  fizik, çizim, yol bulma, ses, arayüz, animasyon, editör, dışa aktarma, kalite güvencesi, örnek
+  oyun, ölçümler) ve Word sürümü `docs/BITIRME.docx` (`tools/md_to_docx.py`: kapak, içindekiler,
+  sayfa numarası; yalnız standart Python). Sunum ve demo videosu planı `docs/SUNUM_VE_DEMO.md`.
 - `tools/install_mac.sh`: kaynağın son halini Release derleyip /Applications/MyEngine.app
   olarak kurar (Launchpad/Spotlight hep güncel motoru açar; önceki yabancı kurulum Çöp
   Sepeti'ne taşınır).
