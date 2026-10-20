@@ -230,6 +230,12 @@ void EditorApp::onInit() {
         m_showProfiler = preferences.showProfiler;
         m_showTiles = preferences.showTiles;
         m_showHistory = preferences.showHistory;
+        m_snap = preferences.snap;
+        m_snapMove = std::clamp(preferences.snapMove, 1.f, 1024.f);
+        m_snapAngle = std::clamp(preferences.snapAngle, 1.f, 180.f);
+        m_showGrid = preferences.showGrid;
+        m_showRulers = preferences.showRulers;
+        m_snapObjects = preferences.snapObjects;
         m_showCode = preferences.showCode;
         m_showGameView = preferences.showGameView;
         if (preferences.layoutVersion < kLayoutVersion) {
@@ -1099,6 +1105,18 @@ void EditorApp::onUpdate(float) {
         }
         if (!ids.empty()) m_actions.run(ids.substr(0, ids.find(',')));
     }
+    // Görsel doğrulama: _GUIDES="v:0,h:-120" 20. karede kılavuz ekler (diske yazılmaz).
+    if (ImGui::GetFrameCount() == 20 && m_hasProject)
+        if (const char* list = std::getenv("MYENGINE_EDITOR_GUIDES")) {
+            std::string spec = list;
+            for (std::size_t at = 0; at < spec.size();) {
+                const std::size_t comma = std::min(spec.find(',', at), spec.size());
+                const std::string item = spec.substr(at, comma - at);
+                if (item.size() > 2 && item[1] == ':')
+                    sceneGuides().push_back({ item[0] == 'v', std::strtof(item.c_str() + 2, nullptr) });
+                at = comma + 1;
+            }
+        }
     // Görsel doğrulama: _FOCUS=history → Geçmiş paneli 10. karede açılır.
     if (ImGui::GetFrameCount() == 10)
         if (const char* focus = std::getenv("MYENGINE_EDITOR_FOCUS"); focus && std::strcmp(focus, "history") == 0) {
@@ -1607,6 +1625,13 @@ void EditorApp::onRender() {
     if (m_code.theme() != m_lastCodeTheme) {
         m_lastCodeTheme = m_code.theme();
         m_prefsDirty = true;
+    }
+    // Sahne görünümü ayarları (araç kutusu, Görünüm listesi) değişince yazılır.
+    if (const std::array<float, 6> view = { float(m_snap), m_snapMove, m_snapAngle, float(m_showGrid),
+                                            float(m_showRulers), float(m_snapObjects) };
+        view != m_lastViewPrefs) {
+        if (ImGui::GetFrameCount() > 1) m_prefsDirty = true;
+        m_lastViewPrefs = view;
     }
     if (m_prefsDirty && !ImGui::IsAnyItemActive()) {
         persistEditorPreferences();

@@ -129,6 +129,8 @@ void EditorApp::drawViewport() {
     ImGuiIO& io = ImGui::GetIO();
     const glm::vec2 mouseLocal = { io.MousePos.x - rmin.x, io.MousePos.y - rmin.y };
     entt::entity hovered = entt::null;
+    // Cetvel ve kılavuzlar (C2.7): fare onlarla meşgulken sahne seçimi beklemede.
+    if (guideInput(mouseLocal)) m_viewportHovered = false;
 
     // ── Etkileşim yalnız edit modunda ───────────────────────────────────
     // Sahnede başlayan sürükleme (taşıma, gizmo, boyama, kaydırma) imleç
@@ -286,6 +288,9 @@ void EditorApp::drawViewport() {
                         // Gizmo gibi: kenetleme açıksa adıma yuvarlanır (Ctrl geçici tersler).
                         if ((m_snap != io.KeyCtrl) && m_snapMove > 0.f)
                             target = glm::round(target / m_snapMove) * m_snapMove;
+                        // Nesnelerin kenar/merkezlerine ve kılavuzlara hizala (C2.7).
+                        if (!m_dragMoved) m_dragBox = selectionBox();
+                        target += alignDrag(target - m_dragOrigin);
                         Hierarchy::setWorldPosition(reg, m_selected, target);
                         // Diğer seçililer birincilin kaydığı kadar, kendi başlangıçlarından.
                         for (const auto& [o, start] : m_groupStarts)
@@ -308,6 +313,7 @@ void EditorApp::drawViewport() {
 
     // Basış bilgisi tuş bırakılınca sıfırlanır.
     if (!ImGui::IsMouseDown(ImGuiMouseButton_Left))   m_leftPressInView = false;
+    if (!ImGui::IsMouseDown(ImGuiMouseButton_Left))   m_alignLines.clear();
     if (!ImGui::IsMouseDown(ImGuiMouseButton_Middle)) m_midPressInView = false;
 
     // ── Sağ tık: sürüklenmeden bırakıldıysa bağlam menüsü ───────────────
@@ -485,6 +491,7 @@ void EditorApp::drawViewport() {
         drawTilePreview(dl);
         dl->PopClipRect();
 
+        drawRulers();
         drawSceneTools();
         drawViewportOverlay();
         drawViewportEmptyHint();
@@ -585,7 +592,8 @@ void EditorApp::drawSceneTools() {
     const ImVec2 BTN(30.f, 28.f);
     const float pad = 5.f;
 
-    OverlayPill pill(ImVec2(m_viewportTopLeft.x + 10.f + pad, m_viewportTopLeft.y + 10.f + pad));
+    OverlayPill pill(ImVec2(m_viewportTopLeft.x + 10.f + pad + rulerInset(),
+                            m_viewportTopLeft.y + 10.f + pad + rulerInset()));
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(2.f, 0.f));
 
     struct Tool { const char* id; Icon icon; Gizmo::Mode mode; const char* tip; };
@@ -639,6 +647,10 @@ void EditorApp::drawSceneTools() {
 
     if (ImGui::BeginPopup("##snap_opts")) {
         ImGui::MenuItem("Izgaraya kenetle", nullptr, &m_snap);
+        ImGui::MenuItem("Nesnelere ve kılavuzlara hizala", nullptr, &m_snapObjects);
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+            ImGui::SetTooltip("Sürüklenen nesne yakındaki nesnelerin kenarlarına, merkezlerine\n"
+                              "ve kılavuz çizgilerine oturur; oturduğu hiza pembe çizgiyle görünür.");
         MenuSection("Taşıma adımı");
         for (float v : { 4.f, 8.f, 16.f, 32.f, 64.f }) {
             char lbl[16]; std::snprintf(lbl, sizeof(lbl), "%.0f px", v);
@@ -710,6 +722,13 @@ void EditorApp::drawViewportOverlay() {
     if (ImGui::BeginPopup("##viewport_view")) {
         MenuSection("Göster");
         ImGui::MenuItem("Izgara", nullptr, &m_showGrid);
+        ImGui::MenuItem("Cetvel ve kılavuzlar", nullptr, &m_showRulers);
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+            ImGui::SetTooltip("Cetvelden sahneye sürükle: kılavuz çizgisi. Kılavuzu cetvele geri bırakınca silinir.");
+        if (ImGui::MenuItem("Kılavuzları temizle", nullptr, false, !sceneGuides().empty())) {
+            sceneGuides().clear();
+            saveGuides();
+        }
         if (bool show = Application::showColliders(); ImGui::MenuItem("Çarpıştırıcılar", "F1", &show))
             Application::setShowColliders(show);
         ImGui::MenuItem("Oyun kamerasının çerçevesi", nullptr, &m_showCamPreview);

@@ -26,6 +26,13 @@ struct EditorPreferences {
     bool showProfiler = false;
     bool showTiles = false;
     bool showHistory = false;
+    // Sahne görünümü (C2.7): ızgara, kenetleme, cetvel ve hizalama.
+    bool  snap = false;
+    float snapMove = 16.f;
+    float snapAngle = 15.f;
+    bool  showGrid = true;
+    bool  showRulers = true;
+    bool  snapObjects = true;
     bool showCode = false;
     bool showGameView = true;
     // Kod editörü görünümü. Font ADIYLA saklanır (indeks değil): kullanıcı

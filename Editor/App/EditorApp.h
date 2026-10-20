@@ -19,9 +19,12 @@
 #include "Editor/Tools/ScriptHotReload.h"
 #include "Editor/Panels/ProjectManager.h"
 #include "Editor/Panels/HistoryPanel.h"
+#include "Editor/Viewport/Snapping.h"
 #include "Editor/Tools/UpdateChecker.h"
 #include "Editor/Panels/SettingsWindow.h"
+#include <array>
 #include <chrono>
+#include <map>
 #include "Physics/PhysicsWorld.h"
 #include <entt/entt.hpp>
 #include <glm/glm.hpp>
@@ -384,6 +387,25 @@ private:
     bool  m_snap             = false;   // ızgaraya yapış (Ctrl geçici tersler)
     float m_snapMove         = 16.f;
     float m_snapAngle        = 15.f;
+    // ── Cetvel, kılavuzlar ve hizalama (C2.7, Editor/Viewport/Guides.cpp) ──
+    bool  m_snapObjects      = true;    // nesnelere ve kılavuzlara hizala
+    bool  m_showRulers       = true;
+    std::array<float, 6> m_lastViewPrefs{};
+    std::vector<Snapping::Line> m_alignLines;     // sürüklemede oturulan hizalar (çizilir)
+    Snapping::Box m_dragBox;                      // sürüklemenin başında seçimin kutusu
+    std::map<std::string, std::vector<Snapping::Line>> m_guides;   // sahne (köke göreli) → kılavuzlar
+    std::string m_guidesRoot;                     // m_guides hangi projenin
+    int   m_guideDrag = -1;                       // sürüklenen kılavuz; -2 = cetvelden yeni
+    bool  m_guideVertical = false;
+    float m_guideAt = 0.f;
+    float m_rulerHover = 0.f;                     // cetvelin üstünde bekleme (ipucu)
+    std::vector<Snapping::Line>& sceneGuides();
+    void  saveGuides();
+    bool  guideInput(const glm::vec2& mouseLocal);    // true: fare cetvelde / kılavuzda
+    void  drawRulers();
+    glm::vec2 alignDrag(const glm::vec2& delta);      // sürükleme kayması → hizalama düzeltmesi
+    Snapping::Box selectionBox() const;
+    float rulerInset() const;                         // cetvel açıkken araç kutusunun kayması
     bool  m_particlePreview  = true;    // EDIT modunda parçacık önizleme
     bool  m_showCamPreview   = true;    // primary kameranın çerçevesi
     bool  m_previewParallax  = false;   // düzenleme görünümünde parallax kayması

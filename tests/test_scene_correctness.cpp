@@ -16,6 +16,7 @@
 #include "Editor/App/Selection.h"
 #include "Editor/Tools/TextSearch.h"
 #include "Editor/Tools/AssetRefactor.h"
+#include "Editor/Viewport/Snapping.h"
 #include "Runtime/GameSession.h"
 #include "Core/Localization.h"
 #include "Editor/Content/EntityTemplates.h"
@@ -3728,6 +3729,26 @@ int main() {
         (void)extra;
         history.push(*scene);
         CHECK(history.stepCount() == 4 && last() == "Eklendi: Yeni", "a new edit after jumping back drops the redo steps");
+    }
+    {   // C2.7: hizalama ve cetvel adımı.
+        using Snapping::Box;
+        const Box moving{ { 0.f, 0.f }, { 10.f, 10.f } };
+        const std::vector<Box> targets = { Box{ { 13.f, 50.f }, { 30.f, 60.f } } };
+        auto r = Snapping::align(moving, targets, {}, 4.f);
+        CHECK(r.lines.size() == 1 && r.lines[0].vertical && r.lines[0].at == 13.f && r.offset.x == 3.f && r.offset.y == 0.f,
+              "a nearby edge pulls the moving box onto it");
+        r = Snapping::align(moving, targets, {}, 2.f);
+        CHECK(r.lines.empty() && r.offset == glm::vec2(0.f), "targets beyond the threshold are ignored");
+        r = Snapping::align(moving, { Box{ { 40.f, -2.f }, { 60.f, 12.f } } }, { { true, 4.f } }, 2.f);
+        CHECK(r.lines.size() == 2 && r.offset.x == -1.f && r.offset.y == 0.f,
+              "centres line up and guides attract on their own axis");
+        const Box rotated = Snapping::bounds({ 0.f, 0.f }, { 10.f, 2.f }, 90.f);
+        CHECK(std::abs(rotated.max.x - 1.f) < 1e-4f && std::abs(rotated.max.y - 5.f) < 1e-4f,
+              "a rotated rectangle's axis-aligned bounds swap its sides");
+        CHECK(Snapping::rulerStep(1.f, 70.f) == 100.f && Snapping::rulerStep(4.f, 70.f) == 20.f &&
+              Snapping::rulerStep(0.1f, 70.f) == 1000.f && Snapping::rulerLabel(-128.f, 100.f) == "-128" &&
+              Snapping::rulerLabel(12000.f, 1000.f) == "12k" && Snapping::rulerLabel(2.5f, 0.5f) == "2.5",
+              "ruler steps are 1-2-5 multiples and labels stay short");
     }
     {   // B10: editör eylem kaydı — tek tanım, koşul, kısayol yazısı.
         EditorActions actions;

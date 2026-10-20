@@ -358,6 +358,12 @@ void EditorApp::persistEditorPreferences() const {
     preferences.showProfiler = m_showProfiler;
     preferences.showTiles    = m_showTiles;
     preferences.showHistory  = m_showHistory;
+    preferences.snap         = m_snap;
+    preferences.snapMove     = m_snapMove;
+    preferences.snapAngle    = m_snapAngle;
+    preferences.showGrid     = m_showGrid;
+    preferences.showRulers   = m_showRulers;
+    preferences.snapObjects  = m_snapObjects;
     preferences.showCode     = m_showCode;
     preferences.showGameView = m_showGameView;
     preferences.codeTheme    = static_cast<int>(m_code.theme());

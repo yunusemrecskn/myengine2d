@@ -93,6 +93,10 @@
   etiket ve saatiyle ("Eklendi: Coin 2", "Kutu · Sprite", "Yeniden adlandırıldı: A → B",
   "3 nesne · Dönüşüm"); tıklanan adıma tek seferde dönülür, geri alınanlar soluk,
   kaydedilmiş adımda "kayıtlı". Etiketler anlık görüntülerin farkından kendiliğinden çıkar.
+- Cetvel ve kılavuz çizgileri: sahnenin kenarında dünya koordinatlı cetvel; cetvelden
+  sürükleyerek kılavuz, cetvele bırakınca silinir (sahne başına saklanır). Sürüklenen nesne
+  diğer nesnelerin kenar ve merkezlerine ve kılavuzlara oturur (pembe hiza çizgisi). Izgara
+  ve kenetleme ayarları artık kalıcı.
 - `tools/install_mac.sh`: kaynağın son halini Release derleyip /Applications/MyEngine.app
   olarak kurar (Launchpad/Spotlight hep güncel motoru açar; önceki yabancı kurulum Çöp
   Sepeti'ne taşınır).
