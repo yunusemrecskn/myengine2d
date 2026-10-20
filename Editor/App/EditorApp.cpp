@@ -681,6 +681,13 @@ void EditorApp::onInit() {
     };
     if (m_hasProject) m_assets.setRoot(m_projectRoot);
     m_assets.onOpenScene = [this](const std::string& p) { requestOpenScene(p); };
+    m_assets.onOpenTable = [this](const std::string& p) {
+        std::string error;
+        if (m_translationTable.dirty() && m_translationTable.path() != p)
+            m_status = "Açık çeviri tablosunda kaydedilmemiş değişiklik var; önce kaydedin.";
+        else if (!m_translationTable.open(p, &error))
+            m_status = error;
+    };
     m_assets.onOpenText  = [this](const std::string& p) {
         m_code.openFile(p);
         m_showCode = true;
@@ -1094,6 +1101,8 @@ void EditorApp::onUpdate(float) {
         if (const char* focus = std::getenv("MYENGINE_EDITOR_FOCUS")) {
             const char* text = std::getenv("MYENGINE_EDITOR_ADD_FILTER");
             if (std::strcmp(focus, "quick-open") == 0) m_openQuickOpen = true;
+            if (std::strcmp(focus, "table") == 0 && text && m_hasProject)   // _FOCUS=table (CSV _ADD_FILTER)
+                m_translationTable.open((std::filesystem::path(m_projectRoot) / std::filesystem::u8path(text)).u8string());
             // _FOCUS=asset-rename | asset-delete | asset-select (dosya _ADD_FILTER, köke göreli).
             if (std::strncmp(focus, "asset-", 6) == 0 && text && m_hasProject &&
                 m_assets.reveal(std::filesystem::path(m_projectRoot) / std::filesystem::u8path(text))) {
@@ -1582,6 +1591,7 @@ void EditorApp::onRender() {
     }
     if (m_showTiles && m_tiles.draw(uiScene, m_selected, &m_showTiles) && !m_playing)
         pushHistory();                            // boyut/temizle → geçmiş
+    m_translationTable.draw();
     m_debugClient.update();
     if (m_showRemote) {
         if (const ImGuiWindow* console = ImGui::FindWindowByName("Konsol"); console && console->DockId)

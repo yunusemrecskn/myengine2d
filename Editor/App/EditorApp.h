@@ -20,6 +20,7 @@
 #include "Editor/Panels/ProjectManager.h"
 #include "Editor/Panels/HistoryPanel.h"
 #include "Editor/Panels/RemoteGamePanel.h"
+#include "Editor/Panels/TranslationTablePanel.h"
 #include "Editor/Play/DebugClient.h"
 #include "Editor/Viewport/Snapping.h"
 #include "Editor/Tools/UpdateChecker.h"
@@ -423,6 +424,7 @@ private:
     DebugClient     m_debugClient;
     RemoteGamePanel m_remotePanel;
     bool            m_showRemote = false;
+    TranslationTablePanel m_translationTable;   // C2.10b
     void attachDebugger(long long pid);
     bool  m_showCode         = false;
     bool  m_openImportPopup  = false;

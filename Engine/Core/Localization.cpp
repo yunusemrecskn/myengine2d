@@ -39,6 +39,28 @@ std::string trim(const std::string& s) {
     return s.substr(b, s.find_last_not_of(" \t\r\n") - b + 1);
 }
 
+
+// Etkin dili çözer ("auto" → sistem dili; tablolarda yoksa ana dil, ilk dil).
+void resolveLocked(State& s) {
+    std::string want = s.requested;
+    if (want.empty() || want == "auto") want = lower(s.system);   // kilit tutuluyken: alan doğrudan
+    auto known = [&](const std::string& code) {
+        return std::find(s.languages.begin(), s.languages.end(), code) != s.languages.end();
+    };
+    std::string resolved = want;
+    if (!known(resolved)) {
+        const std::string base = resolved.substr(0, resolved.find('_'));
+        if (known(base)) resolved = base;
+        else if (s.requested == "auto" && !s.languages.empty()) resolved = s.languages.front();
+    }
+    if (resolved != s.active) {
+        s.active = resolved;
+        ++s.revision;
+    }
+}
+
+} // namespace
+
 // RFC 4180: tırnaklı alanlar, "" kaçışı, alan içinde satır sonu, BOM.
 std::vector<std::vector<std::string>> parseCsv(const std::string& textIn) {
     std::string_view text = textIn;
@@ -72,26 +94,27 @@ std::vector<std::vector<std::string>> parseCsv(const std::string& textIn) {
     return rows;
 }
 
-// Etkin dili çözer ("auto" → sistem dili; tablolarda yoksa ana dil, ilk dil).
-void resolveLocked(State& s) {
-    std::string want = s.requested;
-    if (want.empty() || want == "auto") want = lower(s.system);   // kilit tutuluyken: alan doğrudan
-    auto known = [&](const std::string& code) {
-        return std::find(s.languages.begin(), s.languages.end(), code) != s.languages.end();
-    };
-    std::string resolved = want;
-    if (!known(resolved)) {
-        const std::string base = resolved.substr(0, resolved.find('_'));
-        if (known(base)) resolved = base;
-        else if (s.requested == "auto" && !s.languages.empty()) resolved = s.languages.front();
+std::string writeCsv(const std::vector<std::vector<std::string>>& rows) {
+    std::string out;
+    for (const auto& row : rows) {
+        for (std::size_t i = 0; i < row.size(); ++i) {
+            if (i) out += ',';
+            const std::string& cell = row[i];
+            if (cell.find_first_of(",\"\n\r") == std::string::npos) {
+                out += cell;
+                continue;
+            }
+            out += '"';
+            for (const char c : cell) {
+                if (c == '"') out += '"';
+                out += c;
+            }
+            out += '"';
+        }
+        out += '\n';
     }
-    if (resolved != s.active) {
-        s.active = resolved;
-        ++s.revision;
-    }
+    return out;
 }
-
-} // namespace
 
 bool loadCsvText(const std::string& text, std::string* error) {
     const auto rows = parseCsv(text);

@@ -107,6 +107,9 @@
 - Kısayol düzenleyici (Ayarlar > Kısayollar): her eylemin tuşu değiştirilir, kaldırılır ya da
   varsayılana döner; çakışan kısayol öbür eylemden alınır. Menüler, palet ve Hakkında
   tablosu yeni tuşları gösterir; seçimler shortcuts.json'da kalıcı.
+- Çeviri tablosu düzenleyicisi: Proje panelinde bir CSV'ye çift tıklayınca ızgara olarak açılır
+  (anahtar + dil sütunları); eksik çeviriler vurgulanır ve dil başına sayılır, anahtar ve dil
+  eklenir, satır silinir. Kaydedince sahnedeki yazılar hemen yenilenir.
 - `tools/install_mac.sh`: kaynağın son halini Release derleyip /Applications/MyEngine.app
   olarak kurar (Launchpad/Spotlight hep güncel motoru açar; önceki yabancı kurulum Çöp
   Sepeti'ne taşınır).

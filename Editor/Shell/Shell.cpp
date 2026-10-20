@@ -318,7 +318,10 @@ void EditorApp::drawGradientBackground(float vw, float vh) {
 }
 
 void EditorApp::requestQuit() {
-    if (m_code.anyDirty() || anySceneDirty()) { m_quitRequested = true; m_openQuitPopup = true; }
+    if (m_code.anyDirty() || anySceneDirty() || m_translationTable.dirty()) {
+        m_quitRequested = true;
+        m_openQuitPopup = true;
+    }
     else quit();
 }
 
@@ -376,12 +379,15 @@ void EditorApp::drawQuitConfirmPopup() {
                 ImGui::BulletText("Sahne: %s", m_tabs[i].path.c_str());
         for (auto& d : m_code.dirtyList())
             ImGui::BulletText("%s", d.c_str());
+        if (m_translationTable.dirty())
+            ImGui::BulletText("Çeviri tablosu: %s", m_translationTable.path().c_str());
         ImGui::Separator();
 
         if (ImGui::Button("Kaydet ve Çık", ImVec2(130, 0))) {
             const bool codeSaved = m_code.saveAll();
             const bool scenesSaved = saveAllScenes();
-            if (codeSaved && scenesSaved) {
+            const bool tableSaved = !m_translationTable.dirty() || m_translationTable.save();
+            if (codeSaved && scenesSaved && tableSaved) {
                 m_quitRequested = false;
                 ImGui::CloseCurrentPopup();
                 quit();

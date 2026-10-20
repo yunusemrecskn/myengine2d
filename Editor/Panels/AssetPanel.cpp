@@ -444,6 +444,7 @@ void AssetPanel::openEntry(const Entry& entry) {
         if (EditorUI::IsAudioPreviewPlaying(full)) EditorUI::StopAudioPreview();
         else EditorUI::PlayAudioPreview(full);
     }
+    else if (entry.extension == ".csv" && onOpenTable) onOpenTable(full);   // ızgara (C2.10b)
     else if (isEditableText(entry.extension) && onOpenText) onOpenText(full);
     else EditorUI::RevealInFileManager(full);   // görsel, font...: sistemde göster
 }
@@ -525,8 +526,11 @@ void AssetPanel::drawEntries() {
                     }
                     ImGui::EndMenu();
                 }
+                if (entry.extension == ".csv" && ImGui::MenuItem("Tablo olarak düzenle") && onOpenTable)
+                    onOpenTable(entry.path.string());
                 if (isEditableText(entry.extension) &&
-                    ImGui::MenuItem(entry.scene || entry.prefab ? "Metin olarak aç" : "Editörde Aç") &&
+                    ImGui::MenuItem(entry.scene || entry.prefab || entry.extension == ".csv" ? "Metin olarak aç"
+                                                                                             : "Editörde Aç") &&
                     onOpenText)
                     onOpenText(entry.path.string());
             }

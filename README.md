@@ -658,6 +658,10 @@ GOLD,"{0} altın","{0} gold","{0} Gold"
 - Dil **Oynat ▾ → Oyun dili** menüsünden seçilir: *Otomatik* oyuncunun sistem dilini kullanır. Dışa aktarılan oyun bu dille açılır; ayar dışa aktarma penceresinde de değişebilir.
 - Bir dilde çevirisi olmayan anahtar önce ana dile (`pt_BR` → `pt`), sonra tablonun ilk diline düşer. `#` ile başlayan anahtarlar yorumdur.
 - CSV kaydedilince editör tabloları kendiliğinden yeniden yükler.
+- Editörde düzenlemek için Proje panelinde CSV'ye çift tıklayın. **Çeviri Tablosu** penceresinde:
+  - Her dil bir sütundur; boş hücreler kırmızımsı görünür ve altta dil başına eksik sayısı yazar.
+  - **+ Anahtar** ve **+ Dil** ile ekleyin, satırı × ile silin.
+  - Metin olarak açmak için sağ tık > **Metin olarak aç**.
 
 ```cpp
 yazi.getComponent<TextComponent>().text = tr("GOLD", { std::to_string(altin) });

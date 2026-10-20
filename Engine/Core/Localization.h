@@ -23,6 +23,11 @@ class SessionScope;
 
 namespace Localization {
 
+// RFC 4180 CSV: tırnaklı alanlar, "" kaçışı, hücre içinde satır sonu, BOM.
+std::vector<std::vector<std::string>> parseCsv(const std::string& text);
+// Gereken hücreleri tırnaklayarak yazar (çeviri tablosu düzenleyicisi).
+std::string writeCsv(const std::vector<std::vector<std::string>>& rows);
+
 // CSV metnini tablolara ekler (aynı anahtar ezilir). Hata varsa false.
 bool loadCsvText(const std::string& text, std::string* error = nullptr);
 // Dosyadan (oyun paketinden ya da diskten).

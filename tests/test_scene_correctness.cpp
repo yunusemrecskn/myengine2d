@@ -3830,6 +3830,17 @@ int main() {
         CHECK(fresh.shortcutText("scene.save") == "Ctrl/⌘+S" && fresh.isDefault(*fresh.find("scene.save")) &&
               fresh.applyOverrides("bozuk") == 0, "reset restores the default; a broken file changes nothing");
     }
+    {   // C2.10b: çeviri tablosu — CSV yazıcısı ayrıştırıcıyla birebir gidiş-dönüş.
+        const std::vector<std::vector<std::string>> rows = {
+            { "anahtar", "tr", "en" },
+            { "menu.basla", "Başla", "Start" },
+            { "ipucu", "Virgül, \"tırnak\"", "line\nbreak" },
+            { "bos", "", "" },
+        };
+        const std::string text = Localization::writeCsv(rows);
+        CHECK(Localization::parseCsv(text) == rows && text.find("\"Virgül, \"\"tırnak\"\"\"") != std::string::npos,
+              "the CSV writer quotes only what needs it and round-trips through the parser");
+    }
     {   // B10: editör eylem kaydı — tek tanım, koşul, kısayol yazısı.
         EditorActions actions;
         int saved = 0;

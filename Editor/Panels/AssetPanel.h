@@ -44,6 +44,7 @@ public:
     std::function<bool(const std::string&)> onRootChangeRequested;
     std::function<void(const std::string&)> onOpenScene;
     std::function<void(const std::string&)> onOpenText;
+    std::function<void(const std::string&)> onOpenTable;   // CSV → çeviri tablosu düzenleyicisi
     std::function<void(const std::string&)> onImportTilemap;
     std::function<void(const std::string&)> onInstantiatePrefab;
     std::function<void(const std::string&)> onSpawnSprite;
