@@ -76,6 +76,7 @@ void EditorApp::drawExportPopup() {
     namespace fs = std::filesystem;
     const char* kTitle = "Oyunu Dışa Aktar";
     static std::string lastErr;
+    if (m_openExportPopup && refuseRestricted("Dışa aktarma")) m_openExportPopup = false;   // script'leri derler
     if (m_openExportPopup) {
         ImGui::OpenPopup(kTitle);
         m_openExportPopup = false;
@@ -395,7 +396,7 @@ void EditorApp::startExport() {
 
 void EditorApp::playInSeparateWindow() {
     namespace fs = std::filesystem;
-    if (!m_hasProject) return;
+    if (!m_hasProject || refuseRestricted("Ayrı pencerede oynatma")) return;
     if (m_dirty) saveScene();   // çalıştırıcı diskteki sahneyi okur
     fs::path player = GameExporter::playerTemplate();
 #if defined(__APPLE__)

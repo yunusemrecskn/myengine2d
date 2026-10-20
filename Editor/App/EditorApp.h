@@ -18,6 +18,7 @@
 #include "Editor/Content/EntityTemplates.h"
 #include "Editor/Tools/ScriptHotReload.h"
 #include "Editor/Panels/ProjectManager.h"
+#include "Editor/Project/ProjectTrust.h"
 #include "Editor/Panels/HistoryPanel.h"
 #include "Editor/Panels/RemoteGamePanel.h"
 #include "Editor/Panels/TranslationTablePanel.h"
@@ -143,6 +144,15 @@ private:
     bool checkProjectRoot(const std::string& root, std::string& error, std::string& note);
     void showProjectManager();
     void openUrl(const std::string& url);
+    // Proje güveni (C2.12): listede olmayan, kodlu proje açılmadan önce sorulur.
+    // Kısıtlı modda proje kodu derlenmez/yüklenmez; Oynat ve dışa aktarma kapalı.
+    enum class TrustAnswer { Trust, Restricted, Cancel };
+    void drawTrustPopup();
+    void answerTrust(TrustAnswer answer);
+    void drawRestrictedBanner();
+    void setProjectTrusted(bool trusted);   // açık proje: güven ver / kaldır
+    // Kısıtlı moddaysa durum çubuğuna nedenini yazar ve true döner.
+    bool refuseRestricted(const char* what);
     // Projenin oyun ayarlarından editöre gelenler: girdi eylemleri (input.json),
     // çarpışma katmanı adları, arayüz referans boyutu. Proje açılınca ve
     // Ayarlar kaydedilince.
@@ -504,6 +514,13 @@ private:
     // açılıyor). Onaydan sonra geçiş yapılırken istek yeniden sorulmaz.
     std::string m_pendingProjectRoot;
     bool        m_forceProjectSwitch = false;
+    // Proje güveni (C2.12). m_trustDecision: "kısıtlı modda aç" denen kök
+    // (anahtar); geçiş onaylanınca tekrar sorulmaz.
+    ProjectTrust m_trust;
+    bool        m_restricted = false;
+    std::string m_pendingTrustRoot;
+    std::string m_trustDecision;
+    bool        m_openTrustPopup = false;
     // Finder/Gezgin'den pencereye bırakılan dosyalar (sonraki karede eklenir)
     // ve bırakıldıkları an fare sahne görünümünün üstünde miydi.
     std::vector<std::string> m_droppedFiles;

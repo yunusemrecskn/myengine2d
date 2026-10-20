@@ -78,6 +78,8 @@ public:
     // Projeyi açar; başarısızsa false ve error. (EditorApp bağlar.)
     std::function<bool(const std::string& root, std::string& error)> onOpen;
     std::function<void()> onClose;
+    // Şablondan yeni proje oluşturuldu (açılmadan önce; güvenilir sayılır).
+    std::function<void(const std::string& root)> onCreated;
 
     RecentProjects& recent() { return m_recent; }
     void setMessage(const std::string& text, bool error) { m_message = text; m_messageError = error; }

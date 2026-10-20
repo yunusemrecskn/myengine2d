@@ -18,6 +18,7 @@ void EditorApp::setupActions() {
     // ── Oynatma (oyun görünümü odaktayken de: motorun girdisinden okunur) ──
     a.add({ "play.toggle", "Oyunu oynat / durdur" }).search("play run stop oynat")
         .icon(Icon::Play).keys({ ImGuiKey_F5, false, false, false, true })
+        .when([this] { return m_playing || !m_restricted; })
         .does([this] { if (m_playing) stopPlay(); else startPlay(); });
     a.add({ "play.pause", "Duraklat / sürdür" }).search("pause duraklat")
         .icon(Icon::Pause).keys({ ImGuiKey_F6, false, false, false, true })
@@ -31,7 +32,7 @@ void EditorApp::setupActions() {
         .when([this] { return m_playing && m_paused; })
         .does([this] { m_stepOnce = true; });
     a.add({ "play.window", "Ayrı pencerede oyna" }).search("play window pencere editörsüz")
-        .icon(Icon::Monitor).when([this] { return !m_playing && m_hasProject; })
+        .icon(Icon::Monitor).when([this] { return !m_playing && m_hasProject && !m_restricted; })
         .does([this] { playInSeparateWindow(); });
 
     // ── Sahne ──
@@ -178,13 +179,24 @@ void EditorApp::setupActions() {
     a.add({ "project.importTiled", "Tiled haritası içe aktar..." }).search("tiled tmx harita import")
         .icon(Icon::Import).when(editing).does([this] { m_openImportPopup = true; });
     a.add({ "game.export", "Oyunu dışa aktar..." }).search("export build paket")
-        .icon(Icon::Export).when(editing).does([this] { m_openExportPopup = true; });
+        .icon(Icon::Export).when([this] { return !m_playing && !m_restricted; })
+        .does([this] { m_openExportPopup = true; });
     a.add({ "scripts.rebuild", "Script'leri yeniden derle (hot reload)" }).menu("Script'leri yeniden derle")
         .search("script derle reload cpp").icon(Icon::Refresh).keys({ ImGuiKey_R, true })
         .when([this] {
-            return m_hotReload.enabled() && m_hotReload.state() != ScriptHotReload::State::Building;
+            return m_hotReload.enabled() && !m_restricted &&
+                   m_hotReload.state() != ScriptHotReload::State::Building;
         })
         .does([this] { m_hotReload.requestBuild(); });
+    // Proje güveni (C2.12): kısıtlı moddan çıkış ve geri dönüş.
+    a.add({ "project.trust", "Bu projeye güven (script'leri derle ve çalıştır)" }).menu("Bu projeye güven")
+        .search("trust guven kisitli mod restricted script").icon(Icon::Code)
+        .when([this] { return m_hasProject && !m_playing && m_restricted; })
+        .does([this] { setProjectTrusted(true); });
+    a.add({ "project.untrust", "Bu projeye güveni kaldır (kısıtlı mod)" }).menu("Güveni kaldır (kısıtlı mod)")
+        .search("trust guven kaldir kisitli mod restricted").icon(Icon::Code)
+        .when([this] { return m_hasProject && !m_playing && !m_restricted; })
+        .does([this] { setProjectTrusted(false); });
 #if defined(__APPLE__)
     a.add({ "scripts.installCompiler", "Script derleyicisini kur..." })
         .search("xcode command line tools derleyici clang").icon(Icon::Code)

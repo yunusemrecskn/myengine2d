@@ -152,8 +152,8 @@ bool EditorApp::openProject(const std::string& root, std::string& error) {
     std::error_code ec;
     const fs::path path = fs::weakly_canonical(fs::u8path(root), ec);
     m_assets.setRoot(path.string());
-    // Kaydedilmemiş sahne: onay penceresi açıldı, geçiş onaydan sonra.
-    if (!m_pendingProjectRoot.empty()) return true;
+    // Kaydedilmemiş sahne ya da güven sorusu: pencere açıldı, geçiş yanıttan sonra.
+    if (!m_pendingProjectRoot.empty() || !m_pendingTrustRoot.empty()) return true;
     const bool opened = m_hasProject && fs::weakly_canonical(m_projectRoot, ec) == path;
     if (!opened) {
         error = "Proje açılamadı.";
@@ -164,6 +164,142 @@ bool EditorApp::openProject(const std::string& root, std::string& error) {
     markDirty(m_dirty);
     persistEditorPreferences();
     return true;
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+//  Proje güveni (C2.12)
+//  Projenin C++ script'leri editörün içinde kullanıcının yetkisiyle çalışır.
+//  Listede olmayan, kodlu bir proje açılırken sorulur; kısıtlı modda hiçbir
+//  proje kodu derlenmez ya da yüklenmez (hazır derlenmiş modül dahil), Oynat
+//  ve dışa aktarma kapalıdır.
+// ════════════════════════════════════════════════════════════════════════════
+void EditorApp::answerTrust(TrustAnswer answer) {
+    const std::string root = std::exchange(m_pendingTrustRoot, std::string{});
+    if (root.empty() || answer == TrustAnswer::Cancel) return;
+    if (answer == TrustAnswer::Trust) m_trust.trust(root);
+    else m_trustDecision = ProjectTrust::key(root);
+    std::string error;
+    if (!openProject(root, error)) {
+        m_trustDecision.clear();
+        m_status = "Proje açılamadı: " + error;
+        m_projectManager.setMessage(m_status, true);
+    }
+}
+
+void EditorApp::setProjectTrusted(bool trusted) {
+    if (!m_hasProject || m_playing || trusted == !m_restricted) return;
+    if (trusted) m_trust.trust(m_projectRoot);
+    else m_trust.revoke(m_projectRoot);
+    m_restricted = !trusted;
+    switchScriptProject(m_projectRoot);
+    m_status = trusted ? "Projeye güvenildi; script'ler derlenip yükleniyor."
+                       : "Projeye güven kaldırıldı: script'ler bırakıldı, kısıtlı moddasın.";
+}
+
+bool EditorApp::refuseRestricted(const char* what) {
+    if (!m_restricted) return false;
+    m_status = std::string(what) + " kısıtlı modda kapalı: bu projenin script'leri çalıştırılmıyor. "
+               "Projeye güveniyorsan üstteki şeritten güvenebilirsin.";
+    return true;
+}
+
+void EditorApp::drawTrustPopup() {
+    namespace fs = std::filesystem;
+    const char* kTitle = "Bu projeye güveniyor musun?";
+    static std::string name, where, detail;
+    if (m_openTrustPopup && !m_pendingTrustRoot.empty()) {
+        ImGui::OpenPopup(kTitle);
+        m_openTrustPopup = false;
+        const fs::path root = fs::u8path(m_pendingTrustRoot);
+        ProjectInfo info;
+        ProjectSettings::load(m_pendingTrustRoot, info);
+        name = info.name.empty() ? root.filename().u8string() : info.name;
+        where = root.u8string();
+        const std::size_t sources = ScriptBuilder::findSources(root).size();
+        std::error_code ec;
+        const bool module = fs::is_directory(root / ".myengine" / "build", ec);
+        detail = sources ? "Scripts/ klasöründe " + std::to_string(sources) + " C++ kaynak dosyası" : std::string();
+        if (module) detail += std::string(detail.empty() ? "H" : " ve h") + "azır derlenmiş script modülü";
+        detail += " var.";
+    }
+    ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    if (!ImGui::BeginPopupModal(kTitle, nullptr,
+                                ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings))
+        return;
+    const auto& pal = EditorTheme::pal();
+    const float W = ImGui::GetFontSize() * 34.f;
+    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + W);
+    ImGui::Text("\"%s\" bu bilgisayarda ilk kez açılıyor.", name.c_str());
+    ImGui::TextColored(pal.textDim, "%s", where.c_str());
+    ImGui::Spacing();
+    ImGui::Text("%s Güvenirsen editör bunları derleyip senin kullanıcı yetkinle çalıştırır; "
+                "script'ler bilgisayarındaki dosyalara ve ağa erişebilir.", detail.c_str());
+    ImGui::Spacing();
+    ImGui::TextColored(pal.textDim, "Projeyi kendin oluşturmadıysan ya da güvendiğin bir kaynaktan "
+                                    "almadıysan kısıtlı modda aç: sahneleri ve dosyaları inceleyip "
+                                    "düzenleyebilirsin, ama script'ler derlenmez, oyun oynatılmaz ve "
+                                    "dışa aktarılmaz. Sonra üstteki şeritten güvenebilirsin.");
+    ImGui::PopTextWrapPos();
+    ImGui::Spacing();
+    ImGui::Spacing();
+
+    const float bw = ImGui::GetFontSize() * 9.5f, gap = 8.f;
+    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + W - bw * 2.f - gap * 2.f - ImGui::GetFontSize() * 6.f);
+    TrustAnswer answer = TrustAnswer::Cancel;
+    bool answered = false;
+    if (ImGui::Button("Vazgeç", ImVec2(ImGui::GetFontSize() * 6.f, 0)) || ImGui::IsKeyPressed(ImGuiKey_Escape))
+        answered = true;
+    ImGui::SameLine(0.f, gap);
+    if (ImGui::Button("Kısıtlı modda aç", ImVec2(bw, 0))) { answer = TrustAnswer::Restricted; answered = true; }
+    ImGui::SameLine(0.f, gap);
+    ImGui::PushStyleColor(ImGuiCol_Button, pal.accent);
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, pal.accentHi);
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, pal.accentLo);
+    ImGui::PushStyleColor(ImGuiCol_Text, EditorTheme::onAccent());
+    if (ImGui::Button("Güven ve aç", ImVec2(bw, 0))) { answer = TrustAnswer::Trust; answered = true; }
+    ImGui::PopStyleColor(4);
+    // Görsel doğrulama: soruyu kendiliğinden yanıtla (trust|restricted|cancel).
+    if (const char* auto_ = std::getenv("MYENGINE_EDITOR_TRUST_ANSWER"); auto_ && !answered &&
+        ImGui::GetFrameCount() % 60 == 0) {
+        answered = true;
+        answer = std::strcmp(auto_, "trust") == 0        ? TrustAnswer::Trust
+                 : std::strcmp(auto_, "restricted") == 0 ? TrustAnswer::Restricted
+                                                         : TrustAnswer::Cancel;
+    }
+    if (answered) {
+        ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+        answerTrust(answer);
+        return;
+    }
+    ImGui::EndPopup();
+}
+
+void EditorApp::drawRestrictedBanner() {
+    if (!m_hasProject || !m_restricted) return;
+    const auto& pal = EditorTheme::pal();
+    const ImVec4 amber = EditorTheme::rgba(236, 172, 52);
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    const float w = ImGui::GetContentRegionAvail().x;
+    const float h = ImGui::GetFrameHeight() + 10.f;
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h), EditorTheme::U32(EditorTheme::mix(pal.bg1, amber, 0.22f)));
+    dl->AddRectFilled(p, ImVec2(p.x + 4.f, p.y + h), EditorTheme::U32(amber));
+    const float textY = p.y + (h - ImGui::GetTextLineHeight()) * 0.5f;
+    ImGui::SetCursorScreenPos(ImVec2(p.x + 16.f, textY));
+    ImGui::TextUnformatted("Kısıtlı mod");
+    ImGui::SameLine(0.f, 10.f);
+    ImGui::TextColored(pal.textDim, "Bu projenin script'leri derlenmiyor ve çalıştırılmıyor; "
+                                    "Oynat ve dışa aktarma kapalı.");
+    const char* label = "Bu projeye güven";
+    const float bw = ImGui::CalcTextSize(label).x + ImGui::GetStyle().FramePadding.x * 2.f;
+    ImGui::SetCursorScreenPos(ImVec2(std::max(ImGui::GetItemRectMax().x + 16.f, p.x + w - bw - 12.f),
+                                     p.y + (h - ImGui::GetFrameHeight()) * 0.5f));
+    if (ImGui::Button(label) && !m_playing) setProjectTrusted(true);
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+        ImGui::SetTooltip("Script'ler derlenip editörde senin kullanıcı yetkinle çalışır.\n"
+                          "Yalnız kaynağını bildiğin projelere güven.");
+    ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + h));
 }
 
 void EditorApp::openUrl(const std::string& url) {
@@ -329,7 +465,8 @@ void EditorApp::createScriptForSelected() {
     m_focusCodePanel = true;
     m_hotReload.requestBuild();
     m_status = "Script oluşturuldu: Scripts/" + file.filename().u8string() +
-               " — kaydettikçe derlenir; nesneye \"" + registry + "\" olarak bağlandı.";
+               (m_restricted ? " — kısıtlı mod: projeye güvenene kadar derlenmez; nesneye \""
+                             : " — kaydettikçe derlenir; nesneye \"") + registry + "\" olarak bağlandı.";
 }
 
 void EditorApp::openScriptSource(const std::string& registryName) {

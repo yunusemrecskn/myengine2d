@@ -27,6 +27,7 @@
 #include "Core/Localization.h"
 #include "Editor/Content/EntityTemplates.h"
 #include "Editor/Panels/ProjectManager.h"
+#include "Editor/Project/ProjectTrust.h"
 #include "Editor/Tools/UpdateChecker.h"
 #include "Audio/AudioEngine.h"
 #include "Systems/AudioSources.h"
@@ -3897,6 +3898,45 @@ int main() {
             inner = std::max(inner, std::abs(at(31, y) - at(32, y)));
         }
         CHECK(seam <= inner + 8 && noise.size() == 64u * 64u * 4u, "the noise texture tiles without a visible seam");
+        fs::remove_all(dir);
+    }
+    {   // C2.12: güvenilen projeler — ilk açılışta taşıma, kalıcılık, kodlu proje algısı.
+        namespace fs = std::filesystem;
+        const fs::path dir = fs::temp_directory_path() / "myengine_project_trust";
+        fs::remove_all(dir);
+        fs::create_directories(dir / "a" / "Scripts");
+        fs::create_directories(dir / "b" / ".myengine" / "build" / "debug");
+        fs::create_directories(dir / "c" / "Scripts");
+        std::ofstream(dir / "a" / "Scripts" / "Oyuncu.cpp") << "// script\n";
+        std::ofstream(dir / "b" / ".myengine" / "build" / "debug" / "module.dylib") << "x";
+        std::ofstream(dir / "c" / "Scripts" / "notlar.txt") << "kod değil\n";
+        const std::string a = (dir / "a").u8string(), b = (dir / "b").u8string(), c = (dir / "c").u8string();
+        CHECK(ProjectTrust::hasCode(dir / "a") && ProjectTrust::hasCode(dir / "b") && !ProjectTrust::hasCode(dir / "c"),
+              "script sources or a prebuilt module count as project code; other files do not");
+        CHECK(ProjectTrust::key(a + "/") == ProjectTrust::key(a) &&
+              ProjectTrust::key((dir / "c" / ".." / "a").u8string()) == ProjectTrust::key(a),
+              "trust keys ignore trailing slashes and dot segments");
+
+        const fs::path file = dir / "prefs" / "trusted_projects.json";
+        ProjectTrust first;
+        first.init(file, { a });
+        CHECK(fs::exists(file) && first.trusted(a) && !first.trusted(b), "the first run trusts previously opened projects only");
+        first.trust(b);
+        ProjectTrust second;
+        second.init(file, { c });   // dosya var: taşıma yeniden yapılmaz
+        CHECK(second.trusted(a) && second.trusted(b) && !second.trusted(c), "trust persists and migration runs once");
+        second.revoke(a);
+        ProjectTrust third;
+        third.init(file);
+        CHECK(!third.trusted(a) && third.trusted(b), "revoking trust persists");
+        std::ofstream(file) << "{ bozuk";
+        ProjectTrust broken;
+        broken.init(file, { a, b });
+        CHECK(!broken.trusted(a) && !broken.trusted(b), "a corrupt list trusts nothing (asks again)");
+        ProjectTrust memory;
+        memory.init({}, { a });
+        memory.trust(c);
+        CHECK(!memory.trusted(a) && memory.trusted(c), "without a file the list lives in memory and migrates nothing");
         fs::remove_all(dir);
     }
     {   // B10: editör eylem kaydı — tek tanım, koşul, kısayol yazısı.

@@ -522,6 +522,7 @@ void ProjectManagerPanel::drawNewProject(float width, float height) {
             // Bir sonraki yeni proje için ad hazır (aynı ad artık dolu).
             std::snprintf(m_name, sizeof(m_name), "%s",
                           freeProjectName(fs::u8path(m_location), name).c_str());
+            if (onCreated) onCreated(root.string());
             openRoot(root.string());
         } else {
             setMessage(error, true);

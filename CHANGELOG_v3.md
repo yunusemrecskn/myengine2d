@@ -115,6 +115,14 @@
 - Hazır shader efektleri: Shader Materyali kartında "Hazır efekt..." galerisi (13 efekt: renk,
   hareket, geçiş, yüzey, ekran); seçilen efekt projeye kopyalanır, gürültü isteyenler için
   döşenebilir doku üretilir. Uniform yorumları alanın ipucu olur; "Tümünü varsayılana döndür".
+- Proje güven sorusu: bu bilgisayarda ilk kez açılan, script'i olan proje açılmadan önce
+  sorulur (Güven ve aç / Kısıtlı modda aç / Vazgeç). Kısıtlı modda hiçbir proje kodu
+  derlenmez ya da yüklenmez; Oynat, ayrı pencerede oynatma ve dışa aktarma kapalıdır, üstteki
+  şeritten güvenilir. Oluşturulan, script'siz ve daha önce açılmış projeler sorulmaz; liste
+  ayar klasöründe (trusted_projects.json).
+- Düzeltme: proje değişirken eski projenin derlemesi sürüyorsa onun modülü yeni projede
+  yüklü kalabiliyordu; derleme artık modül bırakılmadan önce bekleniyor.
+- Windows: büyük test dosyası MSVC'nin bölüm sınırını aşıyordu (C1128); `/bigobj` eklendi.
 - `tools/install_mac.sh`: kaynağın son halini Release derleyip /Applications/MyEngine.app
   olarak kurar (Launchpad/Spotlight hep güncel motoru açar; önceki yabancı kurulum Çöp
   Sepeti'ne taşınır).

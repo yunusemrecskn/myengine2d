@@ -90,10 +90,18 @@ void EditorApp::unloadScripts() {
 
 void EditorApp::switchScriptProject(const std::string& root) {
     if (!m_hotReload.enabled()) return;
+    // Süren derleme önce biter: bitiş geri çağrısı modülü yükler, bu yüzden
+    // bırakmadan ÖNCE beklenir (yoksa eski projenin kodu yeni projede kalırdı).
+    m_hotReload.wait();
     unloadScripts();
-    m_hotReload.setProject(root.empty() ? std::filesystem::path{} : std::filesystem::path(root));
+    // Kısıtlı mod (C2.12): proje izlenmez, derlenmez, hazır modülü de yüklenmez;
+    // kod editörünün sözdizimi denetimi de derleyiciyi çalıştırdığı için kapalı.
+    const bool run = !root.empty() && !m_restricted;
+    m_hotReload.setProject(run ? std::filesystem::path(root) : std::filesystem::path{});
+    if (!root.empty() && m_restricted)
+        LOG_INFO("Kısıtlı mod: projenin script'leri derlenmiyor ve yüklenmiyor (" << root << ")");
     // Kod editörü: yazarken denetim bu projenin derleme ayarlarıyla.
-    if (root.empty()) {
+    if (!run) {
         m_code.setSyntaxChecker({});
     } else {
         m_code.setSyntaxChecker([projectRoot = std::filesystem::path(root)](
@@ -107,7 +115,7 @@ void EditorApp::switchScriptProject(const std::string& root) {
             return true;
         });
     }
-    if (root.empty()) return;
+    if (!run) return;
     // Güncel modül varsa beklemeden yüklenir; arka plandaki derleme yine doğrular.
     ScriptBuilder::Request request;
     request.projectRoot = root;
@@ -213,7 +221,7 @@ void EditorApp::reloadScripts(bool announce) {
 
 void EditorApp::startPlay() {
     m_paused = false; m_stepOnce = false;
-    if (m_playing || !m_editScene) return;
+    if (m_playing || !m_editScene || refuseRestricted("Oynat")) return;
     m_animation.endPreview(m_editScene.get());   // oyun önizlemesiz sahneyle başlar
     namespace fs = std::filesystem;
     // Düzenlenen sahne (kaydedilmemiş değişiklikler dahil) gizli bir klasöre

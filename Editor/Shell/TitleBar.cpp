@@ -147,6 +147,7 @@ void EditorApp::drawToolbar() {
             m_actions.menuItem("project.manager");
             m_actions.menuItem("project.open");
             m_actions.menuItem("project.settings");
+            m_actions.menuItem(m_restricted ? "project.trust" : "project.untrust");
             MenuSection("Sahne");
             m_actions.menuItem("scene.new");
             if (ImGui::BeginMenu("Sahne aç", edit)) {
@@ -313,7 +314,8 @@ void EditorApp::drawToolbar() {
         const ImU32 AMBER = IM_COL32(236, 172, 52, 255);
         if (EditorUI::FilledButton("tb_play", m_playing ? Icon::Stop : Icon::Play,
                                    m_playing ? "Durdur" : "Oynat", m_playing ? RED : GREEN, PLAY,
-                                   m_playing ? "Durdur ve editöre dön  (F5)" : "Oynat  (F5)")) {
+                                   m_playing ? "Durdur ve editöre dön  (F5)" : "Oynat  (F5)",
+                                   m_playing || !m_restricted)) {
             if (m_playing) stopPlay(); else startPlay();
         }
         ImGui::SameLine(0.f, 1.f);

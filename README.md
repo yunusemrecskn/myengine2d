@@ -62,6 +62,11 @@ MyEngine açıldığında **Proje Yöneticisi** gelir:
   Yazı tipi alanının seçici listesinde her dosya kendi biçimiyle görünür; alanın küçük resmi seçili yazı tipiyle "Aa" gösterir.
 - **Son projeler:** tıklayınca açılır; bulunamayan projeler soluk görünür, listeden kaldırmak dosyalara dokunmaz.
 - **Klasörden aç:** `project.json` içeren bir proje klasörü seçin. Sahneleri olan ama `project.json`'u olmayan eski bir klasör projeye çevrilir.
+- **Güven sorusu:** projenin C++ script'leri editörün içinde sizin kullanıcı yetkinizle çalışır. Bu yüzden bu bilgisayarda ilk kez açılan ve script'i olan bir proje (ör. internetten indirilmiş) açılmadan önce sorulur:
+  - **Güven ve aç:** script'ler her zamanki gibi derlenip çalışır.
+  - **Kısıtlı modda aç:** sahneler ve dosyalar incelenip düzenlenebilir, ama hiçbir proje kodu derlenmez ya da yüklenmez (hazır derlenmiş modül dahil); Oynat, ayrı pencerede oynatma ve dışa aktarma kapalıdır. Üstteki şeritteki **Bu projeye güven** düğmesiyle sonradan güvenebilirsiniz.
+
+  Kendi oluşturduğunuz projeler ve script'i olmayan projeler sorulmaz. Güven **Dosya > Güveni kaldır** ile geri alınır. Liste ayar klasöründeki `trusted_projects.json` dosyasındadır; proje kendini güvenilir ilan edemez.
 
 Projeler varsayılan olarak **Belgeler/MyEngine Projeleri** altında oluşturulur. Proje klasörü tamamen sizindir: motoru silmek, taşımak ya da güncellemek projelerinize dokunmaz. Klasörü olduğu gibi kopyalayıp başka bir bilgisayarda açabilir, sürüm kontrolüne koyabilirsiniz (`.myengine/` klasörü derleme çıktısı ve yedeklerdir; dışarıda bırakılabilir).
 
@@ -1167,7 +1172,7 @@ MyEngine --build-scripts "<proje klasörü>" [--release]
 - **Proje dosyası sürümü:** yeni bir motor sürümü proje biçimini değiştirirse proje açılırken bir kez taşınır; eski `project.json` önce `.myengine/yedek/` altına kopyalanır. Daha yeni bir motorla kaydedilmiş bir proje eski motorda açılınca uyarı verilir.
 - **Otomatik kayıt:** kaydedilmemiş sahne değişiklikleri dakikada bir `.myengine/autosave/` altına yazılır. Editör beklenmedik şekilde kapanırsa sahne yeniden açılınca **Geri yükle** önerilir.
 - **Günlükler:** editör `~/Library/Logs/MyEngine2D/editor.log` (macOS), `%LOCALAPPDATA%\MyEngine\MyEngine2D\Logs\editor.log` (Windows). Önceki oturumun günlüğü `.1` uzantısıyla saklanır.
-- **Ayarlar:** tema, paneller, son projeler `~/Library/Application Support/MyEngine/MyEngine2D` (macOS), `%APPDATA%\MyEngine\MyEngine2D` (Windows).
+- **Ayarlar:** tema, paneller, son projeler ve güvenilen projeler `~/Library/Application Support/MyEngine/MyEngine2D` (macOS), `%APPDATA%\MyEngine\MyEngine2D` (Windows).
 
 ## Mimari
 

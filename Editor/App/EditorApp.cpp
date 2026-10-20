@@ -279,11 +279,22 @@ void EditorApp::onInit() {
         if (const char* recent = std::getenv("MYENGINE_EDITOR_RECENT_FILE"); recent && recent[0])
             recentFile = recent;
         m_projectManager.init(recentFile);
+        // Güvenilen projeler (C2.12). İlk kez: son projeler zaten açılıp
+        // derlenmişti, güvenilir sayılır.
+        {
+            std::vector<std::string> previous;
+            for (const RecentProject& p : m_projectManager.recent().items()) previous.push_back(p.path);
+            m_trust.init(prefsFile.empty() ? std::filesystem::path{}
+                                           : prefsFile.parent_path() / "trusted_projects.json",
+                         previous);
+        }
         std::string candidate = savedProject;
         std::string sceneHint = savedScene;
+        bool explicitProject = false;   // açıkça verilen proje güvenilir sayılır
         if (const char* env = std::getenv("MYENGINE_PROJECT"); env && env[0]) {
             candidate = env;
             sceneHint.clear();
+            explicitProject = !std::getenv("MYENGINE_EDITOR_UNTRUSTED");   // görsel doğrulama
         }
         std::string error, note;
         if (!candidate.empty() && checkProjectRoot(candidate, error, note)) {
@@ -305,6 +316,10 @@ void EditorApp::onInit() {
             ProjectSettings::load(m_projectRoot, info);
             m_projectManager.recent().touch(m_projectRoot, info.name);
             if (!note.empty()) m_status = note;
+            // Son proje kısıtlı modda açılmışsa yine öyle açılır (sorulmaz;
+            // üstteki şeritten güvenilebilir).
+            if (explicitProject || !ProjectTrust::hasCode(root)) m_trust.trust(m_projectRoot);
+            m_restricted = !m_trust.trusted(m_projectRoot);
         } else {
             if (!candidate.empty() && !error.empty())
                 m_projectManager.setMessage("Son proje açılamadı: " + error, true);
@@ -317,6 +332,7 @@ void EditorApp::onInit() {
         m_projectManager.onClose = [this] {
             if (m_hasProject) m_showProjectManager = false;
         };
+        m_projectManager.onCreated = [this](const std::string& root) { m_trust.trust(root); };
         m_projectManager.onUpdateClicked = [this] { openUrl(m_updates.releasePage()); };
     }
 
@@ -625,6 +641,18 @@ void EditorApp::onInit() {
             m_assets.setStatus(m_status, true);
             return false;
         }
+        // Güvenilmeyen, kodlu proje: script'leri çalışmadan önce sorulur (C2.12).
+        // Kodsuz proje sorulmadan güvenilir sayılır; çalıştırılacak bir şey yok.
+        const std::string key = ProjectTrust::key(root);
+        const bool current = m_hasProject && key == ProjectTrust::key(m_projectRoot);
+        if (!current && key != m_trustDecision && !m_trust.trusted(root)) {
+            if (ProjectTrust::hasCode(std::filesystem::u8path(root))) {
+                m_pendingTrustRoot = root;
+                m_openTrustPopup = true;
+                return false;
+            }
+            m_trust.trust(root);
+        }
         // Kaydedilmemiş sahne sessizce atılmasın: sahne değiştirmedeki gibi sorulur.
         if (anySceneDirty() && !m_forceProjectSwitch) {
             m_pendingProjectRoot = root;
@@ -662,6 +690,8 @@ void EditorApp::onInit() {
             // Play geçicisi ve export aynı kökten çözülür.
             std::filesystem::current_path(nextRoot, ec);
             m_code.closeAll();
+            m_restricted = !m_trust.trusted(nextRoot.string());
+            m_trustDecision.clear();
             switchScriptProject(nextRoot.string());
 
             m_startScene = ProjectSettings::startScene(nextRoot.string());
@@ -1176,6 +1206,12 @@ void EditorApp::onUpdate(float) {
             m_assets.moveAsset(root / std::filesystem::u8path(text.substr(0, bar)),
                                root / std::filesystem::u8path(text.substr(bar + 1)), true);
         }
+    // Görsel doğrulama: _OPEN_PROJECT=<kök> 30. karede başka projeyi açar (güven sorusu).
+    if (ImGui::GetFrameCount() == 30)
+        if (const char* other = std::getenv("MYENGINE_EDITOR_OPEN_PROJECT"); other && other[0]) {
+            std::string error;
+            if (!openProject(other, error)) m_status = "Proje açılamadı: " + error;
+        }
     // Görsel doğrulama: _FOCUS=tab-N → 25. karede N. sahne sekmesine geçilir.
     if (ImGui::GetFrameCount() == 25)
         if (const char* focus = std::getenv("MYENGINE_EDITOR_FOCUS"); focus && std::strncmp(focus, "tab-", 4) == 0)
@@ -1249,6 +1285,7 @@ void EditorApp::onRender() {
         ImGui::NewFrame();
         EditorAnim::newFrame();
         m_projectManager.draw(m_hasProject);
+        drawTrustPopup();
         drawQuitConfirmPopup();
         ImGui::Render();
         ImGuiBackend::render(ImGui::GetDrawData());
@@ -1479,6 +1516,7 @@ void EditorApp::onRender() {
     }
 
     drawToolbar();   // tek satırlık başlık: menüler · oynatma · sahne · kaydet
+    drawRestrictedBanner();
 
     // Durum çubuğu yüksekliği font/tema boşluklarına göre türetilir; sabit
     // bir sayı font büyüyünce metni kırpardı.
@@ -1648,6 +1686,7 @@ void EditorApp::onRender() {
     drawAboutPopup();
     drawQuitConfirmPopup();
     drawRecoverPopup();
+    drawTrustPopup();
 
     // v3: profiler örneği (bu frame'in ölçümleri)
     {

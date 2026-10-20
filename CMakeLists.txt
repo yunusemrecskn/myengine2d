@@ -24,6 +24,9 @@ if(MSVC)
     # Kaynaklar UTF-8'dir: /utf-8 olmadan Türkçe arayüz metinleri (ş, ğ, İ...)
     # sistemin kod sayfasıyla okunur ve bozulur.
     add_compile_options(/utf-8)
+    # Büyük test ve editör dosyaları (çok şablon örneği) COFF'un 65 bin bölüm
+    # sınırını aşar (C1128).
+    add_compile_options(/bigobj)
     # /MP: Visual Studio üretecinde proje içinde paralel derleme. Ninja zaten
     # dosya başına paralel derler; derleme önbelleği (sccache, CI) /MP'yi kaldırmaz.
     if(CMAKE_GENERATOR MATCHES "Visual Studio")
