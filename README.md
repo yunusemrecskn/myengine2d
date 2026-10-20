@@ -1026,6 +1026,11 @@ Komut paleti; sahne, panel, düzen ve çalıştırma eylemlerini adlarıyla aram
 
 Durum çubuğundaki **FPS** göstergesine ya da etkinlik çubuğundaki **Performans** ikonuna tıklamak Profiler panelini açar. Profiler; anlık FPS ve kare süresinin yanında 1% Low, P95, draw call, gönderilen quad ve ayıklanan quad değerlerini gösterir. Grafikler son 240 örneği tutar.
 
+Profiler ayrıca şunları gösterir:
+- **GPU süresi:** karenin GPU'da ne kadar sürdüğü, zaman damgalarıyla üç arka uçta da (Metal, OpenGL, Vulkan) ölçülür. Kare süresi yüksek ama GPU süresi düşükse darboğaz CPU'dadır.
+- **Bellek:** dokuların ve render hedeflerinin (editör görüntüleri, post-process, SubViewport) sayısı ve tahmini GPU belleği.
+- **En büyük dokular:** listede yollarıyla ve boyutlarıyla görünür.
+
 Karşılaştırılabilir bir ölçüm için:
 
 1. Release yapı kullanın.

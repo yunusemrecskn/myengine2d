@@ -78,6 +78,13 @@ public:
 
     // ── Bilgi ────────────────────────────────────────────────────────────
     static size_t getLoadedTextureCount();
+    // Yüklü dokular (yol, piksel boyutu), büyükten küçüğe (profiler, C2.9).
+    struct TextureInfo {
+        std::string path;
+        int         width = 0;
+        int         height = 0;
+    };
+    static std::vector<TextureInfo> textureList(std::size_t limit = 0);
     static size_t getLoadedFontCount();
     static void   printStats();
 

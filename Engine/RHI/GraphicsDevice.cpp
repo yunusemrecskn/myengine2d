@@ -24,6 +24,53 @@ std::string toLower(std::string s) {
 }
 }  // namespace
 
+void GraphicsDevice::trackTexture(TextureHandle texture, int width, int height, bool mipmaps) {
+    untrackTexture(texture);   // yenileme: eski boyut düşülür
+    std::uint64_t bytes = static_cast<std::uint64_t>(std::max(width, 0)) * static_cast<std::uint64_t>(std::max(height, 0)) * 4u;
+    if (mipmaps) bytes = bytes * 4u / 3u;
+    m_textureBytes[texture] = bytes;
+    m_stats.textures = static_cast<int>(m_textureBytes.size());
+    m_stats.textureBytes += bytes;
+}
+
+void GraphicsDevice::untrackTexture(TextureHandle texture) {
+    const auto it = m_textureBytes.find(texture);
+    if (it == m_textureBytes.end()) return;
+    m_stats.textureBytes -= it->second;
+    m_textureBytes.erase(it);
+    m_stats.textures = static_cast<int>(m_textureBytes.size());
+}
+
+void GraphicsDevice::moveTextureTracking(TextureHandle from, TextureHandle to) {
+    const auto it = m_textureBytes.find(from);
+    if (it == m_textureBytes.end()) return;
+    const std::uint64_t bytes = it->second;
+    m_textureBytes.erase(it);
+    m_stats.textureBytes -= bytes;
+    untrackTexture(to);
+    m_textureBytes[to] = bytes;
+    m_stats.textureBytes += bytes;
+    m_stats.textures = static_cast<int>(m_textureBytes.size());
+}
+
+void GraphicsDevice::trackTarget(RenderTargetHandle target, int width, int height, RenderTargetFormat format) {
+    untrackTarget(target);
+    const std::uint64_t bytes = static_cast<std::uint64_t>(std::max(width, 0)) *
+                                static_cast<std::uint64_t>(std::max(height, 0)) *
+                                (format == RenderTargetFormat::RGBA16F ? 8u : 4u);
+    m_targetBytes[target] = bytes;
+    m_stats.targets = static_cast<int>(m_targetBytes.size());
+    m_stats.targetBytes += bytes;
+}
+
+void GraphicsDevice::untrackTarget(RenderTargetHandle target) {
+    const auto it = m_targetBytes.find(target);
+    if (it == m_targetBytes.end()) return;
+    m_stats.targetBytes -= it->second;
+    m_targetBytes.erase(it);
+    m_stats.targets = static_cast<int>(m_targetBytes.size());
+}
+
 namespace RHI {
 
 const char* backendName(RenderBackend backend) {

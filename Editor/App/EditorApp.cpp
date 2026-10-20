@@ -1613,6 +1613,21 @@ void EditorApp::onRender() {
         m_profiler.push(getFrameTimeMS(), (float)st.drawCalls,
                         (float)st.quadCount, (float)Application::lastCulled(),
                         st.sceneCpuMs, st.flushQuadFull, st.flushTextureFull);
+        // GPU süresi ve tahmini bellek (C2.9); doku listesi yarım saniyede bir.
+        if (GraphicsDevice* device = RHI::device()) {
+            m_profiler.pushGpu(device->lastGpuFrameMs(), RHI::backendName(device->backend()));
+            if (ImGui::GetFrameCount() % 30 == 0) {
+                const GraphicsDevice::ResourceStats rs = device->resourceStats();
+                ProfilerPanel::MemoryInfo memory;
+                memory.textures = rs.textures;
+                memory.textureMB = static_cast<double>(rs.textureBytes) / (1024.0 * 1024.0);
+                memory.targets = rs.targets;
+                memory.targetMB = static_cast<double>(rs.targetBytes) / (1024.0 * 1024.0);
+                for (const AssetManager::TextureInfo& t : AssetManager::textureList(6))
+                    memory.largest.push_back({ t.path, { t.width, t.height } });
+                m_profiler.setMemory(std::move(memory));
+            }
+        }
         // Oynayan sahnenin sistem süreleri (SystemPipeline).
         std::vector<std::pair<std::string, float>> systems;
         if (Scene* playing = m_playing ? SceneManager::getCurrent() : nullptr)

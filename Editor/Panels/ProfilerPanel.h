@@ -47,6 +47,22 @@ public:
         if (m_count < N) m_count++;
     }
 
+    // GPU kare süresi (ms; arka uç ölçemiyorsa < 0) ve arka ucun adı (C2.9).
+    void pushGpu(float gpuMs, const char* backend) {
+        m_backend = backend ? backend : "";
+        m_gpuAvailable = gpuMs >= 0.f;
+        m_gpu[(m_idx + N - 1) % N] = gpuMs >= 0.f ? gpuMs : 0.f;   // push'un yazdığı kare
+    }
+    // Tahmini GPU belleği ve en büyük dokular (saniyede birkaç kez verilir).
+    struct MemoryInfo {
+        int textures = 0;
+        double textureMB = 0.0;
+        int targets = 0;
+        double targetMB = 0.0;
+        std::vector<std::pair<std::string, std::pair<int, int>>> largest;   // yol, (gen, yük)
+    };
+    void setMemory(MemoryInfo info) { m_memory = std::move(info); }
+
     // Oynayan sahnenin sistemleri ve son kare süreleri (SystemPipeline); boşsa
     // bölüm gizlenir. Süreler kısa ortalamayla yumuşatılır (okunabilsin).
     void setSystems(const std::vector<std::pair<std::string, float>>& systems) {
@@ -176,6 +192,39 @@ public:
                          0.f, std::max(1.f, cmax * 1.3f), ImVec2(-1, 56));
         ImGui::TextDisabled("Culling + vertex üretimi + GPU'ya gönderim (CPU tarafı)");
 
+        // ── GPU kare süresi (C2.9) ──────────────────────────────────────
+        ImGui::Separator();
+        if (m_gpuAvailable) {
+            float gmax = 0.f, gsum = 0.f;
+            for (int i = 0; i < m_count; i++) {
+                gmax = std::max(gmax, m_gpu[i]);
+                gsum += m_gpu[i];
+            }
+            std::snprintf(overlay, sizeof(overlay), "GPU ort %.2f ms (%s)", m_count ? gsum / m_count : 0.f,
+                          m_backend.c_str());
+            ImGui::PlotLines("##gpu", m_gpu, plotCount, plotOffset, overlay, 0.f, std::max(4.f, gmax * 1.3f),
+                             ImVec2(-1, 56));
+            ImGui::TextDisabled("Karenin GPU'daki süresi (zaman damgası); birkaç kare geriden gelir.");
+        } else {
+            ImGui::TextDisabled("GPU süresi: %s arka ucunda ölçülemiyor.", m_backend.c_str());
+        }
+
+        // ── Bellek (tahmini GPU, C2.9) ──────────────────────────────────
+        ImGui::Separator();
+        ImGui::Text("Bellek: %.1f MB", m_memory.textureMB + m_memory.targetMB);
+        ImGui::TextDisabled("Dokular %d · %.1f MB   Hedefler %d · %.1f MB", m_memory.textures, m_memory.textureMB,
+                            m_memory.targets, m_memory.targetMB);
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+            ImGui::SetTooltip("Tahmini: dokular RGBA8 (mipmap'liyse ×4/3), render hedefleri\n"
+                              "(editör görüntüleri, post-process, SubViewport) biçimlerine göre.");
+        if (!m_memory.largest.empty() && ImGui::TreeNode("En büyük dokular")) {
+            for (const auto& [path, size] : m_memory.largest)
+                ImGui::TextDisabled("%5d×%-5d  %.1f MB  %s", size.first, size.second,
+                                    size.first * static_cast<double>(size.second) * 4.0 / (1024.0 * 1024.0),
+                                    path.c_str());
+            ImGui::TreePop();
+        }
+
         // ── Sahne sistemleri (yalnız oynarken) ──────────────────────────
         if (!m_systems.empty()) {
             ImGui::Separator();
@@ -204,6 +253,10 @@ private:
     float m_quads[N]  = {};
     float m_culled[N] = {};
     float m_sceneCpu[N] = {};
+    float m_gpu[N] = {};
+    bool  m_gpuAvailable = false;
+    std::string m_backend;
+    MemoryInfo m_memory;
     unsigned m_lastFlushQuadFull = 0, m_lastFlushTextureFull = 0;
     std::vector<std::pair<std::string, float>> m_systems;
     int m_idx = 0, m_count = 0;

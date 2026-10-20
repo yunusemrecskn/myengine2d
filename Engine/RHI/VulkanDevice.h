@@ -21,6 +21,7 @@ public:
 
     RenderBackend backend() const override { return RenderBackend::Vulkan; }
     const char*   deviceName() const override { return m_deviceName.c_str(); }
+    float         lastGpuFrameMs() const override { return m_gpuFrameMs; }
 
     bool init(SDL_Window* window, bool vsync) override;
     void shutdown() override;
@@ -85,6 +86,15 @@ public:
 
 private:
     static constexpr uint32_t kFramesInFlight = 2;
+
+    // GPU kare süresi (C2.9): kare yuvası başına iki zaman damgası (başı/sonu);
+    // yuva yeniden kullanılırken (fence beklendi) önceki sonucu okunur.
+    VkQueryPool       m_timestampPool = VK_NULL_HANDLE;
+    float             m_timestampPeriod = 0.f;    // ns / tık
+    std::uint64_t     m_timestampMask = ~0ull;
+    std::vector<bool> m_timestampWritten;
+    bool              m_timestampStarted = false;
+    float             m_gpuFrameMs = -1.f;
 
     struct Texture {
         VkImage        image  = VK_NULL_HANDLE;

@@ -255,6 +255,22 @@ Font* AssetManager::getFont(const std::string& path, float pixelHeight) {
 }
 
 // ─── Stats ──────────────────────────────────────────────────────────────────
+std::vector<AssetManager::TextureInfo> AssetManager::textureList(std::size_t limit) {
+    std::vector<TextureInfo> out;
+    out.reserve(s_textures.size());
+    for (const auto& [path, id] : s_textures) {
+        TextureInfo info;
+        info.path = path;
+        getTextureSize(id, info.width, info.height);
+        out.push_back(std::move(info));
+    }
+    std::sort(out.begin(), out.end(), [](const TextureInfo& a, const TextureInfo& b) {
+        return static_cast<long long>(a.width) * a.height > static_cast<long long>(b.width) * b.height;
+    });
+    if (limit && out.size() > limit) out.resize(limit);
+    return out;
+}
+
 size_t AssetManager::getLoadedTextureCount() { return s_textures.size(); }
 size_t AssetManager::getLoadedFontCount() { return s_fonts.size(); }
 

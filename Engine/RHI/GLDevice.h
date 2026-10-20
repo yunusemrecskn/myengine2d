@@ -57,6 +57,7 @@ public:
                                         std::vector<unsigned char>& outRGBA,
                                         int& outWidth, int& outHeight) override;
     void               requestBackbufferCapture() override { m_captureRequested = true; }
+    float              lastGpuFrameMs() const override { return m_gpuFrameMs; }
     bool               fetchCapture(std::vector<unsigned char>& outRGBA,
                                     int& outWidth, int& outHeight) override;
 
@@ -195,4 +196,15 @@ private:
     bool m_captureRequested = false;
     std::vector<unsigned char> m_captureData;
     int  m_captureWidth = 0, m_captureHeight = 0;
+
+    // GPU kare süresi (C2.9): GL_TIME_ELAPSED sorgu halkası; sonuç hazır
+    // olunca okunur, hiç beklenmez (değer birkaç kare geriden gelir).
+    void collectTimers();
+    static constexpr int kTimerQueries = 4;
+    unsigned int m_timerQueries[kTimerQueries] = {};
+    bool  m_timerPending[kTimerQueries] = {};
+    int   m_timerIndex = 0;
+    bool  m_timerActive = false;
+    bool  m_timersSupported = false;
+    float m_gpuFrameMs = -1.f;
 };

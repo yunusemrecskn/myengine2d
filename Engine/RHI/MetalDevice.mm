@@ -1101,7 +1101,9 @@ TextureHandle MetalDevice::createTexture(const TextureDesc& desc) {
         }
         id<MTLSamplerState> smp = [m_device newSamplerStateWithDescriptor:sd];
 
-        return storeTexture(tex, smp, desc.filter, wantMips);
+        const TextureHandle handle = storeTexture(tex, smp, desc.filter, wantMips);
+        trackTexture(handle, desc.width, desc.height, wantMips);
+        return handle;
     }
 }
 
@@ -1161,6 +1163,7 @@ bool MetalDevice::replaceTexture(TextureHandle texture, const TextureDesc& desc)
     if (!slot) return false;
     notifyTextureReleased(texture);   // yerel nesne değişti (MTLTexture)
     *slot = moved;
+    moveTextureTracking(temp, texture);
     m_texturesBound = false;   // bağlı doku kümesi önbelleği eski nesneye bakıyor
     return true;
 }
@@ -1171,6 +1174,7 @@ void MetalDevice::destroyTexture(TextureHandle texture) {
     if (TextureEntry* entry = findTexture(texture)) {
         notifyTextureReleased(texture);
         *entry = TextureEntry{};
+        untrackTexture(texture);
         // Bağlı küme önbelleği nesne adresini karşılaştırır; aynı adreste
         // yeni bir doku açılırsa bağlama atlanmasın.
         m_texturesBound = false;
@@ -1241,10 +1245,12 @@ RenderTargetHandle MetalDevice::createRenderTarget(int width, int height,
         for (size_t i = 0; i < m_targets.size(); ++i) {
             if (!m_targets[i].inUse) {
                 m_targets[i] = entry;
+                trackTarget(static_cast<RenderTargetHandle>(i + 1), width, height, format);
                 return static_cast<RenderTargetHandle>(i + 1);
             }
         }
         m_targets.push_back(entry);
+        trackTarget(static_cast<RenderTargetHandle>(m_targets.size()), width, height, format);
         return static_cast<RenderTargetHandle>(m_targets.size());
     }
 }
@@ -1255,6 +1261,7 @@ void MetalDevice::destroyRenderTarget(RenderTargetHandle target) {
     if (index >= m_targets.size()) return;
     destroyTexture(m_targets[index].color);
     m_targets[index] = TargetEntry{};
+    untrackTarget(target);
     if (m_currentTarget == target) bindRenderTarget(kDefaultRenderTarget);
 }
 

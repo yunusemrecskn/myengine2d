@@ -312,6 +312,28 @@ bool VulkanDevice::createLogicalDevice() {
         return false;
 
     vkGetDeviceQueue(m_device, m_queueFamily, 0, &m_queue);
+
+    // GPU zaman damgaları (profiler): kuyruk ailesi destekliyorsa.
+    VkPhysicalDeviceProperties props{};
+    vkGetPhysicalDeviceProperties(m_physicalDevice, &props);
+    uint32_t familyCount = 0;
+    vkGetPhysicalDeviceQueueFamilyProperties(m_physicalDevice, &familyCount, nullptr);
+    std::vector<VkQueueFamilyProperties> families(familyCount);
+    vkGetPhysicalDeviceQueueFamilyProperties(m_physicalDevice, &familyCount, families.data());
+    const uint32_t validBits = m_queueFamily < familyCount ? families[m_queueFamily].timestampValidBits : 0;
+    if (validBits > 0 && props.limits.timestampPeriod > 0.f) {
+        VkQueryPoolCreateInfo qi{};
+        qi.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO;
+        qi.queryType = VK_QUERY_TYPE_TIMESTAMP;
+        qi.queryCount = 2 * kFramesInFlight;
+        if (vkCreateQueryPool(m_device, &qi, nullptr, &m_timestampPool) == VK_SUCCESS) {
+            m_timestampPeriod = props.limits.timestampPeriod;
+            m_timestampMask = validBits >= 64 ? ~0ull : ((1ull << validBits) - 1ull);
+            m_timestampWritten.assign(kFramesInFlight, false);
+        } else {
+            m_timestampPool = VK_NULL_HANDLE;
+        }
+    }
     return true;
 }
 
@@ -1281,6 +1303,8 @@ void VulkanDevice::shutdown() {
     destroySwapchain();
 
     if (m_commandPool) { vkDestroyCommandPool(m_device, m_commandPool, nullptr); m_commandPool = VK_NULL_HANDLE; }
+    if (m_timestampPool) vkDestroyQueryPool(m_device, m_timestampPool, nullptr);
+    m_timestampPool = VK_NULL_HANDLE;
     vkDestroyDevice(m_device, nullptr);
     m_device = VK_NULL_HANDLE;
 
@@ -1358,6 +1382,22 @@ bool VulkanDevice::beginFrame() {
     bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
     if (!vkOk(vkBeginCommandBuffer(m_cmd, &bi), "vkBeginCommandBuffer")) return false;
 
+    if (m_timestampPool) {
+        const uint32_t first = m_frame * 2;
+        if (m_timestampWritten[m_frame]) {   // bu yuvanın önceki karesi bitti (fence beklendi)
+            std::uint64_t ticks[2] = {};
+            if (vkGetQueryPoolResults(m_device, m_timestampPool, first, 2, sizeof(ticks), ticks,
+                                      sizeof(std::uint64_t), VK_QUERY_RESULT_64_BIT) == VK_SUCCESS) {
+                const std::uint64_t t0 = ticks[0] & m_timestampMask, t1 = ticks[1] & m_timestampMask;
+                if (t1 >= t0) m_gpuFrameMs = static_cast<float>(static_cast<double>(t1 - t0) * m_timestampPeriod / 1.0e6);
+            }
+            m_timestampWritten[m_frame] = false;
+        }
+        vkCmdResetQueryPool(m_cmd, m_timestampPool, first, 2);   // dinamik çizim henüz başlamadı
+        vkCmdWriteTimestamp(m_cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, m_timestampPool, first);
+        m_timestampStarted = true;
+    }
+
     m_frameActive      = true;
     m_renderingActive  = false;
     m_pendingClear     = false;
@@ -1411,6 +1451,11 @@ void VulkanDevice::endFrame() {
             transitionImage(m_cmd, image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                             VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
         }
+    }
+    if (m_timestampPool && m_timestampStarted) {
+        vkCmdWriteTimestamp(m_cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, m_timestampPool, m_frame * 2 + 1);
+        m_timestampWritten[m_frame] = true;
+        m_timestampStarted = false;
     }
     vkEndCommandBuffer(m_cmd);
 
@@ -1904,7 +1949,9 @@ TextureHandle VulkanDevice::createTexture(const TextureDesc& desc) {
         return kInvalidTexture;
 
     tex.inUse = true;
-    return storeTexture(tex);
+    const TextureHandle handle = storeTexture(tex);
+    trackTexture(handle, w, h, wantMips);
+    return handle;
 }
 
 void VulkanDevice::destroyTexture(TextureHandle texture) {
@@ -1924,6 +1971,7 @@ void VulkanDevice::destroyTexture(TextureHandle texture) {
     retired.texture = *tex;
     m_retiredTextures.push_back(retired);
     *tex = Texture{};
+    untrackTexture(texture);
 }
 
 bool VulkanDevice::replaceTexture(TextureHandle texture, const TextureDesc& desc) {
@@ -1946,6 +1994,7 @@ bool VulkanDevice::replaceTexture(TextureHandle texture, const TextureDesc& desc
     retired.texture = *slot;
     m_retiredTextures.push_back(retired);
     *slot = moved;
+    moveTextureTracking(temp, texture);
     return true;
 }
 
@@ -2058,10 +2107,12 @@ RenderTargetHandle VulkanDevice::createRenderTarget(int width, int height,
     for (size_t i = 0; i < m_targets.size(); ++i) {
         if (!m_targets[i].inUse) {
             m_targets[i] = entry;
+            trackTarget(static_cast<RenderTargetHandle>(i + 1), width, height, format);
             return static_cast<RenderTargetHandle>(i + 1);
         }
     }
     m_targets.push_back(entry);
+    trackTarget(static_cast<RenderTargetHandle>(m_targets.size()), width, height, format);
     return static_cast<RenderTargetHandle>(m_targets.size());
 }
 
@@ -2071,6 +2122,7 @@ void VulkanDevice::destroyRenderTarget(RenderTargetHandle target) {
     if (index >= m_targets.size()) return;
     destroyTexture(m_targets[index].color);
     m_targets[index] = RenderTarget{};
+    untrackTarget(target);
     if (m_currentTarget == target) bindRenderTarget(kDefaultRenderTarget);
 }
 

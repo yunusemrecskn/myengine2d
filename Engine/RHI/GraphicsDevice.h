@@ -2,6 +2,7 @@
 #include "RHI/RHITypes.h"
 #include <cstdint>
 #include <memory>
+#include <unordered_map>
 #include <vector>
 
 struct SDL_Window;
@@ -160,13 +161,33 @@ public:
     virtual std::uint64_t recordingFrame() const { return 0; }
     virtual std::uint64_t completedFrame() const { return recordingFrame(); }
 
+    // ── Bellek sayımı (profiler, C2.9) ───────────────────────────────────
+    // Tahmini GPU belleği: dokular RGBA8 (mipmap'liyse ×4/3), render
+    // hedefleri biçimlerine göre (RGBA8 4, RGBA16F 8 bayt/piksel).
+    struct ResourceStats {
+        int           textures = 0;
+        std::uint64_t textureBytes = 0;
+        int           targets = 0;
+        std::uint64_t targetBytes = 0;
+    };
+    ResourceStats resourceStats() const { return m_stats; }
+
 protected:
     void notifyTextureReleased(TextureHandle texture) const {
         if (m_textureReleased) m_textureReleased(texture);
     }
+    // Arka uçlar oluşturma (yenilemede de) ve silmede çağırır.
+    void trackTexture(TextureHandle texture, int width, int height, bool mipmaps);
+    void untrackTexture(TextureHandle texture);
+    void moveTextureTracking(TextureHandle from, TextureHandle to);   // geçici yuvadan asıl tanıtıcıya
+    void trackTarget(RenderTargetHandle target, int width, int height, RenderTargetFormat format);
+    void untrackTarget(RenderTargetHandle target);
 
 private:
     TextureReleasedFn m_textureReleased;
+    std::unordered_map<TextureHandle, std::uint64_t>      m_textureBytes;
+    std::unordered_map<RenderTargetHandle, std::uint64_t> m_targetBytes;
+    ResourceStats m_stats;
 };
 
 namespace RHI {

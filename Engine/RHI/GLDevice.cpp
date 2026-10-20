@@ -406,6 +406,10 @@ bool GLDevice::init(SDL_Window* window, bool vsync) {
 
     createBatchResources();
 
+    // GPU zamanlayıcısı (GL 3.3 çekirdeği / ARB_timer_query).
+    m_timersSupported = GLEW_VERSION_3_3 || GLEW_ARB_timer_query;
+    if (m_timersSupported) glGenQueries(kTimerQueries, m_timerQueries);
+
     glEnable(GL_BLEND);
     applyGLBlend(BlendMode::Mix);
 
@@ -639,6 +643,9 @@ void GLDevice::shutdown() {
         for (RetainedBuffer& rb : m_retained)
             if (rb.vbo) glDeleteBuffers(1, &rb.vbo);
         m_retained.clear();
+        if (m_timerQueries[0]) glDeleteQueries(kTimerQueries, m_timerQueries);
+        for (unsigned int& q : m_timerQueries) q = 0;
+        m_timersSupported = false;
         destroyBatchResources();
         SDL_GL_DeleteContext(m_glContext);
         m_glContext = nullptr;
@@ -659,10 +666,38 @@ bool GLDevice::beginFrame() {
     // dokunmuş olabilir; önbelleğe güvenmeden yeniden bağla.
     invalidateStateCache();
     bindRenderTarget(kDefaultRenderTarget);
+    if (m_timersSupported && !m_timerActive) {
+        collectTimers();
+        if (!m_timerPending[m_timerIndex]) {   // yuvanın önceki sonucu okunmadıysa bu kare ölçülmez
+            glBeginQuery(GL_TIME_ELAPSED, m_timerQueries[m_timerIndex]);
+            m_timerActive = true;
+        }
+    }
     return true;
 }
 
+void GLDevice::collectTimers() {
+    // En eski bekleyen sorgudan başlayarak hazır olanları okur.
+    for (int k = 0; k < kTimerQueries; ++k) {
+        const int slot = (m_timerIndex + k) % kTimerQueries;
+        if (!m_timerPending[slot]) continue;
+        GLint available = 0;
+        glGetQueryObjectiv(m_timerQueries[slot], GL_QUERY_RESULT_AVAILABLE, &available);
+        if (!available) break;
+        GLuint64 nanoseconds = 0;
+        glGetQueryObjectui64v(m_timerQueries[slot], GL_QUERY_RESULT, &nanoseconds);
+        m_gpuFrameMs = static_cast<float>(static_cast<double>(nanoseconds) / 1.0e6);
+        m_timerPending[slot] = false;
+    }
+}
+
 void GLDevice::endFrame() {
+    if (m_timerActive) {
+        glEndQuery(GL_TIME_ELAPSED);
+        m_timerPending[m_timerIndex] = true;
+        m_timerIndex = (m_timerIndex + 1) % kTimerQueries;
+        m_timerActive = false;
+    }
     // Swap'ten SONRA arka tampon içeriği tanımsızdır; yakalama önce yapılmalı.
     if (m_captureRequested) {
         m_captureRequested = false;
@@ -806,6 +841,7 @@ void GLDevice::specifyTexture(unsigned int id, const TextureDesc& desc) {
     glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(prevTexture));
     invalidateStateCache();
     m_textureInfo[id] = { desc.filter, wantMips };
+    trackTexture(id, desc.width, desc.height, wantMips);
 }
 
 void GLDevice::destroyTexture(TextureHandle texture) {
@@ -814,6 +850,7 @@ void GLDevice::destroyTexture(TextureHandle texture) {
         // Silinen doku bağlı olduğu unit'lerden düşer (0 olur) → önbellek bayat.
         glDeleteTextures(1, &texture);
         m_textureInfo.erase(texture);
+        untrackTexture(texture);
         invalidateStateCache();
     }
 }
@@ -900,10 +937,12 @@ RenderTargetHandle GLDevice::createRenderTarget(int width, int height,
     for (size_t i = 0; i < m_targets.size(); ++i) {
         if (m_targets[i].fbo == 0) {
             m_targets[i] = t;
+            trackTarget(static_cast<RenderTargetHandle>(i + 1), width, height, format);
             return static_cast<RenderTargetHandle>(i + 1);
         }
     }
     m_targets.push_back(t);
+    trackTarget(static_cast<RenderTargetHandle>(m_targets.size()), width, height, format);
     return static_cast<RenderTargetHandle>(m_targets.size());
 }
 
@@ -917,6 +956,7 @@ void GLDevice::destroyRenderTarget(RenderTargetHandle target) {
     if (t.depthRbo) glDeleteRenderbuffers(1, &t.depthRbo);
     if (t.fbo)      glDeleteFramebuffers(1, &t.fbo);
     t = RenderTarget{};
+    untrackTarget(target);
     if (m_currentTarget == target) bindRenderTarget(kDefaultRenderTarget);
 }
 

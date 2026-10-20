@@ -102,6 +102,8 @@
   FPS/çizim/sistem süreleri, duraklat, oyunun günlüğü Konsol'da "[oyun]" önekiyle ve
   "Hata ayıklayıcıyı iliştir" (macOS'ta lldb, Windows'ta Visual Studio). Dışa aktarılan oyun
   bayrak verilmedikçe hiçbir port açmaz.
+- Profiler: GPU kare süresi artık OpenGL (zaman sorgusu) ve Vulkan'da (zaman damgası) da
+  ölçülür; tahmini GPU belleği (doku ve render hedefi sayısı/MB) ve en büyük dokular.
 - `tools/install_mac.sh`: kaynağın son halini Release derleyip /Applications/MyEngine.app
   olarak kurar (Launchpad/Spotlight hep güncel motoru açar; önceki yabancı kurulum Çöp
   Sepeti'ne taşınır).
