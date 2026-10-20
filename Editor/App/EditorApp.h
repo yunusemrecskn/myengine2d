@@ -21,6 +21,7 @@
 #include "Editor/Panels/HistoryPanel.h"
 #include "Editor/Panels/RemoteGamePanel.h"
 #include "Editor/Panels/TranslationTablePanel.h"
+#include "Editor/Panels/ThemeEditorPanel.h"
 #include "Editor/Play/DebugClient.h"
 #include "Editor/Viewport/Snapping.h"
 #include "Editor/Tools/UpdateChecker.h"
@@ -425,6 +426,9 @@ private:
     RemoteGamePanel m_remotePanel;
     bool            m_showRemote = false;
     TranslationTablePanel m_translationTable;   // C2.10b
+    ThemeEditorPanel      m_themeEditor;        // C2.10c: özel tema renkleri
+    bool                  m_customThemeDirty = false;
+    void openThemeEditor();
     void attachDebugger(long long pid);
     bool  m_showCode         = false;
     bool  m_openImportPopup  = false;

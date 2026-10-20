@@ -18,6 +18,8 @@
 #include "Editor/Tools/AssetRefactor.h"
 #include "Editor/Viewport/Snapping.h"
 #include "Editor/Play/DebugClient.h"
+#include "Editor/Panels/ThemeEditorPanel.h"
+#include "Editor/UI/EditorTheme.h"
 #include "Runtime/DebugServer.h"
 #include "Runtime/GameSession.h"
 #include "Core/Localization.h"
@@ -3840,6 +3842,21 @@ int main() {
         const std::string text = Localization::writeCsv(rows);
         CHECK(Localization::parseCsv(text) == rows && text.find("\"Virgül, \"\"tırnak\"\"\"") != std::string::npos,
               "the CSV writer quotes only what needs it and round-trips through the parser");
+    }
+    {   // C2.10c: özel tema renkleri dosyaya yazılır ve geri okunur.
+        using EditorTheme::Id;
+        EditorTheme::g_customBase = EditorTheme::basePalette(Id::Ocean);
+        EditorTheme::g_customBase.accent = ImVec4(1.f, 0.f, 0.5f, 1.f);
+        EditorTheme::g_customBaseSet = true;
+        const std::string text = ThemeEditorPanel::toJson();
+        EditorTheme::g_customBaseSet = false;
+        const bool fallsBack = EditorTheme::palette(Id::Custom).accent.x == EditorTheme::palette(Id::Grafit).accent.x;
+        const bool loaded = ThemeEditorPanel::fromJson(text);
+        const EditorTheme::Palette custom = EditorTheme::basePalette(Id::Custom);
+        CHECK(fallsBack && loaded && custom.accent.x == 1.f && custom.accent.z == 0.5f &&
+              custom.bg0.x == EditorTheme::basePalette(Id::Ocean).bg0.x && !ThemeEditorPanel::fromJson("bozuk"),
+              "custom theme colours round-trip through their file; an unedited custom theme starts as Grafit");
+        EditorTheme::g_customBaseSet = false;
     }
     {   // B10: editör eylem kaydı — tek tanım, koşul, kısayol yazısı.
         EditorActions actions;

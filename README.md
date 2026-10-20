@@ -1024,7 +1024,10 @@ Komut paleti; sahne, panel, düzen ve çalıştırma eylemlerini adlarıyla aram
 ### Arayüz düzeni
 
 - **Başlık (tek satır):** Solda Dosya · Düzen · Görünüm · Yardım menüleri ve **sahne adı ▾**; ortada Oynat ▾ · Duraklat · Tek kare; sağda Geri al · Yinele · **Kaydet ▾** (farklı kaydet, prefab olarak kaydet, oyunu dışa aktar). Kaydet düğmesi kaydedilmemiş değişiklik varken aksan rengiyle dolar.
-- **Etkinlik çubuğu (sol kenar):** Sahne, Oyun, Kod, Dosyalar, Konsol, Performans ve Tile Paleti tek tıkla öne gelir; kapalı panel açılır. En alttaki ⚙ tema galerisini, yerleşimi sıfırlamayı ve kısayolları içerir.
+- **Etkinlik çubuğu (sol kenar):** Sahne, Oyun, Kod, Dosyalar, Konsol, Performans ve Tile Paleti tek tıkla öne gelir; kapalı panel açılır. En alttaki ⚙ tema galerisini, yerleşimi sıfırlamayı ve kısayolları içerir. Galerideki **Özel** temanın renkleri **Görünüm ▸ Tema ▸ Özel temayı düzenle...** penceresinden seçilir:
+  - Bir hazır temadan başlanır; zemin, yazı, vurgu ve sahne degradesi renkleri anında uygulanır.
+  - Alan zemini ve kenar tonları bu renklerden hesaplanır.
+  - Seçim editörün ayar klasöründeki `custom_theme.json`'a yazılır.
 - **Sahne görünümü:** Sol üstte araç kutusu (seç, taşı, döndür, ölçekle, kenetleme ▾ ve **+ Ekle**). Sağ altta yakınlaştırma göstergesi (tıklayınca %100) ve **Görünüm ▾** (ızgara, çarpıştırıcılar, oyun kamerasının çerçevesi, degrade arka plan, yakınlaştırma ön ayarları). İmlecin altındaki nesnenin çerçevesi belirir; kamera, boş nesne, ses ve parçacık yayıcı gibi görünmeyen nesneler küçük bir ikonla gösterilir. Sahne boşsa ortada bir **Nesne ekle** kartı çıkar.
 - **Cetvel, kılavuzlar ve hizalama:** Sahnenin üst ve sol kenarındaki cetvel dünya koordinatlarını gösterir. Cetvelden sahneye sürükleyince kılavuz çizgisi oluşur: soldan dikey, üstten yatay. Kılavuz sürüklenerek taşınır, cetvele geri bırakılınca silinir. Kılavuzlar sahne başına `.myengine/guides.json`'da saklanır. Nesne sürüklenirken yakındaki nesnelerin kenarlarına, merkezlerine ve kılavuzlara oturur; oturduğu hiza pembe çizgiyle görünür (kenetleme ▾ > **Nesnelere ve kılavuzlara hizala**). Izgara, kenetleme adımı, cetvel ve hizalama ayarları editör kapanınca da hatırlanır.
 - **Inspector:** Seçili nesnenin bileşenleri kartlar hâlinde. Hiçbir şey seçili değilken sahnenin ayarları: başlangıç sahnesi, yerçekimi (Platform · Ay · Yok), müzik.

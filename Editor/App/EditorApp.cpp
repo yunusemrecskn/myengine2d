@@ -373,7 +373,7 @@ void EditorApp::onInit() {
     // ekran görüntüleri MYENGINE_EDITOR_NO_PERSIST ile alınır).
     if (const char* theme = std::getenv("MYENGINE_EDITOR_THEME"); theme && theme[0]) {
         static const char* keys[] = { "grafit", "midnight", "ocean", "forest",
-                                      "neon", "light", "sunset" };
+                                      "neon", "light", "sunset", "custom" };
         static_assert(std::size(keys) == static_cast<std::size_t>(EditorTheme::Id::COUNT));
         for (int i = 0; i < static_cast<int>(EditorTheme::Id::COUNT); ++i)
             if (std::strcmp(theme, keys[i]) == 0 || std::atoi(theme) == i + 1 ||
@@ -399,6 +399,12 @@ void EditorApp::onInit() {
         io.IniFilename = nullptr;
     }
     io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;   // docking branch
+    // Özel temanın renkleri (C2.10c) temadan önce okunur.
+    if (const std::filesystem::path prefs = editorPreferencesPath();
+        !prefs.empty() && !std::getenv("MYENGINE_EDITOR_NO_PERSIST")) {
+        std::string text;
+        if (FileUtil::readFile(prefs.parent_path() / "custom_theme.json", text)) ThemeEditorPanel::fromJson(text);
+    }
     EditorTheme::Apply(m_theme);
 
     // Platform + renderer arka uçlarını aktif backend'e göre kurar
@@ -1101,6 +1107,7 @@ void EditorApp::onUpdate(float) {
         if (const char* focus = std::getenv("MYENGINE_EDITOR_FOCUS")) {
             const char* text = std::getenv("MYENGINE_EDITOR_ADD_FILTER");
             if (std::strcmp(focus, "quick-open") == 0) m_openQuickOpen = true;
+            if (std::strcmp(focus, "theme-editor") == 0) openThemeEditor();
             if (std::strcmp(focus, "table") == 0 && text && m_hasProject)   // _FOCUS=table (CSV _ADD_FILTER)
                 m_translationTable.open((std::filesystem::path(m_projectRoot) / std::filesystem::u8path(text)).u8string());
             // _FOCUS=asset-rename | asset-delete | asset-select (dosya _ADD_FILTER, köke göreli).
@@ -1592,6 +1599,16 @@ void EditorApp::onRender() {
     if (m_showTiles && m_tiles.draw(uiScene, m_selected, &m_showTiles) && !m_playing)
         pushHistory();                            // boyut/temizle → geçmiş
     m_translationTable.draw();
+    if (m_themeEditor.draw()) {
+        if (m_theme == EditorTheme::Id::Custom) EditorTheme::Apply(m_theme);
+        m_customThemeDirty = true;
+    }
+    if (m_customThemeDirty && !ImGui::IsAnyItemActive()) {   // sürüklerken her kare yazılmaz
+        m_customThemeDirty = false;
+        if (const std::filesystem::path prefs = editorPreferencesPath();
+            !prefs.empty() && !std::getenv("MYENGINE_EDITOR_NO_PERSIST"))
+            FileUtil::writeFileAtomically(prefs.parent_path() / "custom_theme.json", ThemeEditorPanel::toJson() + "\n");
+    }
     m_debugClient.update();
     if (m_showRemote) {
         if (const ImGuiWindow* console = ImGui::FindWindowByName("Konsol"); console && console->DockId)

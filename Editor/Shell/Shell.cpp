@@ -242,7 +242,25 @@ void EditorApp::setupDockLayout(unsigned int dockspaceId) {
 void EditorApp::drawThemeMenu() {
     if (!ImGui::BeginMenu("Tema")) return;
     drawThemeGallery();
+    ImGui::Separator();
+    m_actions.menuItem("view.themeEditor");
     ImGui::EndMenu();
+}
+
+void EditorApp::openThemeEditor() {
+    // Özel tema ilk kez düzenleniyorsa o anki temadan başlar.
+    const int preset = m_theme == EditorTheme::Id::Custom ? -1 : static_cast<int>(m_theme);
+    if (!EditorTheme::g_customBaseSet) {
+        EditorTheme::g_customBase =
+            EditorTheme::basePalette(m_theme == EditorTheme::Id::Custom ? EditorTheme::Id::Grafit : m_theme);
+        EditorTheme::g_customBaseSet = true;
+    }
+    if (m_theme != EditorTheme::Id::Custom) {
+        m_theme = EditorTheme::Id::Custom;
+        EditorTheme::Apply(m_theme);
+        persistEditorPreferences();
+    }
+    m_themeEditor.open(preset);
 }
 
 void EditorApp::drawThemeGallery() {

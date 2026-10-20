@@ -214,6 +214,8 @@ void EditorApp::setupActions() {
             m_showRemote = true;
             m_focusRequest = "Canlı Oyun";
         });
+    a.add({ "view.themeEditor", "Özel temayı düzenle..." }).search("theme color renk tema ozel")
+        .icon(Icon::Layers).does([this] { openThemeEditor(); });
     a.add({ "view.history", "Geçmiş panelini göster" }).search("history undo geçmiş adım geri al")
         .icon(Icon::Undo)
         .does([this] {

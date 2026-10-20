@@ -21,7 +21,7 @@
 namespace EditorTheme {
 
 // Sıra kayıtlı tercihlerle uyum için korunur (indeks dosyaya yazılır).
-enum class Id { Grafit, Midnight, Ocean, Forest, Plum, Light, Sunset, COUNT };
+enum class Id { Grafit, Midnight, Ocean, Forest, Plum, Light, Sunset, Custom, COUNT };
 
 inline const char* name(Id t) {
     switch (t) {
@@ -32,6 +32,7 @@ inline const char* name(Id t) {
         case Id::Plum:     return "Neon";
         case Id::Light:    return "Aydınlık";
         case Id::Sunset:   return "Gün Batımı";
+        case Id::Custom:   return "Özel";
         default:           return "?";
     }
 }
@@ -54,7 +55,14 @@ struct Palette {
     float  gradBot[3];     // sahne görünümü degrade alt renk
 };
 
-inline Palette palette(Id t) {
+// Özel temanın elle seçilen renkleri (C2.10c; Tema Renkleri penceresi düzenler,
+// editör ayar klasöründeki custom_theme.json'da durur). Türetilen alanlar boş.
+inline Palette g_customBase{};
+inline bool    g_customBaseSet = false;   // false: özel tema henüz düzenlenmedi (Grafit'ten başlar)
+
+// Temanın elle verilen renkleri (türetme kurallarından önce).
+inline Palette basePalette(Id t) {
+    if (t == Id::Custom) return g_customBaseSet ? g_customBase : basePalette(Id::Grafit);
     Palette p{};
     auto grad = [&p](float r0, float g0, float b0, float r1, float g1, float b1) {
         p.gradTop[0] = r0; p.gradTop[1] = g0; p.gradTop[2] = b0;
@@ -120,6 +128,11 @@ inline Palette palette(Id t) {
             grad(0.30f, 0.15f, 0.12f, 0.10f, 0.05f, 0.05f); break;
         default: break;
     }
+    return p;
+}
+
+// Elle verilen renklerden türetilenleri hesaplar (bütün temalarda aynı kural).
+inline Palette derive(Palette p) {
     // ── Derinlik kuralı (bütün temalarda aynı) ──────────────────────────
     //  tuval < metin alanı (gömük) < panel < düğme/başlık (kabarık) < açılır
     //  pencere. Kenar (edge) panelden belirgin açıktır: alanlar, düğmeler ve
@@ -136,6 +149,8 @@ inline Palette palette(Id t) {
     }
     return p;
 }
+
+inline Palette palette(Id t) { return derive(basePalette(t)); }
 
 inline Id      g_currentId = Id::Grafit;
 inline Palette g_current   = palette(Id::Grafit);
