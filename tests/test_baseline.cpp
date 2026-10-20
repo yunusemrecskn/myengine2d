@@ -16,6 +16,7 @@
 //  tests/golden altındaki farkı gözden geçirerek commit'leyin.
 // ══════════════════════════════════════════════════════════════════════════════
 #include "Scene/Components/Components.h"
+#include "TestHarness.h"
 #include "Runtime/DefaultSystems.h"
 #include "Editor/Content/EntityTemplates.h"
 #include "Scene/Scene.h"
@@ -34,13 +35,7 @@ using json = nlohmann::json;
 
 namespace {
 
-int passes = 0;
-int failures = 0;
 
-#define CHECK(condition, label) do {                                      \
-    if (condition) { ++passes; std::printf("  [PASS] %s\n", label); }      \
-    else { ++failures; std::printf("  [FAIL] %s  (line %d)\n", label, __LINE__); } \
-} while (0)
 
 const fs::path kSource = MYENGINE_TEST_SOURCE_DIR;
 const fs::path kGolden = kSource / "tests" / "golden";
@@ -185,6 +180,7 @@ void buildAllComponents(Scene& scene) {
 } // namespace
 
 int main() {
+    const TestHarness::Init harness("Baseline");
     Runtime::useDefaultSystems();   // sahneler uygulamadaki sistem sırasıyla çalışır
     std::printf("[B0] Serializer golden files%s\n", kUpdate ? " (UPDATE MODE)" : "");
     const fs::path startDir = fs::current_path();
@@ -292,6 +288,5 @@ int main() {
     }
 
     if (kUpdate) std::printf("\nUpdated %d golden file(s).\n", g_updated);
-    std::printf("\nResult: %d passed, %d failed\n", passes, failures);
-    return failures == 0 ? 0 : 1;
+    return TestHarness::finish("Baseline");
 }

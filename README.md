@@ -250,7 +250,7 @@ Bir nesneye script bağlamak için Inspector'da **Bileşen ekle > Script** deyip
 
 ### Sahnenin kare sırası ve kendi sistemleriniz
 
-Sahne her karede sistemlerini sırayla çalıştırır: durum etiketleri → arayüz → script başlatma → zincir kurulumu → fizik (her sabit adımdan önce `onFixedUpdate`) → zincir çizgileri → parallax → script güncelleme (ilk karede önce `onReady`) → yol bulma → sprite animasyonu → parçacıklar → ses kaynakları → zamanlayıcılar → tween'ler → AnimationPlayer → `onLateUpdate` → kamera → silme kuyruğu. Oyun bu sıraya kendi sistemini ekleyebilir; her sistemin süresi editörün **Profiler** panelinde (oynarken) görünür:
+Sahne her karede sistemlerini sırayla çalıştırır: durum etiketleri → kalıcı nesnelerin geri konması → arayüz → script başlatma → zincir kurulumu → yol takipçileri → fizik (her sabit adımdan önce `onFixedUpdate`) → zincir çizgileri → parallax → script güncelleme (ilk karede önce `onReady`) → yol bulma → animasyon ağacı → sprite animasyonu → parçacıklar → ses kaynakları → zamanlayıcılar → tween'ler → AnimationPlayer → animasyon ağacı karışımı → `onLateUpdate` → kamera → silme kuyruğu. Oyun bu sıraya kendi sistemini ekleyebilir; her sistemin süresi editörün **Profiler** panelinde (oynarken) görünür:
 
 ```cpp
 void onCreate() override {
@@ -753,7 +753,7 @@ Bir efekt açıkken sahne HDR (16 bit kayan nokta) bir ara hedefe çizilir. Bu y
 - **Normal map** (Sprite): ışıklar yüzeydeki kabartmaları gösterir; sprite dönse ya da aynalansa da doğru yönde.
 - **Işıktan etkilenmez** (Sprite, Parçacık): arayüz, ateş ve parlayan nesneler karanlıkta da kendi rengindedir; ateş şablonu böyle gelir.
 
-Aydınlatma ileri (forward) yöntemle batch shader'ında yapılır: her piksel karedeki görünür ışıkları dolaşır (en çok 16; görüş merkezine en yakın olanlar). Gölgeler her ışık için 1024 açılık kutupsal bir gölge haritasından okunur ve 5 örnekle yumuşatılır. Harita CPU'da, ışık başına paralel kurulur ve üç backend'de aynıdır.
+Aydınlatma ileri (forward) yöntemle batch shader'ında yapılır: her piksel karedeki görünür ışıkları dolaşır (en çok 32; görüş merkezine en yakın olanlar). Gölgeler her ışık için 1024 açılık kutupsal bir gölge haritasından okunur ve 5 örnekle yumuşatılır. Harita CPU'da, ışık başına paralel kurulur ve üç backend'de aynıdır.
 
 ### Çokgen, çizgi, 9 dilim ve parallax
 
@@ -1010,7 +1010,8 @@ Paket adları dağıtıma göre değişir.
 | `MYENGINE_ENABLE_METAL` | Apple’da `ON` | Metal arka ucunu etkinleştirir |
 | `MYENGINE_ENABLE_VULKAN` | `ON` | Vulkan arka ucunu etkinleştirir; Vulkan SDK gerektirir |
 | `MYENGINE_WARNINGS` | `ON` | Proje uyarı seçeneklerini etkinleştirir |
-| `MYENGINE_SANITIZERS` | `OFF` | Desteklenen Clang/GCC yapılarında ASan/UBSan kullanır |
+| `MYENGINE_ENABLE_SANITIZERS` | `OFF` | Desteklenen Clang/GCC yapılarında ASan/UBSan kullanır (`mac-asan` ön ayarı, `tools/sanitize.sh`) |
+| `MYENGINE_LIBFUZZER` | `OFF` | Fuzz hedeflerini clang libFuzzer'ıyla derler (yoksa her derleyicide çalışan sürücüyle) |
 | `BUILD_TESTING` | `ON` | CTest hedeflerini oluşturur |
 
 Arka uç seçimi çalışma zamanında `MYENGINE_RHI` ile değiştirilebilir:
@@ -1154,28 +1155,32 @@ Godot `~/Desktop/Godot.app`, `/Applications/Godot.app` ya da `PATH` içinde aran
 
 ## Testler
 
-CTest altı başlıksız test hedefini çalıştırır:
+CTest 14 başlıksız hedef çalıştırır; sekiz test programında toplam 1226 kontrol, üç fuzz hedefi ve üç betik denetimi vardır:
 
-| CTest hedefi | Güncel kontrol sayısı | Kapsam |
-|---|---:|---|
-| `engine_core` | 173 | Çekirdek veri yapıları, serileştirme, giriş/fizik mantığı, render instance matematiği, UTF-8 ve font glyph'leri, malzeme ve ortam ayarları, JobSystem, seri/paralel fizik determinizmi, 2D gölge haritası ve tilemap dış hattı, çokgen üçgenleme, kalın çizgi, parallax, shader derleyicisi (çözümleme, ipuçları, hata satırları, üç backend'e derleme, ekran okuma, materyal serileştirme) |
-| `game_exporter` | 26 | Proje kökü, varlık paketi (game.pak içeriği), Info.plist, paylaşım zip'i, güvenli dışa aktarma |
-| `gameplay_layer` | 75 | Gameplay yardımcıları, zamanlama, sinyaller ve sorgular |
-| `scene_correctness` | 114 | Sahne yaşam döngüsü, serileştirme, sahne ayarları, sahne geçişleri, GameData, proje ayarları, sahne/nesne şablonları, sahne ağacı, prefab örnekleri ve script hot reload kayıtları, proje şablonları, proje dosyası sürümü ve göç, son projeler, güncelleme yanıtı |
-| `script_builder` | 17 | Script SDK tanımı, kaynak bulma, gerçek derleme: artımlılık, başlık bağımlılığı, hata satırları, Release yapısı |
-| `demo_game` | 20 | Örnek oyunun gerçek script'lerle uçtan uca akışı: menü, bölüm, para, duraklatma, kazanma/kaybetme |
-
-Toplam 425 kontrolün tamamı CMake/CTest akışıyla çalıştırılabilir:
+| CTest adı | Çalıştırılabilir hedef | Kontrol | Ana kapsam |
+|---|---|---:|---|
+| `engine_core` | `MyEngineCoreTests` | 227 | Entity/sahne verisi, serileştirme, geçmiş, tilemap ve karo ayarları, parçacık, girdi, fizik sensörleri, quad ve instance düzeni, UTF-8 ve fontlar (dinamik SDF atlası, zengin metin), malzeme/ortam/ışık, JobSystem, fizik determinizmi, gölge haritası, çokgen ve çizgi geometrisi, parallax, shader derleyicisi, **çökme işleyicisi** (alt süreç bilerek çöker; rapor ve yığın izi denetlenir) |
+| `gameplay_layer` | `MyEngineGameplayTests` | 221 | A1 fizik ↔ Transform senkronu, kuvvetler, matematik/rastgele, InputMap, sinyal, zamanlayıcı, tween, gruplar, fizik sorguları, kamera, karakter gövdesi |
+| `scene_correctness` | `MyEngineSceneCorrectnessTests` | 454 | Script yaşam döngüsü, sahne geçişleri, GameData ve kayıt v2, prefab örnekleri ve geçersiz kılmalar, sahne ağacı, etkin/görünür bayrakları, `onFixedUpdate` ve interpolasyon, varlık sistemi, ses veri yolları, ekran ölçekleme, UI v2, yol bulma ve kaçınma, y-sort, CanvasLayer, Path2D, SubViewport, girdi, sistem boru hattı, Son Fener'den çıkan hatalar |
+| `editor_tools` | `MyEngineEditorTests` | 106 | Editörün pencere açmadan denenebilen parçaları: seçim ve kutu seçimi, pano, arama, varlık yeniden adlandırma/taşıma, geçmiş etiketleri, hizalama, canlı hata ayıklayıcı kanalı, kısayollar, çeviri tablosu, tema, shader galerisi, sprite dilimleme, yol düzenleme, durum makinesi, karo ayarları, güvenilen projeler, eylem kaydı |
+| `baseline` | `MyEngineBaselineTests` | 82 | Serileştirici altın dosyaları (`tests/golden`: şablon sahneleri, her alanı dolu ve tamamen varsayılan sahne, eski biçimler) ve sistem çağrı sırası |
+| `game_exporter` | `MyEngineExporterTests` | 45 | Proje kökü, varlık toplama ve atlama kuralları, game.pak, açılış bilgisi, Info.plist ve zip, sprite atlası (paketleme, uygunluk, sayfa yönü, kenar uzatma, manifest), pencere simgesi |
+| `script_builder` | `MyEngineScriptBuilderTests` | 39 | Script SDK tanımı, gerçek derleme (macOS clang / Windows MSVC): artımlılık, başlık bağımlılığı, hata satırları, Release, modül ABI denetimi, `tests/sdk/KitchenSink.cpp` |
+| `sonfener` | `MyEngineSonFenerTests` | 52 | Örnek oyun gerçek script'leriyle pencere açmadan klavye olaylarıyla oynanır: menü → üç bölüm → son |
+| `fuzz_scene` · `fuzz_pak` · `fuzz_project` | `MyEngineFuzz_*` | 3 × 3000 girdi | Güvenilmeyen içerik okuyucuları bozuk girdiyle: sahne/prefab JSON'u (okunur, bir kare çalışır, yeniden yazılır ve okunur), oyun paketi, `project.json` |
+| `architecture_layers` | `tools/check_layers.py --strict` | — | Katman kuralı: bir katman yalnız altındakileri içerir; başlıklarda değişken statik yok |
+| `game_purity` | `tools/check_player.py` | — | Oyun çalıştırıcısında editör/ImGui sembolü, script SDK'sında editör başlığı yok (macOS) |
+| `api_doc` | `tools/make_api_doc.py --check` | — | `docs/API.md` başlık yorumlarıyla aynı |
 
 ```bash
-cmake -S . -B build/test -DCMAKE_BUILD_TYPE=Debug -DMYENGINE_ENABLE_VULKAN=OFF -DBUILD_TESTING=ON
-cmake --build build/test --parallel
-ctest --test-dir build/test --output-on-failure
+cmake --preset mac-debug && cmake --build --preset mac-debug && ctest --preset mac-debug
 ```
 
-Test kapsamı ve tek hedef çalıştırma örnekleri için [tests/README.md](tests/README.md) belgesine bakın.
-
-Grafik arka uç karşılaştırması başlıksız CTest grubunun parçası değildir. Desteklenen arka uçları aynı makinede karşılaştırmak için `tools/rhi_parity.sh` kullanılır; araç üretilen görüntüleri ve fark raporunu oluşturur.
+- **Bellek ve tanımsız davranış:** `tools/sanitize.sh` her şeyi AddressSanitizer + UndefinedBehaviorSanitizer ile derler (`build/mac-asan`), bütün testleri ve fuzz hedeflerini çalıştırır. Taşma, serbest bırakılmış belleğe erişim, işaretli taşma, sınır dışı float→int çevirisi gibi bir hata o satırda yığın iziyle durdurur.
+- **Fuzz:** `MyEngineFuzz_scene|pak|project [--seconds N] [--seed S] <çekirdek dosya/klasör>` güvenilmeyen içerik okuyucularını bozuk girdiyle dener (bayt düzeyinde ve JSON ağacında). Hedefler libFuzzer biçimindedir; clang'in libFuzzer'ı varsa `-DMYENGINE_LIBFUZZER=ON` ile onunla derlenir.
+- **Çökme raporu:** editör, oyun ve testler çökünce yığın izini yazar (editör `~/Library/Logs/MyEngine2D/crash.log`, dışa aktarılan oyun kendi günlük klasöründe `crash.log`); editör ve oyun bir pencereyle haber verir.
+- Yeni test: `tests/TestHarness.h` (`CHECK(koşul, "açıklama")`, `TestHarness::finish`). Ayrıntılar: [tests/README.md](tests/README.md).
+- Grafik arka uç karşılaştırması (`tools/rhi_parity.sh`) ve render ölçümü (`tools/compare_godot.sh`) pencere gerektirdiği için CTest'in dışındadır.
 
 ## Oyunu dışa aktarma
 
@@ -1192,7 +1197,7 @@ Grafik arka uç karşılaştırması başlıksız CTest grubunun parçası deği
 - **Sprite atlası** (pencerede *Küçük görselleri birleştir*, varsayılan açık): yalnız Sprite dokusu olarak kullanılan küçük PNG'ler (en çok 512 px; shader materyali, normal haritası ya da tekrar eden sarma olmadan) 2048 piksellik atlas sayfalarına paketlenir ve orijinalleri pakete ayrıca konmaz. Oyun aynı yolları atlasın bölgesinden çizer; sahne dosyaları ve script'ler değişmez. Aynı katmanda çok farklı küçük görsel olan sahnelerde çizim çağrısı azalır. Başka bir bileşende, ayar dosyasında ya da script kaynağında adı geçen görsel atlasa girmez. Kapatmak için komut satırında `--no-atlas`.
 - İş arka planda yapılır ve ilerleme gösterilir; bitince **Klasörde göster** ve **Oyunu aç** düğmeleri çıkar.
 - Oyunu indiren kişi de ilk açılışta işletim sisteminin imza uyarısını görür (bkz. [İndir ve kur](#indir-ve-kur)).
-- Oyun bir hata ile açılamazsa nedeni bir pencerede söyler. Günlük: macOS `~/Library/Logs/<Oyun>/game.log`, Windows `%LOCALAPPDATA%\MyEngine\<Oyun>\Logs\game.log`.
+- Oyun bir hata ile açılamazsa nedeni bir pencerede söyler. Günlük: macOS `~/Library/Logs/<Oyun>/game.log`, Windows `%LOCALAPPDATA%\MyEngine\<Oyun>\Logs\game.log`. Oyun çökerse oyuncuya "beklenmedik şekilde kapandı" penceresi çıkar ve yığın izi aynı klasörde `crash.log`'a yazılır; oyuncu bu dosyayı size gönderebilir.
 
 **Ayrı pencerede oyna** (Oynat ▾ menüsü) oyunu dışa aktarmadan, editörsüz oyun çalıştırıcısıyla açar: dışa aktarılmış halin aynısını denemenin en hızlı yolu.
 
@@ -1216,7 +1221,7 @@ MyEngine --build-scripts "<proje klasörü>" [--release]
 - **Güncellemek:** macOS'ta yeni `.dmg`'deki MyEngine'i yine **Uygulamalar**'a sürükleyip eskisinin yerine koyun. Windows'ta yeni sürümün Setup.exe'sini çalıştırın: kurulu sürümün üstüne kurar, editör açıksa kapatmayı önerir (zip kullanıyorsanız yeni zip'i eski klasörün yerine ayıklayın). Projeler ve ayarlar uygulamanın dışında durduğu için etkilenmez; kaldırma da onlara dokunmaz.
 - **Proje dosyası sürümü:** yeni bir motor sürümü proje biçimini değiştirirse proje açılırken bir kez taşınır; eski `project.json` önce `.myengine/yedek/` altına kopyalanır. Daha yeni bir motorla kaydedilmiş bir proje eski motorda açılınca uyarı verilir.
 - **Otomatik kayıt:** kaydedilmemiş sahne değişiklikleri dakikada bir `.myengine/autosave/` altına yazılır. Editör beklenmedik şekilde kapanırsa sahne yeniden açılınca **Geri yükle** önerilir.
-- **Günlükler:** editör `~/Library/Logs/MyEngine2D/editor.log` (macOS), `%LOCALAPPDATA%\MyEngine\MyEngine2D\Logs\editor.log` (Windows). Önceki oturumun günlüğü `.1` uzantısıyla saklanır.
+- **Günlükler:** editör `~/Library/Logs/MyEngine2D/editor.log` (macOS), `%LOCALAPPDATA%\MyEngine\MyEngine2D\Logs\editor.log` (Windows). Önceki oturumun günlüğü `.1` uzantısıyla saklanır. Editör çökerse yığın izi aynı klasörde `crash.log`'dadır.
 - **Ayarlar:** tema, paneller, son projeler ve güvenilen projeler `~/Library/Application Support/MyEngine/MyEngine2D` (macOS), `%APPDATA%\MyEngine\MyEngine2D` (Windows).
 
 ## Mimari

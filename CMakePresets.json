@@ -41,6 +41,17 @@
       }
     },
     {
+      "name": "mac-asan",
+      "displayName": "macOS ASan + UBSan (tools/sanitize.sh)",
+      "inherits": "mac-base",
+      "binaryDir": "${sourceDir}/build/mac-asan",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "MYENGINE_ENABLE_SANITIZERS": "ON",
+        "MYENGINE_BUILD_BENCH": "OFF"
+      }
+    },
+    {
       "name": "mac-dist",
       "displayName": "macOS dağıtım (tools/package_mac.sh)",
       "inherits": "mac-base",
@@ -86,6 +97,10 @@
       "configurePreset": "mac-release"
     },
     {
+      "name": "mac-asan",
+      "configurePreset": "mac-asan"
+    },
+    {
       "name": "mac-dist",
       "configurePreset": "mac-dist"
     },
@@ -106,6 +121,17 @@
       "configurePreset": "mac-debug",
       "output": {
         "outputOnFailure": true
+      }
+    },
+    {
+      "name": "mac-asan",
+      "configurePreset": "mac-asan",
+      "output": {
+        "outputOnFailure": true
+      },
+      "environment": {
+        "ASAN_OPTIONS": "detect_leaks=0:abort_on_error=1:strict_string_checks=1:detect_stack_use_after_return=1",
+        "UBSAN_OPTIONS": "print_stacktrace=1:halt_on_error=1"
       }
     },
     {

@@ -153,6 +153,18 @@
 - Oyun penceresinin simgesi: projenin ikonu (`game.icon`) çalışan pencereye de verilir
   (`AppConfig::icon`, `Window::setIcon`); dışa aktarma simgeyi pakete `game_icon.png` olarak
   koyar. Son Fener'e piksel sanatı bir simge eklendi.
+- Kalite (C5): çökme işleyicisi (`Platform/CrashHandler`: macOS'ta sinyaller + ayrı sinyal
+  yığını, Windows'ta yakalanmamış istisna süzgeci + StackWalk64; editör, oyun ve testler çökünce
+  yığın izini `crash.log`'a ve stderr'e yazar, editör ve oyun pencereyle haber verir).
+  `tools/sanitize.sh` + `mac-asan` ön ayarı (ASan + UBSan ile bütün testler ve fuzz). Fuzz
+  hedefleri (sahne JSON'u, game.pak, project.json; libFuzzer biçimi + her derleyicide çalışan
+  mutasyon sürücüsü, JSON ağacında bozma; ctest'te 3000'er girdilik duman koşusu). İlk koşular
+  dört tanımsız davranış buldu (düzeltildi): `Navigation`'da sınır dışı float→int çevirisi,
+  `AssetManager::loadFont`'ta dev font boyu (font boyu artık en çok 512 px'te hazırlanır),
+  `ParticleSystem`'de dev yayma hızı, `SpriteAnimationSystem`'de sütun × satır taşması;
+  çöken girdiler `tests/fuzz/corpus/` altında gerileme çekirdeğidir. Ortak `tests/TestHarness.h`;
+  editör testleri ayrı `editor_tools` programında. Script API başvurusu `docs/API.md`
+  (`tools/make_api_doc.py`, ctest `api_doc`) ve SDK sürüm/kararlılık politikası.
 - `tools/install_mac.sh`: kaynağın son halini Release derleyip /Applications/MyEngine.app
   olarak kurar (Launchpad/Spotlight hep güncel motoru açar; önceki yabancı kurulum Çöp
   Sepeti'ne taşınır).

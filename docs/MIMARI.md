@@ -17,7 +17,7 @@ zorunludur: ihlal = kırmızı test.
 flowchart BT
     Core["Core<br/>Log · Math · Signal · JobSystem · VirtualFS · Utf8 · Random · Localization · Geometry"]
     RHI["RHI<br/>GraphicsDevice · OpenGL · Metal · Vulkan"]
-    Platform["Platform<br/>Window · Input · InputMap · Process · PlatformPaths"]
+    Platform["Platform<br/>Window · Input · InputMap · Process · PlatformPaths · Socket · CrashHandler"]
     Renderer["Renderer<br/>Renderer2D · Font · Shader · PostProcess · Lighting2D çekirdeği"]
     Audio["Audio<br/>AudioEngine (miniaudio) · AudioVoice · AudioMix (veri yolları)"]
     Assets["Assets<br/>AssetManager"]
@@ -93,7 +93,7 @@ sequenceDiagram
     App->>App: olaylar · Input · istatistikler sıfırlanır
     App->>SM: update(dt) — kararma geçişi
     App->>Sc: onUpdate(dt)
-    Note over Sc: states → ui → scripts.start → chains.build →<br/>physics (onFixedUpdate) → chains.line → parallax →<br/>scripts.update → navigation → sprite_animation →<br/>particles → audio_sources → timers → tweens →<br/>animation → scripts.late → cameras → destroy_queue
+    Note over Sc: states → persist → ui → scripts.start → chains.build → paths →<br/>physics (onFixedUpdate) → chains.line → parallax →<br/>scripts.update → navigation → animation_tree → sprite_animation →<br/>particles → audio_sources → timers → tweens → animation →<br/>animation_tree.blend → scripts.late → cameras → destroy_queue
     App->>R: render(scene, hedef)
     Note over R: kamera AABB · culling · katman kovaları<br/>tilemap · sprite · şekil · parçacık · ışık · ekran efektleri · arayüz
     App->>SM: processPending() — sahne geçişleri kare sonunda

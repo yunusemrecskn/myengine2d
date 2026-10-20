@@ -53,7 +53,9 @@ void SpriteAnimationSystem::update(Scene& scene, float dt) {
             if (anim.frameCount <= 1) return;
             // Kare sayısı Inspector'dan sayfadakinden büyük girilmiş olabilir:
             // sayfanın dışına taşma.
-            const int count = std::min(anim.frameCount, anim.columns * anim.rows);
+            // (64 bit: dev sütun × satır taşmasın; fuzz.)
+            const int count = static_cast<int>(std::min<long long>(
+                anim.frameCount, static_cast<long long>(anim.columns) * anim.rows));
             advance(anim.currentFrame, count, anim.fps, anim.loop, anim.timer, anim.playing, dt);
 
             // UV'yi HER ZAMAN currentFrame'den hesapla → ilk kare (frame 0) de

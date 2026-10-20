@@ -2,6 +2,7 @@
 // platformlarında) gerçek derleme — artımlı derleme, başlık bağımlılığı,
 // hata satırlarının proje köküne göre yazılması.
 #include "Editor/Tools/ScriptBuilder.h"
+#include "TestHarness.h"
 #include "Runtime/DefaultSystems.h"
 #include "Core/FileUtil.h"
 #include "Scene/Components/Components.h"
@@ -25,9 +26,6 @@
 namespace fs = std::filesystem;
 
 namespace {
-int passes = 0, failures = 0;
-#define CHECK(c, label) do { if (c) { ++passes; std::printf("  [PASS] %s\n", label); } \
-    else { ++failures; std::printf("  [FAIL] %s (line %d)\n", label, __LINE__); } } while (0)
 
 void writeFile(const fs::path& path, const std::string& text) {
     fs::create_directories(path.parent_path());
@@ -44,8 +42,7 @@ void touchLater(const fs::path& path, const std::string& text) {
 
 int main() {
     Runtime::useDefaultSystems();   // sahneler uygulamadaki sistem sırasıyla çalışır
-    std::setvbuf(stdout, nullptr, _IONBF, 0);
-    std::puts("=== Script builder tests ===");
+    const TestHarness::Init harness("Script builder");
 
     std::puts("\n[1] SDK tanımı");
     {
@@ -351,6 +348,5 @@ int main() {
     }
     fs::remove_all(root);
 
-    std::printf("\nResult: %d passed, %d failed\n", passes, failures);
-    return failures == 0 ? 0 : 1;
+    return TestHarness::finish("Script builder");
 }

@@ -4,6 +4,7 @@
 //  greedy collider meshing, Tiled importer, ParticleSystem yaşam döngüsü.
 // ══════════════════════════════════════════════════════════════════════════
 #include "Scene/Scene.h"
+#include "TestHarness.h"
 #include "Runtime/DefaultSystems.h"
 #include "Scene/SceneSerializer.h"
 #include "Scene/Components/Components.h"
@@ -31,6 +32,10 @@
 #include "Core/Localization.h"
 #include "Systems/GPUParticles.h"
 #include "Core/VirtualFS.h"
+#include "Platform/CrashHandler.h"
+#include "Platform/PlatformPaths.h"
+#include "Platform/Process.h"
+#include <stdexcept>
 #include <filesystem>
 #include <box2d/box2d.h>
 #include <SDL2/SDL.h>
@@ -43,11 +48,6 @@
 #include <limits>
 #include <glm/gtc/matrix_transform.hpp>
 
-static int g_pass = 0, g_fail = 0;
-#define CHECK(cond, name) do { \
-    if (cond) { g_pass++; printf("  [PASS] %s\n", name); } \
-    else      { g_fail++; printf("  [FAIL] %s  (satir %d)\n", name, __LINE__); } \
-} while(0)
 
 struct DummyScript : NativeScriptComponent::ScriptBase {};
 
@@ -55,10 +55,49 @@ static int countEntities(Scene& s) {
     return (int)s.getRegistry().view<TagComponent>().size();
 }
 
-int main() {
+// Çökme işleyicisi testinin alt süreci: rapor dosyasıyla kurar ve bilerek çöker.
+static int crashChild(const char* kind, const char* report) {
+    CrashHandler::install("CokmeTesti", std::filesystem::u8path(report));
+    if (std::strcmp(kind, "abort") == 0) std::abort();
+    if (std::strcmp(kind, "throw") == 0) throw std::runtime_error("bilerek atilan istisna");
+    volatile int* p = nullptr;
+    *p = 42;   // geçersiz bellek erişimi
+    return 0;
+}
+
+int main(int argc, char** argv) {
+    if (argc == 4 && std::strcmp(argv[1], "--crash-child") == 0) return crashChild(argv[2], argv[3]);
     Runtime::useDefaultSystems();   // sahneler uygulamadaki sistem sırasıyla çalışır
-    std::setvbuf(stdout, nullptr, _IONBF, 0);   // takılan test CI günlüğünde görünsün
-    printf("=== v3 cekirdek testleri ===\n");
+    const TestHarness::Init harness("v3 cekirdek");
+
+    // ── C5.5: çökme işleyicisi ──────────────────────────────────────────
+    printf("\n[C5.5] Cokme isleyicisi\n");
+    if (CrashHandler::installed()) {   // sanitizer'lı derlemede kurulmaz (ASan raporlar)
+        const std::string exe = PlatformPaths::executablePath().u8string();
+        for (const char* kind : { "segv", "abort", "throw" }) {
+            const std::filesystem::path report =
+                std::filesystem::temp_directory_path() / (std::string("myengine_crash_") + kind + ".log");
+            std::error_code ec;
+            std::filesystem::remove(report, ec);
+            std::string out;
+            const int code = Process::capture({ exe, "--crash-child", kind, report.u8string() }, out);
+            std::string text;
+            std::ifstream in(report, std::ios::binary);
+            text.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+            in.close();
+            int frames = 0;
+            for (size_t at = text.find('\n'); at != std::string::npos; at = text.find('\n', at + 1)) ++frames;
+            const std::string label = std::string("cokme (") + kind + "): surec hata koduyla kapanir, rapor basligi + yigin izi";
+            CHECK(code != 0 && text.find("CokmeTesti") != std::string::npos && frames >= 4, label.c_str());
+            if (std::strcmp(kind, "segv") == 0)
+                CHECK(text.find("SIGSEGV") != std::string::npos || text.find("ACCESS_VIOLATION") != std::string::npos,
+                      "cokme: nedeni (gecersiz bellek erisimi) yazilir");
+            if (std::strcmp(kind, "throw") == 0)
+                CHECK(out.find("bilerek atilan istisna") != std::string::npos,
+                      "cokme: yakalanmamis istisnanin metni yazilir");
+            std::filesystem::remove(report, ec);
+        }
+    }
     ScriptRegistry::registerScript<DummyScript>("Dummy");
 
     // ── 1) Serializer round-trip ────────────────────────────────────────
@@ -1308,6 +1347,5 @@ int main() {
         Localization::setLanguage("auto");
     }
 
-    printf("\n=== SONUC: %d PASS / %d FAIL ===\n", g_pass, g_fail);
-    return g_fail == 0 ? 0 : 1;
+    return TestHarness::finish("v3 cekirdek");
 }

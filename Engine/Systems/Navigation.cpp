@@ -66,9 +66,20 @@ float Grid::cost(const glm::ivec2& c) const {
     return inside(c) ? m_cost[static_cast<size_t>(index(c))] : 1.f;
 }
 
+namespace {
+// Hücre koordinatı: dev ya da NaN değer int'e taşmasın (tanımsız davranış);
+// ızgaranın çok dışında bir hücre olur.
+int toCell(float v) {
+    constexpr float kLimit = 1.0e9f;
+    if (!(v > -kLimit)) return -1000000000;   // NaN da buraya
+    if (v > kLimit) return 1000000000;
+    return static_cast<int>(std::floor(v));
+}
+} // namespace
+
 glm::ivec2 Grid::cellAt(const glm::vec2& world) const {
     const glm::vec2 p = (world - m_origin) / m_cell;
-    return { static_cast<int>(std::floor(p.x)), static_cast<int>(std::floor(p.y)) };
+    return { toCell(p.x), toCell(p.y) };
 }
 
 glm::vec2 Grid::cellCenter(const glm::ivec2& c) const {
@@ -153,8 +164,8 @@ std::vector<glm::ivec2> Grid::findCellPath(const glm::ivec2& from, const glm::iv
 
 bool Grid::lineOfSight(const glm::vec2& a, const glm::vec2& b) const {
     const glm::vec2 p0 = (a - m_origin) / m_cell, p1 = (b - m_origin) / m_cell;
-    glm::ivec2 c{ static_cast<int>(std::floor(p0.x)), static_cast<int>(std::floor(p0.y)) };
-    const glm::ivec2 e{ static_cast<int>(std::floor(p1.x)), static_cast<int>(std::floor(p1.y)) };
+    glm::ivec2 c{ toCell(p0.x), toCell(p0.y) };
+    const glm::ivec2 e{ toCell(p1.x), toCell(p1.y) };
     if (!walkable(c) || !walkable(e)) return false;
     const glm::vec2 d = p1 - p0;
     const int sx = d.x > 0.f ? 1 : (d.x < 0.f ? -1 : 0);
@@ -405,8 +416,15 @@ Grid buildGrid(Scene& scene, const NavigationSettings& settings) {
 
     const glm::vec2 margin(cell * 4.f + radius);
     glm::vec2 lo = bounds.min - margin, hi = bounds.max + margin;
-    int width = static_cast<int>(std::ceil((hi.x - lo.x) / cell));
-    int height = static_cast<int>(std::ceil((hi.y - lo.y) / cell));
+    // Hücre sayısı int'e çevrilmeden sınırlanır: dev (ya da NaN) bir sahne
+    // ölçüsü tanımsız davranıştı (fuzz: 6e28 px'lik nesne konumu).
+    auto cellCount = [&](float span) {
+        const float n = std::ceil(span / cell);
+        if (n >= 1.f && n <= static_cast<float>(kMaxCells)) return static_cast<int>(n);
+        return n < 1.f ? 1 : kMaxCells + 1;
+    };
+    int width = cellCount(hi.x - lo.x);
+    int height = cellCount(hi.y - lo.y);
     if (width > kMaxCells || height > kMaxCells) {
         LOG_WARN("Yol bulma ızgarası çok büyük (" << width << "×" << height
                  << " hücre); " << kMaxCells << "'e kırpıldı. Hücre boyunu büyütün.");

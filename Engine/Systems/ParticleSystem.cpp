@@ -7,6 +7,7 @@
 #include "Core/Log.h"
 #include "Scene/Components/Components.h"
 #include "Renderer/Renderer2D.h"
+#include <cmath>
 #include <random>
 #include <vector>
 #include <algorithm>
@@ -63,8 +64,13 @@ void ParticleSystem::update(Scene& scene, float dt, bool onlyPreview) {
         // ── Yayma ────────────────────────────────────────────────────────
         if (em.emitting && em.emissionRate > 0.f) {
             em.emitAccum += em.emissionRate * dt;
-            int burst = (int)em.emitAccum;
-            em.emitAccum -= (float)burst;
+            // Tam kısım int'e çevrilmeden önce havuz boyuyla sınırlanır: dev
+            // (ya da NaN) yayma hızı tanımsız davranıştı (fuzz). Sığmayanlar
+            // eskisi gibi atılır.
+            float whole = std::floor(em.emitAccum);
+            if (!(whole >= 0.f)) { whole = 0.f; em.emitAccum = 0.f; }
+            em.emitAccum -= whole;
+            const int burst = whole < static_cast<float>(em.maxParticles) ? static_cast<int>(whole) : em.maxParticles;
             for (int i = 0; i < burst && (int)em.pool.size() < em.maxParticles; i++)
                 spawnOne(em, origin);
         }

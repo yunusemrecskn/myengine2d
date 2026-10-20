@@ -4,11 +4,13 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <atomic>
 #include <mutex>
 
 // ── Sink deposu (tek çeviri birimi) ─────────────────────────────────────────
 namespace {
     Log::Sink     g_sink;   // boş = yalnız terminale yaz
+    std::atomic<bool> g_console{ true };
     std::mutex    g_fileMutex;
     std::ofstream g_file;
 
@@ -25,7 +27,8 @@ namespace {
 namespace Log {
 
     void write(Level lvl, const std::string& msg) {
-        if (lvl == Level::Error) std::cerr << prefix(lvl) << msg << "\n";
+        if (!g_console.load(std::memory_order_relaxed)) {}
+        else if (lvl == Level::Error) std::cerr << prefix(lvl) << msg << "\n";
         else std::cout << prefix(lvl) << msg << "\n";
         {
             std::lock_guard<std::mutex> lock(g_fileMutex);
@@ -49,6 +52,8 @@ namespace Log {
     }
 
     void setSink(Sink s) { g_sink = std::move(s); }
+
+    void setConsole(bool enabled) { g_console.store(enabled, std::memory_order_relaxed); }
 
     bool openFile(const std::string& path) {
         std::lock_guard<std::mutex> lock(g_fileMutex);

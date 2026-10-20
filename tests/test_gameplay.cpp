@@ -6,6 +6,7 @@
 //  fizik sorguları (ışın/örtüşme/zemin) ve kamera takip/sınır/sarsıntı.
 // ══════════════════════════════════════════════════════════════════════════
 #include "Platform/Input.h"
+#include "TestHarness.h"
 #include "Runtime/DefaultSystems.h"
 #include "Platform/InputMap.h"
 #include "Core/MathUtils.h"
@@ -40,11 +41,6 @@
 #include <string>
 #include <vector>
 
-static int g_pass = 0, g_fail = 0;
-#define CHECK(cond, name) do { \
-    if (cond) { g_pass++; printf("  [PASS] %s\n", name); } \
-    else      { g_fail++; printf("  [FAIL] %s  (satir %d)\n", name, __LINE__); } \
-} while(0)
 
 static bool nearly(float a, float b, float eps = 0.001f) {
     return std::fabs(a - b) <= eps;
@@ -127,8 +123,7 @@ static void advance(Scene& scene, float dt, int steps) {
 
 int main() {
     Runtime::useDefaultSystems();   // sahneler uygulamadaki sistem sırasıyla çalışır
-    std::setvbuf(stdout, nullptr, _IONBF, 0);   // takılan test CI günlüğünde görünsün
-    printf("=== Oyun katmani testleri ===\n");
+    const TestHarness::Init harness("Oyun katmani");
 
     // ── 1) Matematik yardımcıları ───────────────────────────────────────
     printf("\n[1] Math\n");
@@ -1904,6 +1899,5 @@ int main() {
               "quitGame cikis istegi birakir, istek bir kez tuketilir");
     }
 
-    printf("\n=== SONUC: %d PASS / %d FAIL ===\n", g_pass, g_fail);
-    return g_fail == 0 ? 0 : 1;
+    return TestHarness::finish("Oyun katmani");
 }

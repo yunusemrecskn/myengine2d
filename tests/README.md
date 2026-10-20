@@ -4,16 +4,50 @@ Motorun otomatik testleri CMake ve CTest üzerinden derlenip çalıştırılır.
 
 ## Test hedefleri
 
-| CTest adı | Çalıştırılabilir hedef | Güncel kontrol sayısı | Ana kapsam |
+| CTest adı | Çalıştırılabilir hedef | Kontrol | Ana kapsam |
 |---|---|---:|---|
-| `engine_core` | `MyEngineCoreTests` | 173 | Entity/scene verisi, serileştirme, history, tilemap (çarpıştırıcılar haritanın çocuğu), parçacık, input edge, fizik sensörleri, quad köşe matematiği, instance/RGBA8 düzeni, UTF-8 çözme ve Unicode font glyph'leri, malzeme/ortam/ışık serileştirmesi, JobSystem, seri/paralel fizik determinizmi, gölge haritası, çokgen ve çizgi geometrisi, parallax, shader derleyicisi (çözümleme, ipuçları, satır numaralı hatalar, GLSL 330 / MSL / SPIR-V, ekran okuma, materyal serileştirme) |
-| `game_exporter` | `MyEngineExporterTests` | 26 | Proje kökü, varlık toplama ve atlama kuralları, game.pak içeriği, açılış bilgisi, Info.plist ve paylaşım zip'i (macOS), yol taşması reddi |
-| `gameplay_layer` | `MyEngineGameplayTests` | 75 | Matematik/rastgele yardımcıları, InputMap, sinyal, timer, tween, gruplar, fizik sorguları ve kamera |
-| `scene_correctness` | `MyEngineSceneCorrectnessTests` | 114 | Script yaşam döngüsü, geç bağlama, ses/parçacık serileştirmesi, geçersiz JSON, atomik kayıt, sahne ayarları ve HUD metni, sahne geçişleri (üste açma, kararma, iptal), GameData, proje ayarları, editörün sahne/nesne şablonları (kaydet-yükle, kamera, yerleşim) ve sahne ağacı (dünya dönüşümü, ebeveyn değiştirme, döngü engeli, iç içe kaydet/yükle, alt ağaçla çoğaltma ve silme) ve prefab örnekleri (referansla kayıt, kaynak değişince güncellenme, örneğe eklenen çocuk, kayıp kaynak, döngü, bağlantıyı koparma, iç içe prefab) ve script hot reload kayıtları (modül etiketleme, bağları bırakma, adıyla yeniden bağlanma) ve projeler (şablondan oluşturma, slug, sürüm karşılaştırma, project.json göçü ve yedeği, yeni sürüm uyarısı, son projeler, güncelleme yanıtı) |
-| `script_builder` | `MyEngineScriptBuilderTests` | 17 | Script SDK tanımı, Scripts/ kaynakları, gerçek derleme (macOS clang / Windows MSVC): artımlı derleme, başlık bağımlılığı, silinen script, hata satırları, Release yapısı |
-| `sonfener` | `MyEngineSonFenerTests` | 52 | Örnek oyun (`templates/sonfener`) script'leriyle derlenir ve proje kökünde pencere açmadan klavye olaylarıyla oynanır: menü → üç bölüm → son; zıplama/koşu/atılma mesafeleri, kontrol noktası, ölüm ve dönüş, düşmanlar, sandık-kapı bulmacası, hareketli platform, ip köprü, yay, düşen platform, yükselen lav, duraklatma |
+| `engine_core` | `MyEngineCoreTests` | 227 | Entity/sahne verisi, serileştirme, geçmiş, tilemap ve karo ayarları, parçacık, girdi, fizik sensörleri, quad ve instance düzeni, UTF-8 ve fontlar (dinamik SDF atlası, zengin metin), malzeme/ortam/ışık, JobSystem, fizik determinizmi, gölge haritası, çokgen ve çizgi geometrisi, parallax, shader derleyicisi, **çökme işleyicisi** (alt süreç bilerek çöker; rapor ve yığın izi denetlenir) |
+| `gameplay_layer` | `MyEngineGameplayTests` | 221 | A1 fizik ↔ Transform senkronu, kuvvetler, matematik/rastgele, InputMap, sinyal, zamanlayıcı, tween, gruplar, fizik sorguları, kamera, karakter gövdesi |
+| `scene_correctness` | `MyEngineSceneCorrectnessTests` | 454 | Script yaşam döngüsü, sahne geçişleri, GameData ve kayıt v2, prefab örnekleri ve geçersiz kılmalar, sahne ağacı, etkin/görünür bayrakları, `onFixedUpdate` ve interpolasyon, varlık sistemi, ses veri yolları, ekran ölçekleme, UI v2, yol bulma ve kaçınma, y-sort, CanvasLayer, Path2D, SubViewport, girdi, sistem boru hattı, Son Fener'den çıkan hatalar |
+| `editor_tools` | `MyEngineEditorTests` | 106 | Editörün pencere açmadan denenebilen parçaları: seçim ve kutu seçimi, pano, arama, varlık yeniden adlandırma/taşıma, geçmiş etiketleri, hizalama, canlı hata ayıklayıcı kanalı, kısayollar, çeviri tablosu, tema, shader galerisi, sprite dilimleme, yol düzenleme, durum makinesi, karo ayarları, güvenilen projeler, eylem kaydı |
+| `baseline` | `MyEngineBaselineTests` | 82 | Serileştirici altın dosyaları (`tests/golden`: şablon sahneleri, her alanı dolu ve tamamen varsayılan sahne, eski biçimler) ve sistem çağrı sırası |
+| `game_exporter` | `MyEngineExporterTests` | 45 | Proje kökü, varlık toplama ve atlama kuralları, game.pak, açılış bilgisi, Info.plist ve zip, sprite atlası (paketleme, uygunluk, sayfa yönü, kenar uzatma, manifest), pencere simgesi |
+| `script_builder` | `MyEngineScriptBuilderTests` | 39 | Script SDK tanımı, gerçek derleme (macOS clang / Windows MSVC): artımlılık, başlık bağımlılığı, hata satırları, Release, modül ABI denetimi, `tests/sdk/KitchenSink.cpp` |
+| `sonfener` | `MyEngineSonFenerTests` | 52 | Örnek oyun gerçek script'leriyle pencere açmadan klavye olaylarıyla oynanır: menü → üç bölüm → son |
+| `fuzz_scene` · `fuzz_pak` · `fuzz_project` | `MyEngineFuzz_*` | 3 × 3000 girdi | Güvenilmeyen içerik okuyucuları bozuk girdiyle: sahne/prefab JSON'u (okunur, bir kare çalışır, yeniden yazılır ve okunur), oyun paketi, `project.json` |
+| `architecture_layers` | `tools/check_layers.py --strict` | — | Katman kuralı: bir katman yalnız altındakileri içerir; başlıklarda değişken statik yok |
+| `game_purity` | `tools/check_player.py` | — | Oyun çalıştırıcısında editör/ImGui sembolü, script SDK'sında editör başlığı yok (macOS) |
+| `api_doc` | `tools/make_api_doc.py --check` | — | `docs/API.md` başlık yorumlarıyla aynı |
 
-Bu sürümde toplam 425 kontrol vardır. Sayılar yeni regresyon testleri eklendikçe artabilir; doğrulamada CTest’in çıkış kodu esas alınır.
+Toplam 1226 kontrol. Sayılar yeni regresyon testleri eklendikçe artar; doğrulamada CTest'in çıkış kodu esas alınır.
+
+## Yeni test yazmak
+
+Bütün test programları `tests/TestHarness.h`'ı kullanır:
+
+```cpp
+#include "TestHarness.h"
+
+int main() {
+    const TestHarness::Init harness("Benim testlerim");   // tamponsuz çıktı + çökme raporu
+    TestHarness::section("[C9.1] Yeni özellik");
+    CHECK(1 + 1 == 2, "toplama çalışır");
+    return TestHarness::finish("Benim testlerim");        // 0 = hepsi geçti
+}
+```
+
+Sayaçlar satır içi işlevlerin yerel statiğidir; bir test programı birden çok dosyaya bölünebilir. Yeni test programını `CMakeLists.txt`'teki `add_test` bloğuna ve Windows için `windows_test_init.cpp` döngüsüne ekleyin.
+
+## Sanitizer ve fuzz
+
+```bash
+tools/sanitize.sh        # ASan + UBSan: derle, ctest, her fuzz hedefi 30 sn
+tools/sanitize.sh 300    # fuzz süresi
+build/mac-debug/MyEngineFuzz_scene --seconds 120 --seed 7 tests/golden templates/sonfener
+build/mac-debug/MyEngineFuzz_scene --repro cokme.bin    # çöken girdiyi tek başına çalıştır
+```
+
+Sürücü önce çekirdekleri olduğu gibi, sonra bozarak verir; tohum aynıysa dizi aynıdır. `--keep-last dosya` her girdiyi çağırmadan önce dosyaya yazar (çöken girdiyi yakalamak için). İlk sanitizer + fuzz koşuları dört tanımsız davranış buldu, hepsi düzeltildi: `Navigation`'da sınır dışı float→int çevirisi (dev nesne konumunda ızgara boyu), `AssetManager::loadFont`'ta dev font boyu, `ParticleSystem`'de dev yayma hızı ve `SpriteAnimationSystem`'de sütun × satır taşması. Çöken girdiler `tests/fuzz/corpus/scene/` altında durur ve her ctest koşusunda yeniden denenir.
 
 ## macOS preset akışı
 

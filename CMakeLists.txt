@@ -740,6 +740,36 @@ if(BUILD_TESTING)
         MYENGINE_TEST_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
     add_test(NAME scene_correctness COMMAND MyEngineSceneCorrectnessTests)
 
+    # Editörün pencere açmadan denenebilen parçaları (C5.3: sahne testlerinden ayrıldı).
+    add_executable(MyEngineEditorTests tests/test_editor.cpp)
+    target_link_libraries(MyEngineEditorTests PRIVATE myengine_editor MyEngineRuntime)
+    target_compile_definitions(MyEngineEditorTests PRIVATE
+        MYENGINE_TEST_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+    add_test(NAME editor_tools COMMAND MyEngineEditorTests)
+
+    # Güvenilmeyen içerik okuyucularının fuzz hedefleri (C5.2). Varsayılan:
+    # her derleyicide çalışan mutasyon sürücüsü; ctest kısa bir duman koşusu
+    # yapar. MYENGINE_LIBFUZZER=ON: clang'in libFuzzer'ıyla (uzun koşular).
+    option(MYENGINE_LIBFUZZER "Fuzz hedeflerini libFuzzer ile derle (-fsanitize=fuzzer)" OFF)
+    # tests/fuzz/corpus: bir kez bulunmuş hataların girdileri (her koşuda yeniden denenir).
+    set(_fuzz_seeds_scene "${CMAKE_SOURCE_DIR}/tests/fuzz/corpus/scene" "${CMAKE_SOURCE_DIR}/tests/golden"
+                          "${CMAKE_SOURCE_DIR}/templates/sonfener/prefabs")
+    set(_fuzz_seeds_pak)
+    set(_fuzz_seeds_project "${CMAKE_SOURCE_DIR}/templates/sonfener/project.json"
+                            "${CMAKE_SOURCE_DIR}/templates/empty/project.json")
+    foreach(_fuzz IN ITEMS scene pak project)
+        if(MYENGINE_LIBFUZZER)
+            add_executable(MyEngineFuzz_${_fuzz} tests/fuzz/fuzz_${_fuzz}.cpp)
+            target_compile_options(MyEngineFuzz_${_fuzz} PRIVATE -fsanitize=fuzzer)
+            target_link_options(MyEngineFuzz_${_fuzz} PRIVATE -fsanitize=fuzzer)
+        else()
+            add_executable(MyEngineFuzz_${_fuzz} tests/fuzz/fuzz_${_fuzz}.cpp tests/fuzz/FuzzDriver.cpp)
+            add_test(NAME fuzz_${_fuzz} COMMAND MyEngineFuzz_${_fuzz} --iterations 3000 ${_fuzz_seeds_${_fuzz}})
+            set_tests_properties(fuzz_${_fuzz} PROPERTIES TIMEOUT 120 LABELS "headless")
+        endif()
+        target_link_libraries(MyEngineFuzz_${_fuzz} PRIVATE MyEngineRuntime)
+    endforeach()
+
     # Backend'ler arasi gorsel esitlik araci (pencere gerektirdigi icin
     # ctest'e bagli degildir; tools/rhi_parity.sh ile calistirilir).
     add_executable(MyEngineRhiParity tests/rhi_parity.cpp)
@@ -763,6 +793,10 @@ if(BUILD_TESTING)
         add_test(NAME architecture_layers
                  COMMAND ${Python3_EXECUTABLE} "${CMAKE_SOURCE_DIR}/tools/check_layers.py" --strict)
         set_tests_properties(architecture_layers PROPERTIES TIMEOUT 60 LABELS "headless")
+        # Script API başvurusu başlık yorumlarıyla aynı mı (tools/make_api_doc.py; C5.4).
+        add_test(NAME api_doc
+                 COMMAND ${Python3_EXECUTABLE} "${CMAKE_SOURCE_DIR}/tools/make_api_doc.py" --check)
+        set_tests_properties(api_doc PROPERTIES TIMEOUT 60 LABELS "headless")
         # Oyun çalıştırıcısında editör/ImGui sembolü, script SDK'sında başlığı yok
         # (tools/check_player.py). Windows'ta nm olmadığından yalnız macOS/Linux.
         if(MYENGINE_SCRIPT_HOST AND NOT WIN32)
@@ -776,7 +810,7 @@ if(BUILD_TESTING)
     endif()
 
     set_tests_properties(engine_core game_exporter gameplay_layer scene_correctness
-        baseline PROPERTIES
+        editor_tools baseline PROPERTIES
         TIMEOUT 60
         LABELS "headless"
     )
@@ -789,7 +823,8 @@ if(BUILD_TESTING)
         # hata anında pencere açmadan çıkış (tests/windows_test_init.cpp).
         foreach(_test IN ITEMS MyEngineCoreTests MyEngineExporterTests
                 MyEngineScriptBuilderTests MyEngineGameplayTests MyEngineBaselineTests
-                MyEngineSceneCorrectnessTests MyEngineRhiParity MyEngineSonFenerTests)
+                MyEngineSceneCorrectnessTests MyEngineEditorTests MyEngineRhiParity
+                MyEngineSonFenerTests MyEngineFuzz_scene MyEngineFuzz_pak MyEngineFuzz_project)
             target_sources(${_test} PRIVATE tests/windows_test_init.cpp
                                             "${CMAKE_SOURCE_DIR}/cmake/windows.manifest")
         endforeach()

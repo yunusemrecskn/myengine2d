@@ -1,4 +1,5 @@
 #include "Runtime/GameLauncher.h"
+#include "Platform/CrashHandler.h"
 #include "Assets/AssetManager.h"
 #include "Runtime/Application.h"
 #include "Runtime/DebugServer.h"
@@ -339,6 +340,7 @@ bool runIfGame(int argc, char** argv, int& exitCode, const Options& options) {
         PhysicsWorld::setInterpolationEnabled(info.layers.interpolation);
         AudioEngine::applyMix(info.audio);
         Log::openFile((PlatformPaths::logDirectory() / "play.log").string());
+        CrashHandler::install(cfg.title, PlatformPaths::logDirectory() / "play_crash.log", /*dialog=*/true);
         GameData::setSaveDirectory(root / ".myengine" / "saves");
         // Otomasyon: başlangıç sahnesi yerine verilen sahne (görsel doğrulama).
         std::string start;
@@ -363,8 +365,10 @@ bool runIfGame(int argc, char** argv, int& exitCode, const Options& options) {
         PhysicsWorld::setScriptPixelUnits(boot.scriptUnits == "pixels");
         PhysicsWorld::setInterpolationEnabled(boot.interpolation);
         AudioEngine::applyMix(boot.audio);
-        if (const fs::path logs = PlatformPaths::logDirectory(boot.title); !logs.empty())
+        if (const fs::path logs = PlatformPaths::logDirectory(boot.title); !logs.empty()) {
             Log::openFile((logs / "game.log").string());
+            CrashHandler::install(boot.title, logs / "crash.log", /*dialog=*/true);
+        }
         // Oyun kayıtları oyuncunun kullanıcı klasöründe (günlüklerin yanında).
         if (const fs::path data = PlatformPaths::userDataDirectory(boot.title); !data.empty())
             GameData::setSaveDirectory(data / "saves");

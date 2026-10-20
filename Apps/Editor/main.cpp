@@ -12,6 +12,7 @@
 #include "Runtime/GameLauncher.h"
 #include "Gameplay/ScriptRegistry.h"
 #include "Platform/PlatformPaths.h"
+#include "Platform/CrashHandler.h"
 #include "Platform/Process.h"
 #include "Scene/ProjectSettings.h"
 #include "Core/Log.h"
@@ -122,8 +123,10 @@ int main(int argc, char** argv) {
     int exitCode = 0;
     if (GameLauncher::runIfGame(argc, argv, exitCode, options)) return exitCode;
 
-    if (const fs::path logs = PlatformPaths::logDirectory(); !logs.empty())
+    if (const fs::path logs = PlatformPaths::logDirectory(); !logs.empty()) {
         Log::openFile((logs / "editor.log").string());
+        CrashHandler::install("MyEngine 2D", logs / "crash.log", /*dialog=*/true);
+    }
     AppConfig cfg = GameLauncher::windowDefaults();
     cfg.title = "MyEngine 2D";
     // Editörün çizim arka ucu: Ayarlar > Editör > Çizim (MYENGINE_RHI ezer).

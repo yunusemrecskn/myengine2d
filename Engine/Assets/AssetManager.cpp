@@ -309,7 +309,10 @@ std::string AssetManager::makeFontKey(const std::string& path, float size) {
 }
 
 Font* AssetManager::loadFont(const std::string& path, float pixelHeight) {
-    pixelHeight = std::max(1.f, pixelHeight);
+    // Font o boyda hazırlanır: dev (ya da NaN) değer int'e taşmasın, dev atlas
+    // ayrılmasın (fuzz: 2^31 px'lik metin). Büyük metin SDF'yle ölçeklenir.
+    constexpr float kMaxFontPixels = 512.f;
+    pixelHeight = std::min(std::max(1.f, pixelHeight), kMaxFontPixels);
     std::string key = makeFontKey(path, pixelHeight);
     auto it = s_fonts.find(key);
     if (it != s_fonts.end()) return it->second.get();

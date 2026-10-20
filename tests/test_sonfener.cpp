@@ -7,6 +7,7 @@
 //  ve bölüm sonu ölçülür. Proje kökünde çalışır (ctest WORKING_DIRECTORY).
 // ══════════════════════════════════════════════════════════════════════════
 #include <Engine.h>
+#include "TestHarness.h"
 #include "Runtime/DefaultSystems.h"
 #include "Scene/GameData.h"
 #include "Scene/ProjectSettings.h"
@@ -18,11 +19,6 @@
 #include <string>
 #include <vector>
 
-static int g_pass = 0, g_fail = 0;
-#define CHECK(cond, name) do { \
-    if (cond) { g_pass++; std::printf("  [PASS] %s\n", name); } \
-    else      { g_fail++; std::printf("  [FAIL] %s  (satir %d)\n", name, __LINE__); } \
-} while (0)
 
 namespace {
 
@@ -108,8 +104,7 @@ float jumpHeight(int holdFrames) {
 
 int main() {
     Runtime::useDefaultSystems();   // sahneler uygulamadaki sistem sırasıyla çalışır
-    std::setvbuf(stdout, nullptr, _IONBF, 0);
-    std::printf("=== Son Fener uçtan uca ===\n");
+    const TestHarness::Init harness("Son Fener uçtan uca");
     const std::filesystem::path saves = std::filesystem::temp_directory_path() / "sonfener_test_saves";
     std::error_code ec;
     std::filesystem::remove_all(saves, ec);
@@ -353,6 +348,5 @@ int main() {
     SceneManager::clear();
     SceneManager::processPending();
     std::filesystem::remove_all(saves, ec);
-    std::printf("\n=== SONUC: %d PASS / %d FAIL ===\n", g_pass, g_fail);
-    return g_fail == 0 ? 0 : 1;
+    return TestHarness::finish("Son Fener uçtan uca");
 }

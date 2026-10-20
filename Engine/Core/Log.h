@@ -26,6 +26,10 @@ namespace Log {
     // Editör konsolu gibi bir dinleyici bağla/çöz (nullptr = çöz).
     void setSink(Sink s);
 
+    // false: stdout/stderr'e yazılmaz (dosya ve sink sürer). Fuzz sürücüsü
+    // her geçersiz girdinin hata satırını terminale dökmesin diye kapatır.
+    void setConsole(bool enabled);
+
     // Satırları ayrıca bir dosyaya yazar (saatli). Varsa önceki dosya ".1"
     // olarak saklanır. Son kullanıcının günlüğü: PlatformPaths::logDirectory().
     bool openFile(const std::string& path);
