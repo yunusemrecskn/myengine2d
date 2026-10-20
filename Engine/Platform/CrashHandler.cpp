@@ -36,6 +36,7 @@ char s_app[128] = "MyEngine";
 char s_reportPath[1024] = "";
 #if defined(_WIN32)
 wchar_t s_reportPathW[1024] = L"";
+LPTOP_LEVEL_EXCEPTION_FILTER s_previousFilter = nullptr;   // CRT'nin süzgeci
 #endif
 bool s_dialog = false;
 bool s_installed = false;
@@ -201,6 +202,10 @@ const char* exceptionName(DWORD code) {
 }
 
 LONG WINAPI onException(EXCEPTION_POINTERS* info) {
+    // Yakalanmamış C++ istisnası: CRT'nin süzgeci std::terminate'i çağırır
+    // (onTerminate metni yazar, abort çökme yoluna girer); döndüyse biz raporlarız.
+    if (info->ExceptionRecord->ExceptionCode == 0xE06D7363 && s_previousFilter && !s_crashing.load())
+        s_previousFilter(info);
     if (s_crashing.exchange(true)) return EXCEPTION_EXECUTE_HANDLER;
     Out out = openOut();
     header(out, exceptionName(info->ExceptionRecord->ExceptionCode));
@@ -276,7 +281,7 @@ void install(const std::string& appName, const std::filesystem::path& reportFile
     if (s_installed) return;
     s_installed = true;
 #if defined(_WIN32)
-    SetUnhandledExceptionFilter(&onException);
+    s_previousFilter = SetUnhandledExceptionFilter(&onException);
     std::signal(SIGABRT, &onAbort);
     // Yığın taşmasında süzgecin kendisine de yer kalsın.
     ULONG guarantee = 64 * 1024;
