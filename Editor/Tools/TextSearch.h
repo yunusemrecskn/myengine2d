@@ -33,6 +33,8 @@ int fuzzyScore(const std::string& query, const std::string& candidate);
 // Projedeki dosyalar (köke göreli, '/' ayraçlı): gizli klasörler, .myengine,
 // build ve export atlanır.
 std::vector<std::string> listProjectFiles(const std::filesystem::path& root, std::size_t maxFiles = 20000);
+// Aranan / başvurusu güncellenen metin dosyası mı (kod, sahne, shader, çeviri, belge)?
+bool isTextFile(const std::filesystem::path& path);
 
 struct FileHit {
     std::string path;      // köke göreli

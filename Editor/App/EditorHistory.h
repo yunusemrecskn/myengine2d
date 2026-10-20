@@ -58,6 +58,15 @@ public:
         return true;
     }
 
+    // Varlık taşındı (C2.5): bütün anlık görüntülerdeki yollar yeni yere
+    // yazılır; geri almak kırık başvuru getirmesin.
+    template <class Fn> void rewriteAll(Fn&& fn) {
+        for (std::string& snap : m_undo) fn(snap);
+        for (std::string& snap : m_redo) fn(snap);
+        if (m_hasBase) fn(m_current);
+        if (m_hasSaved) fn(m_saved);
+    }
+
     bool canUndo() const { return !m_undo.empty(); }
     bool canRedo() const { return !m_redo.empty(); }
     size_t undoDepth() const { return m_undo.size(); }

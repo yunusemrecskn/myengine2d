@@ -93,13 +93,30 @@ void EditorApp::setupActions() {
         .icon(Icon::Copy).keys({ ImGuiKey_D, true }).when(hasSelection)
         .does([this] { duplicateSelected(); });
     {
+        // Proje paneli odaktayken Sil tuşu dosyaya gider (asset.delete), nesneye değil.
         EditorAction& erase = a.add({ "edit.delete", "Seçili nesneyi sil" }).menu("Sil")
             .search("delete remove").icon(Icon::Trash).keys({ ImGuiKey_Delete })
-            .when(hasSelection).does([this] { deleteSelected(); });
+            .when([this, hasSelection] { return hasSelection() && !m_assets.hasFocus(); })
+            .does([this] { deleteSelected(); });
 #if defined(__APPLE__)
         erase.keys({ ImGuiKey_Backspace });   // Mac klavyelerindeki "delete" tuşu
 #else
         (void)erase;
+#endif
+    }
+    // Varlıklar (C2.5): Proje panelinde seçili dosya / klasör.
+    const auto assetSelected = [this] { return !m_playing && m_assets.hasFocus() && m_assets.hasSelection(); };
+    a.add({ "asset.rename", "Seçili dosyayı yeniden adlandır" })
+        .search("rename dosya yeniden adlandır varlık asset").icon(Icon::File)
+        .keys({ ImGuiKey_F2 }).when(assetSelected).does([this] { m_assets.beginRename(); });
+    {
+        EditorAction& trash = a.add({ "asset.delete", "Seçili dosyayı Çöp Sepeti'ne taşı" })
+            .search("delete trash dosya sil çöp varlık asset").icon(Icon::Trash)
+            .keys({ ImGuiKey_Delete }).when(assetSelected).does([this] { m_assets.beginDelete(); });
+#if defined(__APPLE__)
+        trash.keys({ ImGuiKey_Backspace });
+#else
+        (void)trash;
 #endif
     }
     a.add({ "edit.focus", "Seçiliye odaklan" }).search("focus frame kamera")

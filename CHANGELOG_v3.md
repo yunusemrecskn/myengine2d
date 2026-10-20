@@ -83,6 +83,12 @@
   kod editöründe bul/değiştir (eşleşmeler vurgulu) ve satıra git (Ctrl/⌘+G).
 - Pano: kes/kopyala/yapıştır (sistem panosunda JSON; sahneler ve editör pencereleri
   arasında, dünya konumu ve alt ağaçla); sağ tıkta "Buraya yapıştır".
+- Varlık işlemleri (Proje paneli): yeniden adlandır (F2), klasöre sürükleyerek taşı, Çöp
+  Sepeti'ne taşı (Delete). Taşımada sahne, prefab, script ve project.json'daki başvurular
+  güncellenir (önce kaç dosyada kaç yer olduğu gösterilir); .meta ve .tileset.json yan
+  dosyaları birlikte gider; açık sahneler, geri alma geçmişi ve kod editörü yeni yolları alır.
+  Silmeden önce kullanım uyarısı. Seçili dosyanın bilgi şeridi: küçük resim, boyut, içe
+  aktarma ayarı.
 - `tools/install_mac.sh`: kaynağın son halini Release derleyip /Applications/MyEngine.app
   olarak kurar (Launchpad/Spotlight hep güncel motoru açar; önceki yabancı kurulum Çöp
   Sepeti'ne taşınır).

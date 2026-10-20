@@ -3,6 +3,7 @@
 #if defined(_WIN32)
   #define WIN32_LEAN_AND_MEAN
   #include <windows.h>
+  #include <shellapi.h>
   #include <shobjidl.h>
 
 namespace {
@@ -81,6 +82,20 @@ std::optional<std::filesystem::path> chooseFile(
     const std::string& title, const std::filesystem::path& initialDirectory) {
     return choose(title, initialDirectory, false);
 }
+bool moveToTrash(const std::filesystem::path& path, std::string* error) {
+    // SHFileOperation çift sıfırla biten yol listesi ister; FOF_ALLOWUNDO =
+    // Geri Dönüşüm Kutusu.
+    std::wstring from = std::filesystem::absolute(path).wstring();
+    from.push_back(L'\0');
+    SHFILEOPSTRUCTW op{};
+    op.wFunc = FO_DELETE;
+    op.pFrom = from.c_str();
+    op.fFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI;
+    const int result = SHFileOperationW(&op);
+    if (result == 0 && !op.fAnyOperationsAborted) return true;
+    if (error) *error = "Geri Dönüşüm Kutusu'na taşınamadı (" + std::to_string(result) + ")";
+    return false;
+}
 } // namespace NativeFileDialog
 
 #elif !defined(__APPLE__)
@@ -90,6 +105,10 @@ std::optional<std::filesystem::path> chooseFolder(
     const std::string&, const std::filesystem::path&) { return std::nullopt; }
 std::optional<std::filesystem::path> chooseFile(
     const std::string&, const std::filesystem::path&) { return std::nullopt; }
+bool moveToTrash(const std::filesystem::path&, std::string* error) {
+    if (error) *error = "Bu sistemde Çöp Sepeti desteği yok; dosya silinmedi.";
+    return false;
+}
 } // namespace NativeFileDialog
 
 #endif

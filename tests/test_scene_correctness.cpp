@@ -15,6 +15,7 @@
 #include "Editor/Viewport/Picking.h"
 #include "Editor/App/Selection.h"
 #include "Editor/Tools/TextSearch.h"
+#include "Editor/Tools/AssetRefactor.h"
 #include "Runtime/GameSession.h"
 #include "Core/Localization.h"
 #include "Editor/Content/EntityTemplates.h"
@@ -3617,6 +3618,76 @@ int main() {
         const auto hits = TextSearch::searchFiles(dir, "zipla", true);
         CHECK(files.size() == 2 && hits.size() == 1 && hits[0].path == "Scripts/Oyuncu.cpp" && hits[0].line == 2 &&
               hits[0].snippet == "zipla();", "find in files skips hidden folders and non-text files");
+        fs::remove_all(dir);
+    }
+    {   // C2.5: varlık yeniden adlandırma / taşıma — yan dosyalar ve başvurular.
+        namespace fs = std::filesystem;
+        using AssetRefactor::Move;
+        std::string text = R"({"texture": "art/a.png", "name": "art", "other": "art/a.png.bak", "tex2": "art/b.png"})";
+        CHECK(AssetRefactor::rewrite(text, Move{ "art/a.png", "gorsel/a.png", false }) == 1 &&
+              text.find("\"gorsel/a.png\"") != std::string::npos && text.find("art/a.png.bak") != std::string::npos,
+              "a file move rewrites only the exact quoted path");
+        CHECK(AssetRefactor::rewrite(text, Move{ "art", "resim", true }) == 2 &&
+              text.find("\"name\": \"art\"") != std::string::npos && text.find("\"resim/b.png\"") != std::string::npos,
+              "a folder move rewrites path prefixes but not a bare name");
+        CHECK(AssetRefactor::remap("art/x/y.png", Move{ "art", "resim", true }) == "resim/x/y.png" &&
+              AssetRefactor::remap("artist.png", Move{ "art", "resim", true }).empty() &&
+              AssetRefactor::remap("a.png", Move{ "a.png", "b.png", false }) == "b.png",
+              "remap follows moved files and folder contents only");
+
+        const fs::path dir = fs::temp_directory_path() / "myengine_asset_refactor";
+        fs::remove_all(dir);
+        fs::create_directories(dir / "art");
+        fs::create_directories(dir / "prefabs");
+        fs::create_directories(dir / "Scripts");
+        std::ofstream(dir / "art" / "tiles.png") << "png";
+        std::ofstream(dir / "art" / "tiles.png.meta") << R"({"format": 1, "uuid": "abc"})";
+        std::ofstream(dir / "art" / "tiles.tileset.json") << R"({"terrains": []})";
+        std::ofstream(dir / "Level.json") << R"({"entities": [{"Sprite": {"texture": "art/tiles.png"}}, {"Prefab": "prefabs/p.prefab.json"}]})";
+        std::ofstream(dir / "prefabs" / "p.prefab.json") << R"({"entities": [{"Sprite": {"texture": "art/tiles.png"}}]})";
+        std::ofstream(dir / "Scripts" / "S.cpp") << "spawn(\"prefabs/p.prefab.json\"); load(\"art/tiles.png\");\n";
+        std::ofstream(dir / "project.json") << R"({"startScene": "Level.json"})";
+        const auto read = [&](const fs::path& p) { std::string t; FileUtil::readFile(p, t); return t; };
+
+        const auto refs = AssetRefactor::findReferences(dir, "art/tiles.png", false);
+        CHECK(refs.size() == 3 && AssetRefactor::totalReferences(refs) == 3, "references are counted across scenes, prefabs and scripts");
+        CHECK(AssetRefactor::sidecars(dir, "art/tiles.png").size() == 2, "the meta and tileset sidecars are found");
+        auto r = AssetRefactor::move(dir, Move{ "art/tiles.png", "art/cave.png", false }, true);
+        CHECK(r.ok && r.references == 3 && r.rewritten.size() == 3 && r.moved.size() == 3 &&
+              fs::exists(dir / "art" / "cave.png") && fs::exists(dir / "art" / "cave.png.meta") &&
+              fs::exists(dir / "art" / "cave.tileset.json") && !fs::exists(dir / "art" / "tiles.png.meta") &&
+              read(dir / "Level.json").find("art/cave.png") != std::string::npos &&
+              read(dir / "Scripts" / "S.cpp").find("load(\"art/cave.png\")") != std::string::npos,
+              "renaming moves the sidecars and rewrites every reference");
+        std::ofstream(dir / "art" / "other.png") << "png";
+        CHECK(!AssetRefactor::move(dir, Move{ "art/other.png", "art/cave.png", false }, true).ok &&
+              !AssetRefactor::move(dir, Move{ "art", "art/inner", true }, true).ok &&
+              !AssetRefactor::move(dir, Move{ "art/other.png", "../disari.png", false }, true).ok &&
+              fs::exists(dir / "art" / "other.png"),
+              "an existing target, a folder into itself or a path outside the project is refused untouched");
+        r = AssetRefactor::move(dir, Move{ "prefabs", "objects/prefabs", true }, true);
+        CHECK(!r.ok, "a move into a missing folder is refused");
+        fs::create_directories(dir / "objects");
+        r = AssetRefactor::move(dir, Move{ "prefabs", "objects/prefabs", true }, true);
+        CHECK(r.ok && r.references == 2 && fs::exists(dir / "objects" / "prefabs" / "p.prefab.json") &&
+              read(dir / "Level.json").find("\"objects/prefabs/p.prefab.json\"") != std::string::npos &&
+              read(dir / "Scripts" / "S.cpp").find("spawn(\"objects/prefabs/p.prefab.json\")") != std::string::npos,
+              "moving a folder rewrites references to everything inside it");
+        r = AssetRefactor::move(dir, Move{ "Level.json", "Bolum.json", false }, false);
+        CHECK(r.ok && r.references == 0 && read(dir / "project.json").find("Level.json") != std::string::npos,
+              "references stay untouched when updating them is turned off");
+        r = AssetRefactor::move(dir, Move{ "Bolum.json", "bolum.json", false }, true);
+        CHECK(r.ok && read(dir / "project.json").find("Level.json") != std::string::npos,
+              "a case-only rename is allowed");
+
+        auto scene = std::make_shared<Scene>("Gecmis");
+        scene->createEntity("Kutu").addComponent<SpriteComponent>().texturePath = "art/tiles.png";
+        EditorHistory history;
+        history.reset(*scene);
+        history.rewriteAll([](std::string& snap) { AssetRefactor::rewrite(snap, Move{ "art/tiles.png", "art/cave.png", false }); });
+        scene->getRegistry().view<SpriteComponent>().each([](SpriteComponent& sprite) { sprite.texturePath = "art/cave.png"; });
+        CHECK(!history.push(*scene) && history.atSaved(),
+              "rewritten history matches the patched scene, so it stays clean");
         fs::remove_all(dir);
     }
     {   // B10: editör eylem kaydı — tek tanım, koşul, kısayol yazısı.

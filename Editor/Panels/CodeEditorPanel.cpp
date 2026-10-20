@@ -549,6 +549,32 @@ void CodeEditorPanel::openFile(const std::string& path) {
     LOG_INFO("Kod editörü: açıldı " << path);
 }
 
+void CodeEditorPanel::applyAssetMove(const std::function<std::string(const std::string&)>& remap,
+                                     const std::function<int(std::string&)>& rewrite,
+                                     const std::function<bool(const std::string&)>& rewrittenOnDisk) {
+    for (Doc& d : m_docs) {
+        if (const std::string moved = remap(d.path); !moved.empty()) {
+            d.path = moved;
+            d.title = fs::u8path(moved).filename().u8string();
+            d.language = languageForPath(moved);
+        }
+        if ((d.dirty || rewrittenOnDisk(d.path)) && rewrite(d.text) > 0) {
+            d.syntaxDirty = true;
+            ++d.textVersion;
+            if (!d.diagnostics.empty()) d.diagnosticsStale = true;
+        }
+    }
+}
+
+bool CodeEditorPanel::anyDirtyWhere(const std::function<bool(const std::string&)>& match) const {
+    return std::any_of(m_docs.begin(), m_docs.end(), [&](const Doc& d) { return d.dirty && match(d.path); });
+}
+
+void CodeEditorPanel::closeWhere(const std::function<bool(const std::string&)>& match) {
+    for (int i = static_cast<int>(m_docs.size()) - 1; i >= 0; --i)
+        if (match(m_docs[static_cast<std::size_t>(i)].path)) eraseDoc(i);
+}
+
 bool CodeEditorPanel::saveDoc(Doc& d) {
     std::string validationError;
     if (!validateText(d.text.data(), d.text.size(), validationError)) {

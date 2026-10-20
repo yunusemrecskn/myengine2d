@@ -685,6 +685,14 @@ void EditorApp::onInit() {
     m_assets.onSpawnSprite = [this](const std::string& p) {
         handleViewportDrop(p, m_camPos);   // kamera merkezine bırak
     };
+    // C2.5: yeniden adlandır / taşı / sil → açık sahneler, geçmiş ve belgeler.
+    m_assets.canModify = [this](const std::filesystem::path& p, bool deleting, std::string& reason) {
+        return canModifyAsset(p, deleting, reason);
+    };
+    m_assets.onMoved = [this](const AssetRefactor::Move& move, const AssetRefactor::Result& result, bool refs) {
+        afterAssetMove(move, result, refs);
+    };
+    m_assets.onDeleted = [this](const std::filesystem::path& p, bool) { afterAssetDelete(p); };
 
     // Profiler yalnız bir grafik değil, performans testinin tek giriş noktasıdır.
     m_profiler.onStressTest = [this](int count) { spawnStressTest(count); };
@@ -1060,6 +1068,12 @@ void EditorApp::onUpdate(float) {
         if (const char* focus = std::getenv("MYENGINE_EDITOR_FOCUS")) {
             const char* text = std::getenv("MYENGINE_EDITOR_ADD_FILTER");
             if (std::strcmp(focus, "quick-open") == 0) m_openQuickOpen = true;
+            // _FOCUS=asset-rename | asset-delete | asset-select (dosya _ADD_FILTER, köke göreli).
+            if (std::strncmp(focus, "asset-", 6) == 0 && text && m_hasProject &&
+                m_assets.reveal(std::filesystem::path(m_projectRoot) / std::filesystem::u8path(text))) {
+                if (std::strcmp(focus, "asset-rename") == 0) m_assets.beginRename();
+                if (std::strcmp(focus, "asset-delete") == 0) m_assets.beginDelete();
+            }
             if (std::strcmp(focus, "code-find") == 0 && text) m_code.openFind(text);
             if (std::strcmp(focus, "find-files") == 0 && text && m_hasProject) {
                 m_showFindInFiles = true;
@@ -1072,6 +1086,15 @@ void EditorApp::onUpdate(float) {
         if (const char* focus = std::getenv("MYENGINE_EDITOR_FOCUS"); focus && std::strcmp(focus, "quick-open") == 0)
             if (const char* text = std::getenv("MYENGINE_EDITOR_ADD_FILTER"))
                 std::snprintf(m_quickFilter, sizeof(m_quickFilter), "%s", text);
+    // Görsel doğrulama: _ASSET_MOVE="eski|yeni" (köke göreli) 40. karede taşır.
+    if (ImGui::GetFrameCount() == 40 && m_hasProject)
+        if (const char* spec = std::getenv("MYENGINE_EDITOR_ASSET_MOVE"); spec && std::strchr(spec, '|')) {
+            const std::string text = spec;
+            const std::size_t bar = text.find('|');
+            const std::filesystem::path root(m_projectRoot);
+            m_assets.moveAsset(root / std::filesystem::u8path(text.substr(0, bar)),
+                               root / std::filesystem::u8path(text.substr(bar + 1)), true);
+        }
     // Görsel doğrulama: _FOCUS=tab-N → 25. karede N. sahne sekmesine geçilir.
     if (ImGui::GetFrameCount() == 25)
         if (const char* focus = std::getenv("MYENGINE_EDITOR_FOCUS"); focus && std::strncmp(focus, "tab-", 4) == 0)

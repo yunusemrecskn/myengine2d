@@ -7,11 +7,13 @@
 #include "Editor/UI/EditorTheme.h"
 #include "Editor/UI/EditorWidgets.h"
 #include "Editor/Tools/NativeFileDialog.h"
+#include "Editor/ImGuiBackend/ImGuiBackend.h"
 
 #include <imgui.h>
 #include "nlohmann/json.hpp"
 #include <algorithm>
 #include <cctype>
+#include <cstdio>
 #include <cstring>
 #include <fstream>
 #include <system_error>
@@ -131,6 +133,32 @@ bool validFolderName(const std::string& name) {
     const std::size_t dot = folded.find('.');
     const std::string base = folded.substr(0, dot);
     return windowsReserved.count(base) == 0;
+}
+
+// Dokunun içe aktarma ayarı (C1.3): sağ tık menüsü ve bilgi şeridi aynı listeyi kullanır.
+struct ImportOption { AssetMeta::TextureImport mode; const char* label; const char* hint; };
+const ImportOption kImportOptions[] = {
+    { AssetMeta::TextureImport::Default, "Varsayılan", "Küçültürken yumuşak, büyütürken keskin." },
+    { AssetMeta::TextureImport::Pixel, "Piksel sanatı (keskin)", "Her boyutta keskin, bulanıklık yok." },
+    { AssetMeta::TextureImport::Smooth, "Yumuşak", "Büyütürken de yumuşak (fotoğraf, büyük arka plan)." },
+};
+
+std::string sizeText(std::uintmax_t bytes) {
+    char buffer[32];
+    if (bytes < 1024) std::snprintf(buffer, sizeof(buffer), "%u B", static_cast<unsigned>(bytes));
+    else if (bytes < 1024u * 1024u) std::snprintf(buffer, sizeof(buffer), "%.1f KB", bytes / 1024.0);
+    else std::snprintf(buffer, sizeof(buffer), "%.1f MB", bytes / (1024.0 * 1024.0));
+    std::string text = buffer;
+    std::replace(text.begin(), text.end(), '.', ',');
+    return text;
+}
+
+// "3 dosyada 5 yer" + en çok beş dosyanın adı (pencere metni).
+void drawReferenceList(const std::vector<AssetRefactor::FileRefs>& refs) {
+    const std::size_t shown = std::min<std::size_t>(refs.size(), 5);
+    for (std::size_t i = 0; i < shown; ++i)
+        ImGui::TextDisabled("    %s  (%d)", refs[i].path.c_str(), refs[i].count);
+    if (refs.size() > shown) ImGui::TextDisabled("    ... ve %d dosya daha", static_cast<int>(refs.size() - shown));
 }
 
 } // namespace
@@ -373,6 +401,7 @@ void AssetPanel::drawToolbar() {
 void AssetPanel::drawBreadcrumbs() {
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(7.f, 4.f));
     if (ImGui::SmallButton("Proje")) goHome();
+    acceptMoveDrop(m_root);
 
     std::error_code ec;
     const fs::path relative = fs::relative(m_current, m_root, ec);
@@ -385,6 +414,7 @@ void AssetPanel::drawBreadcrumbs() {
             ImGui::SameLine(0.f, 5.f);
             ImGui::PushID(accumulated.string().c_str());
             if (ImGui::SmallButton(part.string().c_str())) navigateTo(accumulated);
+            acceptMoveDrop(accumulated);
             ImGui::PopID();
         }
     }
@@ -421,7 +451,10 @@ void AssetPanel::openEntry(const Entry& entry) {
 void AssetPanel::drawEntries() {
     if (m_cacheDirty) rebuildCache();
 
-    ImGui::BeginChild("##project_entries", ImVec2(0.f, -24.f), false);
+    std::error_code selectedEc;
+    const bool fileSelected = !m_selected.empty() && fs::is_regular_file(fs::path(m_selected), selectedEc);
+    const float detailsHeight = fileSelected ? 56.f : 0.f;
+    ImGui::BeginChild("##project_entries", ImVec2(0.f, -24.f - detailsHeight), false);
 
     const std::string needle = lower(m_filter);
     int shown = 0;
@@ -437,14 +470,16 @@ void AssetPanel::drawEntries() {
             m_selected = entry.path.string();
 
         const bool hovered = ImGui::IsItemHovered();
-        if (!entry.directory && ImGui::BeginDragDropSource(
-                ImGuiDragDropFlags_SourceAllowNullID)) {
+        if (ImGui::BeginDragDropSource(ImGuiDragDropFlags_SourceAllowNullID)) {
+            // Klasör ayrı türle sürüklenir: sahne ve Inspector onu dosya sanmasın.
             const std::string full = entry.path.string();
-            ImGui::SetDragDropPayload("ASSET_PATH", full.c_str(), full.size() + 1);
+            ImGui::SetDragDropPayload(entry.directory ? "ASSET_DIR" : "ASSET_PATH", full.c_str(), full.size() + 1);
             ImGui::TextUnformatted(entry.name.c_str());
-            ImGui::TextDisabled("Sahneye veya Inspector'a bırak");
+            ImGui::TextDisabled(entry.directory ? "Başka bir klasöre bırak: taşınır"
+                                                : "Sahneye, Inspector'a ya da bir klasöre bırak");
             ImGui::EndDragDropSource();
         }
+        if (entry.directory) acceptMoveDrop(entry.path);
 
         if (hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
             openEntry(entry);
@@ -480,13 +515,7 @@ void AssetPanel::drawEntries() {
                     const std::string key = relEc || rel.empty() ? entry.path.generic_string() : rel;
                     AssetMeta::Meta meta;
                     AssetMeta::load(key, meta);
-                    struct Option { AssetMeta::TextureImport mode; const char* label; const char* hint; };
-                    static const Option kOptions[] = {
-                        { AssetMeta::TextureImport::Default, "Varsayılan", "Küçültürken yumuşak, büyütürken keskin." },
-                        { AssetMeta::TextureImport::Pixel, "Piksel sanatı (keskin)", "Her boyutta keskin, bulanıklık yok." },
-                        { AssetMeta::TextureImport::Smooth, "Yumuşak", "Büyütürken de yumuşak (fotoğraf, büyük arka plan)." },
-                    };
-                    for (const Option& o : kOptions) {
+                    for (const ImportOption& o : kImportOptions) {
                         if (ImGui::MenuItem(o.label, nullptr, meta.texture == o.mode) && meta.texture != o.mode) {
                             meta.texture = o.mode;
                             AssetMeta::save(key, meta);
@@ -503,6 +532,15 @@ void AssetPanel::drawEntries() {
             }
             if (ImGui::MenuItem(EditorUI::RevealLabel()))
                 EditorUI::RevealInFileManager(entry.path.string());
+            ImGui::Separator();
+            if (ImGui::MenuItem("Yeniden adlandır...", "F2")) {
+                m_selected = entry.path.string();
+                beginRename();
+            }
+            if (ImGui::MenuItem("Çöp Sepeti'ne taşı...", "Sil")) {
+                m_selected = entry.path.string();
+                beginDelete();
+            }
             ImGui::Separator();
             ImGui::TextDisabled("%s", entry.path.filename().string().c_str());
             ImGui::EndPopup();
@@ -525,6 +563,7 @@ void AssetPanel::drawEntries() {
         }
     }
     ImGui::EndChild();
+    drawDetails(detailsHeight);
 
     if (!m_status.empty()) {
         ImGui::PushStyleColor(ImGuiCol_Text,
@@ -712,6 +751,8 @@ bool AssetPanel::createPendingFile() {
 }
 
 void AssetPanel::drawPopups() {
+    drawRenamePopup();
+    drawDeletePopup();
     if (m_openCreateMenu) {
         ImGui::OpenPopup("##project_create");
         m_openCreateMenu = false;
@@ -837,12 +878,250 @@ void AssetPanel::drawPopups() {
     }
 }
 
+// ── Yeniden adlandır / taşı / sil (C2.5) ────────────────────────────────────
+std::string AssetPanel::relative(const fs::path& path) const {
+    std::error_code ec;
+    const fs::path resolved = fs::weakly_canonical(path, ec);
+    return (ec ? path : resolved).lexically_relative(m_root).generic_u8string();
+}
+
+bool AssetPanel::moveAsset(const fs::path& from, const fs::path& to, bool updateReferences) {
+    std::string reason;
+    if (canModify && !canModify(from, false, reason)) {
+        setStatus(reason, true);
+        return false;
+    }
+    std::error_code ec;
+    const AssetRefactor::Move move{ relative(from), relative(to), fs::is_directory(from, ec) };
+    const AssetRefactor::Result result = AssetRefactor::move(m_root, move, updateReferences);
+    if (!result.ok) {
+        setStatus(result.error, true);
+        return false;
+    }
+    if (onMoved) onMoved(move, result, updateReferences);
+    m_selected = (m_root / fs::u8path(move.to)).string();
+    refresh();
+    const bool renamed = from.parent_path() == to.parent_path();
+    std::string status = (renamed ? "Yeniden adlandırıldı: " : "Taşındı: ") + move.to;
+    if (result.references > 0)
+        status += " — " + std::to_string(result.rewritten.size()) + " dosyada " +
+                  std::to_string(result.references) + " başvuru güncellendi";
+    if (!result.warnings.empty()) status += " (uyarı: " + result.warnings.front() + ")";
+    setStatus(status, !result.warnings.empty());
+    return true;
+}
+
+bool AssetPanel::moveInto(const fs::path& source, const fs::path& directory) {
+    std::error_code ec;
+    const fs::path from = fs::weakly_canonical(source, ec);
+    if (ec || !isInsideRoot(from) || !isInsideRoot(directory)) return false;
+    if (from.parent_path() == fs::weakly_canonical(directory, ec)) return false;   // zaten orada
+    return moveAsset(from, directory / from.filename(), true);
+}
+
+bool AssetPanel::acceptMoveDrop(const fs::path& directory) {
+    if (!ImGui::BeginDragDropTarget()) return false;
+    bool moved = false;
+    for (const char* type : { "ASSET_PATH", "ASSET_DIR" })
+        if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(type)) {
+            const std::string source(static_cast<const char*>(payload->Data));
+            moved = moveInto(fs::path(source), directory);
+        }
+    ImGui::EndDragDropTarget();
+    return moved;
+}
+
+void AssetPanel::beginRename() {
+    std::error_code ec;
+    const fs::path path(m_selected);
+    if (m_selected.empty() || !fs::exists(path, ec) || !isInsideRoot(path)) return;
+    std::string reason;
+    if (canModify && !canModify(path, false, reason)) {
+        setStatus(reason, true);
+        return;
+    }
+    m_opPath = path;
+    m_opDirectory = fs::is_directory(path, ec);
+    m_opRefs = AssetRefactor::findReferences(m_root, relative(path), m_opDirectory);
+    m_updateReferences = true;
+    std::snprintf(m_renameBuffer, sizeof(m_renameBuffer), "%s", path.filename().u8string().c_str());
+    m_openRename = true;
+}
+
+void AssetPanel::beginDelete() {
+    std::error_code ec;
+    const fs::path path(m_selected);
+    if (m_selected.empty() || !fs::exists(path, ec) || !isInsideRoot(path) ||
+        fs::weakly_canonical(path, ec) == m_root) return;
+    std::string reason;
+    if (canModify && !canModify(path, true, reason)) {
+        setStatus(reason, true);
+        return;
+    }
+    m_opPath = path;
+    m_opDirectory = fs::is_directory(path, ec);
+    m_opRefs = AssetRefactor::findReferences(m_root, relative(path), m_opDirectory);
+    m_opSidecars = m_opDirectory ? std::vector<std::string>{} : AssetRefactor::sidecars(m_root, relative(path));
+    m_openDelete = true;
+}
+
+void AssetPanel::drawRenamePopup() {
+    if (m_openRename) {
+        ImGui::OpenPopup("Yeniden Adlandır");
+        m_openRename = false;
+    }
+    if (!ImGui::BeginPopupModal("Yeniden Adlandır", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
+    if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
+    ImGui::SetNextItemWidth(360.f);
+    const bool submit = ImGui::InputText("##rename", m_renameBuffer, sizeof(m_renameBuffer),
+                                         ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
+    const std::string name = m_renameBuffer;
+    const bool valid = validFolderName(name);
+    const bool changed = name != m_opPath.filename().u8string();
+    if (!valid && !name.empty())
+        ImGui::TextColored(ImVec4(0.96f, 0.42f, 0.38f, 1.f), "Bu ad kullanılamaz.");
+    else if (!m_opDirectory && changed &&
+             lower(fs::u8path(name).extension().u8string()) != lower(m_opPath.extension().u8string()))
+        ImGui::TextColored(ImVec4(0.95f, 0.75f, 0.35f, 1.f), "Uzantı değişiyor: dosya türü değişebilir.");
+
+    const int total = AssetRefactor::totalReferences(m_opRefs);
+    if (total > 0) {
+        ImGui::Checkbox("Başvuruları güncelle", &m_updateReferences);
+        ImGui::SameLine();
+        ImGui::TextDisabled("%d dosyada %d yer", static_cast<int>(m_opRefs.size()), total);
+        drawReferenceList(m_opRefs);
+    } else {
+        ImGui::TextDisabled("Başka bir dosyada kullanılmıyor.");
+    }
+
+    ImGui::BeginDisabled(!valid || !changed);
+    if (ImGui::Button("Yeniden adlandır", ImVec2(140.f, 0.f)) || (submit && valid && changed)) {
+        if (moveAsset(m_opPath, m_opPath.parent_path() / fs::u8path(name), m_updateReferences))
+            ImGui::CloseCurrentPopup();
+    }
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    if (ImGui::Button("İptal", ImVec2(90.f, 0.f)) || ImGui::IsKeyPressed(ImGuiKey_Escape, false))
+        ImGui::CloseCurrentPopup();
+    ImGui::EndPopup();
+}
+
+void AssetPanel::drawDeletePopup() {
+    if (m_openDelete) {
+        ImGui::OpenPopup("Çöp Sepeti'ne Taşı");
+        m_openDelete = false;
+    }
+    if (!ImGui::BeginPopupModal("Çöp Sepeti'ne Taşı", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
+    const std::string rel = relative(m_opPath);
+    ImGui::Text("%s Çöp Sepeti'ne taşınsın mı?", rel.c_str());
+    if (m_opDirectory) ImGui::TextDisabled("Klasör içindekilerle birlikte taşınır.");
+    for (const std::string& side : m_opSidecars) ImGui::TextDisabled("Yan dosyası da gider: %s", side.c_str());
+    const int total = AssetRefactor::totalReferences(m_opRefs);
+    if (total > 0) {
+        ImGui::TextColored(ImVec4(0.96f, 0.42f, 0.38f, 1.f), "Kullanılıyor: %d dosyada %d yer. Bu başvurular kırılır.",
+                           static_cast<int>(m_opRefs.size()), total);
+        drawReferenceList(m_opRefs);
+    } else {
+        ImGui::TextDisabled("Başka bir dosyada kullanılmıyor. Çöp Sepeti'nden geri alınabilir.");
+    }
+    if (ImGui::Button("Çöp Sepeti'ne taşı", ImVec2(150.f, 0.f))) {
+        std::string reason, error;
+        if (canModify && !canModify(m_opPath, true, reason)) {
+            setStatus(reason, true);
+        } else if (!NativeFileDialog::moveToTrash(m_opPath, &error)) {
+            setStatus("Silinemedi: " + error, true);
+        } else {
+            setStatus("Çöp Sepeti'ne taşındı: " + rel);
+            for (const std::string& side : m_opSidecars)
+                if (!NativeFileDialog::moveToTrash(m_root / fs::u8path(side), &error))
+                    setStatus("Taşındı ama yan dosyası kaldı: " + side + " (" + error + ")", true);
+            if (onDeleted) onDeleted(m_opPath, m_opDirectory);
+            m_selected.clear();
+            refresh();
+        }
+        ImGui::CloseCurrentPopup();
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("İptal", ImVec2(90.f, 0.f)) || ImGui::IsKeyPressed(ImGuiKey_Escape, false))
+        ImGui::CloseCurrentPopup();
+    ImGui::EndPopup();
+}
+
+// Seçili dosya: görselse küçük resim, boyut ve içe aktarma ayarı; değilse tür ve boyut.
+void AssetPanel::drawDetails(float height) {
+    if (height <= 0.f) return;
+    const fs::path path(m_selected);
+    std::error_code ec;
+    const std::uintmax_t bytes = fs::file_size(path, ec);
+    const std::string extension = lower(path.extension().u8string());
+    const std::string key = relative(path);
+    Entry entry;
+    entry.path = path;
+    entry.name = path.filename().u8string();
+    entry.extension = extension;
+    entry.prefab = hasSuffix(lower(entry.name), ".prefab.json");
+    entry.scene = !entry.prefab && extension == ".json" && isSceneJson(path);
+
+    ImGui::Separator();
+    ImGui::BeginChild("##asset_details", ImVec2(0.f, height - 6.f), false, ImGuiWindowFlags_NoScrollbar);
+    const float thumb = height - 14.f;   // kutunun yüksekliği; yatay sayfalar için iki kat geniş
+    std::string info = kindLabel(entry);
+    if (isImage(extension)) {
+        const unsigned int texture = AssetManager::hasTexture(key) ? AssetManager::getTexture(key)
+                                                                   : AssetManager::loadTexture(key);
+        int width = 0, imageHeight = 0;
+        if (texture && AssetManager::getTextureSize(texture, width, imageHeight) && width > 0 && imageHeight > 0) {
+            const ImVec2 box(thumb * 2.f, thumb);
+            const float scale = std::min(box.x / width, box.y / imageHeight);
+            const ImVec2 size(width * scale, imageHeight * scale);
+            const ImVec2 at = ImGui::GetCursorScreenPos();
+            ImGui::GetWindowDrawList()->AddRectFilled(at, ImVec2(at.x + box.x, at.y + box.y),
+                                                      EditorTheme::U32(EditorTheme::pal().bg0), 4.f);
+            ImGui::SetCursorScreenPos(ImVec2(at.x + (box.x - size.x) * 0.5f, at.y + (box.y - size.y) * 0.5f));
+            ImGui::Image((ImTextureID)ImGuiBackend::textureId(texture), size, ImVec2(0, 1), ImVec2(1, 0));
+            ImGui::SetCursorScreenPos(at);
+            ImGui::Dummy(box);
+            ImGui::SameLine(0.f, 10.f);
+            info += " · " + std::to_string(width) + "×" + std::to_string(imageHeight) + " px";
+        }
+    }
+    if (!ec) info += " · " + sizeText(bytes);
+    ImGui::BeginGroup();
+    ImGui::TextUnformatted(entry.name.c_str());
+    ImGui::TextDisabled("%s", info.c_str());
+    ImGui::EndGroup();
+    if (isImage(extension)) {
+        AssetMeta::Meta meta;
+        AssetMeta::load(key, meta);
+        const char* current = kImportOptions[0].label;
+        for (const ImportOption& o : kImportOptions) if (o.mode == meta.texture) current = o.label;
+        const float comboWidth = 190.f;
+        ImGui::SameLine(std::max(ImGui::GetCursorPosX() + 12.f, ImGui::GetWindowContentRegionMax().x - comboWidth));
+        ImGui::SetNextItemWidth(comboWidth);
+        if (ImGui::BeginCombo("##import", current)) {
+            for (const ImportOption& o : kImportOptions) {
+                if (ImGui::Selectable(o.label, meta.texture == o.mode) && meta.texture != o.mode) {
+                    meta.texture = o.mode;
+                    AssetMeta::save(key, meta);
+                    AssetManager::reimport(key);
+                }
+                if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", o.hint);
+            }
+            ImGui::EndCombo();
+        }
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+            ImGui::SetTooltip("İçe aktarma: dokunun filtresi (%s yan dosyasına yazılır)", AssetMeta::metaPath(key).c_str());
+    }
+    ImGui::EndChild();
+}
+
 void AssetPanel::draw(bool* open) {
     if (!ImGui::Begin("Proje", open)) {
         ImGui::End();
         return;
     }
     if (m_root.empty()) setRootPath(".", true);
+    m_focused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
     drawToolbar();   // gezinme + konum + arama + eylemler (tek satır)
     ImGui::Separator();
     drawEntries();

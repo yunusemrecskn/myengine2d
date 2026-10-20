@@ -32,15 +32,15 @@ bool skippedDirectory(const std::string& name) {
            name == "node_modules";
 }
 
-bool textFile(const fs::path& p) {
+} // namespace
+
+bool isTextFile(const fs::path& p) {
     std::string ext = p.extension().string();
     std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     static const char* kExts[] = { ".cpp", ".h", ".hpp", ".c", ".cc", ".json", ".shader", ".csv", ".md",
                                    ".txt", ".tmj", ".glsl", ".ini", ".cmake" };
     return std::any_of(std::begin(kExts), std::end(kExts), [&](const char* e) { return ext == e; });
 }
-
-} // namespace
 
 std::vector<Match> findAll(const std::string& text, const std::string& needle, bool matchCase, bool wholeWord) {
     std::vector<Match> out;
@@ -159,7 +159,7 @@ std::vector<FileHit> searchFiles(const fs::path& root, const std::string& needle
     if (needle.empty()) return out;
     for (const std::string& rel : listProjectFiles(root)) {
         const fs::path path = root / fs::u8path(rel);
-        if (!textFile(path)) continue;
+        if (!isTextFile(path)) continue;
         std::string text;
         if (!FileUtil::readFile(path, text) || text.size() > 4u * 1024u * 1024u) continue;
         for (const Match& m : findAll(text, needle, matchCase)) {

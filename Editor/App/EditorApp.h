@@ -238,6 +238,12 @@ private:
     void drawSceneTabs();
     void drawCloseTabPopup();
     std::vector<SceneTab> m_tabs;
+
+    // ── Varlık işlemleri (C2.5, Editor/Document/AssetOps.cpp) ──────────────
+    bool canModifyAsset(const std::filesystem::path& path, bool deleting, std::string& reason);
+    void afterAssetMove(const AssetRefactor::Move& move, const AssetRefactor::Result& result,
+                        bool referencesUpdated);
+    void afterAssetDelete(const std::filesystem::path& path);
     int  m_activeTab = 0;
     int  m_nextTabId = 1;
     bool m_tabSelectRequest = false;   // ImGui sekme çubuğunda etkin sekmeyi seçtir

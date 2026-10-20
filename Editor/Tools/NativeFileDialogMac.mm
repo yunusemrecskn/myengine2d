@@ -42,4 +42,21 @@ std::optional<std::filesystem::path> chooseFile(
     const std::string& title, const std::filesystem::path& initialDirectory) {
     return choose(title, initialDirectory, false);
 }
+bool moveToTrash(const std::filesystem::path& path, std::string* error) {
+    @autoreleasepool {
+        NSString* text = [NSString stringWithUTF8String:path.u8string().c_str()];
+        if (!text) {
+            if (error) *error = "Yol okunamadı";
+            return false;
+        }
+        NSError* failure = nil;
+        if ([[NSFileManager defaultManager] trashItemAtURL:[NSURL fileURLWithPath:text]
+                                          resultingItemURL:nil
+                                                     error:&failure])
+            return true;
+        if (error)
+            *error = failure ? std::string(failure.localizedDescription.UTF8String) : "Çöp Sepeti'ne taşınamadı";
+        return false;
+    }
+}
 } // namespace NativeFileDialog

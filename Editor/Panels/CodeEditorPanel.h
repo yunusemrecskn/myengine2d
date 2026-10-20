@@ -72,6 +72,16 @@ public:
     bool anyDirty() const;              // kaydedilmemiş dosya var mı?
     std::vector<std::string> dirtyList() const;
 
+    // Varlık taşındı (C2.5): belgenin yolu yeni yere geçer (remap boşsa
+    // değişmez); kaydedilmemiş belgede ya da diskte güncellenmiş belgede
+    // eski başvurular rewrite ile düzeltilir.
+    void applyAssetMove(const std::function<std::string(const std::string&)>& remap,
+                        const std::function<int(std::string&)>& rewrite,
+                        const std::function<bool(const std::string&)>& rewrittenOnDisk);
+    // Silinen dosyalar: kaydedilmemiş belgesi olan silinmemeli; closeWhere kapatır.
+    bool anyDirtyWhere(const std::function<bool(const std::string&)>& match) const;
+    void closeWhere(const std::function<bool(const std::string&)>& match);
+
     // Bir dosya kaydedildiğinde çağrılır (yol). Editör sahneyi tazelemek için bağlar.
     std::function<void(const std::string&)> onAfterSave;
 

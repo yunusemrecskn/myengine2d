@@ -107,6 +107,11 @@ Panelin üst satırında gezinme, konum, arama ve eylem ikonları (**Yeni**, **D
 - **Dosya Ekle** ile diskteki bir dosyayı panelde açık olan klasöre kopyalayın. Mevcut bir hedef varsa editör onay ister.
 - Geri, ileri ve üst klasör düğmeleriyle gezinin; arama alanıyla etkin klasörü filtreleyin.
 - Dosyaya çift tıklayarak uygun editörde açın. Desteklenen varlıklar Sahne görünümüne veya Inspector’a sürüklenebilir.
+- **Yeniden adlandır** (sağ tık ya da `F2`): pencere dosyanın hangi dosyalarda kaç kez kullanıldığını listeler. **Başvuruları güncelle** açıkken sahnelerdeki, prefab'lardaki, script'lerdeki (`spawn("prefabs/...")`) ve `project.json`'daki tırnaklı yollar yeni ada yazılır.
+- **Taşı:** dosyayı ya da klasörü başka bir klasöre veya üstteki konum çubuğuna sürükleyin. Başvurular aynı şekilde güncellenir; klasör taşınınca içindeki her yolun başvurusu da.
+- Dosyanın yan dosyaları onunla gider: `resim.png.meta` (kimlik ve içe aktarma ayarı) ve karo görselinin `resim.tileset.json`'u. Açık sahne sekmeleri, geri alma geçmişi ve kod editöründeki açık dosyalar yeni yolları alır; kaydedilmiş sahne kirli sayılmaz.
+- **Çöp Sepeti'ne taşı** (sağ tık ya da `Delete`): dosya kalıcı silinmez, sistemin Çöp Sepeti'ne (Windows'ta Geri Dönüşüm Kutusu) gider. Kullanılıyorsa pencere nerede kullanıldığını kırmızıyla gösterir. Sahne sekmesinde açık ya da kaydedilmemiş bir dosya silinmez; oyun çalışırken dosya taşınmaz.
+- Seçili dosyanın bilgisi panelin altındaki şeritte görünür: görselse küçük resmi, piksel boyutu, dosya boyutu ve içe aktarma ayarı (değiştirilebilir).
 
 Panel proje kökünün dışına çıkmaz; sembolik bağlantılar izlenmez ve derleme çıktıları gibi proje içeriği olmayan dizinler filtrelenir. Başka bir oyun üzerinde çalışmak için motor klasörünü taşımak yerine **Proje Aç** ile yeni bir kök seçin. Proje panelini klavyeden `Ctrl/⌘+P` ile öne getirebilirsiniz.
 
@@ -988,7 +993,8 @@ Birden çok nesne seçiliyken sahnede sürüklemek ya da gizmo hepsini birlikte 
 | `Ctrl/⌘+Y` veya `Ctrl/⌘+Shift+Z` | Yinele |
 | `F5` | Play/Stop |
 | `F6` / `F7` | Oynarken duraklat / tek kare ilerlet |
-| `Delete` | Seçili nesneleri sil |
+| `Delete` | Seçili nesneleri sil (Proje paneli odaktaysa seçili dosyayı Çöp Sepeti'ne taşı) |
+| `F2` (Proje panelinde) | Seçili dosyayı / klasörü yeniden adlandır |
 | `Ctrl/⌘+W` | Sahne sekmesini kapat |
 | `Ctrl/⌘+C`, `Ctrl/⌘+X`, `Ctrl/⌘+V` | Seçili nesneleri kopyala / kes / yapıştır (başka sahneye ve başka editör penceresine de; sağ tık "Buraya yapıştır") |
 | Shift/⌘ + tık (sahnede), Ctrl/⌘ + tık (hiyerarşide) | Seçime ekle / çıkar |
