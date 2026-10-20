@@ -229,6 +229,7 @@ void EditorApp::onInit() {
         m_showConsole = preferences.showConsole;
         m_showProfiler = preferences.showProfiler;
         m_showTiles = preferences.showTiles;
+        m_showHistory = preferences.showHistory;
         m_showCode = preferences.showCode;
         m_showGameView = preferences.showGameView;
         if (preferences.layoutVersion < kLayoutVersion) {
@@ -1086,6 +1087,24 @@ void EditorApp::onUpdate(float) {
         if (const char* focus = std::getenv("MYENGINE_EDITOR_FOCUS"); focus && std::strcmp(focus, "quick-open") == 0)
             if (const char* text = std::getenv("MYENGINE_EDITOR_ADD_FILTER"))
                 std::snprintf(m_quickFilter, sizeof(m_quickFilter), "%s", text);
+    // Görsel doğrulama: _ACTIONS="edit.duplicate,edit.undo,..." eylemleri 50. kareden
+    // başlayarak onar kare arayla sırayla çalıştırır.
+    if (const char* list = std::getenv("MYENGINE_EDITOR_ACTIONS"); list && ImGui::GetFrameCount() >= 50 &&
+        ImGui::GetFrameCount() % 10 == 0) {
+        std::string ids = list;
+        const int index = (ImGui::GetFrameCount() - 50) / 10;
+        for (int i = 0; i < index && !ids.empty(); ++i) {
+            const std::size_t comma = ids.find(',');
+            ids = comma == std::string::npos ? std::string() : ids.substr(comma + 1);
+        }
+        if (!ids.empty()) m_actions.run(ids.substr(0, ids.find(',')));
+    }
+    // Görsel doğrulama: _FOCUS=history → Geçmiş paneli 10. karede açılır.
+    if (ImGui::GetFrameCount() == 10)
+        if (const char* focus = std::getenv("MYENGINE_EDITOR_FOCUS"); focus && std::strcmp(focus, "history") == 0) {
+            m_showHistory = true;
+            m_focusRequest = "Geçmiş";
+        }
     // Görsel doğrulama: _ASSET_MOVE="eski|yeni" (köke göreli) 40. karede taşır.
     if (ImGui::GetFrameCount() == 40 && m_hasProject)
         if (const char* spec = std::getenv("MYENGINE_EDITOR_ASSET_MOVE"); spec && std::strchr(spec, '|')) {
@@ -1517,6 +1536,13 @@ void EditorApp::onRender() {
     }
     if (m_showTiles && m_tiles.draw(uiScene, m_selected, &m_showTiles) && !m_playing)
         pushHistory();                            // boyut/temizle → geçmiş
+    if (m_showHistory) {
+        // Eski yerleşimlerde (ini'de yok) ilk açılışta Inspector'ın yanına.
+        if (const ImGuiWindow* inspector = ImGui::FindWindowByName("Inspector"); inspector && inspector->DockId)
+            ImGui::SetNextWindowDockID(inspector->DockId, ImGuiCond_FirstUseEver);
+        const int step = m_historyPanel.draw(m_history, &m_showHistory, !m_playing);
+        if (step >= 0) jumpHistory(step);
+    }
 
     drawGameView();
     if (m_focusViewportPanel) {

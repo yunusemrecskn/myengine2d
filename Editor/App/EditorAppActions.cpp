@@ -204,6 +204,12 @@ void EditorApp::setupActions() {
             m_showProfiler = true;
             m_focusProfilerPanel = true;
         });
+    a.add({ "view.history", "Geçmiş panelini göster" }).search("history undo geçmiş adım geri al")
+        .icon(Icon::Undo)
+        .does([this] {
+            m_showHistory = true;
+            m_focusRequest = "Geçmiş";
+        });
     a.add({ "view.resetLayout", "Yerleşimi sıfırla" }).search("layout dock reset panel")
         .icon(Icon::Refresh).does([this] { m_resetLayout = true; });
     a.add({ "palette.open", "Hızlı komut..." }).hidden().icon(Icon::Terminal)

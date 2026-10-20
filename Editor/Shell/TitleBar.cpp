@@ -196,6 +196,7 @@ void EditorApp::drawToolbar() {
             if (ImGui::MenuItem("Animasyon", nullptr, &m_showAnimation) && m_showAnimation)
                 m_focusAnimationPanel = true;
             changed |= ImGui::MenuItem("Tile Paleti", nullptr, &m_showTiles);
+            changed |= ImGui::MenuItem("Geçmiş", nullptr, &m_showHistory);
             if (changed) m_prefsDirty = true;
             ImGui::Separator();
             drawThemeMenu();

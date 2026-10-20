@@ -37,6 +37,7 @@ bool loadEditorPreferences(EditorPreferences& preferences) {
         preferences.showConsole = data.value("showConsole", true);
         preferences.showProfiler = data.value("showProfiler", false);
         preferences.showTiles = data.value("showTiles", false);
+        preferences.showHistory = data.value("showHistory", false);
         preferences.showCode = data.value("showCode", false);
         preferences.showGameView = data.value("showGameView", true);
         preferences.codeTheme = data.value("codeTheme", preferences.codeTheme);
@@ -66,6 +67,7 @@ void saveEditorPreferences(const EditorPreferences& preferences) {
         {"showConsole", preferences.showConsole},
         {"showProfiler", preferences.showProfiler},
         {"showTiles", preferences.showTiles},
+        {"showHistory", preferences.showHistory},
         {"showCode", preferences.showCode},
         {"showGameView", preferences.showGameView},
         {"codeTheme", preferences.codeTheme},

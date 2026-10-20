@@ -3690,6 +3690,45 @@ int main() {
               "rewritten history matches the patched scene, so it stays clean");
         fs::remove_all(dir);
     }
+    {   // C2.6: geçmiş etiketleri ve adıma atlama.
+        auto scene = std::make_shared<Scene>("Gecmis");
+        auto& reg = scene->getRegistry();
+        Entity box = scene->createEntity("Kutu");
+        Entity lamp = scene->createEntity("Lamba");
+        EditorHistory history;
+        history.reset(*scene);
+        const auto last = [&] { return history.step(history.currentStep()).label; };
+        CHECK(history.stepCount() == 1 && history.step(0).label == "Açılış", "the base step is labelled");
+        box.getComponent<TransformComponent>().position.x = 40.f;
+        history.push(*scene);
+        CHECK(last() == "Kutu · Dönüşüm", "a single edit names the object and the component");
+        Entity coin = scene->createEntity("Coin");
+        Entity glow = scene->createEntity("Parlama");
+        Hierarchy::setParent(reg, glow.getHandle(), coin.getHandle());
+        history.push(*scene);
+        CHECK(last() == "Eklendi: Coin", "a new subtree counts as one object");
+        scene->destroyEntity(coin);
+        history.push(*scene);
+        CHECK(last() == "Silindi: Coin", "a removed subtree counts as one object");
+        box.getComponent<TagComponent>().name = "Sandık";
+        history.push(*scene);
+        CHECK(last() == "Yeniden adlandırıldı: Kutu → Sandık", "a rename is recognised");
+        box.getComponent<TransformComponent>().scale.x = 2.f;
+        lamp.getComponent<TransformComponent>().scale.x = 2.f;
+        history.push(*scene);
+        CHECK(last() == "2 nesne · Dönüşüm", "a group edit names the shared component");
+        const std::size_t top = history.currentStep();
+        CHECK(history.jump(scene, 1) && history.currentStep() == 1 && history.stepCount() == top + 1 &&
+              scene->getRegistry().view<TagComponent>().size() == 2,
+              "jumping back restores that step and keeps later steps for redo");
+        CHECK(history.jump(scene, top) && history.currentStep() == top && history.step(top).label == "2 nesne · Dönüşüm",
+              "jumping forward redoes every step in between");
+        history.jump(scene, 2);
+        Entity extra = scene->createEntity("Yeni");
+        (void)extra;
+        history.push(*scene);
+        CHECK(history.stepCount() == 4 && last() == "Eklendi: Yeni", "a new edit after jumping back drops the redo steps");
+    }
     {   // B10: editör eylem kaydı — tek tanım, koşul, kısayol yazısı.
         EditorActions actions;
         int saved = 0;

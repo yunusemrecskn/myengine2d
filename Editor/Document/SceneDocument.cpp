@@ -115,6 +115,17 @@ void EditorApp::doRedo() {
     }
 }
 
+void EditorApp::jumpHistory(int step) {
+    if (m_playing || step < 0) return;
+    m_animation.endPreview(m_editScene.get());
+    if (m_history.jump(m_editScene, static_cast<std::size_t>(step))) {
+        m_animation.reset();
+        m_selected = entt::null;
+        markDirty(!m_history.atSaved());
+        m_status = "Geçmiş: " + m_history.step(m_history.currentStep()).label;
+    }
+}
+
 void EditorApp::duplicateSelected() {
     if (m_playing || m_selected == entt::null || !m_editScene) return;
     auto& reg = m_editScene->getRegistry();

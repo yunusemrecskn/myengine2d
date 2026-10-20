@@ -89,6 +89,10 @@
   dosyaları birlikte gider; açık sahneler, geri alma geçmişi ve kod editörü yeni yolları alır.
   Silmeden önce kullanım uyarısı. Seçili dosyanın bilgi şeridi: küçük resim, boyut, içe
   aktarma ayarı.
+- Geçmiş paneli (Görünüm > Geçmiş, Inspector'ın yanında): sahnenin geri alma adımları
+  etiket ve saatiyle ("Eklendi: Coin 2", "Kutu · Sprite", "Yeniden adlandırıldı: A → B",
+  "3 nesne · Dönüşüm"); tıklanan adıma tek seferde dönülür, geri alınanlar soluk,
+  kaydedilmiş adımda "kayıtlı". Etiketler anlık görüntülerin farkından kendiliğinden çıkar.
 - `tools/install_mac.sh`: kaynağın son halini Release derleyip /Applications/MyEngine.app
   olarak kurar (Launchpad/Spotlight hep güncel motoru açar; önceki yabancı kurulum Çöp
   Sepeti'ne taşınır).

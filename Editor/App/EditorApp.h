@@ -18,6 +18,7 @@
 #include "Editor/Content/EntityTemplates.h"
 #include "Editor/Tools/ScriptHotReload.h"
 #include "Editor/Panels/ProjectManager.h"
+#include "Editor/Panels/HistoryPanel.h"
 #include "Editor/Tools/UpdateChecker.h"
 #include "Editor/Panels/SettingsWindow.h"
 #include <chrono>
@@ -255,6 +256,7 @@ private:
     void drawSaveAsPopup();
     void drawNewScenePopup();
     void markDirty(bool dirty);               // pencere başlığına ● ekler/siler
+    void jumpHistory(int step);               // Geçmiş panelinde tıklanan adıma git
     void persistEditorPreferences() const;    // proje, tema ve panel görünürlüğü
     // Kod fontunu katalogdan uygular. false: uygun font yok, arayüz fontuna düşüldü.
     bool applyCodeFont(int catalogIndex, float size);
@@ -391,6 +393,8 @@ private:
     bool  m_focusAnimationPanel = false;
     AnimationPanel m_animation;
     bool  m_showTiles        = false;
+    bool  m_showHistory      = false;   // Geçmiş paneli (C2.6)
+    HistoryPanel m_historyPanel;
     bool  m_showCode         = false;
     bool  m_openImportPopup  = false;
     char  m_importBuf[260]   = "ornekler/ornek_harita.tmj";

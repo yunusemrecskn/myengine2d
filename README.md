@@ -989,7 +989,7 @@ Birden çok nesne seçiliyken sahnede sürüklemek ya da gizmo hepsini birlikte 
 | `Ctrl/⌘+N` | Yeni sahne |
 | `Ctrl/⌘+O` | Sahne aç |
 | `Ctrl/⌘+S` | Etkin belgeyi/sahneyi kaydet |
-| `Ctrl/⌘+Z` | Geri al |
+| `Ctrl/⌘+Z` | Geri al (bütün adımlar: **Görünüm > Geçmiş**) |
 | `Ctrl/⌘+Y` veya `Ctrl/⌘+Shift+Z` | Yinele |
 | `F5` | Play/Stop |
 | `F6` / `F7` | Oynarken duraklat / tek kare ilerlet |

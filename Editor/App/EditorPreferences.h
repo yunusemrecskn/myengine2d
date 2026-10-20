@@ -25,6 +25,7 @@ struct EditorPreferences {
     bool showConsole = true;
     bool showProfiler = false;
     bool showTiles = false;
+    bool showHistory = false;
     bool showCode = false;
     bool showGameView = true;
     // Kod editörü görünümü. Font ADIYLA saklanır (indeks değil): kullanıcı

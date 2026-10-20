@@ -219,6 +219,7 @@ void EditorApp::setupDockLayout(unsigned int dockspaceId) {
     ImGui::DockBuilderDockWindow("Hiyerarşi", left);
     ImGui::DockBuilderDockWindow("Inspector", right);
     ImGui::DockBuilderDockWindow("Tile Paleti", right);
+    ImGui::DockBuilderDockWindow("Geçmiş", right);
     ImGui::DockBuilderDockWindow("Proje", bottom);
     ImGui::DockBuilderDockWindow("Konsol", bottom);
     ImGui::DockBuilderDockWindow("Profiler", bottom);

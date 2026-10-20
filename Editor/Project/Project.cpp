@@ -357,6 +357,7 @@ void EditorApp::persistEditorPreferences() const {
     preferences.showConsole  = m_showConsole;
     preferences.showProfiler = m_showProfiler;
     preferences.showTiles    = m_showTiles;
+    preferences.showHistory  = m_showHistory;
     preferences.showCode     = m_showCode;
     preferences.showGameView = m_showGameView;
     preferences.codeTheme    = static_cast<int>(m_code.theme());
