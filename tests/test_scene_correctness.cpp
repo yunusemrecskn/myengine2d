@@ -17,6 +17,8 @@
 #include "Editor/Tools/TextSearch.h"
 #include "Editor/Tools/AssetRefactor.h"
 #include "Editor/Viewport/Snapping.h"
+#include "Editor/Play/DebugClient.h"
+#include "Runtime/DebugServer.h"
 #include "Runtime/GameSession.h"
 #include "Core/Localization.h"
 #include "Editor/Content/EntityTemplates.h"
@@ -3749,6 +3751,61 @@ int main() {
               Snapping::rulerStep(0.1f, 70.f) == 1000.f && Snapping::rulerLabel(-128.f, 100.f) == "-128" &&
               Snapping::rulerLabel(12000.f, 1000.f) == "12k" && Snapping::rulerLabel(2.5f, 0.5f) == "2.5",
               "ruler steps are 1-2-5 multiples and labels stay short");
+    }
+    {   // C2.8: canlı hata ayıklayıcı — yerel kanal, ağaç, izleme, yazma, duraklatma, günlük.
+        DebugClient client;
+        std::vector<std::string> received;
+        client.onLog = [&](int, const std::string& text) { received.push_back(text); };
+        CHECK(client.listen() && client.port() > 0, "the editor listens on a free local port");
+        auto scene = std::make_shared<Scene>("Uzak");
+        auto& reg = scene->getRegistry();
+        Entity hero = scene->createEntity("Oyuncu");
+        Entity gun = scene->createEntity("Silah");
+        Hierarchy::setParent(reg, gun.getHandle(), hero.getHandle());
+        DebugServer server;
+        CHECK(server.connect(client.port(), "Deneme"), "the game connects to the editor's port");
+        bool paused = false;
+        const DebugServer::Stats stats{ 60.f, 16.5f, 3, 2 };
+        // Yerel soket bile veriyi aynı anda teslim etmeyebilir: koşul gerçekleşene
+        // kadar (en çok ~0,5 sn) iki uç sırayla çalıştırılır.
+        const auto pump = [&](const std::function<bool()>& done) {
+            for (int i = 0; i < 500 && !done(); ++i) {
+                server.update(scene.get(), stats, 0.25f, paused);
+                client.update();
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
+        };
+        pump([&] { return client.items.size() == 2 && client.perf.fps > 0.f; });
+        CHECK(client.connected() && client.title == "Deneme" && client.pid > 0 && client.sceneName == "Uzak" &&
+              client.items.size() == 2 && client.items[0].name == "Oyuncu" && client.items[1].name == "Silah" &&
+              client.items[1].depth == 1, "the scene tree arrives in hierarchy order");
+        CHECK(client.perf.fps == 60.f && client.perf.draws == 3 && !client.perf.systems.empty() == !scene->systems().empty(),
+              "performance numbers arrive");
+        const long long heroId = static_cast<long long>(entt::to_integral(hero.getHandle()));
+        client.watch(heroId);
+        pump([&] { return client.watchedJson.contains("Transform"); });
+        CHECK(client.watchedJson.contains("Transform") && client.watchedJson.contains("Tag"),
+              "the watched object's components arrive");
+        client.set(heroId, "Transform", { { "position", { 5.0, 6.0, 0.0 } } });
+        client.set(heroId, "Tilemap", nlohmann::json::object());
+        pump([&] { return client.watchedJson["Transform"]["position"][0] == 5.0 && !client.lastSetError.empty(); });
+        const glm::vec3 position = hero.getComponent<TransformComponent>().position;
+        CHECK(position.x == 5.f && position.y == 6.f && client.watchedJson["Transform"]["position"][0] == 5.0,
+              "a field written from the editor lands in the game and echoes back");
+        CHECK(!client.lastSetError.empty(), "writing a component the object lacks is refused with a reason");
+        client.pause(true);
+        pump([&] { return paused; });
+        CHECK(paused, "pause from the editor stops the game's scene");
+        LOG_INFO("uzak-gunluk-satiri");
+        const auto logged = [&] { return std::find(received.begin(), received.end(), "uzak-gunluk-satiri") != received.end(); };
+        pump(logged);
+        CHECK(logged(), "game log lines are forwarded to the editor");
+        scene->destroyEntity(hero);
+        pump([&] { return client.watchedGone && client.items.empty(); });
+        CHECK(client.watchedGone && client.items.empty(), "a destroyed object is reported gone");
+        server.shutdown();
+        pump([&] { return !client.connected(); });
+        CHECK(!client.connected(), "closing the game ends the session");
     }
     {   // B10: editör eylem kaydı — tek tanım, koşul, kısayol yazısı.
         EditorActions actions;

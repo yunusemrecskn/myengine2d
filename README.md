@@ -1123,6 +1123,13 @@ Grafik arka uç karşılaştırması başlıksız CTest grubunun parçası deği
 
 **Ayrı pencerede oyna** (Oynat ▾ menüsü) oyunu dışa aktarmadan, editörsüz oyun çalıştırıcısıyla açar: dışa aktarılmış halin aynısını denemenin en hızlı yolu.
 
+Bu şekilde açılan oyun editörün **Canlı Oyun** paneline bağlanır (canlı hata ayıklayıcı):
+- Panel oyunun sahne ağacını gösterir; seçilen nesnenin bileşenleri canlı görünür ve düzenlenebilir (konum, ad ve yansımayla tanımlı bileşenlerin alanları anında oyuna yazılır).
+- FPS, kare süresi, çizim ve nesne sayısıyla sistem başına süreler görünür; oyun **Duraklat** ile durdurulur.
+- Oyunun günlüğü Konsol'a `[oyun]` önekiyle akar.
+- **Hata ayıklayıcıyı iliştir**, macOS'ta Terminal'de `lldb -p <pid>` açar (kesme noktası: `b Dosya.cpp:satır`); Windows'ta Visual Studio'nun hata ayıklayıcısını sürece bağlar. Komut panoya da kopyalanır.
+- Kanal yalnız bu bilgisayar içindedir (127.0.0.1) ve oyun ancak editör onu `--debug-port` ile başlattığında bağlanır. Dışa aktarılan oyun hiçbir port açmaz.
+
 Komut satırından (derleme sunucusu, toplu dışa aktarma):
 
 ```bash

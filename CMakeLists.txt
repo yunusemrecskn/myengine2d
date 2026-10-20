@@ -322,7 +322,7 @@ if(APPLE)
     endif()
     target_link_libraries(MyEngineRuntime PUBLIC "-framework Cocoa")
 elseif(WIN32)
-    target_link_libraries(MyEngineRuntime PUBLIC ole32 shell32)
+    target_link_libraries(MyEngineRuntime PUBLIC ole32 shell32 ws2_32)   # ws2_32: LocalSocket (C2.8)
 endif()
 
 if(MYENGINE_ENABLE_METAL)

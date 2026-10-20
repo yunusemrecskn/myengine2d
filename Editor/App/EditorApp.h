@@ -19,6 +19,8 @@
 #include "Editor/Tools/ScriptHotReload.h"
 #include "Editor/Panels/ProjectManager.h"
 #include "Editor/Panels/HistoryPanel.h"
+#include "Editor/Panels/RemoteGamePanel.h"
+#include "Editor/Play/DebugClient.h"
 #include "Editor/Viewport/Snapping.h"
 #include "Editor/Tools/UpdateChecker.h"
 #include "Editor/Panels/SettingsWindow.h"
@@ -417,6 +419,11 @@ private:
     bool  m_showTiles        = false;
     bool  m_showHistory      = false;   // Geçmiş paneli (C2.6)
     HistoryPanel m_historyPanel;
+    // Canlı hata ayıklayıcı (C2.8): ayrı penceredeki oyun buraya bağlanır.
+    DebugClient     m_debugClient;
+    RemoteGamePanel m_remotePanel;
+    bool            m_showRemote = false;
+    void attachDebugger(long long pid);
     bool  m_showCode         = false;
     bool  m_openImportPopup  = false;
     char  m_importBuf[260]   = "ornekler/ornek_harita.tmj";

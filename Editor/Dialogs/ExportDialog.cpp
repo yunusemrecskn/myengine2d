@@ -403,6 +403,40 @@ void EditorApp::playInSeparateWindow() {
 #endif
     if (player.empty()) player = PlatformPaths::executablePath();   // gömülü script'li motor
     const std::string root = m_projectRoot;
-    std::thread([player, root] { Process::run({ player.string(), "--project", root }); }).detach();
+    // Canlı hata ayıklayıcı (C2.8): oyun editörün yerel portuna bağlanır.
+    std::vector<std::string> args = { player.string(), "--project", root };
+    if (m_debugClient.listen()) {
+        args.push_back("--debug-port");
+        args.push_back(std::to_string(m_debugClient.port()));
+        m_showRemote = true;
+        m_focusRequest = "Canlı Oyun";
+    }
+    // Oyun temiz bir açılış gibi başlar: editörün otomasyon değişkenleri
+    // (ekran görüntüsü, _FOCUS kancaları) ona geçmez.
+    Process::Options options;
+    for (std::string& entry : Process::currentEnvironment())
+        if (entry.rfind("MYENGINE_SCREENSHOT", 0) != 0 && entry.rfind("MYENGINE_EDITOR_", 0) != 0)
+            options.environment.push_back(std::move(entry));
+    std::thread([args, options] { Process::run(args, options); }).detach();
     m_status = "Oyun ayrı pencerede başlatıldı (dışa aktarılmış hali gibi)";
+}
+
+void EditorApp::attachDebugger(long long pid) {
+    if (pid <= 0) return;
+    const std::string id = std::to_string(pid);
+    bool launched = false;
+#if defined(__APPLE__)
+    const std::string command = "lldb -p " + id;
+    launched = Process::launchDetached({ "/usr/bin/osascript", "-e",
+                                         "tell application \"Terminal\" to do script \"" + command + "\"", "-e",
+                                         "tell application \"Terminal\" to activate" });
+#elif defined(_WIN32)
+    const std::string command = "vsjitdebugger.exe -p " + id;
+    launched = Process::launchDetached({ "vsjitdebugger.exe", "-p", id });
+#else
+    const std::string command = "gdb -p " + id;
+#endif
+    ImGui::SetClipboardText(command.c_str());
+    m_status = launched ? "Hata ayıklayıcı açılıyor: " + command + " (komut panoda)"
+                        : "Komut panoya kopyalandı: " + command;
 }

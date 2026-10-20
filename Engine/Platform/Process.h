@@ -42,4 +42,9 @@ bool launchDetached(const std::vector<std::string>& argv, std::string* error = n
 // Diğer sistemlerde bir şey yapmaz.
 void hardenSearchPaths();
 
+// Bu sürecin kimliği (hata ayıklayıcıyı iliştirmek için; C2.8).
+long currentId();
+// Bu sürecin ortamı ("AD=değer"); Options::environment'a süzülerek verilir.
+std::vector<std::string> currentEnvironment();
+
 } // namespace Process

@@ -97,6 +97,11 @@
   sürükleyerek kılavuz, cetvele bırakınca silinir (sahne başına saklanır). Sürüklenen nesne
   diğer nesnelerin kenar ve merkezlerine ve kılavuzlara oturur (pembe hiza çizgisi). Izgara
   ve kenetleme ayarları artık kalıcı.
+- Canlı hata ayıklayıcı: "Ayrı pencerede oyna" ile açılan oyun editörün Canlı Oyun paneline
+  bağlanır (yalnız 127.0.0.1): sahne ağacı, seçilen nesnenin bileşenleri (canlı düzenlenir),
+  FPS/çizim/sistem süreleri, duraklat, oyunun günlüğü Konsol'da "[oyun]" önekiyle ve
+  "Hata ayıklayıcıyı iliştir" (macOS'ta lldb, Windows'ta Visual Studio). Dışa aktarılan oyun
+  bayrak verilmedikçe hiçbir port açmaz.
 - `tools/install_mac.sh`: kaynağın son halini Release derleyip /Applications/MyEngine.app
   olarak kurar (Launchpad/Spotlight hep güncel motoru açar; önceki yabancı kurulum Çöp
   Sepeti'ne taşınır).

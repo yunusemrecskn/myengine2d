@@ -48,6 +48,15 @@ public:
     // sahneye, başka editör penceresine yapıştırılabilir (sistem panosu).
     static std::string copyEntities(Scene& scene, const std::vector<entt::entity>& roots);
     static bool isClipboardText(const std::string& text);
+
+    // ── Canlı hata ayıklayıcı (C2.8) ────────────────────────────────────
+    // Nesnenin kendi bileşenleri (yerel dönüşüm, çocuklar olmadan), JSON metni.
+    static std::string entityComponents(Scene& scene, entt::entity e);
+    // Tek bileşeni JSON değerinden yazar: Tag (ad), Transform ve alanları
+    // yansımayla tanımlı bileşenler. Özel biçimli bileşenler (Tilemap, script
+    // özellikleri...) ve nesnede olmayan bileşen reddedilir.
+    static bool applyComponent(Scene& scene, entt::entity e, const std::string& key,
+                               const std::string& valueJson, std::string* error = nullptr);
     // Pano metnindeki nesneleri sahneye ekler: parent verilmişse onun çocuğu
     // olarak (dünyada aynı yerde), değilse kök. Adlar kardeşler arasında
     // benzersiz olur, ikinci ana kamera olmaz. Eklenen kökler döner.

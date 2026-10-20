@@ -1,5 +1,7 @@
 #include "Runtime/GameLauncher.h"
 #include "Runtime/Application.h"
+#include "Runtime/DebugServer.h"
+#include "Renderer/Renderer2D.h"
 #include "Runtime/SceneManager.h"
 #include "Audio/AudioEngine.h"
 #include "Gameplay/ScriptModule.h"
@@ -89,6 +91,7 @@ public:
     std::string startScene;   // boşsa project.json ya da projedeki ilk sahne
     std::string language = "auto";   // çeviri dili (project.json → game.language)
     fs::path    scriptModule; // boşsa script modülü yok (script'ler gömülü ya da hiç yok)
+    int         debugPort = 0; // editörün canlı hata ayıklayıcısı (--debug-port); 0 = yok
 
     void onInit() override {
         // Arayüz, oyunun tasarlandığı (taban) çözünürlüğe göre ölçeklenir.
@@ -123,9 +126,29 @@ public:
         SceneManager::processPending();
         if (!SceneManager::getCurrent())
             fail("Başlangıç sahnesi açılamadı: " + startScene);
+        if (debugPort > 0) m_debug.connect(debugPort, getConfig().title);
     }
 
+    void onUpdate(float dt) override {
+        if (!m_debug.connected()) return;
+        DebugServer::Stats stats;
+        stats.fps = getFPS();
+        stats.frameMs = getFrameTimeMS();
+        stats.drawCalls = m_lastDrawCalls;   // önceki karenin çizimi (bu kare henüz çizilmedi)
+        stats.entities = getEntityCount();
+        m_debug.update(SceneManager::getCurrent(), stats, dt, m_scenePaused);
+    }
+
+    void onRender() override {
+        if (m_debug.connected()) m_lastDrawCalls = static_cast<int>(Renderer2D::getStats().drawCalls);
+    }
+
+    void onShutdown() override { m_debug.shutdown(); }
+
 private:
+    DebugServer m_debug;
+    int         m_lastDrawCalls = 0;
+
     // Oynayan kişi terminal görmez: hata bir pencereyle söylenir, günlük yeri eklenir.
     void fail(const std::string& message) {
         std::string text = message;
@@ -228,11 +251,12 @@ fs::path bundledScriptModule() {
 
 // Oyunu verilen pencere ayarlarıyla oynatır.
 int play(const AppConfig& cfg, const std::string& startScene, const std::string& language,
-         const fs::path& scriptModule) {
+         const fs::path& scriptModule, int debugPort = 0) {
     GameRuntime game(cfg);
     game.startScene = startScene;
     game.language = language;
     game.scriptModule = scriptModule;
+    game.debugPort = debugPort;
     game.run();
     return 0;
 }
@@ -283,8 +307,11 @@ bool runIfGame(int argc, char** argv, int& exitCode, const Options& options) {
     // --project <klasör>: oyunu proje klasöründen, editörsüz çalıştır (editörün
     // "Ayrı pencerede oyna" komutu; dışa aktarmadan son halini denemek için).
     std::string projectArg;
-    for (int i = 1; i + 1 < argc; ++i)
+    int debugPort = 0;   // --debug-port <n>: editörün canlı hata ayıklayıcısına bağlan (C2.8)
+    for (int i = 1; i + 1 < argc; ++i) {
         if (std::string(argv[i]) == "--project") projectArg = argv[i + 1];
+        if (std::string(argv[i]) == "--debug-port") debugPort = std::atoi(argv[i + 1]);
+    }
 
     s_packed = projectArg.empty() && mountGamePack();
     if (!s_packed && projectArg.empty()) selectContentRoot(options.embeddedTemplate);
@@ -314,7 +341,7 @@ bool runIfGame(int argc, char** argv, int& exitCode, const Options& options) {
         if (const char* scene = std::getenv("MYENGINE_START_SCENE"); scene && scene[0]) start = scene;
         fs::path module = root / ".myengine" / "build" / "debug" / ScriptModule::defaultFileName();
         if (!fs::is_regular_file(module, ec)) module.clear();
-        exitCode = play(cfg, start, info.game.language, module);
+        exitCode = play(cfg, start, info.game.language, module, debugPort);
         return true;
     }
 

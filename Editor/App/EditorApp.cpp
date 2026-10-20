@@ -692,6 +692,12 @@ void EditorApp::onInit() {
     m_assets.onSpawnSprite = [this](const std::string& p) {
         handleViewportDrop(p, m_camPos);   // kamera merkezine bırak
     };
+    // C2.8: ayrı penceredeki oyunun günlüğü Konsol'a, panel düğmeleri editöre.
+    m_debugClient.onLog = [](int level, const std::string& text) {
+        Log::write(static_cast<Log::Level>(std::clamp(level, 0, 2)), "[oyun] " + text);
+    };
+    m_remotePanel.onStart = [this] { if (!m_playing && m_hasProject) playInSeparateWindow(); };
+    m_remotePanel.onAttach = [this](long long pid) { attachDebugger(pid); };
     // C2.5: yeniden adlandır / taşı / sil → açık sahneler, geçmiş ve belgeler.
     m_assets.canModify = [this](const std::filesystem::path& p, bool deleting, std::string& reason) {
         return canModifyAsset(p, deleting, reason);
@@ -1117,6 +1123,14 @@ void EditorApp::onUpdate(float) {
                 at = comma + 1;
             }
         }
+    // Görsel doğrulama: _REMOTE_SELECT="Ad" → ayrı penceredeki oyunda o nesne izlenir.
+    if (const char* name = std::getenv("MYENGINE_EDITOR_REMOTE_SELECT");
+        name && m_debugClient.connected() && m_debugClient.watched < 0)
+        for (const DebugClient::Item& item : m_debugClient.items)
+            if (item.name == name) {
+                m_debugClient.watch(item.id);
+                break;
+            }
     // Görsel doğrulama: _FOCUS=history → Geçmiş paneli 10. karede açılır.
     if (ImGui::GetFrameCount() == 10)
         if (const char* focus = std::getenv("MYENGINE_EDITOR_FOCUS"); focus && std::strcmp(focus, "history") == 0) {
@@ -1554,6 +1568,12 @@ void EditorApp::onRender() {
     }
     if (m_showTiles && m_tiles.draw(uiScene, m_selected, &m_showTiles) && !m_playing)
         pushHistory();                            // boyut/temizle → geçmiş
+    m_debugClient.update();
+    if (m_showRemote) {
+        if (const ImGuiWindow* console = ImGui::FindWindowByName("Konsol"); console && console->DockId)
+            ImGui::SetNextWindowDockID(console->DockId, ImGuiCond_FirstUseEver);
+        m_remotePanel.draw(m_debugClient, &m_showRemote);
+    }
     if (m_showHistory) {
         // Eski yerleşimlerde (ini'de yok) ilk açılışta Inspector'ın yanına.
         if (const ImGuiWindow* inspector = ImGui::FindWindowByName("Inspector"); inspector && inspector->DockId)

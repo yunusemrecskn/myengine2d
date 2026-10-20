@@ -204,6 +204,13 @@ void EditorApp::setupActions() {
             m_showProfiler = true;
             m_focusProfilerPanel = true;
         });
+    a.add({ "view.remote", "Canlı oyun panelini göster (hata ayıklayıcı)" })
+        .search("debugger hata ayıklayıcı canlı oyun remote lldb")
+        .icon(Icon::Monitor)
+        .does([this] {
+            m_showRemote = true;
+            m_focusRequest = "Canlı Oyun";
+        });
     a.add({ "view.history", "Geçmiş panelini göster" }).search("history undo geçmiş adım geri al")
         .icon(Icon::Undo)
         .does([this] {

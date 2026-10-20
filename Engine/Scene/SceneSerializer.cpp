@@ -976,6 +976,56 @@ std::string SceneSerializer::copyEntities(Scene& scene, const std::vector<entt::
         .dump(1, ' ', false, json::error_handler_t::replace);
 }
 
+std::string SceneSerializer::entityComponents(Scene& scene, entt::entity e) {
+    auto& reg = scene.getRegistry();
+    if (!reg.valid(e)) return {};
+    try {
+        json ej = entityToJson(reg, e);
+        ej.erase("Children");
+        sanitizeNumbers(ej);
+        return ej.dump(-1, ' ', false, json::error_handler_t::replace);
+    } catch (const std::exception& ex) {
+        LOG_ERROR("entityComponents: " << ex.what());
+        return {};
+    }
+}
+
+bool SceneSerializer::applyComponent(Scene& scene, entt::entity e, const std::string& key,
+                                     const std::string& valueJson, std::string* error) {
+    auto& reg = scene.getRegistry();
+    const auto fail = [&](const std::string& why) {
+        if (error) *error = why;
+        return false;
+    };
+    if (!reg.valid(e)) return fail("nesne artık yok");
+    try {
+        const json value = json::parse(valueJson);
+        const std::string context = "entity." + key;
+        requireObject(value, context);
+        if (key == "Tag") {
+            auto& tag = reg.get<TagComponent>(e);
+            tag.name = readString(value, "name", tag.name, context);
+            return true;
+        }
+        if (key == "Transform") {
+            auto* t = reg.try_get<TransformComponent>(e);
+            if (!t) return fail("nesnede Transform yok");
+            t->position = readOptionalVector<3>(value, "position", t->position, context);
+            t->rotation = readOptionalVector<3>(value, "rotation", t->rotation, context);
+            t->scale = readOptionalVector<3>(value, "scale", t->scale, context);
+            return true;
+        }
+        const ComponentInfo* info = ComponentRegistry::find(key);
+        if (!info || info->fields.empty() || info->read || !info->find)
+            return fail(key + " canlı düzenlenemez");
+        if (!info->find(reg, e)) return fail("nesnede " + key + " yok");
+        readFields(*info, scene, Entity(e, &scene), json{ { key, value } });
+        return true;
+    } catch (const std::exception& ex) {
+        return fail(ex.what());
+    }
+}
+
 bool SceneSerializer::isClipboardText(const std::string& text) {
     if (text.find("\"clipboard\"") == std::string::npos) return false;   // hızlı ön eleme
     try {

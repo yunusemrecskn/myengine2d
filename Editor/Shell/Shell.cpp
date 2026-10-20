@@ -222,6 +222,7 @@ void EditorApp::setupDockLayout(unsigned int dockspaceId) {
     ImGui::DockBuilderDockWindow("Geçmiş", right);
     ImGui::DockBuilderDockWindow("Proje", bottom);
     ImGui::DockBuilderDockWindow("Konsol", bottom);
+    ImGui::DockBuilderDockWindow("Canlı Oyun", bottom);
     ImGui::DockBuilderDockWindow("Profiler", bottom);
     ImGui::DockBuilderDockWindow("Animasyon", bottom);
     ImGui::DockBuilderDockWindow("Sahne###Viewport", center);

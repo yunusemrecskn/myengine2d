@@ -1,5 +1,6 @@
 #include "Platform/Process.h"
 #include <algorithm>
+#include <cwchar>
 
 #if defined(_WIN32)
   #ifndef NOMINMAX
@@ -359,6 +360,34 @@ int capture(const std::vector<std::string>& argv, std::string& output,
         output += line;
     };
     return run(argv, options);
+}
+
+long currentId() {
+#if defined(_WIN32)
+    return static_cast<long>(GetCurrentProcessId());
+#else
+    return static_cast<long>(getpid());
+#endif
+}
+
+std::vector<std::string> currentEnvironment() {
+    std::vector<std::string> out;
+#if defined(_WIN32)
+    wchar_t* block = GetEnvironmentStringsW();
+    if (!block) return out;
+    for (const wchar_t* p = block; *p; p += std::wcslen(p) + 1) {
+        if (*p == L'=') continue;   // "=C:=C:\" gibi gizli sürücü girdileri
+        const int length = static_cast<int>(std::wcslen(p));
+        const int n = WideCharToMultiByte(CP_UTF8, 0, p, length, nullptr, 0, nullptr, nullptr);
+        std::string entry(static_cast<size_t>(n), '\0');
+        WideCharToMultiByte(CP_UTF8, 0, p, length, entry.data(), n, nullptr, nullptr);
+        out.push_back(std::move(entry));
+    }
+    FreeEnvironmentStringsW(block);
+#else
+    for (char** p = environ; p && *p; ++p) out.emplace_back(*p);
+#endif
+    return out;
 }
 
 } // namespace Process
