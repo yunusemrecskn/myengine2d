@@ -2,7 +2,7 @@
 
 ---
 
-# v5.1 (geliştiriliyor) — SON FENER GEREKLİLİKLERİ (Faz C0)
+# v5.1 — YENİ ÖZELLİKLER (Faz C: Son Fener gereklilikleri, oyun çalışma zamanı, editör, içerik araçları, kalite)
 
 ## Karo haritaları
 - Otomatik karo (terrain): boyanan zeminin kenar, köşe ve iç karoları kendiliğinden

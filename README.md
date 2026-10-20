@@ -1,4 +1,4 @@
-# MyEngine 2D v5.0
+# MyEngine 2D v5.1
 
 C++17 ile geliştirilen, masaüstü odaklı bir 2D oyun motoru ve editörü. Motor; OpenGL, Metal ve Vulkan arka uçlarını ortak bir RHI katmanı üzerinden kullanır. Kullanılabilir arka uçlar derleme seçeneklerine ve işletim sistemine bağlıdır.
 
@@ -78,7 +78,7 @@ Editör son açılan projeyle başlar; başka bir projeye geçmek için **Dosya 
 {
   "name": "Uzay Macerası",
   "formatVersion": 1,
-  "engineVersion": "5.0.0",
+  "engineVersion": "5.1.0",
   "startScene": "Menu.json",
   "game": { "title": "Uzay Macerası", "width": 1280, "height": 720, "fullscreen": false,
             "version": "1.0.0", "bundleId": "com.myengine.uzay-macerasi", "icon": "ikon.png" }
