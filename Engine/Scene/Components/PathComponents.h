@@ -10,11 +10,18 @@
 //  Yerel uzayda noktalardan geçen bir yol: hareketli platform, devriye rotası,
 //  kayan kamera. smooth açıkken noktalardan geçen yumuşak bir eğri (Catmull-Rom),
 //  kapalıyken düz çizgiler. Yol Takipçisi çocuklar (ya da yolu adıyla seçenler)
-//  bu yol boyunca ilerler. Editörde sahnede çizilir.
+//  bu yol boyunca ilerler. Editörde sahnede çizilir ve noktaları sürüklenir.
+//
+//  Bezier tutamaçları (C3.3): handles doluysa (nokta başına giriş xy + çıkış zw,
+//  noktaya göre) yol kübik Bezier eğrisidir ve smooth'a bakılmaz; tutamaçları
+//  sıfır olan nokta köşedir. Boşsa yukarıdaki davranış.
 struct Path2DComponent {
     std::vector<glm::vec2> points = { { -128.f, 0.f }, { 0.f, 64.f }, { 128.f, 0.f } };
     bool closed = false;     // son nokta ilkine bağlanır (tur atan rota)
     bool smooth = false;     // noktalardan geçen yumuşak eğri
+    std::vector<glm::vec4> handles;   // boş ya da points kadar: (giriş.x, giriş.y, çıkış.x, çıkış.y)
+
+    bool hasHandles() const { return !handles.empty() && handles.size() == points.size(); }
 
     // ── Durum (serileştirilmez): yolun kısa doğrulara bölünmüş hali ─────
     std::vector<glm::vec2> baked;      // yerel uzay

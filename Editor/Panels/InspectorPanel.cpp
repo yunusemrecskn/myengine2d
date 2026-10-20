@@ -1992,12 +1992,31 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
         [](Path2DComponent& p) {
             Property("Kapalı", "Son nokta ilkine bağlanır: tur atan rota.");
             ImGui::Checkbox("##pclosed", &p.closed);
-            Property("Yumuşak", "Noktalardan geçen yumuşak eğri (Catmull-Rom); kapalıyken düz çizgiler.");
+            Property("Yumuşak", "Noktalardan geçen yumuşak eğri (Catmull-Rom); kapalıyken düz çizgiler.\n"
+                                "Bezier tutamaçları varken tutamaçlar geçerlidir.");
+            ImGui::BeginDisabled(p.hasHandles());
             ImGui::Checkbox("##psmooth", &p.smooth);
+            ImGui::EndDisabled();
+            Property("Tutamaçlar", "Bezier tutamaçları: her noktanın giriş ve çıkış yönü.\n"
+                                   "Sahnede noktayı Alt+sürükle ya da sağ tık > Yumuşat.");
+            if (p.hasHandles()) {
+                if (ImGui::SmallButton("Hepsini yumuşat"))
+                    for (int i = 0; i < static_cast<int>(p.points.size()); ++i) PathMath::smoothPoint(p, i);
+                ImGui::SameLine();
+                if (ImGui::SmallButton("Kaldır")) p.handles.clear();
+            } else if (ImGui::SmallButton("Ekle")) {
+                PathMath::ensureHandles(p);
+            }
             Property("Uzunluk");
             ImGui::TextDisabled("%.0f px", PathMath::bake(p));
+            const size_t before = p.points.size();
             PointsField(p.points, 2);
-            ImGui::TextDisabled("Yol Takipçisi olan çocuklar bu yolda ilerler.");
+            if (!p.handles.empty() && p.points.size() != before)
+                p.handles.resize(p.points.size(), glm::vec4(0.f));   // eklenen nokta köşe
+            ImGui::PushTextWrapPos(0.f);
+            ImGui::TextDisabled("Sahnede: noktayı sürükle, eğriye çift tık nokta ekler, sağ tık siler. "
+                                "Yol Takipçisi olan çocuklar bu yolda ilerler.");
+            ImGui::PopTextWrapPos();
         });
 
     componentCard<PathFollow2DComponent>(reg, e, "pathfollow", true,

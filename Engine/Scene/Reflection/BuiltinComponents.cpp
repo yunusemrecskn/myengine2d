@@ -818,11 +818,32 @@ std::vector<ComponentInfo> builtins() {
         MYENGINE_FIELD(PersistComponent, components, "components").ifNotDefault(),
         MYENGINE_FIELD(PersistComponent, removal, "removal").ifNotDefault(),
     }).menu("Davranış", "Kalıcı (kayda girer)", "box", "persist save kayıt kalıcı sandık kapı toplanan altın"));
-    out.push_back(describe<Path2DComponent>("Path2D", order += 10, {
-        MYENGINE_FIELD(Path2DComponent, points, "points"),
-        MYENGINE_FIELD(Path2DComponent, closed, "closed").ifNotDefault(),
-        MYENGINE_FIELD(Path2DComponent, smooth, "smooth").ifNotDefault(),
-    }).menu("Davranış", "Yol", "line", "path yol rota devriye eğri hareketli platform ray"));
+    {
+        ComponentInfo info = describe<Path2DComponent>("Path2D", order += 10, {
+            MYENGINE_FIELD(Path2DComponent, points, "points"),
+            MYENGINE_FIELD(Path2DComponent, closed, "closed").ifNotDefault(),
+            MYENGINE_FIELD(Path2DComponent, smooth, "smooth").ifNotDefault(),
+        });
+        // Bezier tutamaçları (C3.3): yalnız varsa, nokta başına [giriş.x, giriş.y, çıkış.x, çıkış.y].
+        info.afterWrite = [](const void* c, json& out) {
+            const auto& path = *static_cast<const Path2DComponent*>(c);
+            if (!path.hasHandles()) return;
+            json handles = json::array();
+            for (const glm::vec4& h : path.handles) handles.push_back(vec4ToJson(h));
+            out["handles"] = std::move(handles);
+        };
+        info.afterRead = [](Scene&, Entity, void* c, const json& object) {
+            auto& path = *static_cast<Path2DComponent*>(c);
+            const auto it = object.find("handles");
+            if (it == object.end()) return;
+            if (!it->is_array()) schemaError("entity.Path2D.handles", "expected an array");
+            for (size_t i = 0; i < it->size(); ++i)
+                path.handles.push_back(readVector<4>((*it)[i], "entity.Path2D.handles[" + std::to_string(i) + "]"));
+            if (path.handles.size() != path.points.size()) path.handles.clear();   // eşleşmeyen: düz/yumuşak yol
+        };
+        info.menu("Davranış", "Yol", "line", "path yol rota devriye eğri hareketli platform ray");
+        out.push_back(std::move(info));
+    }
     {
         using EndMode = PathFollow2DComponent::EndMode;
         out.push_back(describe<PathFollow2DComponent>("PathFollow2D", order += 10, {

@@ -98,7 +98,7 @@ void EditorApp::setupActions() {
         EditorAction& erase = a.add({ "edit.delete", "Seçili nesneyi sil" }).menu("Sil")
             .search("delete remove").icon(Icon::Trash).keys({ ImGuiKey_Delete })
             .when([this, hasSelection] { return hasSelection() && !m_assets.hasFocus(); })
-            .does([this] { deleteSelected(); });
+            .does([this] { if (!deleteSelectedPoint()) deleteSelected(); });   // seçili nokta önce
 #if defined(__APPLE__)
         erase.keys({ ImGuiKey_Backspace });   // Mac klavyelerindeki "delete" tuşu
 #else

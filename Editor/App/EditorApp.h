@@ -421,6 +421,21 @@ private:
     glm::vec2 alignDrag(const glm::vec2& delta);      // sürükleme kayması → hizalama düzeltmesi
     Snapping::Box selectionBox() const;
     float rulerInset() const;                         // cetvel açıkken araç kutusunun kayması
+    // ── Sahnede nokta düzenleme (C3.3, Editor/Viewport/PointEditing.cpp) ──
+    // Seçili nesnenin yolu/çokgeni/çizgisi: noktalar sürüklenir, eğriye çift tıkla
+    // nokta eklenir, sağ tık menüsü siler; yolda Bezier tutamaçları (Alt+sürükle).
+    int   m_pointHover = -1;                    // imlecin altındaki nokta
+    int   m_pointSelected = -1;                 // seçili nokta (tutamaçları görünür, Delete siler)
+    int   m_pointDrag = -1;                     // sürüklenen nokta
+    int   m_handleDrag = -1;                    // sürüklenen tutamaç: 0 giriş, 1 çıkış
+    bool  m_pointMoved = false;
+    bool  m_pointPullHandles = false;           // Alt+sürükle: noktadan tutamaç çek
+    int   m_pointMenu = -1;                     // sağ tık menüsünün noktası
+    entt::entity m_pointEntity = entt::null;    // nokta seçiminin nesnesi
+    bool  pointEditInput(const glm::vec2& mouseWorld, const glm::vec2& mouseLocal);   // true: fare noktada
+    void  drawPointHandles(ImDrawList* dl);
+    void  drawPointMenu();
+    bool  deleteSelectedPoint();                // Delete: seçili nokta varsa onu siler
     bool  m_particlePreview  = true;    // EDIT modunda parçacık önizleme
     bool  m_showCamPreview   = true;    // primary kameranın çerçevesi
     bool  m_previewParallax  = false;   // düzenleme görünümünde parallax kayması

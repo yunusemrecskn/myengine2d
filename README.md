@@ -430,7 +430,8 @@ Tiled'dan aktarılan haritalarda karo setindeki karo animasyonları ve özellikl
 
 ## Yollar ve hareketli platformlar
 
-- **Yol** (*Bileşen ekle → Davranış → Yol*, Godot Path2D): nesneye göre noktalardan geçen bir rota. *Kapalı* son noktayı ilkine bağlar (tur atan devriye), *Yumuşak* noktalardan geçen bir eğri çizer. Editörde sahnede çizilir; noktalar Inspector'da düzenlenir.
+- **Yol** (*Bileşen ekle → Davranış → Yol*, Godot Path2D): nesneye göre noktalardan geçen bir rota. *Kapalı* son noktayı ilkine bağlar (tur atan devriye), *Yumuşak* noktalardan geçen bir eğri çizer. Editörde sahnede çizilir ve noktaları sahnede düzenlenir (aşağıda). **Bezier tutamaçları** her noktanın giriş/çıkış yönünü verir: noktayı Alt+sürükleyince tutamaç çıkar, sağ tık *Yumuşat* komşulara göre tutamaç koyar, *Köşe yap* kaldırır. Seçili noktanın iki tutamacı sürüklenir; biri döndürülünce öteki aynı doğrultuda kalır, Alt basılıyken bağımsız döner. Inspector'daki *Tutamaçlar* düğmeleri hepsini yumuşatır ya da kaldırır. Yumuşak bir yola tutamaç eklemek şeklini değiştirmez.
+- **Sahnede nokta düzenleme:** Yol, Çokgen 2D, Çokgen çarpıştırıcı, Kenar çarpıştırıcı, Çizgi 2D ve Işık engelleyici seçilince noktaları sahnede kare tutamaçlarla görünür. Noktayı sürükleyin (ızgaraya kenetleme açıksa ona oturur); eğriye ya da kenara çift tıklamak oraya nokta ekler (Bezier yolda eğri bozulmaz); sağ tık menüsü ya da Delete seçili noktayı siler.
 - **Yol Takipçisi** (*Davranış → Yol Takipçisi*, Godot PathFollow2D): yol nesnesinin çocuğu olan nesne o yolda ilerler. *Yol* alanına bir yol nesnesinin adı yazılırsa ebeveyn gerekmez. *Hız* > 0 iken kendisi yürür; *Sonda*: başa dön, gidip gel ya da dur. *Yöne dön* nesneyi gidiş yönüne çevirir; *Kayma* yol boyunca ve yola dik kaydırır. Editörde takipçinin oyunda duracağı yer küçük bir baklavayla gösterilir.
 - Hız 0 iken ilerlemeyi script ya da animasyon sürer (`path.progress` izi):
 

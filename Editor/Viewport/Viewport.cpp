@@ -163,9 +163,12 @@ void EditorApp::drawViewport() {
         const glm::vec2 mouseWorld = screenToWorld(mouseLocal);
         auto& reg = m_editScene->getRegistry();
 
+        // ── 0) NOKTA DÜZENLEME (yol, çokgen, çizgi; Editor/Viewport/PointEditing.cpp) ──
+        const bool pointsUsed = pointEditInput(mouseWorld, mouseLocal);
+
         // ── 1) GIZMO (öncelik onun) ─────────────────────────────────────
-        bool gizmoUsed = false;
-        if (m_selected != entt::null && reg.valid(m_selected) &&
+        bool gizmoUsed = pointsUsed;
+        if (!pointsUsed && m_selected != entt::null && reg.valid(m_selected) &&
             !isScreenSpace(reg, m_selected)) {
             if (auto* t = reg.try_get<TransformComponent>(m_selected)) {
                 Gizmo::Ctx gc;
@@ -308,7 +311,7 @@ void EditorApp::drawViewport() {
             if (ImGui::IsMouseReleased(ImGuiMouseButton_Left)) m_clickedSelected = false;
         }
 
-        if (ImGui::IsMouseClicked(ImGuiMouseButton_Right)) m_ctxPressed = true;
+        if (ImGui::IsMouseClicked(ImGuiMouseButton_Right) && !pointsUsed) m_ctxPressed = true;
     }
 
     // Basış bilgisi tuş bırakılınca sıfırlanır.
@@ -489,6 +492,7 @@ void EditorApp::drawViewport() {
             });
         }
         drawTilePreview(dl);
+        drawPointHandles(dl);
         dl->PopClipRect();
 
         drawRulers();
@@ -496,6 +500,7 @@ void EditorApp::drawViewport() {
         drawViewportOverlay();
         drawViewportEmptyHint();
         drawViewportContextMenu();
+        drawPointMenu();
 
         // "Ekle" listesi: araç kutusundaki ve boş sahne kartındaki düğmeler
         // açar; nesne görünen alanın ortasına eklenir.

@@ -136,6 +136,10 @@
   (`setAnimParam`, `setAnimFlag`, `fireAnimTrigger`, `animState`, `onAnimationState`).
   Grafik editörü: sürükle-bırak durumlar ve geçişler, yakınlaştırma, oynarken canlı durum.
 - Windows: arama sonuçlarında CRLF dosyaların satır sonundaki `\r` kırpılır.
+- Yol eğri editörü: Path2D'ye Bezier tutamaçları (nokta başına giriş/çıkış; yumuşak yola
+  eklenince şekil korunur; eklenen nokta eğriyi bozmaz). Sahnede nokta düzenleme: yol, çokgen,
+  çarpıştırıcı, çizgi ve ışık engelleyici noktaları sürüklenir, çift tık ekler, sağ tık/Delete
+  siler; yolda Alt+sürükle tutamaç çeker, sağ tık Yumuşat/Köşe yap.
 - `tools/install_mac.sh`: kaynağın son halini Release derleyip /Applications/MyEngine.app
   olarak kurar (Launchpad/Spotlight hep güncel motoru açar; önceki yabancı kurulum Çöp
   Sepeti'ne taşınır).

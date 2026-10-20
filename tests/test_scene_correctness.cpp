@@ -3906,6 +3906,57 @@ int main() {
         CHECK(seam <= inner + 8 && noise.size() == 64u * 64u * 4u, "the noise texture tiles without a visible seam");
         fs::remove_all(dir);
     }
+    {   // C3.3: yol eğri düzenleme — segment, ekleme, Bezier tutamaçları, dosya.
+        Path2DComponent line;
+        line.points = { { 0.f, 0.f }, { 100.f, 0.f }, { 100.f, 100.f } };
+        CHECK(PathMath::segmentCount(line) == 2 && PathMath::segmentPoint(line, 1, 0.5f) == glm::vec2(100.f, 50.f),
+              "a straight path has one segment per point pair and samples linearly");
+        int segment = -1;
+        float t = 0.f;
+        const float near = PathMath::nearestOnPath(line, { 40.f, 3.f }, segment, t);
+        const int added = PathMath::insertPoint(line, segment, t);
+        CHECK(near < 3.01f && segment == 0 && std::fabs(t - 0.4f) < 0.02f && added == 1 && line.points.size() == 4 &&
+              glm::distance(line.points[1], glm::vec2(40.f, 0.f)) < 1.f && line.handles.empty(),
+              "the nearest segment is found and a point is inserted on it");
+
+        Path2DComponent curve;
+        curve.points = { { 0.f, 0.f }, { 100.f, 80.f }, { 200.f, 0.f }, { 300.f, 60.f } };
+        curve.smooth = true;
+        PathMath::bake(curve);
+        const std::vector<glm::vec2> smooth = curve.baked;
+        PathMath::ensureHandles(curve);
+        PathMath::bake(curve);
+        float drift = 0.f;
+        for (size_t i = 0; i < smooth.size() && i < curve.baked.size(); ++i)
+            drift = std::max(drift, glm::distance(smooth[i], curve.baked[i]));
+        CHECK(curve.hasHandles() && smooth.size() == curve.baked.size() && drift < 0.01f,
+              "turning a smooth path into Bezier handles keeps its exact shape");
+        const glm::vec2 before = PathMath::segmentPoint(curve, 1, 0.3f);
+        const int split = PathMath::insertPoint(curve, 1, 0.5f);
+        const glm::vec2 after = PathMath::segmentPoint(curve, 1, 0.6f);
+        CHECK(split == 2 && curve.handles.size() == curve.points.size() && glm::distance(before, after) < 0.01f,
+              "inserting into a Bezier segment splits it without changing the curve");
+        PathMath::removePoint(curve, 2);
+        PathMath::cornerPoint(curve, 1);
+        CHECK(curve.points.size() == 4 && curve.handles.size() == 4 && curve.handles[1] == glm::vec4(0.f),
+              "removing a point keeps the handles in step; a corner point has no handles");
+
+        Scene scene("Yol");
+        Entity rail = scene.createEntity("Ray");
+        rail.addComponent<Path2DComponent>() = curve;
+        std::string text;
+        Scene loaded("Yuklenen");
+        const bool saved = SceneSerializer::serializeToString(scene, text) && SceneSerializer::deserializeFromString(loaded, text);
+        const Path2DComponent* back = nullptr;
+        loaded.getRegistry().view<Path2DComponent>().each([&](const Path2DComponent& p) { back = &p; });
+        CHECK(saved && back && back->hasHandles() && back->handles[2] == curve.handles[2] &&
+              text.find("\"handles\"") != std::string::npos,
+              "Bezier handles round-trip through the scene file");
+        rail.getComponent<Path2DComponent>().handles.clear();
+        std::string plain;
+        SceneSerializer::serializeToString(scene, plain);
+        CHECK(plain.find("\"handles\"") == std::string::npos, "a path without handles writes no handles key");
+    }
     {   // C3.2: animasyon durum makinesi — geçiş, tetik, bitince, çapraz geçiş, 1D karışım, dosya.
         Scene scene("Agac");
         Entity hero = scene.createEntity("Kahraman");

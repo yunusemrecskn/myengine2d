@@ -1193,7 +1193,7 @@ void EditorApp::onUpdate(float) {
                 break;
             }
     // Görsel doğrulama: _FOCUS=history → Geçmiş paneli 10. karede açılır.
-    if (ImGui::GetFrameCount() == 10)
+    if (ImGui::GetFrameCount() == 10) {
         if (const char* focus = std::getenv("MYENGINE_EDITOR_FOCUS"); focus && std::strcmp(focus, "history") == 0) {
             m_showHistory = true;
             m_focusRequest = "Geçmiş";
@@ -1202,6 +1202,7 @@ void EditorApp::onUpdate(float) {
             if (focus[8] == ':' && (focus[9] == 's' || focus[9] == 't'))
                 m_animTree.selectForTest(focus[9] == 's' ? std::atoi(focus + 10) : -1, focus[9] == 't' ? std::atoi(focus + 10) : -1);
         }
+    }
     // Görsel doğrulama: _ASSET_MOVE="eski|yeni" (köke göreli) 40. karede taşır.
     if (ImGui::GetFrameCount() == 40 && m_hasProject)
         if (const char* spec = std::getenv("MYENGINE_EDITOR_ASSET_MOVE"); spec && std::strchr(spec, '|')) {
@@ -1210,6 +1211,12 @@ void EditorApp::onUpdate(float) {
             const std::filesystem::path root(m_projectRoot);
             m_assets.moveAsset(root / std::filesystem::u8path(text.substr(0, bar)),
                                root / std::filesystem::u8path(text.substr(bar + 1)), true);
+        }
+    // Görsel doğrulama: _POINT=N seçili nesnenin N. noktasını seçer (tutamaçlar görünür).
+    if (ImGui::GetFrameCount() == 30)
+        if (const char* point = std::getenv("MYENGINE_EDITOR_POINT"); point && point[0]) {
+            m_pointEntity = m_selected;
+            m_pointSelected = std::atoi(point);
         }
     // Görsel doğrulama: _OPEN_PROJECT=<kök> 30. karede başka projeyi açar (güven sorusu).
     if (ImGui::GetFrameCount() == 30)
