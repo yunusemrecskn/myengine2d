@@ -1,6 +1,7 @@
 #include "Editor/Panels/InspectorPanel.h"
 #include "Editor/ImGuiBackend/ImGuiBackend.h"
 #include "Editor/Content/EntityTemplates.h"
+#include "Editor/Content/ShaderGallery.h"
 #include "Systems/UITheme.h"
 #include "Core/FileUtil.h"
 #include "Editor/UI/ComponentIcons.h"
@@ -529,16 +530,113 @@ std::string createShaderFile() {
     return {};
 }
 
+// Uniform satırının sonundaki açıklama ("uniform float hiz = 2.0;  // sn başına")
+// ipucunda gösterilir (C2.11). Shader yeniden derlendikçe dosyadan okunur.
+const std::unordered_map<std::string, std::string>& uniformNotes(const ShaderLibrary::Shader& sh) {
+    struct Cached { std::uint64_t version = ~0ull; std::unordered_map<std::string, std::string> notes; };
+    static std::unordered_map<std::string, Cached> cache;
+    Cached& entry = cache[sh.path];
+    if (entry.version == sh.version) return entry.notes;
+    entry.version = sh.version;
+    entry.notes.clear();
+    std::string text;
+    if (!FileUtil::readFile(std::filesystem::u8path(sh.path), text)) return entry.notes;
+    std::size_t start = 0;
+    while (start < text.size()) {
+        std::size_t end = text.find('\n', start);
+        if (end == std::string::npos) end = text.size();
+        const std::string line = text.substr(start, end - start);
+        start = end + 1;
+        const std::size_t first = line.find_first_not_of(" \t");
+        const std::size_t comment = line.find("//");
+        if (first == std::string::npos || line.compare(first, 8, "uniform ") != 0 || comment == std::string::npos) continue;
+        // "uniform <tür> <ad> [: ipucu] [= değer];" → ad, türden sonraki ilk sözcük
+        std::size_t p = line.find_first_not_of(' ', first + 8);
+        p = line.find(' ', p);
+        if (p == std::string::npos || p > comment) continue;
+        p = line.find_first_not_of(' ', p);
+        const std::size_t nameEnd = line.find_first_of(" :=;", p);
+        if (nameEnd == std::string::npos || nameEnd > comment) continue;
+        std::string note = line.substr(comment + 2);
+        note.erase(0, note.find_first_not_of(' '));
+        if (!note.empty()) entry.notes[line.substr(p, nameEnd - p)] = note;
+    }
+    return entry.notes;
+}
+
+// Hazır efekt galerisi (C2.11): kategoriler ve iki sütunlu kartlar. Seçilen
+// efektin kimliği picked'e yazılır.
+bool ShaderGalleryGrid(std::string& picked) {
+    const auto& pal = EditorTheme::pal();
+    const float width = 520.f;
+    const float cardW = (width - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
+    const float lineH = ImGui::GetTextLineHeight();
+    const float cardH = lineH * 2.f + 18.f;
+    bool clicked = false;
+    std::string category;
+    int column = 0;
+    for (const ShaderGallery::Effect& e : ShaderGallery::effects()) {
+        if (category != e.category) {
+            category = e.category;
+            column = 0;
+            ImGui::Dummy(ImVec2(0.f, 2.f));
+            ImGui::TextColored(pal.textDim, "%s", e.category);
+        }
+        if (column == 1) ImGui::SameLine();
+        ImGui::PushID(e.id);
+        if (ImGui::Selectable("##fx", false, 0, ImVec2(cardW, cardH))) {
+            picked = e.id;
+            clicked = true;
+        }
+        const ImVec2 mn = ImGui::GetItemRectMin(), mx = ImGui::GetItemRectMax();
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        dl->AddRect(mn, mx, EditorTheme::U32(ImGui::IsItemHovered() ? pal.accent : pal.border), 6.f);
+        dl->AddText(ImVec2(mn.x + 10.f, mn.y + 7.f), EditorTheme::U32(pal.text), e.title);
+        if (e.noise) {
+            const char* tag = "gürültü";
+            const ImVec2 ts = ImGui::CalcTextSize(tag);
+            dl->AddText(ImVec2(mx.x - ts.x - 10.f, mn.y + 7.f), EditorTheme::U32(pal.textDim), tag);
+        }
+        dl->PushClipRect(ImVec2(mn.x + 10.f, mn.y), ImVec2(mx.x - 8.f, mx.y), true);
+        dl->AddText(ImVec2(mn.x + 10.f, mn.y + 9.f + lineH), EditorTheme::U32(pal.textDim), e.description);
+        dl->PopClipRect();
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", e.description);
+        ImGui::PopID();
+        column = 1 - column;
+    }
+    return clicked;
+}
+
+// Seçilen hazır efekti projeye yazıp materyale bağlar.
+void applyGalleryEffect(ShaderMaterialComponent& m, const std::string& id) {
+    const ShaderGallery::Effect* effect = ShaderGallery::find(id);
+    if (!effect) return;
+    std::error_code ec;
+    ShaderGallery::Installed installed;
+    std::string error;
+    if (!ShaderGallery::install(std::filesystem::current_path(ec), *effect, installed, &error)) {
+        LOG_WARN("Hazır efekt eklenemedi: " << error);
+        return;
+    }
+    m.setShader(installed.shaderPath);
+    if (!installed.noisePath.empty()) m.setTexture("gurultu", installed.noisePath);
+}
+
 // Shader'ın uniform'larından otomatik alanlar: ipucuna göre kaydırıcı, renk
 // seçici, onay kutusu ya da doku seçici. Sağdaki düğme varsayılana döndürür.
 void ShaderParamsField(ShaderMaterialComponent& m, const ShaderLibrary::Shader& sh) {
     const float h = ImGui::GetFrameHeight();
+    const auto& notes = uniformNotes(sh);
+    bool anyOverridden = false;
     for (const ShaderParam& p : sh.info.params) {
         ImGui::PushID(p.name.c_str());
         const bool isTexture = p.type == ShaderParamType::Sampler;
         const auto it = m.params.find(p.name);
         const bool overridden = isTexture ? m.textures.count(p.name) > 0 : it != m.params.end();
-        std::string tip = std::string(paramTypeName(p.type)) + " " + p.name;
+        anyOverridden |= overridden;
+        std::string tip;
+        if (const auto note = notes.find(p.name); note != notes.end()) tip = note->second + "\n\n";
+        tip += std::string(paramTypeName(p.type)) + " " + p.name;
         if (p.hint == ShaderParamHint::Range) {
             char range[64];
             std::snprintf(range, sizeof(range), "\naralık %g … %g", p.rangeMin, p.rangeMax);
@@ -627,6 +725,11 @@ void ShaderParamsField(ShaderMaterialComponent& m, const ShaderLibrary::Shader& 
         else if (changed)
             m.setParam(p.name, v);
         ImGui::PopID();
+    }
+    if (anyOverridden) {
+        EditorUI::Property("");
+        if (ImGui::SmallButton("Tümünü varsayılana döndür"))
+            for (const ShaderParam& p : sh.info.params) m.resetParam(p.name);
     }
 }
 
@@ -1468,7 +1571,32 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
             if (EditorUI::AssetField("##shpath", path, EditorUI::AssetKind::Shader, "Shader seç"))
                 m.setShader(path);
             Property("");
-            const float half = (ImGui::GetContentRegionAvail().x - 4.f) * 0.5f;
+            const float third = (ImGui::GetContentRegionAvail().x - 8.f) / 3.f;
+            // Hazır efektler (C2.11): boş materyalde öne çıkar.
+            const bool emptyMaterial = m.shaderPath.empty();
+            if (emptyMaterial) {
+                ImGui::PushStyleColor(ImGuiCol_Button, EditorTheme::pal().accentLo);
+                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, EditorTheme::pal().accent);
+            }
+            if (ImGui::Button("Hazır efekt...", ImVec2(third, 0.f))) ImGui::OpenPopup("##shader_gallery");
+            if (emptyMaterial) ImGui::PopStyleColor(2);
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+                ImGui::SetTooltip("Dalga, kontur, çözülme, su, şok dalgası...: projeye kopyalanır,\n"
+                                  "sonra istediğin gibi düzenleyebilirsin.");
+            if (std::exchange(m_requestShaderGallery, false)) ImGui::OpenPopup("##shader_gallery");
+            if (ImGui::BeginPopup("##shader_gallery")) {
+                ImGui::TextUnformatted("Hazır efektler");
+                ImGui::TextDisabled("Seçilen efekt shaders/ klasörüne yazılır ve bu materyale bağlanır.");
+                ImGui::Separator();
+                std::string picked;
+                if (ShaderGalleryGrid(picked)) {
+                    applyGalleryEffect(m, picked);
+                    ImGui::CloseCurrentPopup();
+                }
+                ImGui::EndPopup();
+            }
+            ImGui::SameLine(0.f, 4.f);
+            const float half = third;
             if (ImGui::Button("Yeni shader", ImVec2(half, 0.f))) {
                 const std::string created = createShaderFile();
                 if (!created.empty()) {

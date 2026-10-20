@@ -18,6 +18,8 @@
 #include "Editor/Tools/AssetRefactor.h"
 #include "Editor/Viewport/Snapping.h"
 #include "Editor/Play/DebugClient.h"
+#include "Editor/Content/ShaderGallery.h"
+#include "Renderer/ShaderCompiler.h"
 #include "Editor/Panels/ThemeEditorPanel.h"
 #include "Editor/UI/EditorTheme.h"
 #include "Runtime/DebugServer.h"
@@ -3857,6 +3859,45 @@ int main() {
               custom.bg0.x == EditorTheme::basePalette(Id::Ocean).bg0.x && !ThemeEditorPanel::fromJson("bozuk"),
               "custom theme colours round-trip through their file; an unedited custom theme starts as Grafit");
         EditorTheme::g_customBaseSet = false;
+    }
+    {   // C2.11: hazır shader efektleri — derlenir, projeye yazılır, düzenleneni ezmez.
+        namespace fs = std::filesystem;
+        std::string firstError;
+        int compiled = 0;
+        for (const ShaderGallery::Effect& e : ShaderGallery::effects()) {
+            CompiledShader out;
+            std::string error;
+            if (ShaderCompiler::available() ? ShaderCompiler::compile(e.source, RenderBackend::Metal, out, error)
+                                            : ShaderCompiler::parse(e.source, out.info, error))
+                ++compiled;
+            else if (firstError.empty())
+                firstError = std::string(e.id) + ": " + error;
+        }
+        const std::string compileMessage =
+            "every gallery effect compiles" + (firstError.empty() ? std::string() : " (" + firstError + ")");
+        CHECK(compiled == static_cast<int>(ShaderGallery::effects().size()) && compiled >= 12, compileMessage.c_str());
+        const fs::path dir = fs::temp_directory_path() / "myengine_shader_gallery";
+        fs::remove_all(dir);
+        fs::create_directories(dir);
+        ShaderGallery::Installed a, b, c;
+        const ShaderGallery::Effect* dissolve = ShaderGallery::find("cozulme");
+        const bool first = dissolve && ShaderGallery::install(dir, *dissolve, a);
+        const bool again = dissolve && ShaderGallery::install(dir, *dissolve, b);
+        std::ofstream(dir / "shaders" / "cozulme.shader") << "// kullanıcı değiştirdi\n";
+        const bool edited = dissolve && ShaderGallery::install(dir, *dissolve, c);
+        CHECK(first && again && edited && a.shaderPath == "shaders/cozulme.shader" && b.shaderPath == a.shaderPath &&
+              c.shaderPath == "shaders/cozulme_2.shader" && a.noisePath == "shaders/gurultu.png" &&
+              fs::exists(dir / "shaders" / "gurultu.png"),
+              "installing reuses an identical file, never overwrites an edited one and writes the noise texture");
+        const std::vector<unsigned char> noise = ShaderGallery::noiseTexture(64);
+        const auto at = [&](int x, int y) { return static_cast<int>(noise[(static_cast<std::size_t>(y) * 64 + x) * 4]); };
+        int seam = 0, inner = 0;
+        for (int y = 0; y < 64; ++y) {
+            seam = std::max(seam, std::abs(at(63, y) - at(0, y)));
+            inner = std::max(inner, std::abs(at(31, y) - at(32, y)));
+        }
+        CHECK(seam <= inner + 8 && noise.size() == 64u * 64u * 4u, "the noise texture tiles without a visible seam");
+        fs::remove_all(dir);
     }
     {   // B10: editör eylem kaydı — tek tanım, koşul, kısayol yazısı.
         EditorActions actions;

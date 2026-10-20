@@ -112,6 +112,9 @@
   eklenir, satır silinir. Kaydedince sahnedeki yazılar hemen yenilenir.
 - Özel tema: Görünüm > Tema > Özel temayı düzenle; bir hazır temadan başlayıp zemin, yazı,
   vurgu ve degrade renkleri canlı seçilir, custom_theme.json'da kalıcı.
+- Hazır shader efektleri: Shader Materyali kartında "Hazır efekt..." galerisi (13 efekt: renk,
+  hareket, geçiş, yüzey, ekran); seçilen efekt projeye kopyalanır, gürültü isteyenler için
+  döşenebilir doku üretilir. Uniform yorumları alanın ipucu olur; "Tümünü varsayılana döndür".
 - `tools/install_mac.sh`: kaynağın son halini Release derleyip /Applications/MyEngine.app
   olarak kurar (Launchpad/Spotlight hep güncel motoru açar; önceki yabancı kurulum Çöp
   Sepeti'ne taşınır).

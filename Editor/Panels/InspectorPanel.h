@@ -52,12 +52,15 @@ public:
     void setLayerNames(const PhysicsLayerSettings& layers) { m_layers = layers; }
     // "Bileşen ekle" menüsünü bir sonraki çizimde açar (görsel doğrulama kancası).
     // filter: menü bu arama metniyle açılır (görsel doğrulama kancası).
+    // Seçili nesnenin Shader Materyali kartında hazır efekt galerisini açar (görsel doğrulama).
+    void openShaderGallery() { m_requestShaderGallery = true; }
     void openAddComponentMenu(const char* filter = nullptr) {
         m_openAddMenu = true;
         m_openAddFilter = filter ? filter : "";
     }
 
 private:
+    bool m_requestShaderGallery = false;
     void drawScriptProperties(NativeScriptComponent& ns);
     void drawMulti(Scene& scene, entt::entity primary, const std::vector<entt::entity>& items);
     void drawScene(Scene& scene, const SceneInspectorInfo* info);

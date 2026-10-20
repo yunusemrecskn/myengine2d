@@ -721,6 +721,11 @@ Aydınlatma ileri (forward) yöntemle batch shader'ında yapılır: her piksel k
 
 Godot'nun `canvas_item` shader'larına benzeyen `.shader` dosyaları sprite, çokgen, çizgi ve tilemap'lerin piksel rengini değiştirir. Proje panelindeki **+** düğmesi → **Shader dosyası** şablonla yeni bir dosya açar; Shader Materyali kartındaki **Yeni shader** düğmesi de aynısını yapar. Nesneye **Bileşen ekle → Shader Materyali** eklenip dosya seçildiğinde, shader'daki `uniform`'lar Inspector'da düzenlenebilir alanlar olarak görünür: kaydırıcı, renk seçici, onay kutusu ve doku alanı.
 
+**Hazır efektler:** Shader Materyali kartındaki **Hazır efekt...** düğmesi bir galeri açar. Galeride gri ton/sepya, vuruş parlaması, hologram, kontur, dalgalanma, rüzgârda sallanma, çözülme, su, lav, kara su, buzlu cam, ısı titremesi ve şok dalgası var.
+- Seçilen efekt projenin `shaders/` klasörüne kopyalanır ve materyale bağlanır; sonra istediğiniz gibi düzenleyebilirsiniz. Aynı adlı dosyayı değiştirmişseniz ona dokunulmaz, yeni bir ad (`dalga_2.shader`) kullanılır.
+- Gürültü isteyen efektler için döşenebilir bir `shaders/gurultu.png` da üretilir.
+- `uniform` satırının sonuna yazılan `//` açıklaması Inspector'da o alanın ipucu olur. **Tümünü varsayılana döndür** bütün değerleri sıfırlar.
+
 ```glsl
 shader_type canvas_item;
 render_mode unshaded, blend_add;          // isteğe bağlı

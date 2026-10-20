@@ -1108,6 +1108,7 @@ void EditorApp::onUpdate(float) {
             const char* text = std::getenv("MYENGINE_EDITOR_ADD_FILTER");
             if (std::strcmp(focus, "quick-open") == 0) m_openQuickOpen = true;
             if (std::strcmp(focus, "theme-editor") == 0) openThemeEditor();
+            if (std::strcmp(focus, "shader-gallery") == 0) m_inspector.openShaderGallery();
             if (std::strcmp(focus, "table") == 0 && text && m_hasProject)   // _FOCUS=table (CSV _ADD_FILTER)
                 m_translationTable.open((std::filesystem::path(m_projectRoot) / std::filesystem::u8path(text)).u8string());
             // _FOCUS=asset-rename | asset-delete | asset-select (dosya _ADD_FILTER, köke göreli).
