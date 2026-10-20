@@ -48,6 +48,10 @@ struct AppConfig {
     // çizimi görmesin, uygulama klasörüne dosya yazılmasın).
     bool debugKeys = true;
 
+    // Pencere simgesi (C4): PNG yolu (paketten ya da diskten). Boş: platformun
+    // varsayılanı (macOS'ta .app'in simgesi, Windows'ta .exe'nin simgesi).
+    std::string icon;
+
     // Genişletme alanı (motor destekledikçe kullanılır):
     // bool resizable  = true;
     // int  msaaSamples = 0;

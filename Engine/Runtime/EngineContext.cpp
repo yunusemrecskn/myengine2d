@@ -5,8 +5,28 @@
 #include "Platform/Input.h"
 #include "Core/JobSystem.h"
 #include "Core/Log.h"
+#include <vector>
 
 EngineContext::~EngineContext() { stop(); }
+
+void EngineContext::applyIcon(const std::string& path) {
+    int w = 0, h = 0, ch = 0;
+    unsigned char* pixels = Renderer2D::decodeImageFile(path, w, h, ch);
+    if (!pixels) return;
+    // Çözücü alt satırı önce ve kendi kanal sayısıyla verir; SDL üst satır önce RGBA ister.
+    std::vector<unsigned char> rgba(static_cast<size_t>(w) * h * 4);
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            const unsigned char* s = pixels + (static_cast<size_t>(h - 1 - y) * w + x) * ch;
+            unsigned char* d = rgba.data() + (static_cast<size_t>(y) * w + x) * 4;
+            d[0] = s[0];
+            d[1] = ch >= 3 ? s[1] : s[0];
+            d[2] = ch >= 3 ? s[2] : s[0];
+            d[3] = ch == 4 ? s[3] : ch == 2 ? s[1] : 255;
+        }
+    Renderer2D::freeDecodedImage(pixels);
+    if (m_window.setIcon(rgba.data(), w, h)) LOG_INFO("Pencere simgesi: " << path << " (" << w << "x" << h << ")");
+}
 
 bool EngineContext::start(const AppConfig& config) {
     if (m_running) return true;
@@ -18,6 +38,8 @@ bool EngineContext::start(const AppConfig& config) {
     }
     if (config.minWidth > 0 || config.minHeight > 0)
         m_window.setMinimumSize(config.minWidth, config.minHeight);
+
+    if (!config.icon.empty()) applyIcon(config.icon);
 
     Renderer2D::init();
     AssetManager::init();       // doku yükleyicisi Renderer2D'yi kullanır

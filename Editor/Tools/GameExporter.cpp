@@ -639,6 +639,11 @@ bool GameExporter::run(const ExportOptions& opt, std::string& summary, std::stri
             boot["windowWidth"] = opt.windowWidth;
             boot["windowHeight"] = opt.windowHeight;
         }
+        // Çalışan pencerenin simgesi (C4): ayrı bir girdi, atlas ya da adlandırma onu etkilemez.
+        if (std::string icon; !iconPng.empty() && FileUtil::readFile(iconPng, icon)) {
+            entries.push_back(PakWriter::Entry{ "game_icon.png", {}, std::move(icon) });
+            boot["icon"] = "game_icon.png";
+        }
         entries.push_back(PakWriter::Entry{ "game_boot.json", {}, boot.dump(2, ' ', false, nlohmann::json::error_handler_t::replace) });
     }
 

@@ -150,6 +150,9 @@
   bölgesini gösteren bir doku görünümü verir (`Renderer2D::createTextureView`; sprite karesi,
   9 dilim ve script UV'si bölgeye çevrilir). Dışa aktarma penceresinde kutucuk, komut satırında
   `--no-atlas`.
+- Oyun penceresinin simgesi: projenin ikonu (`game.icon`) çalışan pencereye de verilir
+  (`AppConfig::icon`, `Window::setIcon`); dışa aktarma simgeyi pakete `game_icon.png` olarak
+  koyar. Son Fener'e piksel sanatı bir simge eklendi.
 - `tools/install_mac.sh`: kaynağın son halini Release derleyip /Applications/MyEngine.app
   olarak kurar (Launchpad/Spotlight hep güncel motoru açar; önceki yabancı kurulum Çöp
   Sepeti'ne taşınır).

@@ -184,6 +184,16 @@ void Window::setMinimumSize(int width, int height) {
     if (m_window) SDL_SetWindowMinimumSize(m_window, std::max(width, 1), std::max(height, 1));
 }
 
+bool Window::setIcon(const unsigned char* rgba, int width, int height) {
+    if (!m_window || !rgba || width <= 0 || height <= 0) return false;
+    SDL_Surface* surface = SDL_CreateRGBSurfaceWithFormatFrom(const_cast<unsigned char*>(rgba), width, height,
+                                                              32, width * 4, SDL_PIXELFORMAT_RGBA32);
+    if (!surface) return false;
+    SDL_SetWindowIcon(m_window, surface);   // SDL kopyalar
+    SDL_FreeSurface(surface);
+    return true;
+}
+
 void Window::refreshSize() {
     if (!m_window) return;
     const int prevDrawableW = m_drawableWidth;

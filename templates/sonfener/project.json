@@ -5,7 +5,7 @@
     "bundleId": "com.myengine.son-fener",
     "fullscreen": false,
     "height": 720,
-    "icon": "",
+    "icon": "art/icon.png",
     "language": "auto",
     "renderer": "auto",
     "title": "Son Fener",

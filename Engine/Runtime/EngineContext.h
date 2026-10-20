@@ -33,6 +33,8 @@ public:
     Window& window() { return m_window; }
 
 private:
+    void applyIcon(const std::string& path);   // PNG → pencere simgesi (okunamazsa sessiz)
+
     Window m_window;
     bool   m_running = false;
 };

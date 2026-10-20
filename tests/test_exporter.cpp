@@ -341,10 +341,20 @@ int main(){
            VirtualFS::inPack("img/shader.png") && VirtualFS::inPack("img/buyuk.png"),
            "atlas: pakette sayfa + manifest, paketlenen orijinaller yok, digerleri yerinde");
         VirtualFS::unmount();
+        CK(VirtualFS::mount(apak, mountErr) && VirtualFS::readFile("game_boot.json", bootText) &&
+           !nlohmann::json::parse(bootText).contains("icon") && !VirtualFS::inPack("game_icon.png"),
+           "simge: secilmemisse boot'ta simge yok");
+        VirtualFS::unmount();
         ao.atlas = false;
+        writePng(ap/"simge.png", 64, 64, 0xff00ffffu, 0xff00ffffu);
+        ao.icon = "simge.png";
         CK(GameExporter::run(ao, sum, err, &arep) && arep.atlasSprites == 0 && VirtualFS::mount(apak, mountErr) &&
            VirtualFS::inPack("img/a.png") && !VirtualFS::inPack("atlas/atlas.json"),
            "atlas: kapaliyken gorseller oldugu gibi");
+        // C4: çalışan pencerenin simgesi pakette ayrı bir girdi.
+        CK(VirtualFS::readFile("game_boot.json", bootText) &&
+           nlohmann::json::parse(bootText).value("icon", std::string()) == "game_icon.png" &&
+           VirtualFS::inPack("game_icon.png"), "simge: pencere simgesi pakette, boot'ta yolu");
         VirtualFS::unmount();
     }
 

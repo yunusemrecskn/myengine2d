@@ -179,6 +179,7 @@ struct GameBoot {
     AudioMix audio{};                     // ses veri yolları (project.json "audio")
     ScreenScaling screen{};               // ekran ölçekleme (taban = width × height)
     int  windowWidth = 0, windowHeight = 0;   // açılış penceresi; 0 = taban
+    std::string icon;                     // paketteki pencere simgesi (boş: platformun)
 };
 
 // "auto" ya da tanınmayan ad → platformun varsayılanı (boş optional).
@@ -204,6 +205,7 @@ bool loadGameBoot(GameBoot& out) {
         out.height     = j.value("height", out.height);
         out.fullscreen = j.value("fullscreen", out.fullscreen);
         out.language   = j.value("language", out.language);
+        out.icon       = j.value("icon", out.icon);
         out.width      = std::clamp(out.width, kMinGameSize, kMaxGameSize);
         out.height     = std::clamp(out.height, kMinGameSize, kMaxGameSize);
         out.screen.mode = ScreenFit::parseMode(j.value("stretch", std::string("disabled")));
@@ -332,6 +334,7 @@ bool runIfGame(int argc, char** argv, int& exitCode, const Options& options) {
         Application::setScreenScaling(info.game.screenScaling());
         cfg.fullscreen = info.game.fullscreen;
         cfg.backend    = rendererFromSetting(info.game.renderer);
+        if (!info.game.icon.empty()) cfg.icon = (root / fs::u8path(info.game.icon)).u8string();
         PhysicsWorld::setScriptPixelUnits(info.layers.scriptUnits == "pixels");
         PhysicsWorld::setInterpolationEnabled(info.layers.interpolation);
         AudioEngine::applyMix(info.audio);
@@ -356,6 +359,7 @@ bool runIfGame(int argc, char** argv, int& exitCode, const Options& options) {
         cfg.fullscreen = boot.fullscreen;
         cfg.backend    = rendererFromSetting(boot.renderer);
         cfg.debugKeys  = false;   // oyuncunun F1/F12'si hata ayıklama yapmasın
+        cfg.icon       = boot.icon;
         PhysicsWorld::setScriptPixelUnits(boot.scriptUnits == "pixels");
         PhysicsWorld::setInterpolationEnabled(boot.interpolation);
         AudioEngine::applyMix(boot.audio);

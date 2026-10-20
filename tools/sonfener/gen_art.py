@@ -439,6 +439,30 @@ def beacon(lit):
     return c
 
 
+def app_icon():
+    """Oyun simgesi (32x32 sanat pikseli, 8x büyütülür → 256 px): yanan fener kristali."""
+    c = Canvas(32, 32)
+    bg_top, bg_bot = hexc("#1b1830"), hexc("#0b0a14")
+    for y in range(32):   # köşeleri yuvarlatılmış koyu kare
+        for x in range(32):
+            dx = max(0, max(3 - x, x - 28))
+            dy = max(0, max(3 - y, y - 28))
+            if dx * dx + dy * dy <= 9:
+                c.px(x, y, mix(bg_top, bg_bot, y / 31))
+    for r, a in ((13, 40), (10, 60), (7, 90)):   # sıcak ışık halesi
+        c.ellipse(16, 15, r, r, hexc("#ff9a3a", a))
+    st, st_l = hexc("#4b4a5e"), hexc("#6e6c86")
+    c.rect(8, 27, 23, 28, st)
+    c.rect(8, 27, 23, 27, st_l)
+    c.rect(11, 24, 20, 26, st)
+    c.rect(11, 24, 20, 24, st_l)
+    edge, mid_c, core = hexc("#ff9a3a"), hexc("#ffd27a"), hexc("#fff8dc")
+    c.poly([(16, 2), (21, 8), (20, 21), (16, 24), (12, 21), (11, 8)], edge)
+    c.poly([(16, 5), (19, 9), (18, 20), (16, 22), (14, 20), (13, 9)], mid_c)
+    c.poly([(16, 8), (17.5, 11), (17, 18), (16, 20), (15, 18), (14.5, 11)], core)
+    return c
+
+
 def ember_heart(i):
     return flame_frame(i, 10, 12, ("#ff3b1f", "#ff8c2a", "#fff1a8"))
 
@@ -859,6 +883,7 @@ def main():
     save("ui_spark.png", spark_frame(0))
     save("ui_flame.png", flame_icon(True))
     save("ui_flame_empty.png", flame_icon(False))
+    save("icon.png", app_icon(), scale=8)   # project.json game.icon (pencere + uygulama simgesi)
     print("görseller:", OUT)
 
 

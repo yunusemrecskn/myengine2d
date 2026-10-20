@@ -34,6 +34,8 @@ public:
     void refreshSize();
     // Kullanıcının pencereyi küçültebileceği en küçük boyut (nokta); 0 = sınırsız.
     void setMinimumSize(int width, int height);
+    // Pencere (ve macOS'ta Dock) simgesi; rgba üst satır önce, 4 kanal.
+    bool setIcon(const unsigned char* rgba, int width, int height);
 
     GraphicsDevice* getDevice() const { return m_device.get(); }
     RenderBackend   getBackend() const { return m_backend; }

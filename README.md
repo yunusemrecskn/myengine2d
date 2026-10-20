@@ -1179,7 +1179,7 @@ Grafik arka uç karşılaştırması başlıksız CTest grubunun parçası deği
 
 ## Oyunu dışa aktarma
 
-**Dosya > Oyunu dışa aktar** oynayan kişinin hiçbir şey kurmadan açacağı bir oyun üretir. Pencerede uygulama adı, pencere başlığı, sürüm, başlangıç sahnesi, pencere boyutu, tam ekran ve ikon (PNG) seçilir. Değerler projenin `project.json` dosyasına yazılır, bir sonraki dışa aktarma aynı ayarlarla başlar.
+**Dosya > Oyunu dışa aktar** oynayan kişinin hiçbir şey kurmadan açacağı bir oyun üretir. Pencerede uygulama adı, pencere başlığı, sürüm, başlangıç sahnesi, pencere boyutu, tam ekran ve ikon (PNG) seçilir. Değerler projenin `project.json` dosyasına yazılır, bir sonraki dışa aktarma aynı ayarlarla başlar. İkon hem uygulamanın (macOS `.icns`, Windows `.exe`) hem de çalışan oyun penceresinin simgesidir; *Ayrı pencerede oyna* da aynı simgeyle açılır. Kare ve en az 256 piksel bir PNG önerilir.
 
 | Platform | Oynanacak | Paylaşılacak |
 |---|---|---|
