@@ -140,6 +140,10 @@
   eklenince şekil korunur; eklenen nokta eğriyi bozmaz). Sahnede nokta düzenleme: yol, çokgen,
   çarpıştırıcı, çizgi ve ışık engelleyici noktaları sürüklenir, çift tık ekler, sağ tık/Delete
   siler; yolda Alt+sürükle tutamaç çeker, sağ tık Yumuşat/Köşe yap.
+- Sprite sayfası dilimleyici: ızgara (sütun × satır ya da kare boyu), kenar boşluğu ve kareler
+  arası aralık (Sprite Animasyonu'nda yeni `margin`/`spacing`), saydam şeritlerden otomatik
+  ızgara, karelere tıklayarak klip, her satırı klip yapma (boş kareler atlanır), önizleme.
+  Inspector'daki Sprite Animasyonu kartından ya da Proje panelinde görsele sağ tıkla açılır.
 - `tools/install_mac.sh`: kaynağın son halini Release derleyip /Applications/MyEngine.app
   olarak kurar (Launchpad/Spotlight hep güncel motoru açar; önceki yabancı kurulum Çöp
   Sepeti'ne taşınır).

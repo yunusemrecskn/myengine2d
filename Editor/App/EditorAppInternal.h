@@ -27,6 +27,8 @@ extern std::string s_uiFontPath;
 bool sameFile(const std::filesystem::path& a, const std::filesystem::path& b);
 bool isScriptSourceFile(const std::filesystem::path& p);
 bool pathIsInside(const std::filesystem::path& child, const std::filesystem::path& parent);
+// Proje içindeki yol köke göreli (taşınabilir) yazılır; dışarıdaysa olduğu gibi.
+std::string portableProjectPath(const std::string& path, const std::string& projectRoot);
 // Derleyicinin hataları → bir dosyanın satır işaretleri.
 std::vector<CodeDiagnostic> diagnosticsForFile(const std::vector<ScriptBuilder::Diagnostic>& all,
                                                const std::filesystem::path& file);

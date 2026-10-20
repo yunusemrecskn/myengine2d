@@ -887,20 +887,6 @@ static bool hasSuffix(const std::string& s, const char* suf) {
     return s.size() >= n && s.compare(s.size() - n, n, suf) == 0;
 }
 
-static std::string portableProjectPath(const std::string& path,
-                                       const std::string& projectRoot) {
-    namespace fs = std::filesystem;
-    std::error_code ec;
-    const fs::path absolute = fs::weakly_canonical(path, ec);
-    const fs::path root = fs::weakly_canonical(projectRoot, ec);
-    if (ec || absolute.empty() || root.empty()) return path;
-    if (absolute == root) return ".";
-    const fs::path relative = absolute.lexically_relative(root);
-    if (relative.empty() || relative.is_absolute() ||
-        relative.begin() == relative.end() || *relative.begin() == "..")
-        return path;
-    return relative.generic_string();
-}
 
 void EditorApp::handleViewportDrop(const std::string& path, const glm::vec2& world) {
     if (!m_editScene) return;

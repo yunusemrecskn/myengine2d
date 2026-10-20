@@ -48,6 +48,7 @@ public:
     std::function<void(const std::string&)> onImportTilemap;
     std::function<void(const std::string&)> onInstantiatePrefab;
     std::function<void(const std::string&)> onSpawnSprite;
+    std::function<void(const std::string&)> onSliceSheet;   // sprite sayfası dilimleyici (C3.4)
     // Taşıma / silme öncesi: false dönerse yapılmaz, reason durum satırına yazılır
     // (oyun çalışıyor, dosya açık sahne...).
     std::function<bool(const std::filesystem::path& path, bool deleting, std::string& reason)> canModify;

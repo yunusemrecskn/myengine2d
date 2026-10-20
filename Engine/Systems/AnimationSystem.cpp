@@ -1,4 +1,5 @@
 #include "Systems/AnimationSystem.h"
+#include "Systems/SpriteAnimationSystem.h"
 #include "Scene/Components/Components.h"
 #include "Scene/Reflection/ComponentRegistry.h"
 #include "Scene/Scene.h"
@@ -235,7 +236,10 @@ bool setProperty(entt::registry& reg, entt::entity e, const std::string& id, con
         if (!s || !a) return false;
         a->currentFrame = std::clamp(static_cast<int>(v.x), 0, std::max(0, a->frameCount - 1));
         // UV hemen güncellensin (sprite animasyon adımı bu karede geçti).
-        if (a->columns > 0 && a->rows > 0) a->frameUV(a->currentFrame, s->uvOffset, s->uvSize);
+        if (a->columns > 0 && a->rows > 0) {
+            SpriteAnimationSystem::syncSheetSize(*a, *s);
+            a->frameUV(a->currentFrame, s->uvOffset, s->uvSize);
+        }
         return true;
     }
     if (id.rfind("ui.", 0) == 0) {

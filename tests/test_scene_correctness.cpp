@@ -28,6 +28,7 @@
 #include "Editor/Content/EntityTemplates.h"
 #include "Editor/Panels/ProjectManager.h"
 #include "Editor/Project/ProjectTrust.h"
+#include "Editor/Content/SpriteSheet.h"
 #include "Editor/Tools/UpdateChecker.h"
 #include "Audio/AudioEngine.h"
 #include "Systems/AudioSources.h"
@@ -3905,6 +3906,51 @@ int main() {
         }
         CHECK(seam <= inner + 8 && noise.size() == 64u * 64u * 4u, "the noise texture tiles without a visible seam");
         fs::remove_all(dir);
+    }
+    {   // C3.4: sprite sayfası dilimleme — kenar boşluğu ve aralık, otomatik ızgara, satır klipleri.
+        SpriteSheet::Image sheet;
+        sheet.width = 2 * 1 + 3 * 16 + 2 * 2;    // 54: boşluk 1, 3 kare × 16, aralık 2
+        sheet.height = 2 * 1 + 2 * 16 + 1 * 2;   // 36
+        sheet.rgba.assign(static_cast<size_t>(sheet.width) * sheet.height * 4, 0);
+        SpriteSheet::Grid truth;
+        truth.columns = 3;
+        truth.rows = 2;
+        truth.margin = { 1.f, 1.f };
+        truth.spacing = { 2.f, 2.f };
+        for (int f = 0; f < 6; ++f) {
+            if (f == 4) continue;   // boş kare
+            const glm::vec4 r = SpriteSheet::cellRect(truth, { 54.f, 36.f }, f);
+            for (int y = static_cast<int>(r.y); y < static_cast<int>(r.y + r.w); ++y)
+                for (int x = static_cast<int>(r.x); x < static_cast<int>(r.x + r.z); ++x)
+                    sheet.rgba[(static_cast<size_t>(y) * sheet.width + x) * 4 + 3] = 255;
+        }
+        SpriteSheet::Grid found;
+        const bool detected = SpriteSheet::detect(sheet, found);
+        CHECK(detected && found.columns == 3 && found.rows == 2 && found.margin == glm::vec2(1.f) &&
+              found.spacing == glm::vec2(2.f), "the grid, margin and spacing are found from transparent gaps");
+        const auto rows = SpriteSheet::rowClips(sheet, found);
+        CHECK(SpriteSheet::cellEmpty(sheet, found, 4) && !SpriteSheet::cellEmpty(sheet, found, 3) && rows.size() == 2 &&
+              rows[0].second == std::vector<int>({ 0, 1, 2 }) && rows[1].second == std::vector<int>({ 3, 5 }) &&
+              rows[1].first == "satir2", "row clips take each row's non-empty cells");
+        const SpriteSheet::Grid byCell = SpriteSheet::fromCellSize({ 54.f, 36.f }, { 16.f, 16.f }, { 1.f, 1.f }, { 2.f, 2.f });
+        CHECK(byCell.columns == 3 && byCell.rows == 2, "a cell size gives as many cells as fit");
+
+        SpriteAnimationComponent anim;
+        anim.columns = 3;
+        anim.rows = 2;
+        anim.margin = { 1.f, 1.f };
+        anim.spacing = { 2.f, 2.f };
+        anim.sheetSize = { 54.f, 36.f };
+        glm::vec2 offset, size;
+        anim.frameUV(4, offset, size);
+        CHECK(std::fabs(offset.x - 19.f / 54.f) < 1e-5f && std::fabs(offset.y - 1.f / 36.f) < 1e-5f &&
+              std::fabs(size.x - 16.f / 54.f) < 1e-5f && std::fabs(size.y - 16.f / 36.f) < 1e-5f,
+              "a spaced sheet maps frames to their pixel cells (rows counted from the top)");
+        SpriteAnimationComponent plain;
+        plain.columns = 4;
+        plain.rows = 2;
+        plain.frameUV(5, offset, size);
+        CHECK(offset == glm::vec2(0.25f, 0.f) && size == glm::vec2(0.25f, 0.5f), "a sheet without gaps divides evenly as before");
     }
     {   // C3.3: yol eğri düzenleme — segment, ekleme, Bezier tutamaçları, dosya.
         Path2DComponent line;

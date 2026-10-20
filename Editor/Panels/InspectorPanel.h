@@ -45,6 +45,7 @@ public:
     std::function<void(const std::string&)> onOpenText;
     std::function<void()> onOpenAnimation;   // Animasyon panelini aç
     std::function<void()> onOpenAnimationTree;   // Durum Makinesi panelini aç
+    std::function<void(entt::entity)> onOpenSlicer;   // sprite sayfası dilimleyici
     std::function<void()> onEditLayers;      // Ayarlar > Fizik katmanları
     std::function<void()> onNewScript;       // seçili nesneye yeni script yaz
     std::function<void(const std::string&)> onOpenScript;   // kayıtlı adın kaynak dosyası

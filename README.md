@@ -624,6 +624,7 @@ Karakter animasyonu için en kısa yol **Bileşen ekle → Animasyon**'dur (Godo
 - Her klibin kendi hızı ve döngüsü vardır. **Önizleme** klibi Inspector'da oynatır.
 - **Başlangıç klibi** sahne açılınca oynar; editörde sahnede onun ilk karesi görünür.
 - Klip yoksa bileşen eskisi gibi 0'dan **Kare sayısı**'na kadar oynar.
+- **Dilimleyici** (kartın *Dilimleyici...* düğmesi ya da Proje panelinde görsele sağ tık → *Sprite sayfası olarak dilimle...*): sayfayı büyük bir pencerede ızgaraya böler. Izgara *sütun × satır* ya da *kare boyu* ile girilir; **kenar boşluğu** ve **kareler arası aralık** (hazır sprite paketlerinde çoğu zaman 1-2 piksel) desteklenir. *Otomatik bul* kareler arasındaki saydam şeritlerden ızgarayı tahmin eder. Karelere tıklayıp *Seçili kareleri klip yap*, ya da *Her satırı klip yap* (boş kareler atlanır). *Uygula* seçili nesneye yazar; Proje panelinden açıldıysa görselden yeni bir nesne kurar.
 
 ```cpp
 playFrames("kos");                       // aynı klip oynuyorsa baştan almaz; playFrames("kos", true) alır

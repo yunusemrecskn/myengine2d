@@ -914,6 +914,8 @@ std::vector<ComponentInfo> builtins() {
             MYENGINE_FIELD(SpriteAnimationComponent, columns, "columns").clampOnLoad(1.f),
             MYENGINE_FIELD(SpriteAnimationComponent, rows, "rows").clampOnLoad(1.f),
             MYENGINE_FIELD(SpriteAnimationComponent, clip, "clip").ifNotDefault(),
+            MYENGINE_FIELD(SpriteAnimationComponent, margin, "margin").clampOnLoad(0.f).ifNotDefault(),
+            MYENGINE_FIELD(SpriteAnimationComponent, spacing, "spacing").clampOnLoad(0.f).ifNotDefault(),
         });
         // Adlı klipler (C0-2): klipsiz bileşende anahtar yazılmaz.
         info.afterWrite = [](const void* c, json& out) {

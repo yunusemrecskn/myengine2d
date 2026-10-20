@@ -1,6 +1,7 @@
 #include "Editor/App/EditorApp.h"
 #include "Editor/App/EditorAppInternal.h"
 #include "Editor/Viewport/Picking.h"
+#include "Systems/SpriteAnimationSystem.h"
 #include "Editor/ImGuiBackend/ImGuiBackend.h"
 #include "Editor/Tools/CodeCompletion.h"
 #include "Editor/Content/AssetTypes.h"
@@ -115,6 +116,20 @@ bool pathIsInside(const std::filesystem::path& child,
     const std::filesystem::path relative = child.lexically_relative(parent);
     return !relative.empty() && !relative.is_absolute() &&
            relative.begin() != relative.end() && *relative.begin() != "..";
+}
+
+std::string portableProjectPath(const std::string& path, const std::string& projectRoot) {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    const fs::path absolute = fs::weakly_canonical(path, ec);
+    const fs::path root = fs::weakly_canonical(projectRoot, ec);
+    if (ec || absolute.empty() || root.empty()) return path;
+    if (absolute == root) return ".";
+    const fs::path relative = absolute.lexically_relative(root);
+    if (relative.empty() || relative.is_absolute() ||
+        relative.begin() == relative.end() || *relative.begin() == "..")
+        return path;
+    return relative.generic_string();
 }
 
 // Menü ve açılır listelerde grup başlığı: küçük ve soluk (tıklanır öğeyle karışmaz).
@@ -749,6 +764,14 @@ void EditorApp::onInit() {
     m_assets.onSpawnSprite = [this](const std::string& p) {
         handleViewportDrop(p, m_camPos);   // kamera merkezine bırak
     };
+    // Dilimleyici (C3.4): seçili nesne bu görseli gösteriyorsa ona, değilse yeni nesneye.
+    m_assets.onSliceSheet = [this](const std::string& p) {
+        if (m_playing || !m_editScene) return;
+        const std::string rel = portableProjectPath(p, m_projectRoot);
+        auto& reg = m_editScene->getRegistry();
+        const auto* sprite = m_selected != entt::null && reg.valid(m_selected) ? reg.try_get<SpriteComponent>(m_selected) : nullptr;
+        m_slicer.open(*m_editScene, rel, sprite && sprite->texturePath == rel ? m_selected : entt::null);
+    };
     // C2.8: ayrı penceredeki oyunun günlüğü Konsol'a, panel düğmeleri editöre.
     m_debugClient.onLog = [](int level, const std::string& text) {
         Log::write(static_cast<Log::Level>(std::clamp(level, 0, 2)), "[oyun] " + text);
@@ -1212,6 +1235,10 @@ void EditorApp::onUpdate(float) {
             m_assets.moveAsset(root / std::filesystem::u8path(text.substr(0, bar)),
                                root / std::filesystem::u8path(text.substr(bar + 1)), true);
         }
+    // Görsel doğrulama: _SLICE=<görsel> 30. karede dilimleyiciyi açar (yeni nesne için).
+    if (ImGui::GetFrameCount() == 30 && m_editScene)
+        if (const char* sheet = std::getenv("MYENGINE_EDITOR_SLICE"); sheet && sheet[0])
+            m_slicer.open(*m_editScene, sheet, entt::null);
     // Görsel doğrulama: _POINT=N seçili nesnenin N. noktasını seçer (tutamaçlar görünür).
     if (ImGui::GetFrameCount() == 30)
         if (const char* point = std::getenv("MYENGINE_EDITOR_POINT"); point && point[0]) {
@@ -1353,6 +1380,7 @@ void EditorApp::onRender() {
                 [](auto& anim, auto& sprite) {
                     if (anim.columns < 1 || anim.rows < 1) return;
                     if (!anim.activeClip() && anim.frameCount <= 1) return;
+                    SpriteAnimationSystem::syncSheetSize(anim, sprite);
                     anim.frameUV(anim.displayFrame(), sprite.uvOffset, sprite.uvSize);
                 });
         }
@@ -1577,6 +1605,12 @@ void EditorApp::onRender() {
     m_inspector.onOpenPrefab = [this](const std::string& source) { openPrefab(source); };
     m_inspector.onOpenAnimation = [this] { m_focusAnimationPanel = true; };
     m_inspector.onOpenAnimationTree = [this] { m_focusAnimTree = true; };
+    m_inspector.onOpenSlicer = [this](entt::entity e) {
+        auto& reg = m_editScene->getRegistry();
+        const auto* sprite = reg.valid(e) ? reg.try_get<SpriteComponent>(e) : nullptr;
+        if (!sprite || sprite->texturePath.empty()) { m_status = "Önce Sprite'a bir görsel verin."; return; }
+        m_slicer.open(*m_editScene, sprite->texturePath, e);
+    };
     m_inspector.onEditLayers = [this] { openSettings(SettingsWindow::Page::Physics); };
     m_inspector.onNewScript = (m_hasProject && !m_playing)
         ? std::function<void()>([this] { createScriptForSelected(); }) : std::function<void()>();
@@ -1641,6 +1675,13 @@ void EditorApp::onRender() {
     if (m_focusAnimationPanel) {
         ImGui::SetWindowFocus("Animasyon");
         m_focusAnimationPanel = false;
+    }
+    if (!m_playing) {
+        entt::entity created = entt::null;
+        if (m_slicer.draw(m_editScene.get(), m_camPos, &created)) {
+            if (created != entt::null) m_selected = created;
+            pushHistory();
+        }
     }
     if (m_focusAnimTree) m_showAnimTree = true;
     if (m_showAnimTree) {

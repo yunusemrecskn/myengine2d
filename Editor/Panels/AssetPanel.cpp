@@ -509,6 +509,9 @@ void AssetPanel::drawEntries() {
                 if (isImage(entry.extension) &&
                     ImGui::MenuItem("Sahneye Sprite Ekle") && onSpawnSprite)
                     onSpawnSprite(entry.path.string());
+                if (isImage(entry.extension) &&
+                    ImGui::MenuItem("Sprite sayfası olarak dilimle...") && onSliceSheet)
+                    onSliceSheet(entry.path.string());
                 // İçe aktarma ayarı (C1.3): dokunun kendi filtresi, yan dosyaya (.meta) yazılır.
                 if (isImage(entry.extension) && ImGui::BeginMenu("İçe aktarma")) {
                     std::error_code relEc;

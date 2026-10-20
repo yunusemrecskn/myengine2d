@@ -1,5 +1,6 @@
 #include "Systems/SpriteAnimationSystem.h"
 #include "Scene/Scene.h"
+#include "Assets/AssetManager.h"
 #include <algorithm>
 #include <cmath>
 
@@ -28,12 +29,19 @@ void advance(int& index, int count, float fps, bool loop, float& timer, bool& pl
 
 } // namespace
 
+void SpriteAnimationSystem::syncSheetSize(SpriteAnimationComponent& anim, const SpriteComponent& sprite) {
+    if (!anim.hasGaps()) return;
+    int w = 0, h = 0;
+    if (AssetManager::getTextureSize(sprite.textureID, w, h)) anim.sheetSize = { float(w), float(h) };
+}
+
 void SpriteAnimationSystem::update(Scene& scene, float dt) {
     // Kapalı ya da donuk (duraklatılmış) nesnenin karesi ilerlemez (C1.1).
     scene.getRegistry().view<SpriteAnimationComponent, SpriteComponent>(entt::exclude<DisabledTag, FrozenTag>).each(
         [frameDt = dt](auto& anim, auto& sprite) {
             if (anim.columns < 1 || anim.rows < 1) return;
             const float dt = frameDt * anim.speedScale;
+            syncSheetSize(anim, sprite);
             // Adlı klip: kendi kareleri, hızı ve döngüsü.
             if (const SpriteClip* clip = anim.activeClip()) {
                 advance(anim.clipIndex, static_cast<int>(clip->frames.size()), clip->fps, clip->loop,

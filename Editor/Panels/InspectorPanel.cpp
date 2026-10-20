@@ -3,6 +3,7 @@
 #include "Editor/Content/EntityTemplates.h"
 #include "Editor/Content/ShaderGallery.h"
 #include "Systems/UITheme.h"
+#include "Systems/SpriteAnimationSystem.h"
 #include "Core/FileUtil.h"
 #include "Editor/UI/ComponentIcons.h"
 #include "Scene/Reflection/ComponentRegistry.h"
@@ -282,9 +283,12 @@ namespace {
 // ── Sprite klipleri (C0-2): adlı kare dizileri ve ızgara üstünden kare seçici ──
 // Karenin palet görselindeki UV'si: dokular dikey çevrik yüklenir, widget'ın
 // üstünde görselin üstü görünsün diye v ters verilir (tilemap paleti gibi).
-void frameImageUV(const SpriteAnimationComponent& an, int frame, ImVec2& uv0, ImVec2& uv1) {
+void frameImageUV(const SpriteAnimationComponent& an, int frame, ImVec2& uv0, ImVec2& uv1,
+                  const SpriteComponent* sprite = nullptr) {
     glm::vec2 offset, size;
-    an.frameUV(frame, offset, size);
+    SpriteAnimationComponent sized = an;   // boşluklu sayfada piksel boyu gerekir
+    if (sprite) SpriteAnimationSystem::syncSheetSize(sized, *sprite);
+    sized.frameUV(frame, offset, size);
     uv0 = ImVec2(offset.x, offset.y + size.y);
     uv1 = ImVec2(offset.x + size.x, offset.y);
 }
@@ -360,7 +364,7 @@ void spriteClipsEditor(entt::registry& reg, entt::entity e, SpriteAnimationCompo
             std::size_t i = clip.fps > 0.f ? static_cast<std::size_t>(ImGui::GetTime() * clip.fps) : 0;
             i = clip.loop ? i % n : std::min(i % (n + 6), n - 1);   // döngüsüzde sonda bekler
             ImVec2 uv0, uv1;
-            frameImageUV(an, clip.frames[i], uv0, uv1);
+            frameImageUV(an, clip.frames[i], uv0, uv1, sprite);
             ImGui::Image((ImTextureID)ImGuiBackend::textureId(sprite->textureID), ImVec2(56.f, 56.f), uv0, uv1);
         }
         EditorUI::Property("");
@@ -398,7 +402,7 @@ void spriteClipsEditor(entt::registry& reg, entt::entity e, SpriteAnimationCompo
         if (f % perRow) ImGui::SameLine();
         ImGui::PushID(f);
         ImVec2 uv0, uv1;
-        frameImageUV(an, f, uv0, uv1);
+        frameImageUV(an, f, uv0, uv1, sprite);
         const auto at = std::find(clip.frames.begin(), clip.frames.end(), f);
         const bool used = at != clip.frames.end();
         if (ImGui::ImageButton("##frame", tex, ImVec2(cell, cell), uv0, uv1)) {
@@ -2186,7 +2190,12 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
             }
             Property("Oynat");       ImGui::Checkbox("##playing", &an.playing);
         },
-        [&](SpriteAnimationComponent& an) { spriteClipsEditor(reg, e, an); });
+        [&](SpriteAnimationComponent& an) {
+            if (ImGui::Button("Dilimleyici...", ImVec2(-FLT_MIN, 0.f)) && onOpenSlicer) onOpenSlicer(e);
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+                ImGui::SetTooltip("Sayfayı ızgaraya böl (kenar boşluğu, aralık, otomatik bul),\nkarelerden klip kur, her satırı klip yap.");
+            spriteClipsEditor(reg, e, an);
+        });
 
     // ── Ses kaynağı ─────────────────────────────────────────────────────
     componentCard<AudioSourceComponent>(reg, e, "audio", true,
