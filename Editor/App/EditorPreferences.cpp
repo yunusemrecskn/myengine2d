@@ -38,6 +38,7 @@ bool loadEditorPreferences(EditorPreferences& preferences) {
         preferences.showProfiler = data.value("showProfiler", false);
         preferences.showTiles = data.value("showTiles", false);
         preferences.showHistory = data.value("showHistory", false);
+        preferences.showAnimTree = data.value("showAnimTree", false);
         preferences.snap = data.value("snap", false);
         preferences.snapMove = data.value("snapMove", 16.f);
         preferences.snapAngle = data.value("snapAngle", 15.f);
@@ -74,6 +75,7 @@ void saveEditorPreferences(const EditorPreferences& preferences) {
         {"showProfiler", preferences.showProfiler},
         {"showTiles", preferences.showTiles},
         {"showHistory", preferences.showHistory},
+        {"showAnimTree", preferences.showAnimTree},
         {"snap", preferences.snap},
         {"snapMove", preferences.snapMove},
         {"snapAngle", preferences.snapAngle},

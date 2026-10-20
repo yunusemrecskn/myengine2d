@@ -20,6 +20,7 @@
 
 // Anahtar kareli animasyon (AnimationPlayer)
 #include "Scene/Components/AnimationComponents.h"
+#include "Scene/Components/AnimationTreeComponent.h"
 
 // GPU parçacıkları (GPUParticles2D)
 #include "Scene/Components/GPUParticlesComponent.h"

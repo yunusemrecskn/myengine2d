@@ -31,8 +31,9 @@ void advance(int& index, int count, float fps, bool loop, float& timer, bool& pl
 void SpriteAnimationSystem::update(Scene& scene, float dt) {
     // Kapalı ya da donuk (duraklatılmış) nesnenin karesi ilerlemez (C1.1).
     scene.getRegistry().view<SpriteAnimationComponent, SpriteComponent>(entt::exclude<DisabledTag, FrozenTag>).each(
-        [dt](auto& anim, auto& sprite) {
+        [frameDt = dt](auto& anim, auto& sprite) {
             if (anim.columns < 1 || anim.rows < 1) return;
+            const float dt = frameDt * anim.speedScale;
             // Adlı klip: kendi kareleri, hızı ve döngüsü.
             if (const SpriteClip* clip = anim.activeClip()) {
                 advance(anim.clipIndex, static_cast<int>(clip->frames.size()), clip->fps, clip->loop,

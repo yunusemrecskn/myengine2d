@@ -170,6 +170,9 @@ std::vector<FileHit> searchFiles(const fs::path& root, const std::string& needle
             std::string snippet = text.substr(ls, std::min<std::size_t>(le - ls, 200));
             const std::size_t first = snippet.find_first_not_of(" \t");
             snippet = first == std::string::npos ? std::string() : snippet.substr(first);
+            // CRLF dosyalar (Windows): satır sonundaki \r ve boşluklar kırpılır.
+            while (!snippet.empty() && (snippet.back() == '\r' || snippet.back() == ' ' || snippet.back() == '\t'))
+                snippet.pop_back();
             out.push_back({ rel, m.line, m.column, snippet });
             if (out.size() >= maxHits) return out;
         }

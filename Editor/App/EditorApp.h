@@ -20,6 +20,7 @@
 #include "Editor/Panels/ProjectManager.h"
 #include "Editor/Project/ProjectTrust.h"
 #include "Editor/Panels/HistoryPanel.h"
+#include "Editor/Panels/AnimationTreePanel.h"
 #include "Editor/Panels/RemoteGamePanel.h"
 #include "Editor/Panels/TranslationTablePanel.h"
 #include "Editor/Panels/ThemeEditorPanel.h"
@@ -431,6 +432,9 @@ private:
     bool  m_showTiles        = false;
     bool  m_showHistory      = false;   // Geçmiş paneli (C2.6)
     HistoryPanel m_historyPanel;
+    AnimationTreePanel m_animTree;            // durum makinesi grafiği (C3.2)
+    bool  m_showAnimTree     = false;
+    bool  m_focusAnimTree    = false;
     // Canlı hata ayıklayıcı (C2.8): ayrı penceredeki oyun buraya bağlanır.
     DebugClient     m_debugClient;
     RemoteGamePanel m_remotePanel;

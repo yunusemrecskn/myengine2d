@@ -129,6 +129,13 @@
   .tileset.json dosyasında; palette küçük işaretlerle görünür. Çarpıştırıcı üretimi, gölge ve
   yol bulma bunlara uyar; animasyonlu karolar yalnız kare değişince parçayı yeniden kurar.
   Tiled karo setlerindeki animasyon ve özellikler de aktarılır.
+- Animasyon durum makinesi (Animasyon Ağacı bileşeni + Durum Makinesi paneli): durumlar
+  Animasyon Oynatıcı animasyonlarını ya da sprite kliplerini oynatır; geçişlerde koşullar
+  (sayı karşılaştırma, bayrak, tetik), "bitince geç", çapraz geçiş süresi ve "herhangi
+  durum"dan geçişler; 1D karışım (hıza göre yürü/koş). Script yalnız parametre yazar
+  (`setAnimParam`, `setAnimFlag`, `fireAnimTrigger`, `animState`, `onAnimationState`).
+  Grafik editörü: sürükle-bırak durumlar ve geçişler, yakınlaştırma, oynarken canlı durum.
+- Windows: arama sonuçlarında CRLF dosyaların satır sonundaki `\r` kırpılır.
 - `tools/install_mac.sh`: kaynağın son halini Release derleyip /Applications/MyEngine.app
   olarak kurar (Launchpad/Spotlight hep güncel motoru açar; önceki yabancı kurulum Çöp
   Sepeti'ne taşınır).

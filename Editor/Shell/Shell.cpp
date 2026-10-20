@@ -228,6 +228,7 @@ void EditorApp::setupDockLayout(unsigned int dockspaceId) {
     ImGui::DockBuilderDockWindow("Sahne###Viewport", center);
     ImGui::DockBuilderDockWindow(kGameViewWindow, center);
     ImGui::DockBuilderDockWindow("Kod Editörü", center);
+    ImGui::DockBuilderDockWindow("Durum Makinesi", center);
     ImGui::DockBuilderFinish(dockspaceId);
 
     // Açılışta seçili sekmeler: ortada Sahne, altta Proje. Aynı karede kod

@@ -132,7 +132,19 @@ struct KitchenSink : Script {
         Autotile::erase(harita, hucre.x, hucre.y, kaya);
         Autotile::paintCells(harita, Autotile::floodRegion(harita, 3, 3), kaya);
         (void)Autotile::tilesetFor("yok.png").find("Kaya");
+        (void)Autotile::tileProperty(harita, 0, 0, "tur", "yok");
+        (void)Autotile::tileNumber(harita, 0, 0, "hasar");
+        (void)Autotile::tileInfo(harita, 0, 0).blocks();
         (void)TilemapRenderer::rebuildColliders(world(), entity);
+
+        // Animasyon durum makinesi (ağaç yoksa etkisiz)
+        setAnimParam("hiz", 3.f);
+        setAnimFlag("yerde", true);
+        fireAnimTrigger("saldir");
+        (void)animParam("hiz");
+        (void)animState();
+        travelAnimState("Bekle");
+        onAnimationState([](const std::string&, const std::string&) {});
 
         // Sprite kareleri (klipsiz nesne: false)
         (void)playFrames("kos");

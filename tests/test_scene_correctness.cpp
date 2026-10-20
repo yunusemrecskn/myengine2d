@@ -42,6 +42,7 @@
 #include "Scene/Hierarchy.h"
 #include "Scene/PathMath.h"
 #include "Systems/Persist.h"
+#include "Systems/AnimationTree.h"
 #include "Scene/Settings.h"
 #include "Scene/PlayerInput.h"
 #include "Assets/AssetMeta.h"
@@ -3619,7 +3620,7 @@ int main() {
         fs::remove_all(dir);
         fs::create_directories(dir / "Scripts");
         fs::create_directories(dir / ".myengine");
-        std::ofstream(dir / "Scripts" / "Oyuncu.cpp") << "void f() {\n    zipla();\n}\n";
+        std::ofstream(dir / "Scripts" / "Oyuncu.cpp", std::ios::binary) << "void f() {\r\n    zipla();\r\n}\r\n";
         std::ofstream(dir / ".myengine" / "gizli.cpp") << "zipla();\n";
         std::ofstream(dir / "resim.png") << "zipla";
         const auto files = TextSearch::listProjectFiles(dir);
@@ -3868,7 +3869,12 @@ int main() {
         for (const ShaderGallery::Effect& e : ShaderGallery::effects()) {
             CompiledShader out;
             std::string error;
-            if (ShaderCompiler::available() ? ShaderCompiler::compile(e.source, RenderBackend::Metal, out, error)
+#if defined(__APPLE__)
+            constexpr RenderBackend kNative = RenderBackend::Metal;
+#else
+            constexpr RenderBackend kNative = RenderBackend::OpenGL;   // SPIR-V + GLSL çevirisi
+#endif
+            if (ShaderCompiler::available() ? ShaderCompiler::compile(e.source, kNative, out, error)
                                             : ShaderCompiler::parse(e.source, out.info, error))
                 ++compiled;
             else if (firstError.empty())
@@ -3899,6 +3905,124 @@ int main() {
         }
         CHECK(seam <= inner + 8 && noise.size() == 64u * 64u * 4u, "the noise texture tiles without a visible seam");
         fs::remove_all(dir);
+    }
+    {   // C3.2: animasyon durum makinesi — geçiş, tetik, bitince, çapraz geçiş, 1D karışım, dosya.
+        Scene scene("Agac");
+        Entity hero = scene.createEntity("Kahraman");
+        hero.addComponent<SpriteComponent>();
+        auto& sheet = hero.addComponent<SpriteAnimationComponent>();
+        sheet.columns = 8;
+        sheet.rows = 1;
+        sheet.clips = { { "bekle", { 0, 1 }, 10.f, true }, { "kos", { 2, 3 }, 10.f, true },
+                        { "zipla", { 4, 5, 6 }, 10.f, false }, { "vur", { 7 }, 10.f, false } };
+        auto& tree = hero.addComponent<AnimationTreeComponent>();
+        tree.params = { { "hiz", AnimParamType::Float, 0.f }, { "yerde", AnimParamType::Bool, 1.f },
+                        { "saldir", AnimParamType::Trigger, 0.f } };
+        AnimState s;
+        s.name = "Bekle"; s.animation = "bekle"; tree.states.push_back(s);
+        s.name = "Kos";   s.animation = "kos";   tree.states.push_back(s);
+        s.name = "Zipla"; s.animation = "zipla"; tree.states.push_back(s);
+        s.name = "Vur";   s.animation = "vur";   tree.states.push_back(s);
+        tree.start = "Bekle";
+        auto cond = [](const char* param, AnimCompare op, float value = 0.f) { return AnimCondition{ param, op, value }; };
+        tree.transitions = {
+            { 0, 1, { cond("hiz", AnimCompare::Greater, 10.f) }, false, 0.f },
+            { 1, 0, { cond("hiz", AnimCompare::Less, 10.f) }, false, 0.f },
+            { -1, 2, { cond("yerde", AnimCompare::IsFalse) }, false, 0.f },
+            { 2, 0, { cond("yerde", AnimCompare::IsTrue) }, true, 0.f },
+            { 0, 3, { cond("saldir", AnimCompare::IsTrue) }, false, 0.f },
+            { 3, 0, {}, true, 0.f },
+        };
+        std::vector<std::string> changes;
+        scene.events().on<AnimationStateChanged>([&](const AnimationStateChanged& ev) { changes.push_back(ev.from + ">" + ev.to); });
+        const float dt = 1.f / 60.f;
+        auto step = [&](int frames) { for (int i = 0; i < frames; ++i) scene.onUpdate(dt); };
+        auto& treeRef = hero.getComponent<AnimationTreeComponent>();
+        auto& sheetRef = hero.getComponent<SpriteAnimationComponent>();
+        step(1);
+        CHECK(AnimationTree::currentState(treeRef) == "Bekle" && sheetRef.clip == "bekle", "the tree starts in its start state and plays its clip");
+        AnimationTree::setParam(treeRef, "hiz", 50.f);
+        step(1);
+        CHECK(AnimationTree::currentState(treeRef) == "Kos" && sheetRef.clip == "kos", "a satisfied condition switches state the same frame");
+        AnimationTree::setParam(treeRef, "yerde", 0.f);
+        step(1);
+        AnimationTree::setParam(treeRef, "yerde", 1.f);
+        AnimationTree::setParam(treeRef, "hiz", 0.f);
+        step(5);
+        const bool waited = AnimationTree::currentState(treeRef) == "Zipla";
+        step(20);
+        CHECK(waited && AnimationTree::currentState(treeRef) == "Bekle",
+              "an any-state transition fires and an at-end transition waits for the clip to finish");
+        AnimationTree::setParam(treeRef, "hiz", 0.f);
+        AnimationTree::setParam(treeRef, "yerde", 0.f);
+        step(1);   // Zipla
+        AnimationTree::setParam(treeRef, "saldir", 1.f);   // Zipla'dan kullanılmaz
+        step(1);
+        AnimationTree::setParam(treeRef, "yerde", 1.f);
+        step(30);
+        const bool unusedTriggerDropped = AnimationTree::currentState(treeRef) == "Bekle";
+        AnimationTree::setParam(treeRef, "saldir", 1.f);
+        step(1);
+        CHECK(unusedTriggerDropped && AnimationTree::currentState(treeRef) == "Vur" && AnimationTree::param(treeRef, "saldir") == 0.f,
+              "a trigger fires one transition and is consumed; an unused trigger does not linger");
+        CHECK(changes.size() >= 5 && changes[0] == ">Bekle" && changes[1] == "Bekle>Kos",
+              "state changes are announced with the previous and new state");
+
+        // Çapraz geçiş ve 1D karışım (AnimationPlayer).
+        auto constant = [](const char* name, float x) {
+            AnimationClip clip;
+            clip.name = name;
+            clip.loop = AnimLoop::Loop;
+            AnimTrack track;
+            track.property = "position";
+            track.keys = { AnimKey{ 0.f, glm::vec4(x, 0.f, 0.f, 0.f) } };
+            clip.tracks.push_back(track);
+            return clip;
+        };
+        Entity box = scene.createEntity("Kutu");
+        hero = Entity{};
+        auto& player = box.addComponent<AnimationPlayerComponent>();
+        player.animations = { constant("sol", 0.f), constant("sag", 100.f) };
+        auto& fader = box.addComponent<AnimationTreeComponent>();
+        fader.params = { { "git", AnimParamType::Bool, 0.f }, { "hiz", AnimParamType::Float, 0.f } };
+        s = AnimState{}; s.name = "Sol"; s.animation = "sol"; fader.states.push_back(s);
+        s = AnimState{}; s.name = "Sag"; s.animation = "sag"; fader.states.push_back(s);
+        s = AnimState{}; s.name = "Karisim"; s.blendParam = "hiz";
+        s.points = { { 0.f, "sol" }, { 10.f, "sag" } };
+        fader.states.push_back(s);
+        fader.transitions = { { 0, 1, { cond("git", AnimCompare::IsTrue) }, false, 0.5f } };
+        auto x = [&] { return box.getComponent<TransformComponent>().position.x; };
+        step(2);
+        AnimationTree::setParam(box.getComponent<AnimationTreeComponent>(), "git", 1.f);
+        step(15);   // 0.25 sn
+        const float mid = x();
+        step(30);
+        CHECK(mid > 30.f && mid < 70.f && std::fabs(x() - 100.f) < 0.01f,
+              "a crossfade blends the two animations over its fade time, then the new one rules");
+        auto& faderRef = box.getComponent<AnimationTreeComponent>();
+        AnimationTree::travel(faderRef, "Karisim");
+        AnimationTree::setParam(faderRef, "hiz", 2.5f);
+        step(2);
+        const float quarter = x();
+        AnimationTree::setParam(faderRef, "hiz", 20.f);
+        step(1);
+        CHECK(std::fabs(quarter - 25.f) < 0.5f && std::fabs(x() - 100.f) < 0.01f && AnimationTree::currentState(faderRef) == "Karisim",
+              "a 1D blend mixes the neighbouring points by the parameter and clamps past the ends");
+
+        // Dosya: geçişler adlarla, "*" herhangi bir durum.
+        std::string text;
+        Scene loaded("Yuklenen");
+        const bool roundTrip = SceneSerializer::serializeToString(scene, text) &&
+                               SceneSerializer::deserializeFromString(loaded, text);
+        const AnimationTreeComponent* back = nullptr;
+        loaded.getRegistry().view<AnimationTreeComponent, SpriteAnimationComponent>().each(
+            [&](const AnimationTreeComponent& t, const SpriteAnimationComponent&) { back = &t; });
+        CHECK(roundTrip && back && back->states.size() == 4 && back->transitions.size() == 6 &&
+              back->transitions[2].from == -1 && back->transitions[2].to == 2 && back->transitions[3].atEnd &&
+              back->transitions[0].conditions[0].op == AnimCompare::Greater && back->transitions[0].conditions[0].value == 10.f &&
+              back->params[2].type == AnimParamType::Trigger && back->start == "Bekle" &&
+              text.find("\"from\":\"*\"") != std::string::npos,
+              "the tree round-trips with transitions written by state name");
     }
     {   // C3.1: karo ayarları — dosya, animasyon karesi, script özellikleri, çarpışma şekilleri.
         namespace fs = std::filesystem;
@@ -4062,7 +4186,7 @@ int main() {
     std::puts("\n[B6] SystemPipeline");
     {
         Scene scene("Boru");
-        CHECK(scene.systems().stages().size() == 20 && scene.systems().contains("scripts.update"),
+        CHECK(scene.systems().stages().size() == 22 && scene.systems().contains("scripts.update"),
               "a new scene gets the default systems");
         std::vector<std::string> trace;
         int custom = 0;

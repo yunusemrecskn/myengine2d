@@ -279,7 +279,8 @@ int main() {
         scene.setSystemTrace(nullptr);
         const std::vector<std::string> expected = {
             "states", "persist", "ui", "scripts.start", "chains.build", "paths", "physics", "chains.line", "parallax", "scripts.update", "navigation",
-            "sprite_animation", "particles", "audio_sources", "timers", "tweens", "animation",
+            "animation_tree", "sprite_animation", "particles", "audio_sources", "timers", "tweens", "animation",
+            "animation_tree.blend",
             "scripts.late", "cameras", "destroy_queue",
         };
         if (trace != expected) {

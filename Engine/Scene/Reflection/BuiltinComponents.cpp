@@ -1004,6 +1004,121 @@ std::vector<ComponentInfo> builtins() {
         info.menu("Efekt ve harita", "Parçacık Yayıcı", "spark", "particle efekt ateş").entityIcon(50);
         out.push_back(std::move(info));
     }
+    {
+        // Animasyon durum makinesi (C3.2): geçişler durum adlarıyla yazılır ("*" = herhangi biri).
+        ComponentInfo info = describe<AnimationTreeComponent>("AnimationTree", order += 10, {
+            MYENGINE_FIELD(AnimationTreeComponent, start, "start"),
+            MYENGINE_FIELD(AnimationTreeComponent, active, "active").ifNotDefault(),
+        });
+        info.afterWrite = [](const void* c, json& out) {
+            const auto& tree = *static_cast<const AnimationTreeComponent*>(c);
+            json params = json::array(), states = json::array(), transitions = json::array();
+            for (const AnimParam& p : tree.params)
+                params.push_back({ {"name", p.name}, {"type", animParamTypeName(p.type)}, {"value", p.value} });
+            for (const AnimState& st : tree.states) {
+                json js = { {"name", st.name}, {"animation", st.animation}, {"pos", vec2ToJson(st.position)} };
+                if (st.speed != 1.f) js["speed"] = st.speed;
+                if (!st.blendParam.empty()) {
+                    json points = json::array();
+                    for (const AnimBlendPoint& bp : st.points) points.push_back({ {"at", bp.at}, {"animation", bp.animation} });
+                    js["blend"] = st.blendParam;
+                    js["points"] = std::move(points);
+                }
+                states.push_back(std::move(js));
+            }
+            auto stateName = [&](int i) -> std::string {
+                return i >= 0 && i < static_cast<int>(tree.states.size()) ? tree.states[static_cast<size_t>(i)].name : "*";
+            };
+            for (const AnimTransition& tr : tree.transitions) {
+                if (tr.to < 0 || tr.to >= static_cast<int>(tree.states.size())) continue;
+                json conditions = json::array();
+                for (const AnimCondition& cond : tr.conditions) {
+                    json jc = { {"param", cond.param}, {"op", animCompareName(cond.op)} };
+                    if (cond.op != AnimCompare::IsTrue && cond.op != AnimCompare::IsFalse) jc["value"] = cond.value;
+                    conditions.push_back(std::move(jc));
+                }
+                json jt = { {"from", stateName(tr.from)}, {"to", stateName(tr.to)}, {"fade", tr.fade} };
+                if (!conditions.empty()) jt["conditions"] = std::move(conditions);
+                if (tr.atEnd) jt["atEnd"] = true;
+                transitions.push_back(std::move(jt));
+            }
+            out["params"] = std::move(params);
+            out["states"] = std::move(states);
+            out["transitions"] = std::move(transitions);
+        };
+        info.afterRead = [](Scene&, Entity, void* c, const json& object) {
+            auto& tree = *static_cast<AnimationTreeComponent*>(c);
+            const std::string ctx = "entity.AnimationTree";
+            auto array = [&](const char* key) -> const json* {
+                const auto it = object.find(key);
+                if (it == object.end()) return nullptr;
+                if (!it->is_array()) schemaError(ctx + "." + key, "expected an array");
+                return &*it;
+            };
+            if (const json* params = array("params"))
+                for (size_t i = 0; i < params->size(); ++i) {
+                    const std::string pctx = ctx + ".params[" + std::to_string(i) + "]";
+                    const json& jp = requireObject((*params)[i], pctx);
+                    AnimParam p;
+                    p.name = readString(jp, "name", "", pctx);
+                    const std::string type = readString(jp, "type", "bool", pctx);
+                    if (!animParamTypeFromName(type, p.type)) schemaError(pctx + ".type", "unknown parameter type '" + type + "'");
+                    p.value = readFloat(jp, "value", 0.f, pctx);
+                    tree.params.push_back(std::move(p));
+                }
+            if (const json* states = array("states"))
+                for (size_t i = 0; i < states->size(); ++i) {
+                    const std::string sctx = ctx + ".states[" + std::to_string(i) + "]";
+                    const json& js = requireObject((*states)[i], sctx);
+                    AnimState st;
+                    st.name = readString(js, "name", st.name, sctx);
+                    st.animation = readString(js, "animation", "", sctx);
+                    st.speed = readFloat(js, "speed", 1.f, sctx);
+                    st.position = readOptionalVector<2>(js, "pos", st.position, sctx);
+                    st.blendParam = readString(js, "blend", "", sctx);
+                    if (const auto pts = js.find("points"); pts != js.end()) {
+                        if (!pts->is_array()) schemaError(sctx + ".points", "expected an array");
+                        for (size_t k = 0; k < pts->size(); ++k) {
+                            const std::string bctx = sctx + ".points[" + std::to_string(k) + "]";
+                            const json& jb = requireObject((*pts)[k], bctx);
+                            st.points.push_back({ readFloat(jb, "at", 0.f, bctx), readString(jb, "animation", "", bctx) });
+                        }
+                        std::stable_sort(st.points.begin(), st.points.end(),
+                                         [](const AnimBlendPoint& a, const AnimBlendPoint& b) { return a.at < b.at; });
+                    }
+                    tree.states.push_back(std::move(st));
+                }
+            if (const json* transitions = array("transitions"))
+                for (size_t i = 0; i < transitions->size(); ++i) {
+                    const std::string tctx = ctx + ".transitions[" + std::to_string(i) + "]";
+                    const json& jt = requireObject((*transitions)[i], tctx);
+                    AnimTransition tr;
+                    const std::string from = readString(jt, "from", "*", tctx);
+                    tr.from = from == "*" ? -1 : tree.findState(from);
+                    tr.to = tree.findState(readString(jt, "to", "", tctx));
+                    if ((from != "*" && tr.from < 0) || tr.to < 0) continue;   // silinmiş durum: geçiş atılır
+                    tr.fade = std::max(0.f, readFloat(jt, "fade", tr.fade, tctx));
+                    tr.atEnd = readBool(jt, "atEnd", false, tctx);
+                    if (const auto conds = jt.find("conditions"); conds != jt.end()) {
+                        if (!conds->is_array()) schemaError(tctx + ".conditions", "expected an array");
+                        for (size_t k = 0; k < conds->size(); ++k) {
+                            const std::string cctx = tctx + ".conditions[" + std::to_string(k) + "]";
+                            const json& jc = requireObject((*conds)[k], cctx);
+                            AnimCondition cond;
+                            cond.param = readString(jc, "param", "", cctx);
+                            const std::string op = readString(jc, "op", "true", cctx);
+                            if (!animCompareFromName(op, cond.op)) schemaError(cctx + ".op", "unknown comparison '" + op + "'");
+                            cond.value = readFloat(jc, "value", 0.f, cctx);
+                            tr.conditions.push_back(std::move(cond));
+                        }
+                    }
+                    tree.transitions.push_back(std::move(tr));
+                }
+        };
+        info.menu("Görünüm", "Animasyon Ağacı", "play",
+                  "animation tree state machine durum makinesi geçiş blend karışım");
+        out.push_back(std::move(info));
+    }
     return out;
 }
 

@@ -495,6 +495,7 @@ void EditorApp::persistEditorPreferences() const {
     preferences.showProfiler = m_showProfiler;
     preferences.showTiles    = m_showTiles;
     preferences.showHistory  = m_showHistory;
+    preferences.showAnimTree = m_showAnimTree;
     preferences.snap         = m_snap;
     preferences.snapMove     = m_snapMove;
     preferences.snapAngle    = m_snapAngle;

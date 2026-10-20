@@ -234,6 +234,9 @@ void EditorApp::setupActions() {
             m_showHistory = true;
             m_focusRequest = "Geçmiş";
         });
+    a.add({ "view.animationTree", "Durum makinesini göster (Animasyon Ağacı)" })
+        .search("animation tree state machine durum makinesi geçiş").icon(Icon::Play)
+        .does([this] { m_focusAnimTree = true; });
     a.add({ "view.resetLayout", "Yerleşimi sıfırla" }).search("layout dock reset panel")
         .icon(Icon::Refresh).does([this] { m_resetLayout = true; });
     a.add({ "palette.open", "Hızlı komut..." }).hidden().icon(Icon::Terminal)

@@ -17,6 +17,7 @@
 #include "Systems/Navigation.h"
 #include "Systems/UISystem.h"
 #include "Systems/AnimationSystem.h"
+#include "Systems/AnimationTree.h"
 #include "Systems/ParticleSystem.h"
 #include "Platform/Input.h"
 #include "Core/Localization.h"
@@ -513,6 +514,41 @@ struct Script : NativeScriptComponent::ScriptBase {
         const entt::entity self = entity;
         listen<AnimationFinished>([self, fn = std::move(fn)](const AnimationFinished& ev) {
             if (ev.player == self) fn(ev.animation);
+        });
+    }
+
+    // ── Animasyon durum makinesi (AnimationTree) ────────────────────────
+    // Script yalnız parametreleri yazar; hangi animasyonun çalacağına
+    // Animasyon Ağacı'ndaki geçişler karar verir:
+    //   setAnimParam("hiz", std::abs(velocity().x));
+    //   setAnimFlag("yerde", isOnFloor());
+    //   if (Input::isActionPressed("saldir")) fireAnimTrigger("saldir");
+    void setAnimParam(const std::string& name, float value) {
+        if (auto* tree = registry ? registry->try_get<AnimationTreeComponent>(entity) : nullptr)
+            AnimationTree::setParam(*tree, name, value);
+    }
+    void setAnimFlag(const std::string& name, bool value) { setAnimParam(name, value ? 1.f : 0.f); }
+    // Tetik: bir geçiş kullanınca (ya da bu karenin sonunda) kendiliğinden kapanır.
+    void fireAnimTrigger(const std::string& name) { setAnimParam(name, 1.f); }
+    float animParam(const std::string& name) const {
+        const auto* tree = registry ? registry->try_get<AnimationTreeComponent>(entity) : nullptr;
+        return tree ? AnimationTree::param(*tree, name) : 0.f;
+    }
+    // Durum makinesinin güncel durumu ("Kos"); ağaç yoksa boş.
+    std::string animState() const {
+        const auto* tree = registry ? registry->try_get<AnimationTreeComponent>(entity) : nullptr;
+        return tree ? AnimationTree::currentState(*tree) : std::string();
+    }
+    // Kurallara bakmadan duruma geç (ör. ölünce "Olum").
+    void travelAnimState(const std::string& state) {
+        if (auto* tree = registry ? registry->try_get<AnimationTreeComponent>(entity) : nullptr)
+            AnimationTree::travel(*tree, state);
+    }
+    // Bu nesnenin durumu değişince (önceki, yeni).
+    void onAnimationState(std::function<void(const std::string& from, const std::string& to)> fn) {
+        const entt::entity self = entity;
+        listen<AnimationStateChanged>([self, fn = std::move(fn)](const AnimationStateChanged& ev) {
+            if (ev.entity == self) fn(ev.from, ev.to);
         });
     }
 

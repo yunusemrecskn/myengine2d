@@ -26,6 +26,7 @@ struct EditorPreferences {
     bool showProfiler = false;
     bool showTiles = false;
     bool showHistory = false;
+    bool showAnimTree = false;
     // Sahne görünümü (C2.7): ızgara, kenetleme, cetvel ve hizalama.
     bool  snap = false;
     float snapMove = 16.f;

@@ -646,6 +646,25 @@ onAnimationEvent("vurus", [this] { hasarVer(); });
 onAnimationFinished([this](const std::string& ad) { if (ad == "zipla") playAnimation("yuru"); });
 ```
 
+### Durum makinesi (Animasyon Ağacı)
+
+Karakterin hangi animasyonu oynatacağına script yerine kurallar karar verir (Godot'daki AnimationTree). **Bileşen ekle → Görünüm → Animasyon Ağacı** nesnenin animasyonlarından birer durum kurar; **Durum Makinesi** paneli (Inspector'daki düğme ya da Görünüm menüsü) grafiği açar.
+
+- **Durum:** bir animasyon oynatır. Önce Animasyon Oynatıcı'da o adda animasyon aranır, yoksa Sprite Animasyonu'nda o adda klip; yani sprite sayfalı karakterler de kullanır. *Hız* animasyonun hızıdır. Yeşil şeritli durum başlangıçtır.
+- **Geçiş:** kutunun sağındaki noktadan başka kutuya sürüklenir. Koşulların hepsi sağlanınca geçer (`hiz > 10`, `yerde değil`); *Bitince geç* kaynak animasyonun bitmesini bekler; *Geçiş süresi* boyunca Animasyon Oynatıcı animasyonları karışarak geçer (sprite klipleri hemen geçer). **Herhangi durum** kutusundan çıkan geçiş her durumdan geçerlidir (ör. düşünce *Zıpla*). Geçişler listedeki sırayla denenir.
+- **Parametreler:** *Sayı*, *Bayrak* ve *Tetik*. Tetik bir geçiş kullanınca (ya da kullanılmazsa o karenin sonunda) kendiliğinden kapanır: saldırı gibi tek seferlik istekler içindir.
+- **1D karışım:** durum bir sayı parametresine göre noktalar arasında karışır (hız 0 → *yürü*, 300 → *koş*). Animasyon Oynatıcı animasyonları iki komşu nokta arasında ağırlıkla karışır; sprite kliplerinde en yakın nokta oynar.
+- Grafikte çift tık yeni durum ekler, boş alanı sürüklemek görünümü kaydırır, tekerlek yakınlaştırır, Delete seçileni siler. Oynarken çalışan durum vurgulanır ve parametreler panelden değiştirilip denenebilir.
+
+```cpp
+void onUpdate(float) override {
+    setAnimParam("hiz", std::abs(velocity().x));
+    setAnimFlag("yerde", isOnFloor());
+    if (Input::isActionPressed("saldir")) fireAnimTrigger("saldir");
+}
+// animState() → "Kos";  travelAnimState("Olum");  onAnimationState([](auto& onceki, auto& yeni) { ... });
+```
+
 ## Ses
 
 Desteklenen biçimler: **WAV, MP3, FLAC ve OGG Vorbis**. Ses dosyasını sahneye sürüklemek bir *Ses Kaynağı* nesnesi kurar; Inspector'da dosyanın süresi görünür, ▶ ile oyunu başlatmadan dinlenir (açılamayan dosya kırmızı uyarı verir).

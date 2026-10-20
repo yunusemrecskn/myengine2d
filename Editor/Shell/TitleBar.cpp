@@ -198,6 +198,10 @@ void EditorApp::drawToolbar() {
                 m_focusAnimationPanel = true;
             changed |= ImGui::MenuItem("Tile Paleti", nullptr, &m_showTiles);
             changed |= ImGui::MenuItem("Geçmiş", nullptr, &m_showHistory);
+            if (ImGui::MenuItem("Durum Makinesi", nullptr, &m_showAnimTree)) {
+                if (m_showAnimTree) m_focusAnimTree = true;
+                changed = true;
+            }
             ImGui::MenuItem("Canlı Oyun (ayrı pencere)", nullptr, &m_showRemote);
             if (changed) m_prefsDirty = true;
             ImGui::Separator();

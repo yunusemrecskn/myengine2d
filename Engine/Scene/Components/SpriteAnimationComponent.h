@@ -36,6 +36,7 @@ struct SpriteAnimationComponent {
     std::vector<SpriteClip> clips;
     std::string clip;            // oynayan (ve başlangıç) klibi; boş: klipsiz
     int clipIndex = 0;           // çalışma zamanı: klipteki sıra (kaydedilmez)
+    float speedScale = 1.f;      // çalışma zamanı: hız çarpanı (AnimationTree durumu; kaydedilmez)
 
     // Karenin sayfadaki UV dikdörtgeni. Kareler soldan sağa, satırlar görselin
     // ÜSTÜNDEN sayılır (kare 0 = sol üst). Dokular dikey çevrilerek yüklendiği

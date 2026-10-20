@@ -29,6 +29,7 @@
 #include <imgui_internal.h>   // ImGuiItemFlags_MixedValue (çoklu seçim)
 #include <imgui.h>
 #include <algorithm>
+#include <cctype>
 #include <cstdint>
 #include <cstdlib>
 #include <cmath>
@@ -1104,6 +1105,49 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
         [this](AnimationPlayerComponent&) {
             if (ImGui::Button("Zaman çizelgesini aç", ImVec2(-FLT_MIN, 0.f)) && onOpenAnimation)
                 onOpenAnimation();
+        });
+
+    // Animasyon durum makinesi (C3.2): ayrıntı Durum Makinesi panelinde.
+    componentCard<AnimationTreeComponent>(reg, e, "animtree", true,
+        [&](AnimationTreeComponent& tree) {
+            Property("Etkin", "Kapalıyken durum makinesi animasyonlara karışmaz.");
+            ImGui::Checkbox("##treeactive", &tree.active);
+            Property("Başlangıç", "Sahne açılınca girilen durum.");
+            if (EditorUI::BeginCombo("##treestart", tree.start.empty() ? "İlk durum" : tree.start.c_str())) {
+                for (const AnimState& s : tree.states)
+                    if (ImGui::Selectable(s.name.c_str(), tree.start == s.name)) tree.start = s.name;
+                ImGui::EndCombo();
+            }
+            Property("Durumlar");
+            std::string names;
+            for (const AnimState& s : tree.states) names += (names.empty() ? "" : ", ") + s.name;
+            ImGui::PushTextWrapPos(0.f);
+            ImGui::TextDisabled("%s", names.empty() ? "yok" : names.c_str());
+            ImGui::PopTextWrapPos();
+            if (!tree.params.empty()) {
+                Property("Parametreler", "Script'ler yazar: setAnimParam, setAnimFlag, fireAnimTrigger.");
+                std::string params;
+                for (size_t i = 0; i < tree.params.size(); ++i) {
+                    const float v = i < tree.values.size() ? tree.values[i] : tree.params[i].value;
+                    char item[96];
+                    if (tree.params[i].type == AnimParamType::Float)
+                        std::snprintf(item, sizeof(item), "%s = %.2f", tree.params[i].name.c_str(), v);
+                    else
+                        std::snprintf(item, sizeof(item), "%s = %s", tree.params[i].name.c_str(), v > 0.5f ? "açık" : "kapalı");
+                    params += (params.empty() ? "" : ", ") + std::string(item);
+                }
+                ImGui::PushTextWrapPos(0.f);
+                ImGui::TextDisabled("%s", params.c_str());
+                ImGui::PopTextWrapPos();
+            }
+            if (const AnimState* s = tree.currentState(); s && tree.started) {
+                Property("Şu an");
+                ImGui::TextUnformatted(s->name.c_str());
+            }
+        },
+        [this](AnimationTreeComponent&) {
+            if (ImGui::Button("Durum makinesini aç", ImVec2(-FLT_MIN, 0.f)) && onOpenAnimationTree)
+                onOpenAnimationTree();
         });
 
     // ── Arayüz (UI) ─────────────────────────────────────────────────────
@@ -2743,6 +2787,27 @@ entt::entity InspectorPanel::drawAddComponent(Scene& scene, entt::entity e) {
               AnimationClip clip;
               clip.name = "animasyon";
               ap.animations.push_back(clip); } },
+        { "AnimationTree",
+          [](entt::registry& r, entt::entity x) {
+              // Nesnenin animasyonlarından birer durum (Oynatıcı'nınkiler, yoksa sprite klipleri).
+              auto& tree = r.emplace<AnimationTreeComponent>(x);
+              std::vector<std::string> names;
+              if (const auto* ap = r.try_get<AnimationPlayerComponent>(x))
+                  for (const AnimationClip& c : ap->animations) names.push_back(c.name);
+              if (names.empty())
+                  if (const auto* sa = r.try_get<SpriteAnimationComponent>(x))
+                      for (const SpriteClip& c : sa->clips) names.push_back(c.name);
+              if (names.empty()) names.push_back("");
+              for (size_t i = 0; i < names.size(); ++i) {
+                  AnimState s;
+                  s.name = names[i].empty() ? "Bekle" : names[i];
+                  s.name[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(s.name[0])));
+                  if (tree.findState(s.name) >= 0) s.name += " " + std::to_string(i + 1);
+                  s.animation = names[i];
+                  s.position = { static_cast<float>(i % 3) * 220.f, static_cast<float>(i / 3) * 110.f };
+                  tree.states.push_back(s);
+              }
+              tree.start = tree.states.front().name; } },
         { "BoxCollider",
           [](entt::registry& r, entt::entity x) {
               auto& b = r.emplace<BoxColliderComponent>(x);

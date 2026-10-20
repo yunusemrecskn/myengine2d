@@ -243,6 +243,7 @@ void EditorApp::onInit() {
         m_showProfiler = preferences.showProfiler;
         m_showTiles = preferences.showTiles;
         m_showHistory = preferences.showHistory;
+        m_showAnimTree = preferences.showAnimTree;
         m_snap = preferences.snap;
         m_snapMove = std::clamp(preferences.snapMove, 1.f, 1024.f);
         m_snapAngle = std::clamp(preferences.snapAngle, 1.f, 180.f);
@@ -1196,6 +1197,10 @@ void EditorApp::onUpdate(float) {
         if (const char* focus = std::getenv("MYENGINE_EDITOR_FOCUS"); focus && std::strcmp(focus, "history") == 0) {
             m_showHistory = true;
             m_focusRequest = "Geçmiş";
+        } else if (focus && std::strncmp(focus, "animtree", 8) == 0) {   // _FOCUS=animtree[:s1|:t0]: durum makinesi
+            m_focusAnimTree = true;
+            if (focus[8] == ':' && (focus[9] == 's' || focus[9] == 't'))
+                m_animTree.selectForTest(focus[9] == 's' ? std::atoi(focus + 10) : -1, focus[9] == 't' ? std::atoi(focus + 10) : -1);
         }
     // Görsel doğrulama: _ASSET_MOVE="eski|yeni" (köke göreli) 40. karede taşır.
     if (ImGui::GetFrameCount() == 40 && m_hasProject)
@@ -1564,6 +1569,7 @@ void EditorApp::onRender() {
     m_hierarchy.onOpenPrefab = [this](const std::string& source) { openPrefab(source); };
     m_inspector.onOpenPrefab = [this](const std::string& source) { openPrefab(source); };
     m_inspector.onOpenAnimation = [this] { m_focusAnimationPanel = true; };
+    m_inspector.onOpenAnimationTree = [this] { m_focusAnimTree = true; };
     m_inspector.onEditLayers = [this] { openSettings(SettingsWindow::Page::Physics); };
     m_inspector.onNewScript = (m_hasProject && !m_playing)
         ? std::function<void()>([this] { createScriptForSelected(); }) : std::function<void()>();
@@ -1628,6 +1634,17 @@ void EditorApp::onRender() {
     if (m_focusAnimationPanel) {
         ImGui::SetWindowFocus("Animasyon");
         m_focusAnimationPanel = false;
+    }
+    if (m_focusAnimTree) m_showAnimTree = true;
+    if (m_showAnimTree) {
+        // Eski yerleşimlerde (ini'de yok) ilk açılışta Sahne görünümünün yanına: grafik geniş alan ister.
+        if (const ImGuiWindow* viewport = ImGui::FindWindowByName("Sahne###Viewport"); viewport && viewport->DockId)
+            ImGui::SetNextWindowDockID(viewport->DockId, ImGuiCond_FirstUseEver);
+        if (m_animTree.draw(uiScene, m_selected, m_playing, &m_showAnimTree) && !m_playing) pushHistory();
+    }
+    if (m_focusAnimTree) {
+        ImGui::SetWindowFocus("Durum Makinesi");
+        m_focusAnimTree = false;
     }
     m_profiler.stressActionsEnabled = !m_playing;
     if (m_showProfiler) m_profiler.draw(&m_showProfiler);

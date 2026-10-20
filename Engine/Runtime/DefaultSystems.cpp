@@ -2,6 +2,7 @@
 #include "Scene/Scene.h"
 #include "Physics/PhysicsWorld.h"
 #include "Systems/AnimationSystem.h"
+#include "Systems/AnimationTree.h"
 #include "Systems/Navigation.h"
 #include "Systems/ParallaxScroll.h"
 #include "Systems/ParticleSystem.h"
@@ -41,6 +42,9 @@ void installDefaultSystems(Scene& scene) {
     systems.add("scripts.update", &ScriptSystem::update);
     // Yol bulma ajanları script'lerin bu karede verdiği hedeflere yürür.
     systems.add("navigation", &Navigation::updateAgents);
+    // Animasyon durum makineleri: script'lerin bu karede yazdığı parametrelerle
+    // geçişler; yeni durumun animasyonu aşağıdaki sistemlerde aynı karede oynar.
+    systems.add("animation_tree", &AnimationTree::update);
     systems.add("sprite_animation", &SpriteAnimationSystem::update);
     systems.add("particles", [](Scene& s, float dt) { ParticleSystem::update(s, dt, /*onlyPreview=*/false); });
     // Ses kaynakları: "başlangıçta çal", ses düzeyi, veri yolu, konum; dinleyici = kamera.
@@ -51,6 +55,8 @@ void installDefaultSystems(Scene& scene) {
     systems.add("tweens", [](Scene& s, float dt) { s.tweens().update(dt, s.getRegistry()); });
     // Animasyonlar script'lerden sonra: aynı özelliği ikisi de değiştirirse animasyon kazanır.
     systems.add("animation", &Animation::update);
+    // Çapraz geçiş ve 1D karışım: uygulanmış değerlerin üstüne ikinci animasyon.
+    systems.add("animation_tree.blend", &AnimationTree::blend);
     // Script'lerin onLateUpdate'i: hareket ve animasyon bitti, kamera henüz değil.
     systems.add("scripts.late", &ScriptSystem::lateUpdate);
     // Kamera takibi/sınırları/sarsıntısı.
