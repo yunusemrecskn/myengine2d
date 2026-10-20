@@ -48,6 +48,7 @@ struct ExportOptions {
     ScreenScaling screen{};                  // ekran ölçekleme (taban = width × height)
     int  windowWidth = 0, windowHeight = 0;  // açılış penceresi; 0 = taban
     bool zip = true;                         // macOS: paylaşım için .zip de üret
+    bool atlas = true;                       // küçük sprite görsellerini atlasa paketle (C3.4b)
     // İlerleme ve derleme çıktısı (arka plan iş parçacığından çağrılabilir).
     std::function<void(const std::string&)> onLine;
 };
@@ -58,6 +59,8 @@ struct ExportReport {
     int           assets = 0;
     std::uint64_t packBytes = 0;
     bool          scripts = false; // script modülü eklendi
+    int           atlasSprites = 0; // atlasa paketlenen görsel
+    int           atlasPages = 0;
 };
 
 class GameExporter {

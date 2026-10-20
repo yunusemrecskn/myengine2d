@@ -35,17 +35,18 @@ public:
 };
 
 // Komut satırından dışa aktarma (pencere açılmaz):
-//   MyEngine --export <proje> [--out <klasör>] [--name <ad>] [--no-zip]
+//   MyEngine --export <proje> [--out <klasör>] [--name <ad>] [--no-zip] [--no-atlas]
 // Ayarlar projenin project.json dosyasından (game bölümü) gelir.
 int exportFromCommandLine(int argc, char** argv) {
     std::string project, outDir = "export", name;
-    bool zip = true;
+    bool zip = true, atlas = true;
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
         if (a == "--export" && i + 1 < argc) project = argv[++i];
         else if (a == "--out" && i + 1 < argc) outDir = argv[++i];
         else if (a == "--name" && i + 1 < argc) name = argv[++i];
         else if (a == "--no-zip") zip = false;
+        else if (a == "--no-atlas") atlas = false;
     }
     if (project.empty() || !ProjectSettings::isProject(project)) {
         std::fprintf(stderr, "Proje bulunamadı (project.json yok): %s\n", project.c_str());
@@ -67,6 +68,7 @@ int exportFromCommandLine(int argc, char** argv) {
     o.icon = info.game.icon;
     o.language = info.game.language;
     o.zip = zip;
+    o.atlas = atlas;
     o.onLine = [](const std::string& line) { std::printf("%s\n", line.c_str()); };
     std::string summary, error;
     ExportReport report;

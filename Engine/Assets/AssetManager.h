@@ -67,6 +67,14 @@ public:
     static void         removeVirtualTexture(const std::string& path, unsigned int id);
     static size_t       virtualTextureCount();
 
+    // ── Sprite atlası (C3.4b) ────────────────────────────────────────────
+    // Dışa aktarılan oyunda küçük sprite görselleri atlas sayfalarına paketlenir
+    // (atlas/atlas.json). Atlas yüklüyken loadTexture o yollara atlasın bölgesini
+    // gösteren bir doku görünümü döner; sahne dosyaları değişmez.
+    static bool loadAtlas(const std::string& manifestPath);
+    static bool inAtlas(const std::string& path);
+    static void clearAtlas();
+
     // ── Font ─────────────────────────────────────────────────────────────
     // Key: path + "@" + pixelSize. Aynı font iki boyutta ayrı ayrı cache'lenir.
     static Font* loadFont(const std::string& path, float pixelHeight = 32.f);

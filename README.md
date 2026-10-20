@@ -1189,6 +1189,7 @@ Grafik arka uç karşılaştırması başlıksız CTest grubunun parçası deği
 - Oyun, editörü ve arayüz kütüphanesini (Dear ImGui) taşımayan ayrı bir çalıştırıcıyla gelir. Örnek platform oyunu macOS'ta 10 MB (zip 5,4 MB) tutar; bunun 6 MB'ı çalıştırıcı, 3,8 MB'ı oyunun varlıklarıdır.
 - Bütün varlıklar (sahneler, görseller, sesler, fontlar, shader'lar) tek bir pakettedir: macOS'ta uygulamanın içinde `game.pak`, Windows'ta `.exe`'nin sonunda. Klasör yapısı paketin içinde korunur. Derleme klasörleri, `.myengine/` ve kaynak kod pakete girmez.
 - Script'ler Release olarak derlenip oyuna eklenir (macOS'ta evrensel: arm64 + x86_64). Derleyici yoksa şablonla gelen hazır modül kullanılır.
+- **Sprite atlası** (pencerede *Küçük görselleri birleştir*, varsayılan açık): yalnız Sprite dokusu olarak kullanılan küçük PNG'ler (en çok 512 px; shader materyali, normal haritası ya da tekrar eden sarma olmadan) 2048 piksellik atlas sayfalarına paketlenir ve orijinalleri pakete ayrıca konmaz. Oyun aynı yolları atlasın bölgesinden çizer; sahne dosyaları ve script'ler değişmez. Aynı katmanda çok farklı küçük görsel olan sahnelerde çizim çağrısı azalır. Başka bir bileşende, ayar dosyasında ya da script kaynağında adı geçen görsel atlasa girmez. Kapatmak için komut satırında `--no-atlas`.
 - İş arka planda yapılır ve ilerleme gösterilir; bitince **Klasörde göster** ve **Oyunu aç** düğmeleri çıkar.
 - Oyunu indiren kişi de ilk açılışta işletim sisteminin imza uyarısını görür (bkz. [İndir ve kur](#indir-ve-kur)).
 - Oyun bir hata ile açılamazsa nedeni bir pencerede söyler. Günlük: macOS `~/Library/Logs/<Oyun>/game.log`, Windows `%LOCALAPPDATA%\MyEngine\<Oyun>\Logs\game.log`.
@@ -1205,7 +1206,7 @@ Bu şekilde açılan oyun editörün **Canlı Oyun** paneline bağlanır (canlı
 Komut satırından (derleme sunucusu, toplu dışa aktarma):
 
 ```bash
-MyEngine --export "<proje klasörü>" --out "<hedef>" [--name Oyun] [--no-zip]
+MyEngine --export "<proje klasörü>" --out "<hedef>" [--name Oyun] [--no-zip] [--no-atlas]
 MyEngine --build-scripts "<proje klasörü>" [--release]
 ```
 

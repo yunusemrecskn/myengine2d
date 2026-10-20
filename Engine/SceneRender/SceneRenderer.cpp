@@ -61,9 +61,7 @@ struct Hasher {
 
 glm::vec2 textureSizeOf(unsigned int texture) {
     int w = 1, h = 1;
-    if (texture != 0) {
-        if (GraphicsDevice* dev = RHI::device()) dev->getTextureSize(texture, w, h);
-    }
+    if (texture != 0) AssetManager::getTextureSize(texture, w, h);   // atlas görünümünde bölgenin boyu
     return { static_cast<float>(std::max(w, 1)), static_cast<float>(std::max(h, 1)) };
 }
 

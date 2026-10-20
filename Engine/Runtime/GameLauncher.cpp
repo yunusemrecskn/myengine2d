@@ -1,4 +1,5 @@
 #include "Runtime/GameLauncher.h"
+#include "Assets/AssetManager.h"
 #include "Runtime/Application.h"
 #include "Runtime/DebugServer.h"
 #include "Renderer/Renderer2D.h"
@@ -363,6 +364,8 @@ bool runIfGame(int argc, char** argv, int& exitCode, const Options& options) {
         // Oyun kayıtları oyuncunun kullanıcı klasöründe (günlüklerin yanında).
         if (const fs::path data = PlatformPaths::userDataDirectory(boot.title); !data.empty())
             GameData::setSaveDirectory(data / "saves");
+        // Dışa aktarmanın paketlediği sprite atlası (yoksa sessizce atlanır).
+        AssetManager::loadAtlas("atlas/atlas.json");
         exitCode = play(cfg, boot.scene, boot.language, bundledScriptModule());
         return true;
     }

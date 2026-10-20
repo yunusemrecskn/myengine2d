@@ -5,6 +5,7 @@
 #include "Renderer/Font.h"
 #include "RHI/GraphicsDevice.h"
 #include "Core/VirtualFS.h"
+#include "nlohmann/json.hpp"
 #include <filesystem>
 #include <algorithm>
 #include <atomic>
@@ -32,6 +33,82 @@ long long fileStamp(const std::string& path) {
 } // namespace
 static std::unordered_map<std::string, std::unique_ptr<Font>> s_fonts;
 
+// Sprite atlası (C3.4b): yol → sayfa + piksel dikdörtgeni; sayfalar ilk kullanımda yüklenir.
+struct AtlasPage {
+    std::string path;
+    AssetMeta::TextureImport import = AssetMeta::TextureImport::Default;
+    int width = 0, height = 0;
+    unsigned int texture = 0;
+};
+struct AtlasEntry { int page = 0; int x = 0, y = 0, w = 0, h = 0; };
+static std::vector<AtlasPage> s_atlasPages;
+static std::unordered_map<std::string, AtlasEntry> s_atlas;
+
+bool AssetManager::loadAtlas(const std::string& manifestPath) {
+    clearAtlas();
+    std::string text;
+    if (!VirtualFS::readFile(manifestPath, text)) return false;
+    try {
+        const nlohmann::json doc = nlohmann::json::parse(text);
+        for (const nlohmann::json& jp : doc.at("pages")) {
+            AtlasPage page;
+            page.path = jp.at("path").get<std::string>();
+            page.width = jp.at("width").get<int>();
+            page.height = jp.at("height").get<int>();
+            const std::string import = jp.value("import", std::string("default"));
+            for (const auto mode : { AssetMeta::TextureImport::Default, AssetMeta::TextureImport::Pixel,
+                                     AssetMeta::TextureImport::Smooth })
+                if (import == AssetMeta::importName(mode)) page.import = mode;
+            if (page.width <= 0 || page.height <= 0) throw std::runtime_error("bad page size");
+            s_atlasPages.push_back(std::move(page));
+        }
+        for (const auto& [path, je] : doc.at("sprites").items()) {
+            AtlasEntry e;
+            e.page = je.at("page").get<int>();
+            const nlohmann::json& r = je.at("rect");
+            e.x = r.at(0).get<int>(); e.y = r.at(1).get<int>(); e.w = r.at(2).get<int>(); e.h = r.at(3).get<int>();
+            if (e.page < 0 || e.page >= static_cast<int>(s_atlasPages.size()) || e.w <= 0 || e.h <= 0) continue;
+            s_atlas[path] = e;
+        }
+    } catch (const std::exception& ex) {
+        LOG_WARN("Sprite atlası okunamadı (" << manifestPath << "): " << ex.what());
+        clearAtlas();
+        return false;
+    }
+    LOG_INFO("Sprite atlası: " << s_atlas.size() << " görsel, " << s_atlasPages.size() << " sayfa");
+    return true;
+}
+
+bool AssetManager::inAtlas(const std::string& path) { return s_atlas.count(path) != 0; }
+
+void AssetManager::clearAtlas() {
+    for (AtlasPage& page : s_atlasPages)
+        if (page.texture) Renderer2D::destroyTexture(page.texture);
+    s_atlasPages.clear();
+    s_atlas.clear();
+}
+
+namespace {
+// Atlastaki görselin görünümü (sayfa gerekirse yüklenir). Yoksa 0.
+unsigned int atlasView(const std::string& path) {
+    const auto it = s_atlas.find(path);
+    if (it == s_atlas.end()) return 0;
+    AtlasPage& page = s_atlasPages[static_cast<size_t>(it->second.page)];
+    if (!page.texture) {
+        TextureFilter filter;
+        bool mipmaps;
+        AssetMeta::textureSettings(page.import, filter, mipmaps);
+        page.texture = Renderer2D::loadTexture(page.path, filter, mipmaps);
+        if (!page.texture || page.texture == Renderer2D::getWhiteTextureID()) { page.texture = 0; return 0; }
+    }
+    // Dokular dikey çevrik yüklenir: v ekseni sayfanın altından başlar.
+    const AtlasEntry& e = it->second;
+    const float pw = static_cast<float>(page.width), ph = static_cast<float>(page.height);
+    const glm::vec4 region{ e.x / pw, (ph - e.y - e.h) / ph, e.w / pw, e.h / ph };
+    return Renderer2D::createTextureView(page.texture, region, e.w, e.h);
+}
+} // namespace
+
 void AssetManager::init() {
     // Shader materyallerinin dokuları buradan yüklenir (çizim katmanı varlıkları bilmez).
     ShaderLibrary::setTextureLoader(&AssetManager::loadTexture);
@@ -50,6 +127,7 @@ void AssetManager::shutdown() {
     s_textures.clear();
     s_textureStamps.clear();
     s_virtualTextures.clear();
+    clearAtlas();
     s_fonts.clear();    // unique_ptr otomatik temizler
     LOG_INFO("AssetManager shut down.");
 }
@@ -62,6 +140,11 @@ unsigned int AssetManager::loadTexture(const std::string& path) {
     }
     auto it = s_textures.find(path);
     if (it != s_textures.end()) return it->second;
+    if (!s_atlas.empty())
+        if (const unsigned int view = atlasView(path)) {
+            s_textures[path] = view;
+            return view;
+        }
     TextureFilter filter;
     bool mipmaps;
     importSettings(path, filter, mipmaps);
@@ -127,7 +210,8 @@ struct AssetPrefetch::State {
 AssetPrefetch::AssetPrefetch(std::vector<std::string> paths) : m_state(std::make_unique<State>()) {
     std::unordered_set<std::string> seen;
     for (std::string& p : paths) {
-        if (p.empty() || s_textures.count(p) || !seen.insert(p).second) continue;   // zaten yüklü
+        // Zaten yüklü ya da atlasta (bölge görünümü anında kurulur, çözülecek dosya yok).
+        if (p.empty() || s_textures.count(p) || s_atlas.count(p) || !seen.insert(p).second) continue;
         auto item = std::make_unique<State::Item>();
         item->path = std::move(p);
         m_state->items.push_back(std::move(item));
@@ -308,5 +392,8 @@ size_t AssetManager::virtualTextureCount() { return s_virtualTextures.size(); }
 bool AssetManager::getTextureSize(unsigned int id, int& w, int& h) {
     GraphicsDevice* dev = RHI::device();
     if (!id || !dev) return false;
+    unsigned int atlas = 0;
+    glm::vec4 region;
+    if (Renderer2D::textureView(id, atlas, region, w, h)) return true;   // atlas bölgesi: kendi boyu
     return dev->getTextureSize(id, w, h);
 }

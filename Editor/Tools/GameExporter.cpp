@@ -1,4 +1,5 @@
 #include "Editor/Tools/GameExporter.h"
+#include "Editor/Tools/AtlasBuilder.h"
 #include "Editor/Content/AssetTypes.h"
 #include "Core/FileUtil.h"
 #include "Core/Log.h"
@@ -596,9 +597,26 @@ bool GameExporter::run(const ExportOptions& opt, std::string& summary, std::stri
 
     // ── 2) Varlıklar + açılış ayarı → paket girdileri ───────────────────
     std::vector<PakWriter::Entry> entries;
-    for (const auto& [name, source] : collectAssets(projectRoot, outCanon))
-        entries.push_back(PakWriter::Entry{ name, source, {} });
+    const auto assets = collectAssets(projectRoot, outCanon);
+    AtlasBuilder::Result atlas;
+    if (opt.atlas) {
+        progress(opt, "Sprite atlası hazırlanıyor...");
+        std::string atlasError;
+        if (!AtlasBuilder::build(projectRoot, assets, atlas, atlasError)) {
+            err = "Sprite atlası kurulamadı: " + atlasError;
+            return false;
+        }
+    }
+    for (const auto& [name, source] : assets)
+        if (!std::binary_search(atlas.packed.begin(), atlas.packed.end(), name))
+            entries.push_back(PakWriter::Entry{ name, source, {} });
     rep.assets = static_cast<int>(entries.size());
+    rep.atlasSprites = static_cast<int>(atlas.packed.size());
+    rep.atlasPages = atlas.pages;
+    if (rep.atlasSprites > 0)
+        progress(opt, "Atlas: " + std::to_string(rep.atlasSprites) + " görsel, " +
+                      std::to_string(rep.atlasPages) + " sayfa");
+    for (PakWriter::Entry& e : atlas.entries) entries.push_back(std::move(e));
     {
         json boot;
         boot["scene"]      = bootScene;
@@ -793,10 +811,12 @@ bool GameExporter::run(const ExportOptions& opt, std::string& summary, std::stri
 #endif
 
     char buf[512];
-    std::snprintf(buf, sizeof(buf), "%s — %d varlık (%.1f MB)%s",
+    const std::string atlasNote = rep.atlasSprites > 0
+        ? ", atlas: " + std::to_string(rep.atlasSprites) + " görsel" : std::string();
+    std::snprintf(buf, sizeof(buf), "%s — %d varlık (%.1f MB)%s%s",
                   rep.app.filename().string().c_str(), rep.assets,
                   static_cast<double>(rep.packBytes) / (1024.0 * 1024.0),
-                  rep.scripts ? ", script'ler derlendi" : "");
+                  rep.scripts ? ", script'ler derlendi" : "", atlasNote.c_str());
     summary = buf;
     if (report) *report = rep;
     LOG_INFO("Dışa aktarma tamam: " << rep.app.string());

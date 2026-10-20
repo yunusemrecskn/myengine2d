@@ -279,6 +279,12 @@ void EditorApp::drawExportPopup() {
         }
         label("Hedef klasör");
         browseRow("##exp_dir", m_expDir, sizeof(m_expDir), true);
+        label("Sprite atlası");
+        ImGui::Checkbox("Küçük görselleri birleştir##exp_atlas", &m_expAtlas);
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("Yalnız Sprite dokusu olarak kullanılan küçük PNG'ler (en çok 512 px)\n"
+                              "atlas sayfalarına paketlenir; aynı katmanda çok farklı görsel olan\n"
+                              "sahnelerde çizim çağrısı azalır. Sahne dosyaları değişmez.");
 #if defined(__APPLE__)
         label("Paylaşım dosyası");
         ImGui::Checkbox("Ayrıca .zip oluştur##exp_zip", &m_expZip);
@@ -371,6 +377,7 @@ void EditorApp::startExport() {
     o.windowWidth = info.game.windowWidth;
     o.windowHeight = info.game.windowHeight;
     o.zip      = m_expZip;
+    o.atlas    = m_expAtlas;
 
     m_exportJob = std::make_unique<ExportJob>();
     ExportJob* job = m_exportJob.get();

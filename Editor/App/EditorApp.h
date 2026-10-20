@@ -500,6 +500,7 @@ private:
     int  m_expW = 1280, m_expH = 720;
     bool m_expFull = false;
     bool m_expZip = true;
+    bool m_expAtlas = true;
     // Dışa aktarma arka planda (script derleme saniyeler sürebilir).
     struct ExportJob {
         std::thread       thread;

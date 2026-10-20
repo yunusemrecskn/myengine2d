@@ -1,6 +1,11 @@
 // GameExporter dosya-sistemi testi (GL'siz, kendi gecici projesini kurar)
 #include "Editor/Tools/GameExporter.h"
+#include "Editor/Tools/AtlasBuilder.h"
+#include "Assets/AssetManager.h"
+#include "Renderer/Renderer2D.h"
 #include "Core/VirtualFS.h"
+#include "stb/stb_image.h"
+#include "stb/stb_image_write.h"
 #include "Platform/Process.h"
 #include <iterator>
 #include <string>
@@ -22,6 +27,14 @@ static int P=0,F=0;
 static void writeFile(const fs::path& path, const char* contents = "test") {
     fs::create_directories(path.parent_path());
     std::ofstream(path, std::ios::binary) << contents;
+}
+
+// w×h düz renkli PNG; sol üst piksel ayrı renkte (yön denetimi için).
+static void writePng(const fs::path& path, int w, int h, unsigned color, unsigned corner) {
+    fs::create_directories(path.parent_path());
+    std::vector<unsigned> px(static_cast<size_t>(w) * h, color);
+    px[0] = corner;
+    stbi_write_png(path.string().c_str(), w, h, 4, px.data(), w * 4);
 }
 
 int main(){
@@ -214,6 +227,126 @@ int main(){
         CK(code == -1, "bulunamayan program -1 dondurur");
     }
 #endif
+
+    // ── C3.4b: sprite atlası ────────────────────────────────────────────
+    {
+        // Raf paketleme: çakışma yok, pay korunur, sayfadan büyük yerleşmez.
+        const std::vector<glm::ivec2> sizes = { {100, 50}, {30, 80}, {60, 60}, {4000, 10}, {1000, 900}, {1000, 900} };
+        int pages = 0;
+        const auto placed = AtlasBuilder::pack(sizes, 1024, 2, pages);
+        bool overlap = false, inside = true;
+        for (size_t i = 0; i < placed.size(); ++i) {
+            if (placed[i].page < 0) continue;
+            const auto& a = placed[i].rect;
+            inside = inside && a.x >= 2 && a.y >= 2 && a.x + a.w + 2 <= 1024 && a.y + a.h + 2 <= 1024;
+            for (size_t j = i + 1; j < placed.size(); ++j) {
+                const auto& b = placed[j].rect;
+                if (placed[j].page == placed[i].page && a.x - 2 < b.x + b.w + 2 && b.x - 2 < a.x + a.w + 2 &&
+                    a.y - 2 < b.y + b.h + 2 && b.y - 2 < a.y + a.h + 2) overlap = true;
+            }
+        }
+        CK(!overlap && inside, "atlas: paketlenen dikdortgenler (pay dahil) cakismaz, sayfada kalir");
+        CK(placed[3].page == -1, "atlas: sayfadan buyuk gorsel yerlesmez");
+        CK(pages == 2 && placed[4].page != placed[5].page, "atlas: sigmayan yeni sayfaya gecer");
+
+        // Uygunluk: yalnız düz Sprite dokusu olarak kullanılan küçük PNG'ler.
+        const fs::path ap = sandbox/"atlas_project";
+        writePng(ap/"img/a.png", 16, 8, 0xff0000ffu, 0xffff0000u);   // kırmızı, köşe mavi
+        writePng(ap/"img/b.png", 10, 10, 0xff00ff00u, 0xff00ff00u);
+        writePng(ap/"img/shader.png", 8, 8, 0xffffffffu, 0xffffffffu);
+        writePng(ap/"img/ui.png", 8, 8, 0xffffffffu, 0xffffffffu);
+        writePng(ap/"img/kod.png", 8, 8, 0xffffffffu, 0xffffffffu);
+        writePng(ap/"img/buyuk.png", 600, 4, 0xffffffffu, 0xffffffffu);
+        writePng(ap/"img/kullanilmayan.png", 8, 8, 0xffffffffu, 0xffffffffu);
+        writeFile(ap/"project.json", "{\"name\":\"Atlas\"}");
+        writeFile(ap/"Scenes/Main.json", R"({"Entities":[
+            {"Sprite":{"texturePath":"img/a.png"}},
+            {"Sprite":{"texturePath":"img/b.png","color":[1,1,1,1]}},
+            {"Sprite":{"texturePath":"img/a.png"}},
+            {"Sprite":{"texturePath":"img/shader.png"},"ShaderMaterial":{"shader":"x"}},
+            {"Sprite":{"texturePath":"img/ui.png"}},{"UIImage":{"texture":"img/ui.png"}},
+            {"Sprite":{"texturePath":"img/kod.png"}},
+            {"Sprite":{"texturePath":"img/buyuk.png"}}]})");
+        // Script kaynağı derlenirdi; Scripts/ altındaki her dosya taranır.
+        writeFile(ap/"Scripts/notlar.txt", "auto t = loadTexture(\"img/kod.png\");");
+        const auto assets = GameExporter::collectAssets(ap, ap/"export");
+        std::vector<std::string> why;
+        const auto ok = AtlasBuilder::eligible(ap, assets, 512, &why);
+        CK(ok == std::vector<std::string>({ "img/a.png", "img/b.png" }),
+           "atlas: yalniz duz Sprite kullanimli kucuk PNG'ler uygun (shader/UI/script/buyuk/kullanilmayan elenir)");
+        CK(why.size() >= 4, "atlas: elenenlerin nedeni yazilir");
+
+        AtlasBuilder::Result built;
+        std::string aerr;
+        CK(AtlasBuilder::build(ap, assets, built, aerr) && built.pages == 1 &&
+           built.packed == std::vector<std::string>({ "img/a.png", "img/b.png" }) && built.entries.size() == 2,
+           "atlas: bir sayfa + manifest kurulur");
+        nlohmann::json manifest;
+        std::string pagePng;
+        for (const auto& e : built.entries) {
+            if (e.name == "atlas/atlas.json") manifest = nlohmann::json::parse(e.data);
+            if (e.name == "atlas/atlas0.png") pagePng = e.data;
+        }
+        const auto& ra = manifest["sprites"]["img/a.png"]["rect"];
+        CK(manifest["format"] == 1 && manifest["pages"].size() == 1 && ra.size() == 4 && ra[2] == 16 && ra[3] == 8,
+           "atlas: manifest sayfa ve dikdortgen yazar");
+        // Sayfayı çöz: a.png'nin sol üst pikseli (mavi köşe) dikdörtgenin sol üstünde.
+        int pw = 0, ph = 0, pn = 0;
+        stbi_set_flip_vertically_on_load(true);   // motorun global ayarı: satırlar alttan
+        unsigned char* page = stbi_load_from_memory(reinterpret_cast<const unsigned char*>(pagePng.data()),
+                                                    static_cast<int>(pagePng.size()), &pw, &ph, &pn, 4);
+        auto pixel = [&](int x, int yTop) {
+            const unsigned char* p = page + (static_cast<size_t>(ph - 1 - yTop) * pw + x) * 4;
+            return unsigned(p[0]) | unsigned(p[1]) << 8 | unsigned(p[2]) << 16 | unsigned(p[3]) << 24;
+        };
+        const int ax = ra[0], ay = ra[1];
+        CK(page && pixel(ax, ay) == 0xffff0000u && pixel(ax + 1, ay) == 0xff0000ffu &&
+           pixel(ax + 15, ay + 7) == 0xff0000ffu, "atlas: gorsel sayfada dogru yonde");
+        CK(page && pixel(ax - 1, ay) == 0xffff0000u && pixel(ax + 16, ay + 8) == 0xff0000ffu,
+           "atlas: kenar pikselleri paya uzatilir (suzme tasmaz)");
+        if (page) stbi_image_free(page);
+
+        // Oyun tarafı: manifest okunur; bölge UV'si (sayfa dikey çevrik yüklenir).
+        const fs::path mf = sandbox/"atlas_manifest.json";
+        writeFile(mf, manifest.dump().c_str());
+        CK(AssetManager::loadAtlas(mf.string()) && AssetManager::inAtlas("img/a.png") &&
+           !AssetManager::inAtlas("img/shader.png"), "atlas: oyun manifesti okur");
+        AssetManager::clearAtlas();
+        writeFile(mf, "{\"pages\":[{\"path\":1}]}");
+        CK(!AssetManager::loadAtlas(mf.string()) && !AssetManager::inAtlas("img/a.png"),
+           "atlas: bozuk manifest reddedilir");
+        glm::vec2 uvOff{ 0.5f, 0.f }, uvSz{ 0.5f, 1.f };
+        Renderer2D::remapToRegion({ 0.25f, 0.5f, 0.5f, 0.25f }, uvOff, uvSz);
+        CK(std::abs(uvOff.x - 0.5f) < 1e-6f && std::abs(uvOff.y - 0.5f) < 1e-6f &&
+           std::abs(uvSz.x - 0.25f) < 1e-6f && std::abs(uvSz.y - 0.25f) < 1e-6f,
+           "atlas: sprite UV'si bolgeye cevrilir (kare/dilim)");
+
+        // Dışa aktarma: atlasa girenler pakete ayrıca konmaz; kapalıyken olduğu gibi.
+        ExportOptions ao;
+        ao.projectRoot = ap.string();
+        ao.outDir = "export/Atlas"; ao.exeName = "Atlas"; ao.scene = "Scenes/Main.json"; ao.zip = false;
+        ExportReport arep;
+        CK(GameExporter::run(ao, sum, err, &arep) && arep.atlasSprites == 2 && arep.atlasPages == 1,
+           "atlas: disa aktarma atlas kurar");
+        fs::path apak = ap/"export/Atlas/Atlas";
+#if defined(__APPLE__)
+        apak = ap/"export/Atlas/Atlas.app/Contents/Resources/game.pak";
+#elif defined(_WIN32)
+        apak = ap/"export/Atlas/Atlas/Atlas.exe";
+#else
+        apak = ap/"export/Atlas/Atlas/Atlas";
+#endif
+        CK(VirtualFS::mount(apak, mountErr) && VirtualFS::inPack("atlas/atlas.json") &&
+           VirtualFS::inPack("atlas/atlas0.png") && !VirtualFS::inPack("img/a.png") &&
+           VirtualFS::inPack("img/shader.png") && VirtualFS::inPack("img/buyuk.png"),
+           "atlas: pakette sayfa + manifest, paketlenen orijinaller yok, digerleri yerinde");
+        VirtualFS::unmount();
+        ao.atlas = false;
+        CK(GameExporter::run(ao, sum, err, &arep) && arep.atlasSprites == 0 && VirtualFS::mount(apak, mountErr) &&
+           VirtualFS::inPack("img/a.png") && !VirtualFS::inPack("atlas/atlas.json"),
+           "atlas: kapaliyken gorseller oldugu gibi");
+        VirtualFS::unmount();
+    }
 
     fs::current_path(originalCwd);
     std::error_code ec;

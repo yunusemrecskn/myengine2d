@@ -104,8 +104,8 @@ public:
         const glm::vec2& size,
         unsigned int     textureID,
         const glm::vec4& color = { 1,1,1,1 },
-        const glm::vec2& uvOffset = { 0,0 },
-        const glm::vec2& uvSize = { 1,1 });
+        glm::vec2 uvOffset = { 0,0 },
+        glm::vec2 uvSize = { 1,1 });
 
     // 2D dönüşlü/ölçekli sprite — matris kurmadan, tek sin/cos ile köşe hesabı.
     // signedSize ölçeği içerir; negatif bileşen aynalar (matris yoluyla aynı).
@@ -115,8 +115,8 @@ public:
         float            rotationRad,
         unsigned int     textureID,
         const glm::vec4& color = { 1,1,1,1 },
-        const glm::vec2& uvOffset = { 0,0 },
-        const glm::vec2& uvSize = { 1,1 });
+        glm::vec2 uvOffset = { 0,0 },
+        glm::vec2 uvSize = { 1,1 });
 
     // Genel 2D afin sprite: yerel X ve Y eksenleri (boyut, dönüş, ölçek ve
     // eğilme dahil) doğrudan verilir. Sahne ağacındaki çocuklar böyle çizilir.
@@ -125,15 +125,15 @@ public:
         const glm::vec2& axisY,
         unsigned int     textureID,
         const glm::vec4& color = { 1,1,1,1 },
-        const glm::vec2& uvOffset = { 0,0 },
-        const glm::vec2& uvSize = { 1,1 });
+        glm::vec2 uvOffset = { 0,0 },
+        glm::vec2 uvSize = { 1,1 });
 
     // Tam transform matrisi ile sprite (X/Y eğimi dahil genel durum)
     static void drawSprite(const glm::mat4& transform,
         unsigned int     textureID,
         const glm::vec4& color = { 1,1,1,1 },
-        const glm::vec2& uvOffset = { 0,0 },
-        const glm::vec2& uvSize = { 1,1 });
+        glm::vec2 uvOffset = { 0,0 },
+        glm::vec2 uvSize = { 1,1 });
 
     // Kalıcı (GPU'da duran) instance tamponundaki [first, first+count) quad'ları
     // çizer — tilemap parçaları gibi her kare yeniden üretilmeyen geometri.
@@ -189,6 +189,19 @@ public:
                                       int channels,
                                       TextureFilter filter = TextureFilter::LinearMipmap);
     static void         destroyTexture(unsigned int textureID);
+
+    // ── Doku görünümü (C3.4b: dışa aktarılan oyunun sprite atlası) ────────
+    // Görünüm, atlas dokusunun bir bölgesidir ve sıradan bir doku tanıtıcısı
+    // gibi kullanılır: sprite çizimlerinde UV'ler atlasın bölgesine çevrilir
+    // (sprite karesi, 9 dilim, script'in UV'si dahil). region: (u, v, genişlik,
+    // yükseklik) atlasın UV'sinde; w×h bölgenin piksel boyu. destroyTexture bırakır.
+    static unsigned int createTextureView(unsigned int atlas, const glm::vec4& region, int w, int h);
+    static bool         textureView(unsigned int id, unsigned int& atlas, glm::vec4& region, int& w, int& h);
+    // UV dikdörtgenini bölgeye çevirir (saf; testler).
+    static void remapToRegion(const glm::vec4& region, glm::vec2& uvOffset, glm::vec2& uvSize) {
+        uvOffset = glm::vec2(region.x, region.y) + uvOffset * glm::vec2(region.z, region.w);
+        uvSize *= glm::vec2(region.z, region.w);
+    }
 
     // Geçerli sahne VP'sinden hesaplanan görünür dünya dikdörtgenine göre
     // eksen hizalı bir quad görünür mü? Parçacık gibi yüksek adetli çağıranlar

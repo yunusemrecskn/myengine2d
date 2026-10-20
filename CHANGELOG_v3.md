@@ -144,6 +144,12 @@
   arası aralık (Sprite Animasyonu'nda yeni `margin`/`spacing`), saydam şeritlerden otomatik
   ızgara, karelere tıklayarak klip, her satırı klip yapma (boş kareler atlanır), önizleme.
   Inspector'daki Sprite Animasyonu kartından ya da Proje panelinde görsele sağ tıkla açılır.
+- Dışa aktarmada sprite atlası: yalnız Sprite dokusu olarak kullanılan küçük PNG'ler atlas
+  sayfalarına paketlenir (kenar pikselleri paya uzatılır, içe aktarma ayarı aynı olanlar aynı
+  sayfada), orijinaller pakete konmaz. Oyun `atlas/atlas.json`'u okur ve o yollara atlasın
+  bölgesini gösteren bir doku görünümü verir (`Renderer2D::createTextureView`; sprite karesi,
+  9 dilim ve script UV'si bölgeye çevrilir). Dışa aktarma penceresinde kutucuk, komut satırında
+  `--no-atlas`.
 - `tools/install_mac.sh`: kaynağın son halini Release derleyip /Applications/MyEngine.app
   olarak kurar (Launchpad/Spotlight hep güncel motoru açar; önceki yabancı kurulum Çöp
   Sepeti'ne taşınır).

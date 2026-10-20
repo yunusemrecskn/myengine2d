@@ -16,6 +16,7 @@
 #include <cstdint>
 #include <cstring>
 #include <limits>
+#include <unordered_map>
 
 // ─── Durum (yalnız bu dosyada; B9a) ─────────────────────────────────────────
 static TextureHandle s_whiteTexture = kInvalidTexture;
@@ -56,6 +57,32 @@ static LightingUniforms s_shaderBlock{};
 static LightingUniforms s_lastShaderBlock{};
 static std::uint64_t s_shaderBlockRevision = 0;
 static TextureHandle s_shadowTexture = kInvalidTexture;
+
+// Doku görünümleri (atlas bölgeleri). Boşken sprite çizimleri hiç aramaz.
+struct TextureView { TextureHandle atlas = kInvalidTexture; glm::vec4 region{ 0.f, 0.f, 1.f, 1.f }; int w = 0, h = 0; };
+static std::unordered_map<TextureHandle, TextureView> s_views;
+
+// Sprite çizimi: görünümse atlas dokusu ve bölgeye çevrilmiş UV.
+static inline void resolveView(unsigned int& textureID, glm::vec2& uvOffset, glm::vec2& uvSize) {
+    if (s_views.empty()) return;
+    const auto it = s_views.find(textureID);
+    if (it == s_views.end()) return;
+    textureID = it->second.atlas;
+    Renderer2D::remapToRegion(it->second.region, uvOffset, uvSize);
+}
+// UV'si çevrilemeyen yollar (mesh, kalıcı tampon): atlasın tamamı görünür;
+// dışa aktarma bu yollarda kullanılan dokuyu atlasa koymaz (bir kez uyarılır).
+static inline unsigned int viewAtlasOnly(unsigned int textureID) {
+    if (s_views.empty()) return textureID;
+    const auto it = s_views.find(textureID);
+    if (it == s_views.end()) return textureID;
+    static bool warned = false;
+    if (!warned) {
+        warned = true;
+        LOG_WARN("Atlas bölgesi sprite dışı bir çizimde kullanıldı; UV çevrilemez.");
+    }
+    return it->second.atlas;
+}
 // Geri besleme koruması (C1.10d): o an çizilen hedefin dokusu yerine saydam doku örneklenir.
 static TextureHandle s_clearTexture = kInvalidTexture;
 static TextureHandle s_feedbackTexture = kInvalidTexture;
@@ -106,6 +133,7 @@ void Renderer2D::init() {
 }
 
 void Renderer2D::shutdown() {
+    s_views.clear();           // yer tutucu dokular cihazla birlikte gider
     PostProcess::shutdown();   // ara hedefler cihaz kapanmadan bırakılır
     Lighting2D::shutdown();
     ShaderLibrary::shutdown();
@@ -436,7 +464,7 @@ void Renderer2D::drawMesh(const MeshVertex* vertices, size_t vertexCount,
         flushBatch();
         s_meshBatch = true;
     }
-    const int code = reserveTextureCode(textureID);
+    const int code = reserveTextureCode(viewAtlasOnly(textureID));
     s_meshBatch = true;   // reserveTextureCode flush ettiyse tür sıfırlanmış olabilir
     const auto base = static_cast<std::uint32_t>(s_meshVertices.size());
     const float texCode = static_cast<float>(code);
@@ -469,8 +497,9 @@ void Renderer2D::drawQuadGradient(const glm::vec3& center, const glm::vec2& size
 void Renderer2D::drawSprite(const glm::mat4& transform,
     unsigned int textureID,
     const glm::vec4& color,
-    const glm::vec2& uvOffset,
-    const glm::vec2& uvSize) {
+    glm::vec2 uvOffset,
+    glm::vec2 uvSize) {
+    resolveView(textureID, uvOffset, uvSize);
     const int texSlot = reserveQuad(textureID);
     const glm::vec4 c = transform * glm::vec4(0.5f, 0.5f, 0.f, 1.f);
     const glm::vec4 axes{ transform[0].x, transform[0].y,
@@ -486,8 +515,9 @@ void Renderer2D::drawSpriteRotated(const glm::vec3& center,
     float rotationRad,
     unsigned int textureID,
     const glm::vec4& color,
-    const glm::vec2& uvOffset,
-    const glm::vec2& uvSize) {
+    glm::vec2 uvOffset,
+    glm::vec2 uvSize) {
+    resolveView(textureID, uvOffset, uvSize);
     const int texSlot = reserveQuad(textureID);
     const QuadAxes a = quadAxes(signedSize, rotationRad);
     const std::uint32_t rgba = packRGBA8(color);
@@ -500,8 +530,9 @@ void Renderer2D::drawSpriteAxes(const glm::vec3& center,
     const glm::vec2& axisY,
     unsigned int textureID,
     const glm::vec4& color,
-    const glm::vec2& uvOffset,
-    const glm::vec2& uvSize) {
+    glm::vec2 uvOffset,
+    glm::vec2 uvSize) {
+    resolveView(textureID, uvOffset, uvSize);
     const int texSlot = reserveQuad(textureID);
     const std::uint32_t rgba = packRGBA8(color);
     pushInstance(center, { axisX.x, axisX.y, axisY.x, axisY.y }, uvOffset, uvSize,
@@ -514,8 +545,9 @@ void Renderer2D::drawSpriteFast(const glm::vec3& centerPos,
     const glm::vec2& size,
     unsigned int textureID,
     const glm::vec4& color,
-    const glm::vec2& uvOffset,
-    const glm::vec2& uvSize) {
+    glm::vec2 uvOffset,
+    glm::vec2 uvSize) {
+    resolveView(textureID, uvOffset, uvSize);
     const int texSlot = reserveQuad(textureID);
     const std::uint32_t rgba = packRGBA8(color);
     pushInstance(centerPos, { size.x, 0.f, 0.f, size.y }, uvOffset, uvSize,
@@ -532,6 +564,7 @@ void Renderer2D::drawRetained(InstanceBufferHandle buffer, size_t first, size_t 
     std::array<TextureHandle, MAX_TEXTURES> textures;
     std::array<SamplerCode, MAX_TEXTURES>   samplers{};
     textures.fill(s_whiteTexture);
+    textureID = viewAtlasOnly(textureID);
     textures[0] = textureID ? textureID : s_whiteTexture;
     textures[RHI::kShadowTextureSlot] =
         s_shadowTexture != kInvalidTexture ? s_shadowTexture : s_whiteTexture;
@@ -765,8 +798,28 @@ unsigned int Renderer2D::createTexture(const void* pixels, int width, int height
     return dev->createTexture(desc);
 }
 
+unsigned int Renderer2D::createTextureView(unsigned int atlas, const glm::vec4& region, int w, int h) {
+    // Tanıtıcı benzersiz olsun diye 1×1'lik yer tutucu bir doku ayrılır; çizimde atlas kullanılır.
+    const unsigned char white[4] = { 255, 255, 255, 255 };
+    const unsigned int id = createTexture(white, 1, 1, 4, TextureFilter::Nearest);
+    if (id == kInvalidTexture) return kInvalidTexture;
+    s_views[id] = TextureView{ atlas, region, w, h };
+    return id;
+}
+
+bool Renderer2D::textureView(unsigned int id, unsigned int& atlas, glm::vec4& region, int& w, int& h) {
+    const auto it = s_views.find(id);
+    if (it == s_views.end()) return false;
+    atlas = it->second.atlas;
+    region = it->second.region;
+    w = it->second.w;
+    h = it->second.h;
+    return true;
+}
+
 void Renderer2D::destroyTexture(unsigned int textureID) {
     if (textureID == kInvalidTexture || textureID == s_whiteTexture) return;
+    s_views.erase(textureID);
     // Dokuyu kullanan, henüz çizilmemiş batch önce çizilir: yoksa silinen
     // (GL'de hemen yeniden verilebilen) ada bakan bir yuva kalırdı.
     for (size_t i = 1; i < s_textureSlotCount; ++i)
