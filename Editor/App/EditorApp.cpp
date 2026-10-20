@@ -212,6 +212,19 @@ void EditorApp::onInit() {
     // Konsol sink'ini EN BAŞTA bağla — içerik kaydının logları da yakalansın
     m_console.attach();
     setupActions();
+    // Kısayol düzenleyici (C2.10): kayıttaki hali varsayılan, kullanıcının değiştirdikleri üstüne.
+    m_actions.captureDefaults();
+    if (const std::filesystem::path prefs = editorPreferencesPath();
+        !prefs.empty() && !std::getenv("MYENGINE_EDITOR_NO_PERSIST")) {
+        std::string text;
+        if (FileUtil::readFile(prefs.parent_path() / "shortcuts.json", text)) m_actions.applyOverrides(text);
+    }
+    m_settings.actions = &m_actions;
+    m_settings.onShortcutsChanged = [this] {
+        if (std::getenv("MYENGINE_EDITOR_NO_PERSIST")) return;
+        if (const std::filesystem::path prefs = editorPreferencesPath(); !prefs.empty())
+            FileUtil::writeFileAtomically(prefs.parent_path() / "shortcuts.json", m_actions.overridesToJson() + "\n");
+    };
     [[maybe_unused]] const std::filesystem::path editorHostRoot =
         std::filesystem::current_path();
 
@@ -1169,6 +1182,7 @@ void EditorApp::onUpdate(float) {
         else if (envSettings == "settings-physics") page = P::Physics;
         else if (envSettings == "settings-audio") page = P::Audio;
         else if (envSettings == "settings-editor") page = P::EditorRendering;
+        else if (envSettings == "settings-shortcuts") page = P::Shortcuts;
         openSettings(page);
     }
 

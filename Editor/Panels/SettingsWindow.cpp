@@ -1,4 +1,5 @@
 #include "Editor/Panels/SettingsWindow.h"
+#include "Editor/App/EditorActions.h"
 #include "Editor/UI/EditorTheme.h"
 #include "Editor/UI/EditorWidgets.h"
 #include "Platform/Input.h"
@@ -245,6 +246,8 @@ void SettingsWindow::draw() {
     drawFooter();
     ImGui::EndGroup();
 
+    // Tuş beklenirken pencere kapanır ya da sayfa değişirse kısayollar kilitli kalmasın.
+    if (!m_captureShortcut.empty() && (!m_open || m_page != Page::Shortcuts)) stopShortcutCapture();
     if (!m_open) ImGui::CloseCurrentPopup();
     ImGui::EndPopup();
 }
@@ -259,6 +262,7 @@ void SettingsWindow::drawNavigation() {
         { Page::Physics,         Icon::Layers,   "Fizik katmanları", "Çarpışma katmanları",   true },
         { Page::Audio,           Icon::Sound,    "Ses",              "Veri yolları, efektler", true },
         { Page::EditorRendering, Icon::Chip,     "Çizim",            "Editörün arka ucu",     false },
+        { Page::Shortcuts,       Icon::Keyboard, "Kısayollar",       "Editörün tuşları",      false },
     };
 
     // Kenar çubuğu: pencerenin en derin katmanı (bg0), sağında ince ayraç.
@@ -359,6 +363,9 @@ void SettingsWindow::drawPage() {
     case Page::EditorRendering:
         head = { Icon::Chip, "Çizim", "Editörün kendisinin kullandığı grafik arayüzü. Oyunun ayarı Görüntü sayfasındadır." };
         break;
+    case Page::Shortcuts:
+        head = { Icon::Keyboard, "Kısayollar", "Editör eylemlerinin tuşları. Menüler, komut paleti ve Hakkında'daki tablo da bunları gösterir." };
+        break;
     }
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 p = ImGui::GetCursorScreenPos();
@@ -384,6 +391,7 @@ void SettingsWindow::drawPage() {
     case Page::Physics:         drawPhysics(); break;
     case Page::Audio:           drawAudio(); break;
     case Page::EditorRendering: drawEditorRendering(); break;
+    case Page::Shortcuts:       drawShortcuts(); break;
     }
 }
 
@@ -396,7 +404,7 @@ void SettingsWindow::drawFooter() {
     const float buttonH = 32.f;
     const float y = (kFooterHeight - buttonH) * 0.5f;
     ImGui::SetCursorScreenPos(ImVec2(p.x + 24.f, p.y + y + (buttonH - ImGui::GetTextLineHeight()) * 0.5f));
-    const bool projectPage = m_page != Page::EditorRendering;
+    const bool projectPage = m_page != Page::EditorRendering && m_page != Page::Shortcuts;
     if (projectPage && m_dirty) {
         const ImVec2 dot = ImGui::GetCursorScreenPos();
         dl->AddCircleFilled(ImVec2(dot.x + 4.f, dot.y + ImGui::GetTextLineHeight() * 0.5f), 4.f,
@@ -429,7 +437,9 @@ void SettingsWindow::drawFooter() {
         if (ImGui::Button("Kaydet ve kapat", ImVec2(bw, buttonH)) && saveProject()) m_open = false;
     } else {
         if (accentButton("Kapat", ImVec2(bw, buttonH))) m_open = false;
-        if (ImGui::IsKeyPressed(ImGuiKey_Escape) && m_captureAction < 0) m_open = false;
+        if (ImGui::IsKeyPressed(ImGuiKey_Escape) && m_captureAction < 0 && m_captureShortcut.empty() &&
+            m_captureShortcutEnd != ImGui::GetFrameCount())
+            m_open = false;
     }
     ImGui::SetCursorScreenPos(p);
     ImGui::Dummy(ImVec2(width, kFooterHeight));
@@ -1097,4 +1107,164 @@ void SettingsWindow::drawEditorRendering() {
         }
         endCard();
     }
+}
+
+// ── Editör: kısayollar (C2.10) ──────────────────────────────────────────────
+namespace {
+
+const char* shortcutGroup(const std::string& id) {
+    const std::string prefix = id.substr(0, id.find('.'));
+    static const std::pair<const char*, const char*> kGroups[] = {
+        { "play", "Oynatma" }, { "scene", "Sahne" }, { "edit", "Düzenleme" }, { "asset", "Dosyalar" },
+        { "view", "Görünüm" }, { "project", "Proje" }, { "file", "Dosya" }, { "scripts", "Script'ler" },
+        { "help", "Yardım" }, { "palette", "Yardım" }, { "gizmo", "Sahne araçları" }, { "game", "Proje" },
+        { "app", "Uygulama" },
+    };
+    for (const auto& [key, title] : kGroups)
+        if (prefix == key) return title;
+    return "Diğer";
+}
+
+std::string lowerText(std::string text) {
+    std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return text;
+}
+
+bool ignoredCaptureKey(ImGuiKey key) {
+    switch (key) {
+    case ImGuiKey_LeftCtrl: case ImGuiKey_RightCtrl: case ImGuiKey_LeftShift: case ImGuiKey_RightShift:
+    case ImGuiKey_LeftAlt: case ImGuiKey_RightAlt: case ImGuiKey_LeftSuper: case ImGuiKey_RightSuper:
+    case ImGuiKey_ReservedForModCtrl: case ImGuiKey_ReservedForModShift: case ImGuiKey_ReservedForModAlt:
+    case ImGuiKey_ReservedForModSuper:
+        return true;
+    default:
+        return (key >= ImGuiKey_GamepadStart && key <= ImGuiKey_GamepadRStickDown) ||
+               (key >= ImGuiKey_MouseLeft && key <= ImGuiKey_MouseWheelY);
+    }
+}
+
+} // namespace
+
+void SettingsWindow::stopShortcutCapture() {
+    m_captureShortcut.clear();
+    m_captureShortcutEnd = ImGui::GetFrameCount();
+    if (actions) actions->setCapturing(false);
+}
+
+void SettingsWindow::captureShortcut() {
+    const ImGuiIO& io = ImGui::GetIO();
+    for (int k = ImGuiKey_NamedKey_BEGIN; k < ImGuiKey_NamedKey_END; ++k) {
+        const ImGuiKey key = static_cast<ImGuiKey>(k);
+        if (ignoredCaptureKey(key) || !ImGui::IsKeyPressed(key, false)) continue;
+        const bool primary = io.KeyCtrl || io.KeySuper;
+        if (key == ImGuiKey_Escape && !primary && !io.KeyShift) {   // vazgeç
+            stopShortcutCapture();
+            return;
+        }
+        const std::string taken = actions->setShortcut(m_captureShortcut, Shortcut(key, primary, io.KeyShift));
+        m_shortcutNote.clear();
+        if (!taken.empty())
+            if (const EditorAction* other = actions->find(taken))
+                m_shortcutNote = "Bu kısayol \"" + other->title + "\" eyleminden alındı (o artık kısayolsuz).";
+        stopShortcutCapture();
+        if (onShortcutsChanged) onShortcutsChanged();
+        return;
+    }
+}
+
+void SettingsWindow::drawShortcuts() {
+    const auto& pal = EditorTheme::pal();
+    if (!actions) return;
+    if (!m_captureShortcut.empty()) captureShortcut();
+
+    ImGui::SetNextItemWidth(260.f);
+    ImGui::InputTextWithHint("##shortcut_filter", "Eylem ya da tuş ara...", m_shortcutFilter, sizeof(m_shortcutFilter));
+    ImGui::SameLine();
+    if (ImGui::Button("Hepsini varsayılana döndür")) {
+        for (const EditorAction& action : actions->all()) actions->resetShortcuts(action.id);
+        m_shortcutNote.clear();
+        if (onShortcutsChanged) onShortcutsChanged();
+    }
+    if (!m_shortcutNote.empty()) ImGui::TextColored(pal.accent2, "%s", m_shortcutNote.c_str());
+    ImGui::Dummy(ImVec2(0.f, 4.f));
+
+    // Gruplara göre (önekten), grup içinde kayıt sırasıyla.
+    const std::string needle = lowerText(m_shortcutFilter);
+    std::vector<const EditorAction*> rows;
+    for (const EditorAction& action : actions->all()) {
+        const std::string keys = lowerText(EditorActions::formatShortcut(action.shortcuts.empty() ? Shortcut{} : action.shortcuts.front()));
+        if (!needle.empty() && lowerText(action.title).find(needle) == std::string::npos &&
+            lowerText(action.keywords).find(needle) == std::string::npos && keys.find(needle) == std::string::npos)
+            continue;
+        rows.push_back(&action);
+    }
+    std::stable_sort(rows.begin(), rows.end(), [](const EditorAction* a, const EditorAction* b) {
+        return std::string(shortcutGroup(a->id)) < std::string(shortcutGroup(b->id));
+    });
+
+    if (!ImGui::BeginTable("##shortcuts", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) return;
+    ImGui::TableSetupColumn("Eylem", ImGuiTableColumnFlags_WidthStretch);
+    ImGui::TableSetupColumn("Kısayol", ImGuiTableColumnFlags_WidthFixed, 190.f);
+    ImGui::TableSetupColumn("##actions", ImGuiTableColumnFlags_WidthFixed, 190.f);
+    const char* lastGroup = nullptr;
+    for (const EditorAction* action : rows) {
+        const char* group = shortcutGroup(action->id);
+        if (!lastGroup || std::string(group) != lastGroup) {
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn();
+            ImGui::TextColored(pal.textDim, "%s", group);
+            lastGroup = group;
+        }
+        ImGui::PushID(action->id.c_str());
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted(action->title.c_str());
+        const bool changed = !actions->isDefault(*action);
+        if (changed) {
+            ImGui::SameLine();
+            ImGui::TextColored(pal.accent2, "•");
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Varsayılandan farklı");
+        }
+        ImGui::TableNextColumn();
+        if (m_captureShortcut == action->id) {
+            ImGui::TextColored(pal.accent, "Tuşlara bas... (Esc: vazgeç)");
+        } else {
+            std::string keys;
+            for (const Shortcut& s : action->shortcuts) {
+                if (!keys.empty()) keys += "  /  ";
+                keys += EditorActions::formatShortcut(s);
+            }
+            if (keys.empty()) ImGui::TextDisabled("—");
+            else ImGui::TextUnformatted(keys.c_str());
+        }
+        ImGui::TableNextColumn();
+        if (!EditorActions::editable(*action)) {
+            ImGui::TextDisabled("oyun tuşu (sabit)");
+        } else {
+            if (ImGui::SmallButton("Değiştir")) {
+                m_captureShortcut = action->id;
+                m_shortcutNote.clear();
+                actions->setCapturing(true);
+            }
+            ImGui::SameLine();
+            ImGui::BeginDisabled(action->shortcuts.empty());
+            if (ImGui::SmallButton("Kaldır")) {
+                actions->clearShortcuts(action->id);
+                if (onShortcutsChanged) onShortcutsChanged();
+            }
+            ImGui::EndDisabled();
+            ImGui::SameLine();
+            ImGui::BeginDisabled(!changed);
+            if (ImGui::SmallButton("Sıfırla")) {
+                actions->resetShortcuts(action->id);
+                if (onShortcutsChanged) onShortcutsChanged();
+            }
+            ImGui::EndDisabled();
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort | ImGuiHoveredFlags_AllowWhenDisabled))
+                ImGui::SetTooltip("Varsayılan kısayola döndür");
+        }
+        ImGui::PopID();
+    }
+    ImGui::EndTable();
 }

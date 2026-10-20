@@ -980,6 +980,12 @@ Birden çok nesne seçiliyken sahnede sürüklemek ya da gizmo hepsini birlikte 
 
 ### Temel kısayollar
 
+Kısayollar **Ayarlar > Kısayollar**'dan (ya da komut paletinde "Kısayolları düzenle") değiştirilir:
+- **Değiştir**'e basıp yeni tuş birleşimine basın. Birleşimi başka bir eylem kullanıyorsa kısayol o eylemden alınır ve size söylenir.
+- **Kaldır** kısayolu siler, **Sıfırla** varsayılanına döndürür.
+- Seçimler editörün ayar klasöründeki `shortcuts.json`'a yazılır.
+- Oyun görünümünde de çalışan F5/F6/F7 sabittir.
+
 | Kısayol | İşlem |
 |---|---|
 | `Ctrl/⌘+K` | Komut paletini aç |

@@ -160,6 +160,9 @@ void EditorApp::setupActions() {
             openSettings(m_hasProject ? SettingsWindow::Page::General
                                       : SettingsWindow::Page::EditorRendering);
         });
+    a.add({ "view.shortcuts", "Kısayolları düzenle..." }).search("shortcut keybinding kisayol tus")
+        .icon(Icon::Keyboard).when([this] { return !m_settings.isOpen(); })
+        .does([this] { openSettings(SettingsWindow::Page::Shortcuts); });
     a.add({ "project.newFolder", "Projede yeni klasör oluştur" }).search("folder dizin yeni")
         .icon(Icon::Plus).when(editing)
         .does([this] {

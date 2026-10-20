@@ -3807,6 +3807,29 @@ int main() {
         pump([&] { return !client.connected(); });
         CHECK(!client.connected(), "closing the game ends the session");
     }
+    {   // C2.10: kısayol düzenleyici — değiştir, çakışanı al, oyun tuşu sabit, dosyaya yaz/oku.
+        const auto make = [](EditorActions& actions) {
+            actions.add({ "scene.save", "Sahneyi kaydet" }).keys({ ImGuiKey_S, true, false, true }).does([] {});
+            actions.add({ "edit.duplicate", "Çoğalt" }).keys({ ImGuiKey_D, true }).does([] {});
+            actions.add({ "play.toggle", "Oynat" }).keys({ ImGuiKey_F5, false, false, false, true }).does([] {});
+            actions.captureDefaults();
+        };
+        EditorActions actions;
+        make(actions);
+        const std::string taken = actions.setShortcut("scene.save", Shortcut(ImGuiKey_D, true));
+        CHECK(taken == "edit.duplicate" && actions.find("edit.duplicate")->shortcuts.empty() &&
+              actions.shortcutText("scene.save") == "Ctrl/⌘+D" && actions.find("scene.save")->shortcuts[0].whileTyping,
+              "a new shortcut takes the keys from the action that had them and keeps its own behaviour");
+        CHECK(actions.setShortcut("play.toggle", Shortcut(ImGuiKey_F6)).empty() && actions.shortcutText("play.toggle") == "F5",
+              "keys read from game input stay fixed");
+        EditorActions fresh;
+        make(fresh);
+        CHECK(fresh.applyOverrides(actions.overridesToJson()) == 2 && fresh.shortcutText("scene.save") == "Ctrl/⌘+D" &&
+              fresh.find("edit.duplicate")->shortcuts.empty(), "changed shortcuts round-trip through the file");
+        fresh.resetShortcuts("scene.save");
+        CHECK(fresh.shortcutText("scene.save") == "Ctrl/⌘+S" && fresh.isDefault(*fresh.find("scene.save")) &&
+              fresh.applyOverrides("bozuk") == 0, "reset restores the default; a broken file changes nothing");
+    }
     {   // B10: editör eylem kaydı — tek tanım, koşul, kısayol yazısı.
         EditorActions actions;
         int saved = 0;

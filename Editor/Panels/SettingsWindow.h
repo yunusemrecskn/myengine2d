@@ -16,9 +16,11 @@
 //  ve input.json'a yazar, "Vazgeç" geri alır. Editör ayarları hemen kaydedilir.
 //  Dışa aktarılan oyun ve "Ayrı pencerede oyna" aynı project.json'u okur.
 // ══════════════════════════════════════════════════════════════════════════════
+class EditorActions;
+
 class SettingsWindow {
 public:
-    enum class Page { General, Display, Input, Physics, Audio, EditorRendering };
+    enum class Page { General, Display, Input, Physics, Audio, EditorRendering, Shortcuts };
 
     // Pencereyi bu projeyle açar (proje yoksa yalnız editör sayfası).
     void open(const std::string& projectRoot, Page page = Page::General);
@@ -32,6 +34,8 @@ public:
     std::string runningRenderer;               // şu an çalışan arka ucun anahtarı
     std::function<void(const std::string&)> onEditorRendererChanged;
     std::function<void()> onRestart;           // editörü yeniden başlat
+    EditorActions* actions = nullptr;          // kısayol düzenleyici (C2.10)
+    std::function<void()> onShortcutsChanged;  // kısayollar değişti: diske yaz
 
 private:
     using ActionList = std::vector<std::pair<std::string, std::vector<InputMap::Binding>>>;
@@ -46,6 +50,9 @@ private:
     void drawPhysics();
     void drawAudio();
     void drawEditorRendering();
+    void drawShortcuts();
+    void captureShortcut();
+    void stopShortcutCapture();
     // Arka uç kartları: value "auto"/"metal"/...; editor=true ise editörün listesi.
     bool rendererCards(const char* id, std::string& value, bool editor);
     void captureBinding();
@@ -74,4 +81,10 @@ private:
     int  m_captureFrames = 0;
     char m_newAction[64] = {};
     int  m_audioBus = 2;           // Ses sayfasında efektleri düzenlenen yol (Efekt)
+
+    // Kısayol düzenleyici: tuşu beklenen eylem (boşsa yok).
+    std::string m_captureShortcut;
+    int         m_captureShortcutEnd = -1;   // yakalamanın bittiği kare (Esc pencereyi kapatmasın)
+    char        m_shortcutFilter[64] = {};
+    std::string m_shortcutNote;
 };

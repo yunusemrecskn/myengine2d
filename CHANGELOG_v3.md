@@ -104,6 +104,9 @@
   bayrak verilmedikçe hiçbir port açmaz.
 - Profiler: GPU kare süresi artık OpenGL (zaman sorgusu) ve Vulkan'da (zaman damgası) da
   ölçülür; tahmini GPU belleği (doku ve render hedefi sayısı/MB) ve en büyük dokular.
+- Kısayol düzenleyici (Ayarlar > Kısayollar): her eylemin tuşu değiştirilir, kaldırılır ya da
+  varsayılana döner; çakışan kısayol öbür eylemden alınır. Menüler, palet ve Hakkında
+  tablosu yeni tuşları gösterir; seçimler shortcuts.json'da kalıcı.
 - `tools/install_mac.sh`: kaynağın son halini Release derleyip /Applications/MyEngine.app
   olarak kurar (Launchpad/Spotlight hep güncel motoru açar; önceki yabancı kurulum Çöp
   Sepeti'ne taşınır).
