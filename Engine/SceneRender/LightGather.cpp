@@ -1,6 +1,7 @@
 #include "SceneRender/LightGather.h"
 #include "Scene/Components/Components.h"
 #include "Scene/Hierarchy.h"
+#include "Scene/Autotile.h"
 #include <algorithm>
 #include <cstring>
 #include <unordered_map>
@@ -19,7 +20,8 @@ struct OutlineCache {
 };
 std::unordered_map<const TilemapComponent*, OutlineCache> g_outlines;
 
-std::uint64_t hashTilemap(const TilemapComponent& tm) {
+// Gölge düşüren hücreler: dolu ve karo ayarında gölgesi kapatılmamış (C3.1).
+std::uint64_t hashTilemap(const TilemapComponent& tm, const std::vector<int>& tiles) {
     std::uint64_t h = 1469598103934665603ull;
     auto mix = [&h](std::uint64_t v) { h ^= v; h *= 1099511628211ull; };
     mix(static_cast<std::uint64_t>(tm.width));
@@ -28,7 +30,7 @@ std::uint64_t hashTilemap(const TilemapComponent& tm) {
     static_assert(sizeof(cellBits) == sizeof(tm.cellSize));
     std::memcpy(&cellBits, &tm.cellSize, sizeof(cellBits));
     mix(cellBits);
-    for (const int gid : tm.tiles) mix(static_cast<std::uint32_t>(gid > 0 ? 1 : 0));
+    for (const int gid : tiles) mix(static_cast<std::uint32_t>(gid > 0 ? 1 : 0));
     return h;
 }
 
@@ -94,9 +96,18 @@ bool build(entt::registry& reg, const glm::vec4& view, const glm::vec3& ambient,
                 if (!tm.castShadows || reg.all_of<HiddenTag>(e)) return;
                 OutlineCache& cache = g_outlines[&tm];
                 cache.touched = true;
-                const std::uint64_t h = hashTilemap(tm);
+                // Gölgesi kapatılmış karolar (çimen, süs) boş sayılır.
+                static std::vector<int> casting;
+                const std::vector<int>* tiles = &tm.tiles;
+                if (const Autotile::Tileset& set = Autotile::tilesetFor(tm.tilesetPath); set.anyShadowless()) {
+                    casting.resize(tm.tiles.size());
+                    for (size_t i = 0; i < tm.tiles.size(); ++i)
+                        casting[i] = tm.tiles[i] > 0 && set.info(tm.tiles[i]).shadow ? tm.tiles[i] : 0;
+                    tiles = &casting;
+                }
+                const std::uint64_t h = hashTilemap(tm, *tiles);
                 if (h != cache.hash || cache.local.empty()) {
-                    Lighting2D::tilemapOutline(tm.tiles, tm.width, tm.height, std::max(1.f, tm.cellSize),
+                    Lighting2D::tilemapOutline(*tiles, tm.width, tm.height, std::max(1.f, tm.cellSize),
                                    cache.local);
                     cache.hash = h;
                 }

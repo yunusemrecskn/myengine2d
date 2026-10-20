@@ -3,6 +3,7 @@
 #include "Physics/CharacterBody.h"
 #include "Physics/PhysicsHelpers.h"
 #include "Physics/PhysicsWorld.h"
+#include "Scene/Autotile.h"
 #include "Scene/Hierarchy.h"
 #include "Scene/Scene.h"
 #include "Core/Log.h"
@@ -379,9 +380,11 @@ Grid buildGrid(Scene& scene, const NavigationSettings& settings) {
         const glm::vec2 size{ tm.width * tm.cellSize, tm.height * tm.cellSize };
         bounds.add(topLeft - glm::vec2(0.f, size.y), topLeft + glm::vec2(size.x, 0.f));
         if (pw) continue;   // fizik açıkken dolu hücreler zaten statik şekil
+        // Karo ayarında çarpışması olmayan ya da tek yönlü karolar engel değildir (C3.1).
+        const Autotile::Tileset& set = Autotile::tilesetFor(tm.tilesetPath);
         for (int r = 0; r < tm.height; ++r)
             for (int c = 0; c < tm.width; ++c)
-                if (tm.at(c, r) != 0)
+                if (const int gid = tm.at(c, r); gid != 0 && set.info(gid).blocks())
                     tileRects.push_back({ topLeft + glm::vec2(c * tm.cellSize, -(r + 1) * tm.cellSize),
                                           topLeft + glm::vec2((c + 1) * tm.cellSize, -r * tm.cellSize) });
     }

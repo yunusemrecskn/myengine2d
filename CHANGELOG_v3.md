@@ -123,6 +123,12 @@
 - Düzeltme: proje değişirken eski projenin derlemesi sürüyorsa onun modülü yeni projede
   yüklü kalabiliyordu; derleme artık modül bırakılmadan önce bekleniyor.
 - Windows: büyük test dosyası MSVC'nin bölüm sınırını aşıyordu (C1128); `/bigobj` eklendi.
+- Karo ayarları (Tile Paleti > Karo ayarları): karo başına çarpışma şekli (dolu, yok, tek
+  yönlü platform, üst/alt yarı, rampa), gölge, animasyon (karo ve sağındakiler, hız) ve
+  script'lerin okuduğu özellikler (`Autotile::tileProperty` / `tileNumber`). Karo setinin
+  .tileset.json dosyasında; palette küçük işaretlerle görünür. Çarpıştırıcı üretimi, gölge ve
+  yol bulma bunlara uyar; animasyonlu karolar yalnız kare değişince parçayı yeniden kurar.
+  Tiled karo setlerindeki animasyon ve özellikler de aktarılır.
 - `tools/install_mac.sh`: kaynağın son halini Release derleyip /Applications/MyEngine.app
   olarak kurar (Launchpad/Spotlight hep güncel motoru açar; önceki yabancı kurulum Çöp
   Sepeti'ne taşınır).

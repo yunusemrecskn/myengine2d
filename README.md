@@ -390,6 +390,29 @@ Diğer işlevler `Scene/Autotile.h`'tadır:
 - `paintCells` / `eraseCells`: hücre listesi.
 - `refresh`: terrain değiştikten sonra bütün haritayı yeniden seçer.
 
+### Karo ayarları
+
+Paletten bir karo seçilince altında **Karo ayarları** açılır. Ayarlar terrain'lerle aynı `.tileset.json` dosyasına yazılır ve o karo setini kullanan bütün haritalarda geçerlidir:
+
+- **Çarpışma:** *Dolu* (varsayılan), *Yok* (içinden geçilir: çimen, süs), *Tek yönlü platform* (yalnız üstten basılır, alttan zıplanıp geçilir), *Üst yarı*, *Alt yarı*, *Rampa* (sağa ya da sola yükselen üçgen). Dolu karolar yine birleşik az sayıda çarpıştırıcıya iner; tek yönlü ve yarım karolar satır boyunca birleşir. Yol bulma çarpışması olmayan ve tek yönlü karoları engel saymaz.
+- **Gölge düşürür:** kapalı karolar haritanın gölgesine girmez.
+- **Animasyon karesi:** karo ve karo setinde sağındaki karolar verilen hızda sırayla oynar (su, lav, meşale). Haritaya yalnız ilk karo konur; editörde de oynar.
+- **Özellikler:** script'lerin okuduğu serbest ad = değer çiftleri (`tur = lav`, `hasar = 2`).
+
+Palette ayarı olan karolar küçük işaretlerle görünür: sol altta çarpışma şekli, sağ altta animasyon, sağ üstte özellik noktası.
+
+```cpp
+// Oyuncunun ayağının altındaki karo (yukarıdaki KazmaScript gibi hücre bulunur):
+Entity zemin = find("Zemin");
+const auto& harita = zemin.getComponent<TilemapComponent>();
+const glm::vec2 kose = Hierarchy::world(reg(), zemin.getHandle()).position;
+const glm::ivec2 hucre = harita.cellAt(kose, globalPosition() + glm::vec2(0.f, -20.f));
+if (Autotile::tileProperty(harita, hucre.x, hucre.y, "tur") == "lav") reloadScene();
+can -= Autotile::tileNumber(harita, hucre.x, hucre.y, "hasar");
+```
+
+Tiled'dan aktarılan haritalarda karo setindeki karo animasyonları ve özellikleri bu ayarlara aktarılır; Tiled'da `shape` (`oneway`, `none`, `slopeRight`...) ve `shadow` özellikleri karo ayarı olarak okunur.
+
 ## Çizim sırası ve ışık katmanları
 
 - Sprite, çokgen ve çizgilerin **Katman**ı (0–15) çizim sırasıdır; aynı katmanda sahne ağacı sırası geçerlidir.
@@ -501,7 +524,7 @@ void onUpdate(float dt) override {
 
 Düşmanların ve NPC'lerin engellerin etrafından hedefe gitmesi için A* yol bulma (Godot AStarGrid2D / NavigationAgent2D karşılığı):
 
-- **Izgara kendiliğinden kurulur:** statik fizik şekilleri (tetikler ve tek yönlü platformlar hariç) ve dolu tilemap hücreleri engeldir. Ayarlar **Sahne → Yol bulma**'dadır: hücre boyu, ajan yarıçapı (yollar engellerden en az bu kadar uzak geçer) ve çapraz yürüyüş (köşe kesmeden). Bulunan yol, görüş hattı açık ara noktalar atlanarak düzleştirilir.
+- **Izgara kendiliğinden kurulur:** statik fizik şekilleri (tetikler ve tek yönlü platformlar hariç) ve dolu tilemap hücreleri (karo ayarında çarpışması olanlar) engeldir. Ayarlar **Sahne → Yol bulma**'dadır: hücre boyu, ajan yarıçapı (yollar engellerden en az bu kadar uzak geçer) ve çapraz yürüyüş (köşe kesmeden). Bulunan yol, görüş hattı açık ara noktalar atlanarak düzleştirilir.
 - **Yol Bulma Ajanı** bileşeni nesneyi hedefe kendisi yürütür. *Takip et* alanına bir nesnenin adı yazılırsa (ör. `Oyuncu`) onu kovalar; yol aralıklarla tazelenir. Nesnede Karakter Gövdesi varsa ajan onu `moveAndSlide` ile yürütür (platform karakterinde yalnız yatay; kuşbakışında her yöne).
 - **Kaçınma** (ajanda): öteki ajanlara çarpmadan onları dolanarak yürür (örneklemeli RVO; karşılaşmada sağdan geçer). Kalabalık, sürü, kuşbakışı düşmanlar için; yerçekimli platform karakterinde kullanılmaz.
 - **Yol Bulma Engeli** bileşeni (fizik gerekmez): nesnenin kapladığı dikdörtgen ya da daire ızgarada kapanır. Engel hareket edince yalnız eski ve yeni hücreleri yenilenir; yolu kesilen ajan kendiliğinden yeniden yol arar, açılan yol da kullanılır (itilen sandık, açılıp kapanan kapı). Seçili engelin alanı sahnede görünür.

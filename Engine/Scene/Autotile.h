@@ -20,11 +20,20 @@ struct TilemapComponent;
 //  Bir maskeye birden çok karo verilebilir (çeşit): hücrenin konumundan
 //  seçilir, yeniden boyamada değişmez.
 //
-//  Terrain'ler karo görselinin yanındaki dosyadadır ve o görseli kullanan
-//  bütün haritalarda geçerlidir:  art/tiles.png → art/tiles.tileset.json
+//  Karo ayarları (Tileset v2, C3.1): karo başına çarpışma şekli (dolu, yok,
+//  tek yönlü, yarım, rampa), gölge, animasyon kareleri ve script'lerin
+//  okuduğu serbest özellikler ("hasar" = "1"). Varsayılan karo dolu, gölge
+//  düşüren, durağan ve özelliksizdir; yalnız farklı olanlar yazılır.
+//
+//  Terrain'ler ve karo ayarları karo görselinin yanındaki dosyadadır ve o
+//  görseli kullanan bütün haritalarda geçerlidir:
+//      art/tiles.png → art/tiles.tileset.json
 //      { "format": 1, "terrains": [ { "name": "Taş", "mode": "sides",
 //        "tiles": { "0": [1], "1": [2], ..., "15": [17, 18, 19] },
-//        "extraFull": [33, 34] } ] }                     (extraFull isteğe bağlı)
+//        "extraFull": [33, 34] } ],                      (extraFull isteğe bağlı)
+//        "tiles": { "40": { "shape": "oneway" },
+//                   "41": { "frames": [41, 42, 43, 44], "fps": 6, "shadow": false,
+//                           "props": { "hasar": "1" } } } }
 // ══════════════════════════════════════════════════════════════════════════════
 namespace Autotile {
 
@@ -49,11 +58,43 @@ struct Terrain {
     bool empty() const { return tiles.empty(); }
 };
 
+// Karonun çarpışma şekli (haritanın generateColliders'ı açıksa). Rampa adı
+// yükselen yönü söyler: SlopeRight ◢ (sağa doğru yükselir), SlopeLeft ◣.
+enum class TileShape { Full, None, OneWay, HalfTop, HalfBottom, SlopeRight, SlopeLeft, COUNT };
+
+struct TileInfo {
+    TileShape        shape = TileShape::Full;
+    bool             shadow = true;     // castShadows açık haritada ışığı keser
+    std::vector<int> frames;            // animasyon kareleri (gid); 2'den azsa durağan
+    float            fps = 8.f;
+    std::map<std::string, std::string> props;   // script'lerin okuduğu özellikler
+
+    bool animated() const { return frames.size() > 1 && fps > 0.f; }
+    // Fizik ve yol bulma için engel mi (tek yönlü platform engel sayılmaz)?
+    bool blocks() const { return shape != TileShape::None && shape != TileShape::OneWay; }
+    bool isDefault() const {
+        return shape == TileShape::Full && shadow && !animated() && props.empty();
+    }
+};
+
 struct Tileset {
     std::vector<Terrain> terrains;
+    std::map<int, TileInfo> tiles;      // gid → ayar (yalnız varsayılandan farklılar)
+
     const Terrain* find(const std::string& name) const;
     Terrain*       find(const std::string& name);
+    // Karonun ayarı (yoksa varsayılan karo).
+    const TileInfo& info(int gid) const;
+    bool anyAnimated() const;
+    bool anyShadowless() const;
+    // Animasyonlu karonun t saniyedeki karesi (durağansa kendisi).
+    int frameAt(int gid, double seconds) const;
+    // Varsayılana dönen ayarları atar (dosya yalnız farkları tutsun).
+    void prune();
 };
+
+const char* shapeName(TileShape shape);          // "full", "oneway", ...
+TileShape   shapeFromName(const std::string& name);
 
 // Mod için geçerli maskeler (Sides: 0..15; Blob: 47 maske, artan sırada).
 const std::vector<int>& masks(Mode mode);
@@ -98,5 +139,14 @@ bool save(const std::string& tilesetImage, const Tileset& tileset, std::string* 
 // Görselin terrain'leri (yüklenir ve önbelleğe alınır; save önbelleği yeniler).
 // Script'ten: Autotile::paint(harita, sütun, satır, *Autotile::tilesetFor(yol).find("Taş"))
 const Tileset& tilesetFor(const std::string& tilesetImage);
+
+// ── Karo özellikleri (script'ler) ────────────────────────────────────────
+// Hücredeki karonun ayarı (boş hücre ya da harita dışı: varsayılan).
+//   if (Autotile::tileProperty(harita, s, r, "tur") == "lav") olum();
+//   hasar += Autotile::tileNumber(harita, s, r, "hasar");
+const TileInfo& tileInfo(const TilemapComponent& map, int col, int row);
+std::string tileProperty(const TilemapComponent& map, int col, int row, const std::string& key,
+                         const std::string& fallback = {});
+float tileNumber(const TilemapComponent& map, int col, int row, const std::string& key, float fallback = 0.f);
 
 } // namespace Autotile

@@ -1,6 +1,7 @@
 #include "Scene/Import/TiledImporter.h"
 #include "Scene/Scene.h"
 #include "Scene/Components/Components.h"
+#include "Scene/Autotile.h"
 #include "Assets/AssetManager.h"
 #include "Core/Log.h"
 #include "nlohmann/json.hpp"
@@ -111,6 +112,50 @@ int TiledImporter::importTMJ(Scene& scene, const std::string& path,
             if (!texID)
                 LOG_WARN("TiledImporter: tileset görseli yüklenemedi: " << texPathStr
                          << " (harita yine de aktarılır, doku sonradan bağlanabilir)");
+        }
+
+        // ── Karo ayarları: animasyon ve özellikler (C3.1) ──────────────
+        if (!texPathStr.empty() && ts.contains("tiles") && ts["tiles"].is_array()) {
+            Autotile::Tileset settings;
+            Autotile::load(texPathStr, settings);   // var olan terrain'ler korunur
+            int withSettings = 0;
+            for (const json& tile : ts["tiles"]) {
+                if (!tile.is_object() || !tile.contains("id") || !tile["id"].is_number_integer()) continue;
+                const int gid = tile["id"].get<int>() + 1;
+                if (gid <= 0 || gid > columns * rows) continue;
+                Autotile::TileInfo info = settings.info(gid);
+                if (const auto anim = tile.find("animation"); anim != tile.end() && anim->is_array()) {
+                    info.frames.clear();
+                    double total = 0.0;
+                    for (const json& f : *anim) {
+                        if (!f.is_object()) continue;
+                        info.frames.push_back(intField(f, "tileid", 0) + 1);
+                        total += std::max(1, intField(f, "duration", 100));
+                    }
+                    // Tiled kare başına süre verir; motor tek hız kullanır (ortalama).
+                    if (!info.frames.empty()) info.fps = static_cast<float>(1000.0 * info.frames.size() / total);
+                }
+                if (const auto props = tile.find("properties"); props != tile.end() && props->is_array())
+                    for (const json& prop : *props) {
+                        if (!prop.is_object() || !prop.contains("value")) continue;
+                        const std::string name = prop.value("name", std::string());
+                        const json& value = prop["value"];
+                        if (name.empty()) continue;
+                        if (name == "shape" && value.is_string()) info.shape = Autotile::shapeFromName(value.get<std::string>());
+                        else if (name == "shadow" && value.is_boolean()) info.shadow = value.get<bool>();
+                        else if (value.is_string()) info.props[name] = value.get<std::string>();
+                        else if (value.is_primitive() && !value.is_null()) info.props[name] = value.dump();
+                    }
+                if (!info.isDefault()) {
+                    settings.tiles[gid] = std::move(info);
+                    ++withSettings;
+                }
+            }
+            std::string saveError;
+            if (withSettings > 0 && !Autotile::save(texPathStr, settings, &saveError))
+                LOG_WARN("TiledImporter: karo ayarları yazılamadı: " << saveError);
+            else if (withSettings > 0)
+                LOG_INFO("TiledImporter: " << withSettings << " karonun animasyonu/özellikleri aktarıldı.");
         }
 
         // ── Tile katmanları ─────────────────────────────────────────────

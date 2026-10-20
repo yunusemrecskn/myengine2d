@@ -4,6 +4,7 @@
 #include "Core/VirtualFS.h"
 #include "nlohmann/json.hpp"
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
@@ -90,6 +91,53 @@ Terrain* Tileset::find(const std::string& name) {
     for (Terrain& t : terrains)
         if (t.name == name) return &t;
     return nullptr;
+}
+
+namespace {
+const TileInfo& defaultTile() {
+    static const TileInfo d;
+    return d;
+}
+constexpr const char* kShapeNames[] = { "full", "none", "oneway", "halfTop", "halfBottom",
+                                        "slopeRight", "slopeLeft" };
+static_assert(sizeof(kShapeNames) / sizeof(kShapeNames[0]) == static_cast<size_t>(TileShape::COUNT));
+} // namespace
+
+const char* shapeName(TileShape shape) {
+    const int i = static_cast<int>(shape);
+    return i >= 0 && i < static_cast<int>(TileShape::COUNT) ? kShapeNames[i] : "full";
+}
+
+TileShape shapeFromName(const std::string& name) {
+    for (int i = 0; i < static_cast<int>(TileShape::COUNT); ++i)
+        if (name == kShapeNames[i]) return static_cast<TileShape>(i);
+    return TileShape::Full;
+}
+
+const TileInfo& Tileset::info(int gid) const {
+    const auto it = tiles.find(gid);
+    return it == tiles.end() ? defaultTile() : it->second;
+}
+
+bool Tileset::anyAnimated() const {
+    return std::any_of(tiles.begin(), tiles.end(), [](const auto& t) { return t.second.animated(); });
+}
+
+bool Tileset::anyShadowless() const {
+    return std::any_of(tiles.begin(), tiles.end(), [](const auto& t) { return !t.second.shadow; });
+}
+
+int Tileset::frameAt(int gid, double seconds) const {
+    const TileInfo& t = info(gid);
+    if (!t.animated() || !(seconds >= 0.0)) return gid;   // NaN dahil
+    const double step = std::floor(seconds * static_cast<double>(t.fps));
+    const auto n = static_cast<long long>(t.frames.size());
+    return t.frames[static_cast<size_t>(static_cast<long long>(std::fmod(step, 1e15)) % n)];
+}
+
+void Tileset::prune() {
+    for (auto it = tiles.begin(); it != tiles.end();)
+        it = it->second.isDefault() ? tiles.erase(it) : std::next(it);
 }
 
 const std::vector<int>& masks(Mode mode) {
@@ -275,6 +323,24 @@ bool load(const std::string& tilesetImage, Tileset& out, std::string* error) {
                 if (g.is_number_integer() && g.get<int>() > 0) t.extraFull.push_back(g.get<int>());
             out.terrains.push_back(std::move(t));
         }
+        const nlohmann::json tiles = doc.value("tiles", nlohmann::json::object());
+        for (const auto& [key, jt] : tiles.items()) {
+            const int gid = std::atoi(key.c_str());
+            if (gid <= 0 || !jt.is_object()) continue;
+            TileInfo info;
+            info.shape = shapeFromName(jt.value("shape", std::string("full")));
+            info.shadow = jt.value("shadow", true);
+            for (const nlohmann::json& g : jt.value("frames", nlohmann::json::array()))
+                if (g.is_number_integer() && g.get<int>() > 0) info.frames.push_back(g.get<int>());
+            info.fps = jt.value("fps", 8.f);
+            if (!std::isfinite(info.fps) || info.fps < 0.f) info.fps = 8.f;
+            const nlohmann::json props = jt.value("props", nlohmann::json::object());
+            for (const auto& [name, value] : props.items()) {
+                if (value.is_string()) info.props[name] = value.get<std::string>();
+                else if (value.is_primitive() && !value.is_null()) info.props[name] = value.dump();
+            }
+            if (!info.isDefault()) out.tiles[gid] = std::move(info);
+        }
         return true;
     } catch (const std::exception& ex) {
         if (error) *error = path + ": " + ex.what();
@@ -309,7 +375,21 @@ bool save(const std::string& tilesetImage, const Tileset& tileset, std::string* 
         if (!t.extraFull.empty()) jt["extraFull"] = t.extraFull;
         terrains.push_back(std::move(jt));
     }
-    const nlohmann::json doc = { {"format", 1}, {"terrains", terrains} };
+    nlohmann::json doc = { {"format", 1}, {"terrains", terrains} };
+    nlohmann::json tiles = nlohmann::json::object();
+    for (const auto& [gid, info] : tileset.tiles) {
+        if (gid <= 0 || info.isDefault()) continue;
+        nlohmann::json jt = nlohmann::json::object();
+        if (info.shape != TileShape::Full) jt["shape"] = shapeName(info.shape);
+        if (!info.shadow) jt["shadow"] = false;
+        if (info.animated()) {
+            jt["frames"] = info.frames;
+            jt["fps"] = info.fps;
+        }
+        if (!info.props.empty()) jt["props"] = info.props;
+        tiles[std::to_string(gid)] = std::move(jt);
+    }
+    if (!tiles.empty()) doc["tiles"] = std::move(tiles);
     if (!FileUtil::writeFileAtomically(std::filesystem::u8path(path), doc.dump(2) + "\n")) {
         if (error) *error = path + " yazılamadı";
         return false;
@@ -328,6 +408,27 @@ const Tileset& tilesetFor(const std::string& tilesetImage) {
         it = cache().emplace(tilesetImage, std::move(loaded)).first;
     }
     return it->second;
+}
+
+const TileInfo& tileInfo(const TilemapComponent& map, int col, int row) {
+    const int gid = map.at(col, row);
+    if (gid <= 0) return defaultTile();
+    return tilesetFor(map.tilesetPath).info(gid);
+}
+
+std::string tileProperty(const TilemapComponent& map, int col, int row, const std::string& key,
+                         const std::string& fallback) {
+    const TileInfo& info = tileInfo(map, col, row);
+    const auto it = info.props.find(key);
+    return it == info.props.end() ? fallback : it->second;
+}
+
+float tileNumber(const TilemapComponent& map, int col, int row, const std::string& key, float fallback) {
+    const std::string text = tileProperty(map, col, row, key);
+    if (text.empty()) return fallback;
+    char* end = nullptr;
+    const float value = std::strtof(text.c_str(), &end);
+    return end != text.c_str() && std::isfinite(value) ? value : fallback;
 }
 
 } // namespace Autotile

@@ -2,6 +2,7 @@
 #include "Scene/Autotile.h"
 #include <entt/entt.hpp>
 #include <string>
+#include <vector>
 
 class Scene;
 struct TilemapComponent;
@@ -18,6 +19,10 @@ struct TilemapComponent;
 //  seçiliyse boyama kenar/köşe karolarını kendiliğinden seçer. Terrain'ler
 //  burada oluşturulur ve düzenlenir (maske yuvasına paletten karo atanır);
 //  karo görselinin yanındaki .tileset.json dosyasına yazılır.
+//
+//  Karo ayarları (C3.1): paletten seçilen karonun çarpışma şekli, gölgesi,
+//  animasyonu ve script'lerin okuduğu özellikleri; aynı .tileset.json'a yazılır.
+//  Palette ayarı olan karolar küçük işaretlerle gösterilir.
 //
 //  Boyamanın kendisi EditorApp::paintTiles'ta (viewport fare olaylarına
 //  erişim orada); bu panel yalnız DURUMU (gid/fırça/mod) tutar ve UI çizer.
@@ -49,6 +54,9 @@ private:
     // Terrain bölümü; değişiklik olduysa true (harita yeniden seçildi).
     bool drawTerrains(TilemapComponent& map);
     bool saveTileset(TilemapComponent& map);
+    // Seçili karonun ayarları (terrain'e dokunmaz, harita değişmez).
+    void drawTileSettings(TilemapComponent& map);
+    void saveTileSettings(const TilemapComponent& map);
 
     std::string       m_tilesetPath;
     Autotile::Tileset m_tileset;
@@ -58,4 +66,8 @@ private:
     char              m_newName[64] = "Zemin";
     int               m_newMode = 0;           // 0 Kenar 16, 1 Blob 47
     bool              m_newSequential = true;  // Kenar 16: seçili karodan sıralı
+    // Özellik satırları düzenlenirken sırası korunur (harita adla sıralar).
+    struct PropRow { char key[64] = ""; char value[128] = ""; };
+    std::vector<PropRow> m_propRows;
+    int               m_propGid = -1;          // satırların ait olduğu karo
 };

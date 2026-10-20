@@ -3900,6 +3900,74 @@ int main() {
         CHECK(seam <= inner + 8 && noise.size() == 64u * 64u * 4u, "the noise texture tiles without a visible seam");
         fs::remove_all(dir);
     }
+    {   // C3.1: karo ayarları — dosya, animasyon karesi, script özellikleri, çarpışma şekilleri.
+        namespace fs = std::filesystem;
+        using Autotile::TileShape;
+        const fs::path dir = fs::temp_directory_path() / "myengine_tile_settings";
+        fs::remove_all(dir);
+        fs::create_directories(dir);
+        const std::string image = (dir / "karolar.png").generic_u8string();
+        Autotile::Tileset set;
+        set.terrains.push_back(Autotile::sidesSequential("Taş", 1));
+        set.tiles[2].shape = TileShape::OneWay;
+        set.tiles[3].shape = TileShape::SlopeRight;
+        set.tiles[4].shape = TileShape::None;
+        set.tiles[4].shadow = false;
+        set.tiles[5].frames = { 5, 6, 7 };
+        set.tiles[5].fps = 2.f;
+        set.tiles[6].props["hasar"] = "2.5";
+        set.tiles[6].props["tur"] = "lav";
+        set.tiles[9];   // varsayılan: yazılmaz
+        std::string error;
+        Autotile::Tileset back;
+        const bool saved = Autotile::save(image, set, &error);
+        CHECK(saved && Autotile::load(image, back, &error) && back.tiles.size() == 5 && back.terrains.size() == 1 &&
+              back.info(2).shape == TileShape::OneWay && back.info(3).shape == TileShape::SlopeRight &&
+              !back.info(4).shadow && !back.info(4).blocks() && back.info(5).frames.size() == 3 &&
+              back.info(6).props.at("tur") == "lav" && back.info(9).isDefault() && back.info(1).blocks(),
+              "tile settings round-trip next to terrains; default tiles are not written");
+        CHECK(back.frameAt(5, 0.0) == 5 && back.frameAt(5, 0.6) == 6 && back.frameAt(5, 1.2) == 7 &&
+              back.frameAt(5, 1.6) == 5 && back.frameAt(6, 3.0) == 6 && back.anyAnimated() && back.anyShadowless(),
+              "animated tiles advance with their fps and loop; static tiles stay");
+
+        TilemapComponent probe;
+        probe.tilesetPath = image;
+        probe.width = 2;
+        probe.height = 1;
+        probe.tiles = { 6, 0 };
+        CHECK(Autotile::tileProperty(probe, 0, 0, "tur") == "lav" && Autotile::tileNumber(probe, 0, 0, "hasar") == 2.5f &&
+              Autotile::tileNumber(probe, 1, 0, "hasar", -1.f) == -1.f &&
+              Autotile::tileProperty(probe, 5, 5, "tur", "yok") == "yok",
+              "scripts read tile properties by cell, with fallbacks for empty cells");
+
+        Scene scene("Karolar");
+        Entity mapEntity = scene.createEntity("Harita");
+        mapEntity.getComponent<TransformComponent>().position = { 0.f, 32.f, 0.f };
+        auto& tm = mapEntity.addComponent<TilemapComponent>();
+        tm.tilesetPath = image;
+        tm.width = 6;
+        tm.height = 1;
+        tm.cellSize = 32.f;
+        tm.tiles = { 1, 1, 2, 2, 3, 4 };
+        const int made = TilemapRenderer::generateColliders(scene);
+        int boxes = 0, oneWay = 0, slopes = 0;
+        float platformTop = 0.f, platformWidth = 0.f;
+        auto& reg = scene.getRegistry();
+        for (const entt::entity c : Hierarchy::children(reg, mapEntity.getHandle())) {
+            if (const auto* box = reg.try_get<BoxColliderComponent>(c)) {
+                ++boxes;
+                if (box->oneWay) {
+                    ++oneWay;
+                    platformTop = reg.get<TransformComponent>(c).position.y + box->size.y * 0.5f;
+                    platformWidth = box->size.x;
+                }
+            }
+            if (reg.all_of<PolygonColliderComponent>(c)) ++slopes;
+        }
+        CHECK(made == 3 && boxes == 2 && oneWay == 1 && slopes == 1 && platformTop == 0.f && platformWidth == 64.f,
+              "full tiles merge, a one-way run is one thin box at the top, a slope is a triangle, none is skipped");
+        fs::remove_all(dir);
+    }
     {   // C2.12: güvenilen projeler — ilk açılışta taşıma, kalıcılık, kodlu proje algısı.
         namespace fs = std::filesystem;
         const fs::path dir = fs::temp_directory_path() / "myengine_project_trust";

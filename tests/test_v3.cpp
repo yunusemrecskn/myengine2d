@@ -13,6 +13,7 @@
 #include "Renderer/QuadMath.h"
 #include "RHI/RHITypes.h"
 #include "Scene/Import/TiledImporter.h"
+#include "Scene/Autotile.h"
 #include "Systems/ParticleSystem.h"
 #include "Platform/Input.h"
 #include "Physics/PhysicsWorld.h"
@@ -218,7 +219,12 @@ int main() {
           "width": 4, "height": 3, "tilewidth": 32, "tileheight": 32,
           "tilesets": [{ "firstgid": 1, "columns": 4, "tilecount": 8,
                          "image": "yok_boyle_dosya.png",
-                         "imagewidth": 128, "imageheight": 64 }],
+                         "imagewidth": 128, "imageheight": 64,
+                         "tiles": [
+                           { "id": 1, "animation": [ { "tileid": 1, "duration": 200 },
+                                                     { "tileid": 2, "duration": 200 } ] },
+                           { "id": 3, "properties": [ { "name": "shape", "type": "string", "value": "oneway" },
+                                                      { "name": "hasar", "type": "int", "value": 3 } ] } ] }],
           "layers": [
             { "type": "tilelayer", "name": "Zemin", "visible": true,
               "width": 4, "height": 3, "opacity": 0.8,
@@ -252,6 +258,16 @@ int main() {
               a.getRegistry().get<TilemapComponent>(d).generateColliders == false,
               "Dekor: colliders=false ozelligi okunur");
         CHECK(tm.tilesetPath == "yok_boyle_dosya.png", "tileset yolu projeye goreli yazilir");
+        {
+            Autotile::Tileset settings;
+            const bool loaded = Autotile::load("yok_boyle_dosya.png", settings);
+            const Autotile::TileInfo& water = settings.info(2);
+            const Autotile::TileInfo& ledge = settings.info(4);
+            CHECK(loaded && water.frames == std::vector<int>({ 2, 3 }) && std::fabs(water.fps - 5.f) < 1e-3f &&
+                  ledge.shape == Autotile::TileShape::OneWay && ledge.props.count("hasar") && ledge.props.at("hasar") == "3",
+                  "Tiled karo animasyonu ve ozellikleri karo ayarlarina aktarilir");
+        }
+        std::remove("yok_boyle_dosya.tileset.json");
         std::remove("test_map.tmj");
 
         // Bozuk/beklenmedik dosyalar cokertmez, yarim katman birakmaz.

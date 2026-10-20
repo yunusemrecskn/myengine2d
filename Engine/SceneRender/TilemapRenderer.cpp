@@ -4,6 +4,7 @@
 #include "Scene/Scene.h"
 #include "Scene/Hierarchy.h"
 #include "Scene/Components/Components.h"
+#include "Scene/Autotile.h"
 #include "Core/Log.h"
 #include <glm/gtc/matrix_transform.hpp>
 #include <algorithm>
@@ -91,13 +92,23 @@ struct TilemapRenderCache {
 
 namespace {
 
+// Animasyonlu karolar (C3.1): karo → bu karedeki karesi. Boşsa animasyon yok.
+// Özet de çizilen kareden alınır; böylece kare değişince yalnız animasyonlu
+// karo taşıyan parçalar yeniden kurulur.
+struct FrameMap {
+    const std::vector<int>* table = nullptr;
+    int operator()(int gid) const {
+        return table && gid > 0 && gid < static_cast<int>(table->size()) ? (*table)[gid] : gid;
+    }
+};
+
 // Parçanın karo dizisinin özeti (FNV-1a, 64 bit).
-std::uint64_t hashChunk(const TilemapComponent& tm, int c0, int r0, int c1, int r1) {
+std::uint64_t hashChunk(const TilemapComponent& tm, int c0, int r0, int c1, int r1, FrameMap frame) {
     std::uint64_t h = 1469598103934665603ull;
     for (int r = r0; r < r1; ++r) {
         const int* row = tm.tiles.data() + static_cast<std::size_t>(r) * tm.width;
         for (int c = c0; c < c1; ++c) {
-            h ^= static_cast<std::uint32_t>(row[c]);
+            h ^= static_cast<std::uint32_t>(frame(row[c]));
             h *= 1099511628211ull;
         }
     }
@@ -109,7 +120,7 @@ std::uint64_t hashChunk(const TilemapComponent& tm, int c0, int r0, int c1, int 
 // çizmek ışığı yanlış yerde hesaplatırdı: batch shader'ı aydınlatma ve
 // kullanıcı shader'larının WORLD_POSITION'ı için instance konumunu kullanır.
 void buildChunk(const TilemapComponent& tm, const TilemapRenderCache& cache,
-                int c0, int r0, int c1, int r1, std::vector<QuadInstance>& out) {
+                int c0, int r0, int c1, int r1, FrameMap frame, std::vector<QuadInstance>& out) {
     out.clear();
     const int cols = cache.columns, rows = cache.rows;
     const glm::vec2 uvCell{ 1.f / static_cast<float>(cols), 1.f / static_cast<float>(rows) };
@@ -119,7 +130,8 @@ void buildChunk(const TilemapComponent& tm, const TilemapRenderCache& cache,
     for (int r = r0; r < r1; ++r) {
         const int* row = tm.tiles.data() + static_cast<std::size_t>(r) * tm.width;
         for (int c = c0; c < c1; ++c) {
-            const int gid = row[c];
+            if (row[c] <= 0) continue;
+            const int gid = frame(row[c]);
             if (gid <= 0) continue;
             const int idx = (gid - 1) % maxIdx;              // taşan gid'i sarmala
             // stbi flip-on-load açık → v=0 görselin ALTI. Görsel satır r
@@ -196,6 +208,19 @@ void TilemapRenderer::renderMap(const TransformComponent& t, const TilemapCompon
         for (TilemapRenderCache::Chunk& c : cache.chunks) c.built = false;
     }
 
+    // Animasyonlu karoların bu karedeki kareleri (shader TIME saatiyle).
+    FrameMap frame;
+    static std::vector<int> frameTable;
+    if (const Autotile::Tileset& set = Autotile::tilesetFor(tm.tilesetPath); set.anyAnimated()) {
+        const int maxGid = std::max(1, tm.tilesetColumns) * std::max(1, tm.tilesetRows);
+        frameTable.resize(static_cast<size_t>(maxGid) + 1);
+        for (int g = 0; g <= maxGid; ++g) frameTable[static_cast<size_t>(g)] = g;
+        const double now = Renderer2D::getShaderTime();
+        for (const auto& [g, info] : set.tiles)
+            if (info.animated() && g > 0 && g <= maxGid) frameTable[static_cast<size_t>(g)] = set.frameAt(g, now);
+        frame.table = &frameTable;
+    }
+
     constexpr int K = TilemapRenderCache::kChunk;
     const int cx0 = c0 / K, cx1 = c1 / K, cy0 = r0 / K, cy1 = r1 / K;
     const unsigned int tex = tm.tilesetTexture ? tm.tilesetTexture
@@ -210,9 +235,9 @@ void TilemapRenderer::renderMap(const TransformComponent& t, const TilemapCompon
             drawnCells += static_cast<size_t>(pc1 - pc0) * static_cast<size_t>(pr1 - pr0);
             TilemapRenderCache::Chunk& chunk =
                 cache.chunks[static_cast<size_t>(cy) * cache.chunksX + cx];
-            const std::uint64_t hash = hashChunk(tm, pc0, pr0, pc1, pr1);
+            const std::uint64_t hash = hashChunk(tm, pc0, pr0, pc1, pr1, frame);
             if (!chunk.built || hash != chunk.hash) {
-                buildChunk(tm, cache, pc0, pr0, pc1, pr1, scratch);
+                buildChunk(tm, cache, pc0, pr0, pc1, pr1, frame, scratch);
                 if (chunk.buffer == kInvalidInstanceBuffer)
                     chunk.buffer = dev->createInstanceBuffer(scratch.data(), scratch.size());
                 else
@@ -235,7 +260,11 @@ void TilemapRenderer::renderMap(const TransformComponent& t, const TilemapCompon
 // ════════════════════════════════════════════════════════════════════════════
 namespace {
 // Haritanın dolu hücrelerinden birleşik statik collider'lar (haritanın çocukları).
+// Karonun şekli karo setinin ayarıdır (Autotile::TileInfo, C3.1): dolu karolar
+// iki boyutta birleşir; tek yönlü ve yarım karolar satır boyunca; rampalar
+// hücre başına üçgendir.
 int buildColliders(Scene& scene, entt::entity mapEnt) {
+    using Autotile::TileShape;
     auto& reg = scene.getRegistry();
     int made = 0;
     // Üretilen collider'lara TilemapComponent eklenmediğinden bu storage
@@ -244,9 +273,36 @@ int buildColliders(Scene& scene, entt::entity mapEnt) {
     const float cell = std::max(1.f, tm.cellSize);
     const int W = tm.width, H = tm.height;
 
+    const Autotile::Tileset& set = Autotile::tilesetFor(tm.tilesetPath);
+    std::vector<TileShape> shapes((size_t)W * H, TileShape::None);
+    for (int r = 0; r < H; r++)
+        for (int c = 0; c < W; c++)
+            if (const int g = tm.at(c, r); g > 0)
+                shapes[(size_t)r * W + c] = set.tiles.empty() ? TileShape::Full : set.info(g).shape;
+    auto shapeAt = [&](int c, int r) { return shapes[(size_t)r * W + c]; };
+
     std::vector<uint8_t> used((size_t)W * H, 0);
-    auto solid = [&](int c, int r) { return tm.at(c, r) > 0; };
+    auto solid = [&](int c, int r) { return shapeAt(c, r) == TileShape::Full; };
     auto taken = [&](int c, int r) { return used[(size_t)r * W + c] != 0; };
+
+    // Collider haritanın ÇOCUĞUDUR ve yerel koordinattadır: harita (ya da
+    // haritanın bağlı olduğu nesne) hareket ederse çarpışma alanları da onunla
+    // gider. Ad sabittir (script'ler buna bakabilir); "tilemap" grubu da
+    // verilir: inGroup(diger, "tilemap") zemine değmeyi ada bakmadan söyler.
+    auto makeBody = [&](glm::vec2 center) {
+        Entity col = scene.createChild(mapEnt, "TilemapCollider");
+        scene.addToGroup(col.getHandle(), "tilemap");
+        col.getComponent<TransformComponent>().position = { center.x, center.y, 0.f };
+        col.addComponent<RigidBodyComponent>().type = RigidBodyComponent::BodyType::Static;
+        made++;
+        return col;
+    };
+    auto makeBox = [&](glm::vec2 center, glm::vec2 size, bool oneWay) {
+        auto& bc = makeBody(center).addComponent<BoxColliderComponent>();
+        bc.size     = size;
+        bc.friction = 0.6f;
+        bc.oneWay   = oneWay;
+    };
 
     for (int r = 0; r < H; r++) {
         for (int c = 0; c < W; c++) {
@@ -269,22 +325,38 @@ int buildColliders(Scene& scene, entt::entity mapEnt) {
             for (int rr = r; rr < r + rh; rr++)
                 for (int cc = c; cc < c + rw; cc++)
                     used[(size_t)rr * W + cc] = 1;
+            makeBox({ (c + rw * 0.5f) * cell, -(r + rh * 0.5f) * cell }, { rw * cell, rh * cell }, false);
+        }
+    }
 
-            // Collider haritanın ÇOCUĞUDUR ve yerel koordinattadır: harita
-            // (ya da haritanın bağlı olduğu nesne) hareket ederse çarpışma
-            // alanları da onunla gider.
-            // Ad sabittir (script'ler buna bakabilir); "tilemap" grubu da
-            // verilir: inGroup(diger, "tilemap") zemine değmeyi ada bakmadan söyler.
-            Entity col = scene.createChild(mapEnt, "TilemapCollider");
-            scene.addToGroup(col.getHandle(), "tilemap");
-            auto& ct = col.getComponent<TransformComponent>();
-            ct.position = { (c + rw * 0.5f) * cell, -(r + rh * 0.5f) * cell, 0.f };
-            auto& rb = col.addComponent<RigidBodyComponent>();
-            rb.type = RigidBodyComponent::BodyType::Static;
-            auto& bc = col.addComponent<BoxColliderComponent>();
-            bc.size     = { rw * cell, rh * cell };
-            bc.friction = 0.6f;
-            made++;
+    // Tek yönlü ve yarım karolar: aynı şekilli komşular satırda tek kutu.
+    // Tek yönlü platform hücrenin üst dörtte biridir (içinden geçerken karakter
+    // yukarı itilmesin).
+    for (int r = 0; r < H; r++) {
+        for (int c = 0; c < W;) {
+            const TileShape sh = shapeAt(c, r);
+            if (sh != TileShape::OneWay && sh != TileShape::HalfTop && sh != TileShape::HalfBottom) { ++c; continue; }
+            int rw = 1;
+            while (c + rw < W && shapeAt(c + rw, r) == sh) rw++;
+            const float h = sh == TileShape::OneWay ? std::max(2.f, cell * 0.25f) : cell * 0.5f;
+            const float top = -r * cell, bottom = -(r + 1) * cell;
+            const float cy = sh == TileShape::HalfBottom ? bottom + h * 0.5f : top - h * 0.5f;
+            makeBox({ (c + rw * 0.5f) * cell, cy }, { rw * cell, h }, sh == TileShape::OneWay);
+            c += rw;
+        }
+    }
+
+    // Rampalar: hücre başına üçgen (yerel uzay, hücre merkezine göre).
+    const float half = cell * 0.5f;
+    for (int r = 0; r < H; r++) {
+        for (int c = 0; c < W; c++) {
+            const TileShape sh = shapeAt(c, r);
+            if (sh != TileShape::SlopeRight && sh != TileShape::SlopeLeft) continue;
+            auto& pc = makeBody({ (c + 0.5f) * cell, -(r + 0.5f) * cell }).addComponent<PolygonColliderComponent>();
+            pc.points = sh == TileShape::SlopeRight
+                ? std::vector<glm::vec2>{ { -half, -half }, { half, -half }, { half, half } }
+                : std::vector<glm::vec2>{ { -half, -half }, { half, -half }, { -half, half } };
+            pc.friction = 0.6f;
         }
     }
     return made;

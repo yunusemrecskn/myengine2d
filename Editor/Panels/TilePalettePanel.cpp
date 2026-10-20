@@ -7,6 +7,7 @@
 #include "Scene/Components/Components.h"
 #include <imgui.h>
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 
@@ -43,7 +44,155 @@ void drawMaskPattern(ImDrawList* dl, ImVec2 mn, float size, int mask, Autotile::
     }
 }
 
+constexpr const char* kShapeLabels[] = { "Dolu", "Yok (içinden geçilir)", "Tek yönlü platform",
+                                         "Üst yarı", "Alt yarı", "Rampa: sağa yükselir",
+                                         "Rampa: sola yükselir" };
+static_assert(sizeof(kShapeLabels) / sizeof(kShapeLabels[0]) == static_cast<size_t>(Autotile::TileShape::COUNT));
+
+// Çarpışma şeklinin küçük resmi (kare içinde dolu bölge).
+void drawShapeGlyph(ImDrawList* dl, ImVec2 mn, float size, Autotile::TileShape shape, ImU32 col) {
+    using Autotile::TileShape;
+    const ImVec2 mx(mn.x + size, mn.y + size), mid(mn.x + size * 0.5f, mn.y + size * 0.5f);
+    switch (shape) {
+        case TileShape::Full:       dl->AddRectFilled(mn, mx, col, 1.f); break;
+        case TileShape::None:       dl->AddRect(mn, mx, col, 1.f, 0, 1.f); dl->AddLine(ImVec2(mn.x, mx.y), ImVec2(mx.x, mn.y), col); break;
+        case TileShape::OneWay:     dl->AddRectFilled(mn, ImVec2(mx.x, mn.y + std::max(2.f, size * 0.25f)), col, 1.f); break;
+        case TileShape::HalfTop:    dl->AddRectFilled(mn, ImVec2(mx.x, mid.y), col, 1.f); break;
+        case TileShape::HalfBottom: dl->AddRectFilled(ImVec2(mn.x, mid.y), mx, col, 1.f); break;
+        case TileShape::SlopeRight: dl->AddTriangleFilled(ImVec2(mn.x, mx.y), mx, ImVec2(mx.x, mn.y), col); break;
+        case TileShape::SlopeLeft:  dl->AddTriangleFilled(ImVec2(mn.x, mx.y), mx, mn, col); break;
+        default: break;
+    }
+}
+
+void copyText(char* dst, size_t size, const std::string& text) { std::snprintf(dst, size, "%s", text.c_str()); }
+
 } // namespace
+
+void TilePalettePanel::saveTileSettings(const TilemapComponent& map) {
+    m_tileset.prune();
+    m_error.clear();
+    Autotile::save(map.tilesetPath, m_tileset, &m_error);
+}
+
+void TilePalettePanel::drawTileSettings(TilemapComponent& map) {
+    using Autotile::TileShape;
+    const int maxGid = std::max(1, map.tilesetColumns) * std::max(1, map.tilesetRows);
+    if (gid <= 0 || gid > maxGid) return;
+    char title[64];
+    std::snprintf(title, sizeof(title), "Karo ayarları (karo %d)", gid);
+    if (!EditorUI::ComponentHeader("tile_settings", EditorUI::Icon::Box, title)) return;
+
+    Autotile::TileInfo& info = m_tileset.tiles[gid];   // varsayılansa kayıtta atılır
+    const auto& pal = EditorTheme::pal();
+    if (EditorUI::BeginProperties("##tileprops")) {
+        EditorUI::Property("Çarpışma", "Haritada \"Çarpıştırıcı üret\" açıksa bu karonun şekli.\n"
+                                       "Tek yönlü platform yalnız üstten basılır; alttan zıplanıp geçilir.");
+        const float glyph = ImGui::GetFrameHeight();
+        const ImVec2 at = ImGui::GetCursorScreenPos();
+        ImGui::GetWindowDrawList()->AddRectFilled(at, ImVec2(at.x + glyph, at.y + glyph), EditorTheme::U32(pal.well), 3.f);
+        drawShapeGlyph(ImGui::GetWindowDrawList(), ImVec2(at.x + 4.f, at.y + 4.f), glyph - 8.f, info.shape,
+                       EditorTheme::U32(pal.accent));
+        ImGui::Dummy(ImVec2(glyph, glyph));
+        ImGui::SameLine(0.f, 6.f);
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        if (EditorUI::BeginCombo("##shape", kShapeLabels[static_cast<int>(info.shape)])) {
+            for (int i = 0; i < static_cast<int>(TileShape::COUNT); ++i) {
+                const ImVec2 p = ImGui::GetCursorScreenPos();
+                const float h = ImGui::GetTextLineHeight();
+                if (ImGui::Selectable((std::string("      ") + kShapeLabels[i]).c_str(), i == static_cast<int>(info.shape))) {
+                    info.shape = static_cast<TileShape>(i);
+                    saveTileSettings(map);
+                }
+                drawShapeGlyph(ImGui::GetWindowDrawList(), ImVec2(p.x + 2.f, p.y + 1.f), h - 2.f,
+                               static_cast<TileShape>(i), EditorTheme::U32(pal.accent));
+            }
+            ImGui::EndCombo();
+        }
+
+        EditorUI::Property("Gölge düşürür", "Haritada \"Gölge düşürür\" açıksa bu karo ışığı keser.\n"
+                                            "Çimen, süs ve arka plan karolarında kapatın.");
+        if (ImGui::Checkbox("##shadow", &info.shadow)) saveTileSettings(map);
+
+        // Animasyon: karo ve sağındaki karolar sırayla (karo setinde yan yana).
+        const bool sequential = [&] {
+            for (size_t i = 0; i < info.frames.size(); ++i)
+                if (info.frames[i] != gid + static_cast<int>(i)) return false;
+            return true;
+        }();
+        EditorUI::Property("Animasyon karesi", "Karo ve karo setinde sağındaki karolar sırayla oynar.\n"
+                                               "1 = durağan. Haritada yalnız bu karo konunca oynar.");
+        int count = std::max(1, static_cast<int>(info.frames.size()));
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        if (ImGui::InputInt("##frames", &count)) {
+            count = std::clamp(count, 1, std::min(64, maxGid - gid + 1));
+            info.frames.clear();
+            if (count > 1)
+                for (int i = 0; i < count; ++i) info.frames.push_back(gid + i);
+            saveTileSettings(map);
+        }
+        if (!sequential && info.animated()) {
+            std::string order;
+            for (size_t i = 0; i < info.frames.size() && i < 8; ++i) order += (i ? ", " : "") + std::to_string(info.frames[i]);
+            ImGui::TextDisabled("Özel sıra: %s%s", order.c_str(), info.frames.size() > 8 ? "…" : "");
+        }
+        if (info.animated()) {
+            EditorUI::Property("Hız", "Saniyedeki kare sayısı.");
+            ImGui::SetNextItemWidth(-FLT_MIN);
+            ImGui::DragFloat("##fps", &info.fps, 0.1f, 0.5f, 60.f, "%.1f kare/sn");
+            if (ImGui::IsItemDeactivatedAfterEdit()) {
+                info.fps = std::clamp(info.fps, 0.5f, 60.f);
+                saveTileSettings(map);
+            }
+        }
+        EditorUI::EndProperties();
+    }
+
+    // Özellikler: script'ler Autotile::tileProperty / tileNumber ile okur.
+    if (m_propGid != gid) {
+        m_propGid = gid;
+        m_propRows.clear();
+        for (const auto& [key, value] : info.props) {
+            PropRow row;
+            copyText(row.key, sizeof(row.key), key);
+            copyText(row.value, sizeof(row.value), value);
+            m_propRows.push_back(row);
+        }
+    }
+    ImGui::TextDisabled("Özellikler (?)");
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+        ImGui::SetTooltip("Script'ler okur:\n  Autotile::tileProperty(harita, sütun, satır, \"ad\")\n"
+                          "  Autotile::tileNumber(harita, sütun, satır, \"hasar\")");
+    bool commit = false;
+    int removeRow = -1;
+    const float x = ImGui::GetFrameHeight();
+    const float keyW = (ImGui::GetContentRegionAvail().x - x - 8.f) * 0.4f;
+    for (int i = 0; i < static_cast<int>(m_propRows.size()); ++i) {
+        ImGui::PushID(i);
+        ImGui::SetNextItemWidth(keyW);
+        ImGui::InputTextWithHint("##k", "ad", m_propRows[i].key, sizeof(m_propRows[i].key));
+        commit |= ImGui::IsItemDeactivatedAfterEdit();
+        ImGui::SameLine(0.f, 4.f);
+        ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - x - 4.f);
+        ImGui::InputTextWithHint("##v", "değer", m_propRows[i].value, sizeof(m_propRows[i].value));
+        commit |= ImGui::IsItemDeactivatedAfterEdit();
+        ImGui::SameLine(0.f, 4.f);
+        if (ImGui::Button("×", ImVec2(x, 0.f))) removeRow = i;
+        ImGui::PopID();
+    }
+    if (removeRow >= 0) {
+        m_propRows.erase(m_propRows.begin() + removeRow);
+        commit = true;
+    }
+    if (ImGui::Button("+ Özellik")) m_propRows.push_back(PropRow{});
+    if (commit) {
+        info.props.clear();
+        for (const PropRow& row : m_propRows)
+            if (row.key[0]) info.props[row.key] = row.value;
+        saveTileSettings(map);
+    }
+    if (!m_error.empty()) ImGui::TextColored(ImVec4(1.f, 0.45f, 0.4f, 1.f), "%s", m_error.c_str());
+}
 
 void TilePalettePanel::syncTileset(const TilemapComponent& map) {
     if (map.tilesetPath == m_tilesetPath) return;
@@ -51,6 +200,7 @@ void TilePalettePanel::syncTileset(const TilemapComponent& map) {
     m_error.clear();
     Autotile::load(m_tilesetPath, m_tileset, &m_error);
     m_slot = -1;
+    m_propGid = -1;
     if (!terrain.empty() && !m_tileset.find(terrain)) terrain.clear();
 }
 
@@ -296,7 +446,14 @@ bool TilePalettePanel::draw(Scene* scene, entt::entity selected, bool* open) {
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Silgi (boş hücre)");
     }
 
-    ImGui::BeginChild("##palette", ImVec2(0, 0), false);
+    // Karo ayarları paletin altındadır: palet en çok kalan yüksekliğin yarısını alır
+    // (terrain yuvaları düzenlenirken tamamını).
+    const ImGuiStyle& style = ImGui::GetStyle();
+    const float rowH = btn + style.FramePadding.y * 2.f + style.ItemSpacing.y;
+    const float needed = std::ceil((cols * rows) / static_cast<float>(perRow)) * rowH;
+    const float avail = ImGui::GetContentRegionAvail().y;
+    const float paletteH = editing ? 0.f : std::min(needed, std::max(avail * 0.5f, rowH * 2.f));
+    ImGui::BeginChild("##palette", ImVec2(0, paletteH), false);
     const ImTextureID tilesetId = (ImTextureID)ImGuiBackend::textureId(tm->tilesetTexture);
     for (int i = 0; i < cols * rows; i++) {
         if (i % perRow != 0) ImGui::SameLine();
@@ -327,10 +484,35 @@ bool TilePalettePanel::draw(Scene* scene, entt::entity selected, bool* open) {
             }
         }
         if (isSel || inTerrain) ImGui::PopStyleColor();
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("gid %d", i + 1);
+        // Ayarı olan karo: sol altta çarpışma şekli, sağ altta animasyon, sağ üstte özellik.
+        if (const auto it = m_tileset.tiles.find(i + 1); it != m_tileset.tiles.end() && !it->second.isDefault()) {
+            const Autotile::TileInfo& ti = it->second;
+            ImDrawList* dl = ImGui::GetWindowDrawList();
+            const ImVec2 mn = ImGui::GetItemRectMin(), mx = ImGui::GetItemRectMax();
+            const ImU32 mark = IM_COL32(255, 214, 90, 255), shade = IM_COL32(0, 0, 0, 170);
+            if (ti.shape != Autotile::TileShape::Full) {
+                dl->AddRectFilled(ImVec2(mn.x + 1.f, mx.y - 13.f), ImVec2(mn.x + 13.f, mx.y - 1.f), shade, 2.f);
+                drawShapeGlyph(dl, ImVec2(mn.x + 3.f, mx.y - 11.f), 8.f, ti.shape, mark);
+            }
+            if (ti.animated()) {
+                dl->AddRectFilled(ImVec2(mx.x - 13.f, mx.y - 13.f), ImVec2(mx.x - 1.f, mx.y - 1.f), shade, 2.f);
+                dl->AddTriangleFilled(ImVec2(mx.x - 10.f, mx.y - 11.f), ImVec2(mx.x - 10.f, mx.y - 3.f),
+                                      ImVec2(mx.x - 3.f, mx.y - 7.f), mark);
+            }
+            if (!ti.props.empty()) dl->AddCircleFilled(ImVec2(mx.x - 6.f, mn.y + 6.f), 3.5f, mark);
+            if (!ti.shadow) dl->AddLine(ImVec2(mn.x + 3.f, mn.y + 3.f), ImVec2(mn.x + 11.f, mn.y + 11.f), mark, 2.f);
+        }
+        if (ImGui::IsItemHovered()) {
+            const Autotile::TileInfo& ti = m_tileset.info(i + 1);
+            ImGui::SetTooltip("karo %d%s%s%s%s", i + 1,
+                              ti.shape != Autotile::TileShape::Full ? (std::string("\nçarpışma: ") + kShapeLabels[static_cast<int>(ti.shape)]).c_str() : "",
+                              ti.animated() ? "\nanimasyonlu" : "", ti.shadow ? "" : "\ngölge düşürmez",
+                              ti.props.empty() ? "" : "\nözellikleri var");
+        }
         ImGui::PopID();
     }
     ImGui::EndChild();
+    if (!editing) drawTileSettings(*tm);
 
     ImGui::End();
     return structural;
