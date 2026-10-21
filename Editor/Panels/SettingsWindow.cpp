@@ -53,6 +53,10 @@ float drawPill(ImDrawList* dl, ImVec2 pos, const char* text, ImU32 bg, ImU32 fg)
 }
 
 // Kart: sayfa zemininden bir kat yüksek, kenarlıklı yüzey (derinlik 2).
+// Kart her zaman doldurulur ve endCard ile kapanır. BeginChild kart sayfanın
+// kaydırma alanı dışındayken false döner; eskiden içerik ve endCard atlanıyor,
+// EndChild eksik kalıyordu (küçük pencerede Görüntü sayfası ImGui doğrulamasıyla
+// çöküyordu). Görünmeyen kartın öğelerini ImGui kendisi atlar.
 bool beginCard(const char* id, const char* title, const char* hint = nullptr) {
     const auto& pal = EditorTheme::pal();
     ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 10.f);
@@ -60,10 +64,9 @@ bool beginCard(const char* id, const char* title, const char* hint = nullptr) {
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.f, 16.f));
     ImGui::PushStyleColor(ImGuiCol_ChildBg, pal.bg2);
     ImGui::PushStyleColor(ImGuiCol_Border, EditorTheme::mix(pal.bg3, pal.text, 0.08f));
-    const bool open = ImGui::BeginChild(id, ImVec2(-FLT_MIN, 0.f),
-                                        ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_Borders |
-                                            ImGuiChildFlags_AlwaysUseWindowPadding);
-    if (open && title) {
+    ImGui::BeginChild(id, ImVec2(-FLT_MIN, 0.f),
+                      ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_Borders | ImGuiChildFlags_AlwaysUseWindowPadding);
+    if (title) {
         ImGui::PushFont(nullptr, 15.f);
         ImGui::TextUnformatted(title);
         ImGui::PopFont();
@@ -76,7 +79,7 @@ bool beginCard(const char* id, const char* title, const char* hint = nullptr) {
         }
         ImGui::Dummy(ImVec2(0.f, 6.f));
     }
-    return open;
+    return true;
 }
 
 void endCard() {
