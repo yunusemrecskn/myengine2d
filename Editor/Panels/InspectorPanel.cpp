@@ -66,6 +66,8 @@ bool layerMaskField(const char* id, std::uint16_t& mask) {
     bool changed = false;
     ImGui::PushID(id);
     const float w = (ImGui::GetContentRegionAvail().x - 7.f * 3.f) / 8.f;
+    // Dar yongada iki basamaklı numara ("10".."15") yatay iç boşluğa kırpılıyordu.
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.f, ImGui::GetStyle().FramePadding.y));
     for (int i = 0; i < 16; ++i) {
         if (i % 8 != 0) ImGui::SameLine(0.f, 3.f);
         bool on = (mask >> i) & 1u;
@@ -78,6 +80,7 @@ bool layerMaskField(const char* id, std::uint16_t& mask) {
         }
         ImGui::PopID();
     }
+    ImGui::PopStyleVar();
     ImGui::PopID();
     return changed;
 }
