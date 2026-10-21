@@ -40,6 +40,7 @@
 #include <fstream>
 #include <string>
 #include <vector>
+#include <thread>
 
 
 static bool nearly(float a, float b, float eps = 0.001f) {
@@ -825,6 +826,26 @@ int main() {
         for (const auto& c : around) if (c.y == 1 && c.x > 0 && c.x < 6) avoided = false;
         CHECK(!around.empty() && avoided, "pahali hucrelerden kacinir");
 
+        // Arama tamponu yeniden kullanılır: aynı sorgu aynı yolu verir; büyük ve
+        // küçük ızgara arasında gidip gelmek eski aramanın izini taşımaz.
+        Grid big({ 0.f, 0.f }, 10.f, 64, 64);
+        for (int y = 0; y < 63; ++y) big.setWalkable({ 32, y }, false);
+        const auto bigPath = big.findCellPath({ 0, 0 }, { 63, 0 });
+        CHECK(!bigPath.empty() && g.findCellPath({ 0, 0 }, { 9, 0 }) == cells &&
+              big.findCellPath({ 0, 0 }, { 63, 0 }) == bigPath && g.findCellPath({ 0, 0 }, { 9, 0 }) == cells,
+              "A* tamponu aramalar arasinda yeniden kullanilir, sonuc degismez");
+        // Ayrı iş parçacıklarında aynı anda arama (ajanların paralel yolu): sonuçlar seriyle aynı.
+        {
+            std::vector<std::vector<glm::ivec2>> parallel(8);
+            std::vector<std::thread> threads;
+            for (int t = 0; t < 8; ++t)
+                threads.emplace_back([&, t] { parallel[static_cast<size_t>(t)] = big.findCellPath({ 0, t }, { 63, 63 - t }); });
+            for (std::thread& th : threads) th.join();
+            bool same = true;
+            for (int t = 0; t < 8; ++t) same &= parallel[static_cast<size_t>(t)] == big.findCellPath({ 0, t }, { 63, 63 - t });
+            CHECK(same, "es zamanli A* aramalari seri aramayla ayni yolu verir");
+        }
+
         const auto toWall = g.findPath({ 5.f, 5.f }, { 55.f, 45.f });   // hedef duvarın içinde
         CHECK(!toWall.empty() && g.walkable(g.cellAt(toWall.back())),
               "hedef engelin icindeyse en yakin gecilebilir yere gider");
@@ -1580,6 +1601,39 @@ int main() {
         CHECK(probe.isOnScreen(inside) && !probe.isOnScreen(outside) && probe.isOnScreen(outside, 250.f) &&
                   probe.isOnScreen(edge),
               "isOnScreen: gorus alani, pay ve sprite boyutu (merkezi disarida kalan kenar sprite'i gorunur)");
+    }
+
+    {
+        // Çok ajan aynı karede yol ister (≥ 4: yollar iş havuzunda paralel aranır):
+        // hepsi duvarın etrafından kendi hedefine varır.
+        Scene scene("Suru");
+        Entity wall = scene.createEntity("Duvar");
+        wall.addComponent<RigidBodyComponent>().type = RigidBodyComponent::BodyType::Static;
+        wall.addComponent<BoxColliderComponent>().size = { 40.f, 260.f };
+        std::vector<Entity> agents;
+        for (int i = 0; i < 8; ++i) {
+            Entity a = scene.createEntity("Ajan" + std::to_string(i));
+            a.getComponent<TransformComponent>().position = { -160.f, -105.f + 30.f * static_cast<float>(i), 0.f };
+            auto& rb = a.addComponent<RigidBodyComponent>();
+            rb.type = RigidBodyComponent::BodyType::Kinematic;
+            rb.fixedRotation = true;
+            a.addComponent<CircleColliderComponent>().radius = 6.f;
+            a.addComponent<CharacterBodyComponent>().gravityScale = 0.f;
+            auto& agent = a.addComponent<NavigationAgentComponent>();
+            agent.speed = 400.f;
+            agent.avoidance = false;
+            agent.navigateTo({ 160.f, -105.f + 30.f * static_cast<float>(7 - i) });
+            agents.push_back(a);
+        }
+        scene.enablePhysics({ 0.f, 0.f });
+        for (int f = 0; f < 300; ++f) scene.onUpdate(1.f / 60.f);
+        int arrived = 0;
+        for (int i = 0; i < 8; ++i) {
+            const auto& p = agents[static_cast<size_t>(i)].getComponent<TransformComponent>().position;
+            if (glm::distance(glm::vec2(p.x, p.y), glm::vec2(160.f, -105.f + 30.f * static_cast<float>(7 - i))) < 10.f)
+                ++arrived;
+        }
+        CHECK(arrived == 8, "8 ajan ayni karede yol ister (paralel arama), hepsi hedefine varir");
     }
 
     printf("\n[A1] Fizik <-> Transform esitlemesi\n");

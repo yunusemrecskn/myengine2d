@@ -7,6 +7,7 @@
 #include "Scene/Hierarchy.h"
 #include "Scene/Scene.h"
 #include "Core/Log.h"
+#include "Core/JobSystem.h"
 #include <box2d/box2d.h>
 #include <algorithm>
 #include <cfloat>
@@ -108,33 +109,73 @@ glm::ivec2 Grid::nearestWalkable(const glm::ivec2& start, int maxRadius) const {
     return { -1, -1 };
 }
 
+namespace {
+// A*'ın çalışma tamponu: iş parçacığı başına bir tane, aramalar arasında
+// yeniden kullanılır. Hücrenin g/ebeveyn değeri yalnız damgası bu aramanın
+// nesliyse geçerlidir: arama ızgaranın tamamını sıfırlamaz, yalnız gezdiği
+// hücreler kadar sürer (eskiden her arama ızgara boyu dizi ayırıp dolduruyordu;
+// 256×256 harita ≈ 600 KB). Yol arayan ajanlar paralel çalışabilir.
+struct SearchScratch {
+    std::vector<float>         g;
+    std::vector<int>           parent;
+    std::vector<std::uint32_t> seen, closed;   // damga = arama nesli
+    std::vector<std::pair<float, int>> open;   // ikili yığın (en küçük f üstte)
+    std::uint32_t              generation = 0;
+
+    std::uint32_t begin(std::size_t cells) {
+        if (seen.size() < cells) {
+            g.resize(cells);
+            parent.resize(cells);
+            seen.assign(cells, 0u);
+            closed.assign(cells, 0u);
+        }
+        if (++generation == 0) {   // 2^32 aramada bir: damgalar sıfırlanır
+            std::fill(seen.begin(), seen.end(), 0u);
+            std::fill(closed.begin(), closed.end(), 0u);
+            generation = 1;
+        }
+        open.clear();
+        return generation;
+    }
+};
+thread_local SearchScratch t_search;
+} // namespace
+
 std::vector<glm::ivec2> Grid::findCellPath(const glm::ivec2& from, const glm::ivec2& to) const {
     if (!walkable(from) || !walkable(to)) return {};
     if (from == to) return { from };
     const size_t n = static_cast<size_t>(m_width) * static_cast<size_t>(m_height);
-    std::vector<float> g(n, FLT_MAX);
-    std::vector<int> parent(n, -1);
-    std::vector<std::uint8_t> closed(n, 0);
+    SearchScratch& s = t_search;
+    const std::uint32_t gen = s.begin(n);
     auto heuristic = [this, &to](const glm::ivec2& c) {
         const float dx = static_cast<float>(std::abs(c.x - to.x));
         const float dy = static_cast<float>(std::abs(c.y - to.y));
         return diagonal ? (dx + dy) + (1.41421356f - 2.f) * std::min(dx, dy) : dx + dy;
     };
-    using Node = std::pair<float, int>;
-    std::priority_queue<Node, std::vector<Node>, std::greater<Node>> open;
+    auto gOf = [&](int i) { return s.seen[static_cast<size_t>(i)] == gen ? s.g[static_cast<size_t>(i)] : FLT_MAX; };
+    const auto byCost = std::greater<std::pair<float, int>>();
+    auto push = [&](float f, int i) {
+        s.open.emplace_back(f, i);
+        std::push_heap(s.open.begin(), s.open.end(), byCost);
+    };
     const int start = index(from), goal = index(to);
-    g[static_cast<size_t>(start)] = 0.f;
-    open.push({ heuristic(from), start });
+    s.seen[static_cast<size_t>(start)] = gen;
+    s.g[static_cast<size_t>(start)] = 0.f;
+    s.parent[static_cast<size_t>(start)] = -1;
+    push(heuristic(from), start);
     static const glm::ivec2 kSteps[8] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 },
                                           { 1, 1 }, { 1, -1 }, { -1, 1 }, { -1, -1 } };
     const int stepCount = diagonal ? 8 : 4;
-    while (!open.empty()) {
-        const int current = open.top().second;
-        open.pop();
-        if (closed[static_cast<size_t>(current)]) continue;
-        closed[static_cast<size_t>(current)] = 1;
-        if (current == goal) break;
+    bool reached = false;
+    while (!s.open.empty()) {
+        std::pop_heap(s.open.begin(), s.open.end(), byCost);
+        const int current = s.open.back().second;
+        s.open.pop_back();
+        if (s.closed[static_cast<size_t>(current)] == gen) continue;
+        s.closed[static_cast<size_t>(current)] = gen;
+        if (current == goal) { reached = true; break; }
         const glm::ivec2 c{ current % m_width, current / m_width };
+        const float gCurrent = s.g[static_cast<size_t>(current)];
         for (int k = 0; k < stepCount; ++k) {
             const glm::ivec2 next = c + kSteps[k];
             if (!walkable(next)) continue;
@@ -142,19 +183,20 @@ std::vector<glm::ivec2> Grid::findCellPath(const glm::ivec2& from, const glm::iv
             // Köşe kesme yok: çapraz adımın iki dik komşusu da açık olmalı.
             if (diagonalStep && (!walkable({ next.x, c.y }) || !walkable({ c.x, next.y }))) continue;
             const int ni = index(next);
-            if (closed[static_cast<size_t>(ni)]) continue;
+            if (s.closed[static_cast<size_t>(ni)] == gen) continue;
             const float step = (diagonalStep ? 1.41421356f : 1.f) * 0.5f * (cost(c) + cost(next));
-            const float candidate = g[static_cast<size_t>(current)] + step;
-            if (candidate < g[static_cast<size_t>(ni)]) {
-                g[static_cast<size_t>(ni)] = candidate;
-                parent[static_cast<size_t>(ni)] = current;
-                open.push({ candidate + heuristic(next), ni });
+            const float candidate = gCurrent + step;
+            if (candidate < gOf(ni)) {
+                s.seen[static_cast<size_t>(ni)] = gen;
+                s.g[static_cast<size_t>(ni)] = candidate;
+                s.parent[static_cast<size_t>(ni)] = current;
+                push(candidate + heuristic(next), ni);
             }
         }
     }
-    if (parent[static_cast<size_t>(goal)] < 0) return {};
+    if (!reached) return {};
     std::vector<glm::ivec2> path;
-    for (int i = goal; i >= 0; i = parent[static_cast<size_t>(i)]) {
+    for (int i = goal; i >= 0; i = s.parent[static_cast<size_t>(i)]) {
         path.push_back({ i % m_width, i / m_width });
         if (i == start) break;
     }
@@ -618,6 +660,9 @@ void updateAgents(Scene& scene, float dt) {
         const auto& agent = reg.get<NavigationAgentComponent>(e);
         snapshot.push_back({ e, Hierarchy::world(reg, e).position, agent.velocity, agent.radius });
     }
+    // 1) Hedefler (sıralı): takip edilen nesnenin konumu, yol isteyen ajanlar.
+    struct PathRequest { NavigationAgentComponent* agent; glm::vec2 from, to; std::vector<glm::vec2> path; };
+    std::vector<PathRequest> requests;
     for (const entt::entity e : agents) {
         if (!reg.valid(e) || reg.any_of<DisabledTag, FrozenTag>(e)) continue;   // kapalı/donuk ajan yürümez
         auto& agent = reg.get<NavigationAgentComponent>(e);
@@ -640,25 +685,51 @@ void updateAgents(Scene& scene, float dt) {
                 }
             }
         }
-        if (!agent.active) continue;
-        if (agent.pathDirty) {
-            // Hedef ızgaranın dışındaysa ızgara onu da kapsayacak biçimde
-            // yeniden kurulur (en büyük boyuta varmadıysa); yoksa yol
-            // ızgaranın kenarında biterdi.
-            const Grid& current = scene.navigation();
-            if (!current.inside(current.cellAt(agent.target)) &&
-                current.width() < kMaxCells && current.height() < kMaxCells)
-                scene.invalidateNavigation();
-            agent.path = scene.navigation().findPath(pos, agent.target);
+        if (!agent.active || !agent.pathDirty) continue;
+        // Hedef ızgaranın dışındaysa ızgara onu da kapsayacak biçimde
+        // yeniden kurulur (en büyük boyuta varmadıysa); yoksa yol
+        // ızgaranın kenarında biterdi.
+        const Grid& current = scene.navigation();
+        if (!current.inside(current.cellAt(agent.target)) &&
+            current.width() < kMaxCells && current.height() < kMaxCells)
+            scene.invalidateNavigation();
+        requests.push_back({ &agent, pos, agent.target, {} });
+    }
+
+    // 2) Yollar: aramalar birbirinden bağımsızdır (ızgara salt okunur, A*'ın
+    //    tamponu iş parçacığı başına): çok ajan aynı karede yol isterse iş
+    //    havuzunda paralel aranır.
+    if (!requests.empty()) {
+        const Grid& grid = scene.navigation();   // gerekiyorsa burada bir kez yeniden kurulur
+        struct Context { const Grid* grid; std::vector<PathRequest>* requests; } ctx{ &grid, &requests };
+        auto search = [](int start, int end, std::uint32_t, void* p) {
+            const auto* c = static_cast<const Context*>(p);
+            for (int i = start; i < end; ++i) {
+                PathRequest& r = (*c->requests)[static_cast<std::size_t>(i)];
+                r.path = c->grid->findPath(r.from, r.to);
+            }
+        };
+        if (requests.size() >= 4) JobSystem::get().parallelFor(search, &ctx, static_cast<int>(requests.size()), 1);
+        else search(0, static_cast<int>(requests.size()), 0, &ctx);
+        for (PathRequest& r : requests) {
+            NavigationAgentComponent& agent = *r.agent;
+            agent.path = std::move(r.path);
             agent.index = agent.path.size() > 1 ? 1 : 0;
             agent.pathDirty = false;
             agent.timer = 0.f;
             if (agent.path.empty()) {   // ulaşılamaz
                 agent.active = false;
                 agent.finished = true;
-                continue;
             }
         }
+    }
+
+    // 3) Hareket (sıralı).
+    for (const entt::entity e : agents) {
+        if (!reg.valid(e) || reg.any_of<DisabledTag, FrozenTag>(e)) continue;
+        auto& agent = reg.get<NavigationAgentComponent>(e);
+        if (!agent.active || agent.path.empty()) continue;
+        const glm::vec2 pos = Hierarchy::world(reg, e).position;
 
         // Ara noktaları geç; sonuncuya varınca dur.
         const float pass = std::max(agent.arriveDistance, scene.navigation().cellSize() * 0.5f);
