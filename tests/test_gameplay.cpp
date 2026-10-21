@@ -1561,6 +1561,25 @@ int main() {
         const glm::vec2 w = probe.mouseWorldPosition();
         CHECK(nearly(w.x, 300.f, 0.5f) && nearly(w.y, 200.f, 0.5f),
               "mouseWorldPosition kamera konumu ve yakinligini hesaba katar");
+
+        // Görüş: x -100..300, y -100..200 (kamera 100,50; yakınlık 2; 800×600).
+        const glm::vec2 center = probe.worldToScreen({ 100.f, 50.f });
+        const glm::vec2 corner = probe.worldToScreen({ 300.f, 200.f });
+        CHECK(nearly(center.x, 0.5f, 1e-3f) && nearly(center.y, 0.5f, 1e-3f) &&
+              nearly(corner.x, 1.f, 1e-3f) && nearly(corner.y, 1.f, 1e-3f),
+              "worldToScreen: kameranin merkezi 0.5, gorusun kosesi 1 (sol alt koken)");
+        auto at = [&](const char* name, glm::vec2 p) {
+            Entity e = scene.createEntity(name);
+            e.getComponent<TransformComponent>().position = { p.x, p.y, 0.f };
+            return e;
+        };
+        Entity inside = at("Icerde", { 250.f, 150.f });
+        Entity outside = at("Disarida", { 500.f, 50.f });
+        Entity edge = at("Kenarda", { 320.f, 50.f });
+        edge.addComponent<SpriteComponent>().size = { 60.f, 60.f };
+        CHECK(probe.isOnScreen(inside) && !probe.isOnScreen(outside) && probe.isOnScreen(outside, 250.f) &&
+                  probe.isOnScreen(edge),
+              "isOnScreen: gorus alani, pay ve sprite boyutu (merkezi disarida kalan kenar sprite'i gorunur)");
     }
 
     printf("\n[A1] Fizik <-> Transform esitlemesi\n");

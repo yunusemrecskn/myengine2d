@@ -30,7 +30,7 @@ Script SDK'sı motorla aynı sürüm numarasını taşır (`MAJOR.MINOR.PATCH`, 
 
 ## İçindekiler
 
-- [Script](#script) — `Gameplay/Script.h` (161)
+- [Script](#script) — `Gameplay/Script.h` (164)
 - [ScriptProperties](#scriptproperties) — `Scene/ScriptProperties.h` (11)
 - [Input](#input) — `Platform/Input.h` (50)
 - [InputMap](#inputmap) — `Platform/InputMap.h` (30)
@@ -264,6 +264,22 @@ Entity spawn(const std::string& prefabPath);
 // Farenin oyun dünyasındaki yeri (nişan alma, tıklanan yere yürüme).
 // Kamera yoksa (0, 0).
 glm::vec2 mouseWorldPosition() const;
+```
+
+### Ekran
+
+```cpp
+// Dünya noktasının oyun görüntüsündeki yeri: 0..1, sol alt köken (arayüzün
+// tutunma noktasıyla aynı). Düşmanın üstünde can çubuğu, ekran dışındaki
+// hedefe kenarda ok. Kamera yoksa (-1, -1).
+glm::vec2 worldToScreen(const glm::vec2& point) const;
+// Bu nesne kameranın gördüğü alanda mı? Sprite'ı varsa boyutu (ölçek ve
+// her açı dahil) hesaba katılır. margin > 0 görüş alanını her yönde o kadar
+// (dünya birimi) genişletir. Ekrandan çıkan mermiyi silmek, görünmeyen
+// düşmanı bekletmek için:
+// if (!isOnScreen(64.f)) destroy();
+bool isOnScreen(float margin = 0.f) const;
+bool isOnScreen(Entity other, float margin = 0.f) const;
 ```
 
 ### Yol bulma

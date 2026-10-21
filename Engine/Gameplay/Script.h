@@ -24,6 +24,7 @@
 #include "Core/MathUtils.h"
 #include "Core/Random.h"
 #include <algorithm>
+#include <limits>
 
 // ══════════════════════════════════════════════════════════════════════════════
 //  Script — Oyun davranışı yazmanın KISA yolu
@@ -399,6 +400,44 @@ struct Script : NativeScriptComponent::ScriptBase {
         const glm::vec2 uv = Input::getGameMouse();   // 0..1, sol alt köken
         const glm::vec4 world = glm::inverse(viewProj) * glm::vec4(uv * 2.f - 1.f, 0.f, 1.f);
         return glm::vec2(world) / (world.w != 0.f ? world.w : 1.f);
+    }
+
+    // ── Ekran ───────────────────────────────────────────────────────────
+    // Dünya noktasının oyun görüntüsündeki yeri: 0..1, sol alt köken (arayüzün
+    // tutunma noktasıyla aynı). Düşmanın üstünde can çubuğu, ekran dışındaki
+    // hedefe kenarda ok. Kamera yoksa (-1, -1).
+    glm::vec2 worldToScreen(const glm::vec2& point) const {
+        glm::mat4 viewProj;
+        if (!cameraViewProjection(viewProj)) return { -1.f, -1.f };
+        const glm::vec4 clip = viewProj * glm::vec4(point, 0.f, 1.f);
+        const glm::vec2 ndc = glm::vec2(clip) / (clip.w != 0.f ? clip.w : 1.f);
+        return ndc * 0.5f + 0.5f;
+    }
+    // Bu nesne kameranın gördüğü alanda mı? Sprite'ı varsa boyutu (ölçek ve
+    // her açı dahil) hesaba katılır. margin > 0 görüş alanını her yönde o kadar
+    // (dünya birimi) genişletir. Ekrandan çıkan mermiyi silmek, görünmeyen
+    // düşmanı bekletmek için:
+    //     if (!isOnScreen(64.f)) destroy();
+    bool isOnScreen(float margin = 0.f) const { return isOnScreen(self(), margin); }
+    bool isOnScreen(Entity other, float margin = 0.f) const {
+        if (!registry || !other.isValid()) return false;
+        glm::mat4 viewProj;
+        if (!cameraViewProjection(viewProj)) return false;
+        const Hierarchy::World w = Hierarchy::world(*registry, other.getHandle());
+        float radius = margin;
+        if (const auto* sp = registry->try_get<SpriteComponent>(other.getHandle()))
+            radius += 0.5f * (glm::length(w.axisX) * std::abs(sp->size.x) + glm::length(w.axisY) * std::abs(sp->size.y));
+        // Görüş dikdörtgeni: ters izdüşümle dört köşe (kamera dönükse de kapsar).
+        const glm::mat4 inv = glm::inverse(viewProj);
+        glm::vec2 mn(std::numeric_limits<float>::max()), mx(std::numeric_limits<float>::lowest());
+        for (const glm::vec2 corner : { glm::vec2(-1.f, -1.f), glm::vec2(1.f, -1.f), glm::vec2(1.f, 1.f), glm::vec2(-1.f, 1.f) }) {
+            const glm::vec4 p = inv * glm::vec4(corner, 0.f, 1.f);
+            const glm::vec2 q = glm::vec2(p) / (p.w != 0.f ? p.w : 1.f);
+            mn = glm::min(mn, q);
+            mx = glm::max(mx, q);
+        }
+        return w.position.x + radius >= mn.x && w.position.x - radius <= mx.x &&
+               w.position.y + radius >= mn.y && w.position.y - radius <= mx.y;
     }
 
     // ── Yol bulma ───────────────────────────────────────────────────────
@@ -803,6 +842,12 @@ private:
                 handler(ev);
             });
         m_unsubscribe.push_back([s, c] { s->events().template off<E>(c); });
+    }
+    // Ana kameranın oyun görüntüsü boyutundaki görüntü-izdüşümü (çizimle aynı hesap).
+    bool cameraViewProjection(glm::mat4& out) const {
+        if (!scene) return false;
+        const glm::vec2 size = Input::getGameViewSize();
+        return size.x > 0.f && size.y > 0.f && SceneRenderer::cameraViewProjection(*scene, size.x, size.y, out);
     }
     // Temaslar yalnız bu nesnenin dinleyicilerine gelir (Scene::listenCollisions).
     void listenCollision(bool began, std::function<void(Entity)> fn) {
