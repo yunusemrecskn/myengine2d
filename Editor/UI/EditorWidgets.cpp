@@ -1259,10 +1259,14 @@ bool BeginCombo(const char* id, const char* preview) {
     const float padX = ImGui::GetStyle().FramePadding.x;
     const float cy = (mn.y + mx.y) * 0.5f;
     if (preview && preview[0]) {
+        // Sığmayan seçim "…" ile kısalır; tam adı ipucunda.
         const ImVec2 ts = ImGui::CalcTextSize(preview);
-        dl->PushClipRect(ImVec2(mn.x + padX, mn.y), ImVec2(mx.x - arrowW, mx.y), true);
-        dl->AddText(ImVec2(mn.x + padX, cy - ts.y * 0.5f), EditorTheme::U32(pal.text), preview);
-        dl->PopClipRect();
+        const float left = mn.x + padX, right = mx.x - arrowW;
+        ImGui::PushStyleColor(ImGuiCol_Text, pal.text);
+        ImGui::RenderTextEllipsis(dl, ImVec2(left, cy - ts.y * 0.5f), ImVec2(right, cy + ts.y * 0.5f), right,
+                                  preview, nullptr, &ts);
+        ImGui::PopStyleColor();
+        if (hovered && !open && ts.x > right - left) ImGui::SetTooltip("%s", preview);
     }
     DrawChevron(dl, ImVec2(mx.x - arrowW * 0.5f - 2.f, cy + 0.5f), 3.6f,
                 EditorTheme::U32(hovered || open ? pal.text : pal.textDim));
@@ -1401,10 +1405,26 @@ void Property(const char* label, const char* tooltip) {
     ImGui::TableSetColumnIndex(0);
     ImGui::AlignTextToFramePadding();
     ImGui::PushStyleColor(ImGuiCol_Text, EditorTheme::pal().textDim);
-    ImGui::TextUnformatted(label);
+    // Sütuna sığmayan uzun etiket ("Yerçekimi çarpanı") "…" ile kısalır;
+    // tam adı ipucunun başında.
+    const float avail = ImGui::GetContentRegionAvail().x;
+    const ImVec2 size = ImGui::CalcTextSize(label);
+    const bool clipped = size.x > avail && avail > 0.f;
+    if (!clipped) {
+        ImGui::TextUnformatted(label);
+    } else {
+        const ImVec2 pos = ImGui::GetCursorScreenPos();
+        const float y = pos.y + ImGui::GetStyle().FramePadding.y;
+        ImGui::RenderTextEllipsis(ImGui::GetWindowDrawList(), ImVec2(pos.x, y), ImVec2(pos.x + avail, y + size.y),
+                                  pos.x + avail, label, nullptr, &size);
+        ImGui::Dummy(ImVec2(avail, ImGui::GetFrameHeight()));
+    }
     ImGui::PopStyleColor();
-    if (tooltip && tooltip[0] && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
-        ImGui::SetTooltip("%s", tooltip);
+    const bool hasTip = tooltip && tooltip[0];
+    if ((hasTip || clipped) && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
+        if (clipped && hasTip) ImGui::SetTooltip("%s\n\n%s", label, tooltip);
+        else ImGui::SetTooltip("%s", hasTip ? tooltip : label);
+    }
     ImGui::TableSetColumnIndex(1);
     ImGui::SetNextItemWidth(-FLT_MIN);
 }
