@@ -356,26 +356,11 @@ void EditorApp::startExport() {
         if (!m_playing) Localization::setLanguage(m_gameLanguage);
     }
 
-    ExportOptions o;
-    o.projectRoot = m_projectRoot;
+    // Proje ayarlarından gelenler ortak (komut satırıyla aynı); pencerenin alanları üstüne.
+    ExportOptions o = GameExporter::optionsFromProject(m_projectRoot, info);
     o.outDir   = m_expDir;
     o.exeName  = m_expName[0] ? m_expName : "Oyun";
     o.scene    = m_expScene;
-    o.title    = m_expTitle;
-    o.width    = m_expW;
-    o.height   = m_expH;
-    o.fullscreen = m_expFull;
-    o.version  = info.game.version;
-    o.bundleId = info.game.bundleId;
-    o.icon     = m_expIcon;
-    o.language = m_expLanguage;
-    o.renderer = info.game.renderer;
-    o.scriptUnits = info.layers.scriptUnits;
-    o.interpolation = info.layers.interpolation;
-    o.audio = info.audio;
-    o.screen = info.game.screenScaling();
-    o.windowWidth = info.game.windowWidth;
-    o.windowHeight = info.game.windowHeight;
     o.zip      = m_expZip;
     o.atlas    = m_expAtlas;
 

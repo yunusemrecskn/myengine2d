@@ -55,19 +55,11 @@ int exportFromCommandLine(int argc, char** argv) {
     }
     ProjectInfo info;
     ProjectSettings::load(project, info);
-    ExportOptions o;
-    o.projectRoot = project;
+    // Bütün proje ayarları (arka uç, script hız birimi, ses yolları, ekran ölçekleme
+    // dahil) editörün dışa aktarma penceresiyle aynı kaynaktan.
+    ExportOptions o = GameExporter::optionsFromProject(project, info);
     o.outDir = outDir;
-    o.exeName = name.empty() ? info.name : name;
-    o.scene = ProjectSettings::resolveStartScene(project);
-    o.title = info.game.title.empty() ? info.name : info.game.title;
-    o.width = info.game.width;
-    o.height = info.game.height;
-    o.fullscreen = info.game.fullscreen;
-    o.version = info.game.version;
-    o.bundleId = info.game.bundleId;
-    o.icon = info.game.icon;
-    o.language = info.game.language;
+    if (!name.empty()) o.exeName = name;
     o.zip = zip;
     o.atlas = atlas;
     o.onLine = [](const std::string& line) { std::printf("%s\n", line.c_str()); };

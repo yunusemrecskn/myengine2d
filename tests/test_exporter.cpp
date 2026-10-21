@@ -8,6 +8,7 @@
 #include "stb/stb_image.h"
 #include "stb/stb_image_write.h"
 #include "Platform/Process.h"
+#include "Scene/ProjectSettings.h"
 #include <iterator>
 #include <string>
 #include <vector>
@@ -355,6 +356,31 @@ int main(){
            nlohmann::json::parse(bootText).value("icon", std::string()) == "game_icon.png" &&
            VirtualFS::inPack("game_icon.png"), "simge: pencere simgesi pakette, boot'ta yolu");
         VirtualFS::unmount();
+    }
+
+    {
+        // Komut satırı (--export) ve dışa aktarma penceresi seçenekleri aynı
+        // kaynaktan: proje ayarlarının hepsi (eskiden CLI arka ucu, script hız
+        // birimini, ses yollarını ve ekran ölçeklemeyi aktarmıyordu).
+        const fs::path configured = sandbox/"ayarli";
+        fs::create_directories(configured);
+        ProjectInfo info;
+        info.name = "Ayarli";
+        info.game.renderer = "opengl";
+        info.game.stretch = StretchMode::Canvas;
+        info.game.windowWidth = 960;
+        info.game.windowHeight = 540;
+        info.layers.scriptUnits = "meters";
+        info.layers.interpolation = false;
+        info.audio[static_cast<std::size_t>(AudioBus::Music)].volume = 0.25f;
+        ProjectSettings::save(configured.string(), info);
+        ProjectInfo loaded;
+        ProjectSettings::load(configured.string(), loaded);
+        const ExportOptions eo = GameExporter::optionsFromProject(configured.string(), loaded);
+        CHECK(eo.renderer == "opengl" && eo.scriptUnits == "meters" && !eo.interpolation &&
+              eo.screen.mode == StretchMode::Canvas && eo.windowWidth == 960 && eo.windowHeight == 540 &&
+              eo.audio[static_cast<std::size_t>(AudioBus::Music)].volume == 0.25f && eo.exeName == "Ayarli",
+              "disa aktarma secenekleri proje ayarlarinin hepsini tasir (CLI = pencere)");
     }
 
     fs::current_path(originalCwd);

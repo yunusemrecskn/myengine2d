@@ -63,8 +63,17 @@ struct ExportReport {
     int           atlasPages = 0;
 };
 
+struct ProjectInfo;
+
 class GameExporter {
 public:
+    // Projenin ayarlarından (project.json) dışa aktarma seçenekleri: oyun
+    // penceresi, başlangıç sahnesi, çizim arka ucu, script hız birimi, fizik
+    // interpolasyonu, ses yolları, ekran ölçekleme. Editörün dışa aktarma
+    // penceresi ve komut satırı (--export) aynı kaynağı kullanır; pencere
+    // kendi alanlarını sonra üstüne yazar.
+    static ExportOptions optionsFromProject(const std::string& projectRoot, const ProjectInfo& info);
+
     // Başarıda true; summary insan-okur özet, err hata açıklaması alır.
     static bool run(const ExportOptions& opt, std::string& summary, std::string& err,
                     ExportReport* report = nullptr);

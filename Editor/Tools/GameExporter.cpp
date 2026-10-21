@@ -507,6 +507,29 @@ GameExporter::collectAssets(const fs::path& projectRoot, const fs::path& exclude
     return out;
 }
 
+ExportOptions GameExporter::optionsFromProject(const std::string& projectRoot, const ProjectInfo& info) {
+    ExportOptions o;
+    o.projectRoot = projectRoot;
+    o.exeName = info.name;
+    o.scene = ProjectSettings::resolveStartScene(projectRoot);
+    o.title = info.game.title.empty() ? info.name : info.game.title;
+    o.width = info.game.width;
+    o.height = info.game.height;
+    o.fullscreen = info.game.fullscreen;
+    o.version = info.game.version.empty() ? "1.0.0" : info.game.version;
+    o.bundleId = info.game.bundleId;
+    o.icon = info.game.icon;
+    o.language = info.game.language.empty() ? "auto" : info.game.language;
+    o.renderer = info.game.renderer;
+    o.scriptUnits = info.layers.scriptUnits;
+    o.interpolation = info.layers.interpolation;
+    o.audio = info.audio;
+    o.screen = info.game.screenScaling();
+    o.windowWidth = info.game.windowWidth;
+    o.windowHeight = info.game.windowHeight;
+    return o;
+}
+
 // ════════════════════════════════════════════════════════════════════════════
 bool GameExporter::run(const ExportOptions& opt, std::string& summary, std::string& err,
                        ExportReport* report) {
