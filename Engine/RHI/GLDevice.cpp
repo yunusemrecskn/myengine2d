@@ -1128,6 +1128,7 @@ void GLDevice::bindDrawState(ProgramState& program, const TextureHandle* texture
 //  Kalıcı instance tamponları
 // ═══════════════════════════════════════════════════════════════════════════
 InstanceBufferHandle GLDevice::createInstanceBuffer(const QuadInstance* data, size_t count) {
+    if (count == 0) data = nullptr;   // boş tampon: kopyalanacak öğe yok (tek öğelik yer ayrılır)
     RetainedBuffer rb;
     glGenBuffers(1, &rb.vbo);
     if (!rb.vbo) return kInvalidInstanceBuffer;
@@ -1151,6 +1152,7 @@ void GLDevice::updateInstanceBuffer(InstanceBufferHandle buffer, const QuadInsta
     if (buffer == kInvalidInstanceBuffer || buffer > m_retained.size()) return;
     RetainedBuffer& rb = m_retained[buffer - 1];
     if (!rb.vbo) return;
+    if (count == 0) data = nullptr;   // boş tampon: kopyalanacak öğe yok
     // Yeni depolama (orphan): uçuştaki çizimler eski veriyi okumayı sürdürür.
     glBindBuffer(GL_ARRAY_BUFFER, rb.vbo);
     glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(std::max<size_t>(count, 1) *

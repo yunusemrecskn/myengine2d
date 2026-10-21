@@ -1829,6 +1829,7 @@ void MetalDevice::drawFullscreen(const FullscreenDesc& desc) {
 // ══════════════════════════════════════════════════════════════════════════════
 InstanceBufferHandle MetalDevice::createInstanceBuffer(const QuadInstance* data, size_t count) {
     if (!m_device) return kInvalidInstanceBuffer;
+    if (count == 0) data = nullptr;   // boş tampon: kopyalanacak öğe yok (tek öğelik yer ayrılır)
     RetainedBuffer rb;
     const NSUInteger bytes = static_cast<NSUInteger>(std::max<size_t>(count, 1) * sizeof(QuadInstance));
     rb.buffer = data ? [m_device newBufferWithBytes:data length:bytes
@@ -1851,6 +1852,7 @@ void MetalDevice::updateInstanceBuffer(InstanceBufferHandle buffer, const QuadIn
     if (buffer == kInvalidInstanceBuffer || buffer > m_retained.size()) return;
     RetainedBuffer& rb = m_retained[buffer - 1];
     if (!rb.buffer) return;
+    if (count == 0) data = nullptr;   // boş tampon: kopyalanacak öğe yok
     const NSUInteger bytes = static_cast<NSUInteger>(std::max<size_t>(count, 1) * sizeof(QuadInstance));
     rb.buffer = data ? [m_device newBufferWithBytes:data length:bytes
                                             options:MTLResourceStorageModeShared]
