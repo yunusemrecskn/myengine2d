@@ -1,4 +1,5 @@
 #include "Editor/Panels/InspectorPanel.h"
+#include "Editor/Tools/TextSearch.h"
 #include "Editor/ImGuiBackend/ImGuiBackend.h"
 #include "Editor/Content/EntityTemplates.h"
 #include "Editor/Content/ShaderGallery.h"
@@ -2795,8 +2796,6 @@ entt::entity InspectorPanel::drawAddComponent(Scene& scene, entt::entity e) {
     if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
     ImGui::SetNextItemWidth(260.f);
     ImGui::InputTextWithHint("##filter", "Bileşen ara...", m_addFilter, sizeof(m_addFilter));
-    std::string needle = m_addFilter;
-    std::transform(needle.begin(), needle.end(), needle.begin(), ::tolower);
 
     // Editörden eklenince ilk ayar (görsele sığdır, varsayılan font, arayüz kutusu).
     // Listede olmayan bileşen varsayılan değerleriyle eklenir.
@@ -2944,30 +2943,21 @@ entt::entity InspectorPanel::drawAddComponent(Scene& scene, entt::entity e) {
     for (const ComponentInfo& info : ComponentRegistry::all())
         if (!info.name.empty() && info.has && info.emplace) entries.push_back(&info);
     std::stable_sort(entries.begin(), entries.end(), [&](const ComponentInfo* a, const ComponentInfo* b) {
-        return rank(a->category) < rank(b->category);
+        const int ra = rank(a->category), rb = rank(b->category);
+        return ra != rb ? ra < rb : a->category < b->category;   // bilinmeyenler de kendi aralarında öbeklenir
     });
 
-    const std::string* lastCategory = nullptr;
-    bool any = false;
     entt::entity select = entt::null;
-    for (const ComponentInfo* entry : entries) {
-        // Nesne başına tek script (Godot gibi): ikinci davranış bir çocuk
-        // nesnede çalışır. Script'i olan nesnede öğe gizlenmez, bunu önerir.
-        const bool secondScript = entry->key == "Script" && entry->has(reg, e);
-        if (entry->has(reg, e) && !secondScript) continue;
-        if (!needle.empty()) {
-            std::string hay = entry->name + " " + entry->keywords;
-            std::transform(hay.begin(), hay.end(), hay.begin(), ::tolower);
-            if (hay.find(needle) == std::string::npos) continue;
-        }
-        if (!lastCategory || *lastCategory != entry->category) {
-            ImGui::SeparatorText(entry->category.c_str());
-            lastCategory = &entry->category;
-        }
-        any = true;
+    // Nesne başına tek script (Godot gibi): ikinci davranış bir çocuk
+    // nesnede çalışır. Script'i olan nesnede öğe gizlenmez, bunu önerir.
+    auto secondScript = [&](const ComponentInfo* entry) { return entry->key == "Script" && entry->has(reg, e); };
+    auto available = [&](const ComponentInfo* entry) { return !entry->has(reg, e) || secondScript(entry); };
+    // Bileşen satırı: simge + ad; aramada kategorisi sağda soluk yazılır.
+    auto row = [&](const ComponentInfo* entry, bool showCategory) {
+        const bool second = secondScript(entry);
         ImGui::PushID(entry->key.c_str());
         if (ImGui::Selectable("##add", false, 0, ImVec2(260.f, 26.f))) {
-            if (secondScript) {
+            if (second) {
                 const std::string owner = reg.all_of<TagComponent>(e) ? reg.get<TagComponent>(e).name : "Nesne";
                 Entity child = scene.createChild(e, Hierarchy::uniqueName(reg, e, owner + " Davranış"));
                 child.addComponent<NativeScriptComponent>();
@@ -2977,7 +2967,7 @@ entt::entity InspectorPanel::drawAddComponent(Scene& scene, entt::entity e) {
             }
             ImGui::CloseCurrentPopup();
         }
-        if (secondScript && ImGui::IsItemHovered())
+        if (second && ImGui::IsItemHovered())
             ImGui::SetTooltip("Bir nesnede tek script olur. İkinci davranış bu nesnenin altına\n"
                               "kurulan çocuk nesnede çalışır; çocuk ebeveyniyle birlikte hareket eder\n"
                               "ve script'i parent() ile ebeveyne ulaşır.");
@@ -2986,12 +2976,57 @@ entt::entity InspectorPanel::drawAddComponent(Scene& scene, entt::entity e) {
         const float cy = (mn.y + mx.y) * 0.5f;
         EditorUI::DrawIcon(dl, ComponentIcons::of(*entry), ImVec2(mn.x + 12.f, cy), 6.5f,
                            EditorTheme::U32(pal.accent), 1.6f);
-        const std::string label = secondScript ? entry->name + " (çocuk nesneye)" : entry->name;
+        const std::string label = second ? entry->name + " (çocuk nesneye)" : entry->name;
         const ImVec2 ts = ImGui::CalcTextSize(label.c_str());
         dl->AddText(ImVec2(mn.x + 28.f, cy - ts.y * 0.5f), EditorTheme::U32(pal.text), label.c_str());
+        if (showCategory) {
+            const ImVec2 cs = ImGui::CalcTextSize(entry->category.c_str());
+            dl->AddText(ImVec2(mx.x - cs.x - 8.f, cy - cs.y * 0.5f), EditorTheme::U32(pal.textDim),
+                        entry->category.c_str());
+        }
         ImGui::PopID();
+    };
+
+    bool any = false;
+    if (m_addFilter[0]) {
+        // Arama: bütün kategorilerden düz liste (Türkçe harf duyarsız).
+        for (const ComponentInfo* entry : entries) {
+            if (!available(entry) ||
+                !TextSearch::containsQuery(entry->name + " " + entry->keywords + " " + entry->category, m_addFilter))
+                continue;
+            any = true;
+            row(entry, true);
+        }
+        if (!any) ImGui::TextDisabled("Eşleşen bileşen yok.");
+    } else {
+        // Kategoriler alt menüdür: üzerine gelince sağda kendi listesi açılır.
+        auto categoryIcon = [](const std::string& category) {
+            if (category == "Görünüm") return Icon::Scene;
+            if (category == "Fizik") return Icon::Capsule;
+            if (category == "Işık") return Icon::Light;
+            if (category == "Ses") return Icon::Sound;
+            if (category == "Efekt ve harita") return Icon::Spark;
+            if (category == "Davranış") return Icon::Code;
+            if (category == "Arayüz") return Icon::UIPanel;
+            return Icon::Box;
+        };
+        for (std::size_t i = 0; i < entries.size();) {
+            const std::string& category = entries[i]->category;
+            std::size_t end = i;
+            bool hasAny = false;
+            while (end < entries.size() && entries[end]->category == category) hasAny |= available(entries[end++]);
+            if (hasAny) {
+                any = true;
+                if (EditorUI::BeginIconMenu(category.c_str(), categoryIcon(category))) {
+                    for (std::size_t k = i; k < end; ++k)
+                        if (available(entries[k])) row(entries[k], false);
+                    ImGui::EndMenu();
+                }
+            }
+            i = end;
+        }
+        if (!any) ImGui::TextDisabled("Eklenecek bileşen yok.");
     }
-    if (!any) ImGui::TextDisabled("Eklenecek bileşen yok.");
     ImGui::EndPopup();
     return select;
 }

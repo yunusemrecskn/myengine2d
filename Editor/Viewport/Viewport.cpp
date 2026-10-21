@@ -503,8 +503,14 @@ void EditorApp::drawViewport() {
         drawPointMenu();
 
         // "Ekle" listesi: araç kutusundaki ve boş sahne kartındaki düğmeler
-        // açar; nesne görünen alanın ortasına eklenir.
-        if (ImGui::BeginPopup("##viewport_add")) {
+        // açar; nesne görünen alanın ortasına eklenir. Konum burada verilir:
+        // açılışta verilen konumu araya giren (kapalı) BeginPopup silerdi.
+        // Sahne penceresinin sıfır iç boşluğu menüye geçmesin.
+        ImGui::SetNextWindowPos(m_addMenuPos, ImGuiCond_Appearing);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8.f, 8.f));
+        const bool addOpen = ImGui::BeginPopup("##viewport_add");
+        ImGui::PopStyleVar();
+        if (addOpen) {
             EntityTemplates::Kind kind{};
             if (EntityTemplates::drawMenu(kind)) spawnTemplate(kind, m_camPos);
             ImGui::EndPopup();
@@ -642,7 +648,7 @@ void EditorApp::drawSceneTools() {
                    "İpucu: sahnede sağ tıklayıp tam o noktaya da ekleyebilirsin.",
                    ImVec2(addW, BTN.y), 0, "Ekle") ||
         (m_openAddMenu && ImGui::GetFrameCount() > 20 && std::exchange(m_openAddMenu, false))) {   // açılış odağı geçsin
-        ImGui::SetNextWindowPos(ImVec2(addX, ImGui::GetItemRectMax().y + 8.f));
+        m_addMenuPos = ImVec2(addX, ImGui::GetItemRectMax().y + 8.f);
         ImGui::OpenPopup("##viewport_add");
     }
 
@@ -762,7 +768,10 @@ void EditorApp::drawViewportOverlay() {
 //  Sağ tık menüsü — tıklanan nesnenin eylemleri ve "buraya ekle"
 // ════════════════════════════════════════════════════════════════════════════
 void EditorApp::drawViewportContextMenu() {
-    if (!ImGui::BeginPopup("##viewport_ctx")) return;
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8.f, 8.f));   // sahne penceresininki sıfır
+    const bool open = ImGui::BeginPopup("##viewport_ctx");
+    ImGui::PopStyleVar();
+    if (!open) return;
     auto& reg = m_editScene->getRegistry();
     const bool hasEntity = m_ctxEntity != entt::null && reg.valid(m_ctxEntity);
 
@@ -837,7 +846,7 @@ void EditorApp::drawViewportEmptyHint() {
     ImGui::SetCursorScreenPos(ImVec2(c.x - bw * 0.5f, mx.y - 42.f));
     if (EditorUI::FilledButton("empty_add", EditorUI::Icon::Plus, "Nesne ekle",
                                EditorTheme::U32(pal.accent), ImVec2(bw, 30.f))) {
-        ImGui::SetNextWindowPos(ImVec2(c.x - bw * 0.5f, ImGui::GetItemRectMax().y + 6.f));
+        m_addMenuPos = ImVec2(c.x - bw * 0.5f, ImGui::GetItemRectMax().y + 6.f);
         ImGui::OpenPopup("##viewport_add");
     }
     addViewOverlayRect(mn, mx);

@@ -190,6 +190,13 @@ bool ToggleChip(const char* label, bool* value, float width = 0.f);
 // taşmaz. Dönen değer: liste açık mı.
 bool BeginCombo(const char* id, const char* preview);
 
+// Kategori alt menüsü: soldaki simge + ad + ›; üzerine gelince sağında kendi
+// penceresini açar (ImGui::BeginMenu gibi; açıksa ImGui::EndMenu ile kapanır).
+bool BeginIconMenu(const char* label, Icon icon, bool enabled = true);
+// Menünün üstündeki arama kutusu: menü açılınca boşalır ve odaklanır.
+// Dönen değer: arama metni var mı (sonuçlar düz liste olarak gösterilsin).
+bool MenuSearchBox(const char* id, char* buffer, std::size_t size, const char* hint, float width);
+
 // Parçalı seçim (ör. Platform · Ay · Yok): alan genişliği yazı uzunluklarıyla
 // orantılı paylaşılır, böylece hiçbir yazı kırpılmaz; seçili parça vurgulanır.
 // selected < 0 → hiçbiri. Dönen değer: tıklanan parçanın indeksi ya da -1.

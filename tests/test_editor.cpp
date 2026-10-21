@@ -193,6 +193,11 @@ int main() {
         CHECK(good > weaker && weaker >= 0 && TextSearch::fuzzyScore("xyz", "Player.cpp") < 0 &&
               TextSearch::fuzzyScore("lev", "Level1.json") > TextSearch::fuzzyScore("lev", "art/yellow.png"),
               "fuzzy score prefers file-name and word-start matches");
+        CHECK(TextSearch::containsQuery("Işık engelleyici", "isik") &&
+              TextSearch::containsQuery("Tek yönlü platform", "YONLU") &&
+              TextSearch::containsQuery("Çarpıştırıcı", "carpis") && TextSearch::containsQuery("Düğme", "") &&
+              !TextSearch::containsQuery("Kamera", "ışık"),
+              "menu search folds case and Turkish letters (isik finds Işık)");
         namespace fs = std::filesystem;
         const fs::path dir = fs::temp_directory_path() / "myengine_textsearch";
         fs::remove_all(dir);

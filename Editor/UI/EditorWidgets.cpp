@@ -1273,6 +1273,35 @@ bool BeginCombo(const char* id, const char* preview) {
     return open;
 }
 
+bool BeginIconMenu(const char* label, Icon icon, bool enabled) {
+    const auto& pal = EditorTheme::pal();
+    // Simge satırın soluna, menü öğesi çizildikten sonra (vurgunun üstünde)
+    // ana pencerenin listesine konur; yazı simgeye yer bırakan boşlukla başlar.
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const ImVec2 pos = ImGui::GetCursorScreenPos();
+    const float lineH = ImGui::GetTextLineHeight();
+    char padded[128];
+    std::snprintf(padded, sizeof(padded), "      %s", label);
+    // Alt pencere, menünün açıldığı panelin iç boşluğunu (sahnede sıfır) almasın.
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8.f, 8.f));
+    const bool open = ImGui::BeginMenu(padded, enabled);
+    ImGui::PopStyleVar();
+    DrawIcon(dl, icon, ImVec2(pos.x + 9.f, pos.y + lineH * 0.5f), 6.5f,
+             EditorTheme::U32(enabled ? pal.accent : pal.textDim), 1.6f);
+    return open;
+}
+
+bool MenuSearchBox(const char* id, char* buffer, std::size_t size, const char* hint, float width) {
+    if (ImGui::IsWindowAppearing()) {
+        buffer[0] = '\0';
+        ImGui::SetKeyboardFocusHere();
+    }
+    ImGui::SetNextItemWidth(width);
+    ImGui::InputTextWithHint(id, hint, buffer, size);
+    ImGui::Spacing();
+    return buffer[0] != '\0';
+}
+
 int Segmented(const char* id, const char* const* labels, int count, int selected) {
     if (count <= 0) return -1;
     const auto& pal = EditorTheme::pal();

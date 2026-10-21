@@ -26,6 +26,12 @@ int nearest(const std::vector<Match>& matches, std::size_t cursor, bool forward)
 std::string replaceAll(const std::string& text, const std::string& needle, const std::string& replacement,
                        bool matchCase, bool wholeWord = false, int* count = nullptr);
 
+// Menü aramalarının anahtarı: küçük harf, Türkçe harfler katlanır (ı İ → i,
+// ş → s, ğ → g, ü → u, ö → o, ç → c). "isik" de "IŞIK" da "Işık"ı bulur.
+std::string searchKey(const std::string& text);
+// query (searchKey'den geçmiş olsun ya da olmasın) metinde geçiyor mu? Boş sorgu her şeyi bulur.
+bool containsQuery(const std::string& text, const std::string& query);
+
 // Sıralı harf eşleşmesi puanı; eşleşmezse < 0. Ardışık harfler, ad başı ve
 // sözcük başları (büyük harf, '_', '/') ödüllenir; kısa yol hafifçe öne geçer.
 int fuzzyScore(const std::string& query, const std::string& candidate);

@@ -34,6 +34,34 @@ bool skippedDirectory(const std::string& name) {
 
 } // namespace
 
+std::string searchKey(const std::string& text) {
+    std::string out;
+    out.reserve(text.size());
+    for (std::size_t i = 0; i < text.size(); ++i) {
+        const auto c = static_cast<unsigned char>(text[i]);
+        const auto next = i + 1 < text.size() ? static_cast<unsigned char>(text[i + 1]) : 0u;
+        char folded = 0;
+        if (c == 0xC4 && (next == 0xB1 || next == 0xB0)) folded = 'i';        // ı İ
+        else if (c == 0xC5 && (next == 0x9F || next == 0x9E)) folded = 's';   // ş Ş
+        else if (c == 0xC4 && (next == 0x9F || next == 0x9E)) folded = 'g';   // ğ Ğ
+        else if (c == 0xC3 && (next == 0xBC || next == 0x9C)) folded = 'u';   // ü Ü
+        else if (c == 0xC3 && (next == 0xB6 || next == 0x96)) folded = 'o';   // ö Ö
+        else if (c == 0xC3 && (next == 0xA7 || next == 0x87)) folded = 'c';   // ç Ç
+        if (folded) {
+            out += folded;
+            ++i;
+            continue;
+        }
+        out += fold(static_cast<char>(c));
+    }
+    return out;
+}
+
+bool containsQuery(const std::string& text, const std::string& query) {
+    const std::string q = searchKey(query);
+    return q.empty() || searchKey(text).find(q) != std::string::npos;
+}
+
 bool isTextFile(const fs::path& p) {
     std::string ext = p.extension().string();
     std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });

@@ -1,5 +1,7 @@
 #include "Editor/Content/EntityTemplates.h"
 #include "Editor/UI/EditorTheme.h"
+#include "Editor/UI/EditorWidgets.h"
+#include "Editor/Tools/TextSearch.h"
 #include "Scene/Scene.h"
 #include "Scene/Hierarchy.h"
 #include "Scene/Components/Components.h"
@@ -486,11 +488,13 @@ bool drawMenu(Kind& chosen) {
     static const Item kBasic[] = {
         { Kind::Empty,   "Boş nesne",    Icon::Box,    "Yalnız konumu olan nesne; bileşenleri sonra eklersin." },
         { Kind::Sprite,  "Sprite",       Icon::Scene,  "Görsel. Inspector'da bir resim seç." },
-        { Kind::Polygon, "Çokgen",       Icon::Polygon, "Noktalarla çizilen dolu şekil (arazi, platform)." },
-        { Kind::Line,    "Çizgi",        Icon::Line,   "Kalın çizgi: yol, ip, lazer, kenarlık." },
         { Kind::Text,    "Metin",        Icon::Text,   "Sahnede duran yazı." },
         { Kind::HudText, "Ekran metni",  Icon::Text,   "Kamerayla kaymayan arayüz yazısı (skor, can, süre)." },
         { Kind::Camera,  "Kamera",       Icon::Camera, "Oyunun ekranda neyi göstereceğini belirler." },
+    };
+    static const Item kShapes[] = {
+        { Kind::Polygon, "Çokgen",       Icon::Polygon, "Noktalarla çizilen dolu şekil (arazi, platform)." },
+        { Kind::Line,    "Çizgi",        Icon::Line,   "Kalın çizgi: yol, ip, lazer, kenarlık." },
     };
     static const Item kPhysics[] = {
         { Kind::PhysicsBox, "Fizik kutusu",   Icon::Box,       "Yerçekimiyle düşen, çarpışan kutu." },
@@ -502,53 +506,98 @@ bool drawMenu(Kind& chosen) {
                                                                "yokuş çıkar (script'te moveAndSlide)." },
         { Kind::Trigger,    "Tetik alanı",    Icon::Crosshair, "Görünmez alan: içine girildiğini script yakalar." },
     };
+    static const Item kMaps[] = {
+        { Kind::Tilemap,   "Tilemap",         Icon::Grid,  "Karolarla boyanan harita (Tile Paleti)." },
+        { Kind::MiniMap,   "Mini harita",     Icon::Monitor, "Alt görüntü + sağ üst köşede ekranı. Görüntü nesnesini\n"
+                                                             "oyuncunun çocuğu yap: harita onu izler." },
+    };
     static const Item kEffects[] = {
         { Kind::Particles, "Parçacık yayıcı", Icon::Spark, "Ateş, duman, kıvılcım gibi efektler." },
         { Kind::GPUFire,   "GPU ateş",        Icon::Spark, "GPU parçacıkları: binlerce parçacıklı ateş." },
         { Kind::GPURain,   "GPU yağmur",      Icon::Spark, "Ekran boyu yağmur (6000 damla, dolu başlar)." },
         { Kind::GPUBurst,  "GPU patlama",     Icon::Spark, "Tek seferlik patlama; Inspector'da Baştan ile yeniden." },
-        { Kind::Tilemap,   "Tilemap",         Icon::Grid,  "Karolarla boyanan harita (Tile Paleti)." },
-        { Kind::MiniMap,   "Mini harita",     Icon::Monitor, "Alt görüntü + sağ üst köşede ekranı. Görüntü nesnesini\n"
-                                                             "oyuncunun çocuğu yap: harita onu izler." },
-    };
-    static const Item kUI[] = {
-        { Kind::UIMenu,     "Menü",          Icon::UIPanel,    "Ortada panel: başlık ve üç düğme alt alta.\n"
-                                                               "Script'te onClick(\"Başla\", ...) ile bağlanır." },
-        { Kind::UIPanel,    "Panel",         Icon::UIPanel,    "Yuvarlak köşeli zemin kutusu (pencere, kart)." },
-        { Kind::UIButton,   "Düğme",         Icon::UIButton,   "Fareyle, klavyeyle ya da gamepad'le basılır." },
-        { Kind::UILabel,    "Etiket",        Icon::Text,       "Kutuya hizalı yazı (satır kaydırma dahil)." },
-        { Kind::UIImage,    "Resim",         Icon::UIImage,    "Arayüzde resim (ikon, logo, portre)." },
-        { Kind::UIProgress, "İlerleme çubuğu", Icon::UIProgress, "Can, yükleme, deneyim çubuğu." },
-        { Kind::UISlider,   "Kaydırıcı",     Icon::UISlider,   "Sürüklenen değer (ses düzeyi, parlaklık)." },
-        { Kind::UICheckBox, "Onay kutusu",   Icon::UICheck,    "Açık/kapalı ayar (tam ekran, altyazı)." },
-        { Kind::UIVBox,     "Dikey kutu",    Icon::UILayout,   "İçine konanları alt alta dizer." },
-        { Kind::UIHBox,     "Yatay kutu",    Icon::UILayout,   "İçine konanları yan yana dizer." },
-        { Kind::UIScroll,   "Kaydırma kutusu", Icon::UILayout, "Kutudan uzun içeriği kaydırır (liste, ayarlar,\n"
-                                                               "günlük). Tekerlek, çubuk ve odak kaydırır." },
-        { Kind::UILineEdit, "Metin kutusu",  Icon::Text,       "Oyuncunun yazdığı tek satır (isim, sohbet, parola).\n"
-                                                               "Script'te onTextSubmitted(\"Metin Kutusu\", ...)." },
-        { Kind::UIDropdown, "Açılır liste",  Icon::UIButton,   "Seçeneklerden biri (zorluk, dil, çözünürlük).\n"
-                                                               "Script'te onItemSelected(\"Açılır Liste\", ...)." },
-        { Kind::UITabs,     "Sekmeler",      Icon::UILayout,   "Sayfalar arasında sekmeyle geçiş (ayarlar ekranı).\n"
-                                                               "Her çocuk bir sayfa, başlığı adıdır." },
     };
     static const Item kLights[] = {
         { Kind::Light,    "Işık",             Icon::Light, "Çevresini aydınlatan, gölge düşüren 2D ışık.\n"
                                                            "Karanlık için Sahne → Görüntü → Ortam ışığı." },
         { Kind::Occluder, "Işık engelleyici", Icon::Box,   "Işığı kesen çokgen (duvar, sütun, kutu)." },
     };
-    bool picked = false;
-    auto group = [&](const char* title, const Item* items, int count) {
-        ImGui::SeparatorText(title);
-        for (int i = 0; i < count; ++i)
-            if (iconItem(items[i])) { chosen = items[i].kind; picked = true; }
+    static const Item kUIControls[] = {
+        { Kind::UIButton,   "Düğme",         Icon::UIButton,   "Fareyle, klavyeyle ya da gamepad'le basılır." },
+        { Kind::UILabel,    "Etiket",        Icon::Text,       "Kutuya hizalı yazı (satır kaydırma dahil)." },
+        { Kind::UIImage,    "Resim",         Icon::UIImage,    "Arayüzde resim (ikon, logo, portre)." },
+        { Kind::UIProgress, "İlerleme çubuğu", Icon::UIProgress, "Can, yükleme, deneyim çubuğu." },
+        { Kind::UISlider,   "Kaydırıcı",     Icon::UISlider,   "Sürüklenen değer (ses düzeyi, parlaklık)." },
+        { Kind::UICheckBox, "Onay kutusu",   Icon::UICheck,    "Açık/kapalı ayar (tam ekran, altyazı)." },
+        { Kind::UILineEdit, "Metin kutusu",  Icon::Text,       "Oyuncunun yazdığı tek satır (isim, sohbet, parola).\n"
+                                                               "Script'te onTextSubmitted(\"Metin Kutusu\", ...)." },
+        { Kind::UIDropdown, "Açılır liste",  Icon::UIButton,   "Seçeneklerden biri (zorluk, dil, çözünürlük).\n"
+                                                               "Script'te onItemSelected(\"Açılır Liste\", ...)." },
     };
-    // Sayılar dizilerden: yeni öğe menüde kendiliğinden görünür.
-    group("Temel", kBasic, static_cast<int>(std::size(kBasic)));
-    group("Fizik", kPhysics, static_cast<int>(std::size(kPhysics)));
-    group("Efekt ve harita", kEffects, static_cast<int>(std::size(kEffects)));
-    group("Işık", kLights, static_cast<int>(std::size(kLights)));
-    group("Arayüz", kUI, static_cast<int>(std::size(kUI)));
+    static const Item kUILayout[] = {
+        { Kind::UIMenu,     "Menü",          Icon::UIPanel,    "Ortada panel: başlık ve üç düğme alt alta.\n"
+                                                               "Script'te onClick(\"Başla\", ...) ile bağlanır." },
+        { Kind::UIPanel,    "Panel",         Icon::UIPanel,    "Yuvarlak köşeli zemin kutusu (pencere, kart)." },
+        { Kind::UIVBox,     "Dikey kutu",    Icon::UILayout,   "İçine konanları alt alta dizer." },
+        { Kind::UIHBox,     "Yatay kutu",    Icon::UILayout,   "İçine konanları yan yana dizer." },
+        { Kind::UIScroll,   "Kaydırma kutusu", Icon::UILayout, "Kutudan uzun içeriği kaydırır (liste, ayarlar,\n"
+                                                               "günlük). Tekerlek, çubuk ve odak kaydırır." },
+        { Kind::UITabs,     "Sekmeler",      Icon::UILayout,   "Sayfalar arasında sekmeyle geçiş (ayarlar ekranı).\n"
+                                                               "Her çocuk bir sayfa, başlığı adıdır." },
+    };
+    // Gruplar alt menüdür (üzerine gelince sağda açılır). Arayüz alt menüsünde
+    // iki bölüm: kontroller ve yerleşim (pencere, kutu, sekme).
+    struct Section { const char* title; const Item* items; int count; };
+    struct Group { const char* title; Icon icon; Section sections[2]; };
+    auto section = [](const char* title, const auto& items) {
+        return Section{ title, items, static_cast<int>(std::size(items)) };
+    };
+    static const Group kGroups[] = {
+        { "Temel",       Icon::Box,      { section(nullptr, kBasic) } },
+        { "Şekil",       Icon::Polygon,  { section(nullptr, kShapes) } },
+        { "Fizik",       Icon::Capsule,  { section(nullptr, kPhysics) } },
+        { "Harita",      Icon::Grid,     { section(nullptr, kMaps) } },
+        { "Efekt",       Icon::Spark,    { section(nullptr, kEffects) } },
+        { "Işık",        Icon::Light,    { section(nullptr, kLights) } },
+        { "Arayüz",      Icon::UIPanel,  { section("Kontroller", kUIControls), section("Yerleşim", kUILayout) } },
+    };
+
+    bool picked = false;
+    static char s_search[64] = "";
+    if (EditorUI::MenuSearchBox("##add_search", s_search, sizeof(s_search), "Ara (ör. ışık, düğme)", 230.f)) {
+        // Arama: bütün gruplardan düz liste; grubun adı sağda soluk. Enter ilk sonucu ekler.
+        const Item* first = nullptr;
+        for (const Group& g : kGroups)
+            for (const Section& sec : g.sections)
+                for (int i = 0; i < sec.count; ++i) {
+                    const Item& item = sec.items[i];
+                    if (!TextSearch::containsQuery(std::string(item.label) + " " + g.title + " " + item.tip, s_search))
+                        continue;
+                    if (!first) first = &item;
+                    if (iconItem(item)) { chosen = item.kind; picked = true; }
+                    const ImVec2 mx = ImGui::GetItemRectMax(), mn = ImGui::GetItemRectMin();
+                    const ImVec2 ts = ImGui::CalcTextSize(g.title);
+                    ImGui::GetWindowDrawList()->AddText(ImVec2(mx.x - ts.x - 8.f, (mn.y + mx.y - ts.y) * 0.5f),
+                                                        EditorTheme::U32(EditorTheme::pal().textDim), g.title);
+                }
+        if (!first) ImGui::TextDisabled("Sonuç yok");
+        else if (!picked && ImGui::IsKeyPressed(ImGuiKey_Enter)) {
+            chosen = first->kind;
+            picked = true;
+            ImGui::CloseCurrentPopup();
+        }
+        return picked;
+    }
+    for (const Group& g : kGroups) {
+        if (!EditorUI::BeginIconMenu(g.title, g.icon)) continue;
+        for (const Section& sec : g.sections) {
+            if (!sec.items) continue;
+            if (sec.title) ImGui::SeparatorText(sec.title);
+            for (int i = 0; i < sec.count; ++i)
+                if (iconItem(sec.items[i])) { chosen = sec.items[i].kind; picked = true; }
+        }
+        ImGui::EndMenu();
+    }
     return picked;
 }
 
