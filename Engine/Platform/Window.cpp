@@ -225,3 +225,7 @@ void Window::refreshSize() {
 bool Window::isMinimized() const {
     return m_window && (SDL_GetWindowFlags(m_window) & SDL_WINDOW_MINIMIZED) != 0;
 }
+
+bool Window::hasInputFocus() const {
+    return m_window && (SDL_GetWindowFlags(m_window) & SDL_WINDOW_INPUT_FOCUS) != 0;
+}

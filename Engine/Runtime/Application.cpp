@@ -159,6 +159,7 @@ void Application::run() {
         if (SceneManager::consumeQuitRequest()) onQuitRequested();
         Settings::flush();   // bu karede değişen oyuncu ayarları
         PlayerInput::flush();
+        if (const int wait = idleWaitMs(); wait > 0) SDL_WaitEventTimeout(nullptr, wait);
     }
 
     onShutdown();

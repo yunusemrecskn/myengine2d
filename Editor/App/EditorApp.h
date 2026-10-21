@@ -94,6 +94,7 @@ protected:
     void onShutdown() override;
     bool onEvent(const SDL_Event& e) override;
     void onQuitRequested() override;   // oyunun quitGame(): yalnız oynatma durur
+    int  idleWaitMs() override;        // odak dışında düşük kare hızı
 
 private:
     // ── UI çizimi (parça parça) ─────────────────────────────────────────

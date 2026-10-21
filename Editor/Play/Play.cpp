@@ -270,6 +270,16 @@ void EditorApp::onQuitRequested() {
     }
 }
 
+// Pencere odakta değilken (kullanıcı başka programda) düzenleme ekranı saniyede
+// ~10 kez çizilir (Godot'nun odak dışı düşük işlemci kipi gibi). Fare ya da
+// klavye olayı beklemeyi hemen bitirir. Oynatma, ayrı penceredeki oyunun canlı
+// bağlantısı ve otomasyon (ekran görüntüsü) tam hızda sürer.
+int EditorApp::idleWaitMs() {
+    static const bool automation = std::getenv("MYENGINE_SCREENSHOT") != nullptr;
+    if (automation || m_playing || m_debugClient.connected() || getWindow().hasInputFocus()) return 0;
+    return 100;
+}
+
 void EditorApp::stopPlay() {
     m_paused = false; m_stepOnce = false; m_scenePaused = false;
     if (!m_playing) return;

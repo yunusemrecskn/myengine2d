@@ -52,6 +52,7 @@ public:
                                  static_cast<float>(m_width) : 1.f;
     }
     bool isMinimized() const;
+    bool hasInputFocus() const;   // klavye odağı bu pencerede mi
     bool isOpen()    const { return m_open;   }
     void close()           { m_open = false;  }
 

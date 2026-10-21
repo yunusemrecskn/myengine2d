@@ -50,6 +50,11 @@ public:
     // ezer ve yalnız oynatmayı durdurur (oyunun "Çıkış" düğmesi editörü kapatmasın).
     virtual void onQuitRequested() { quit(); }
 
+    // Kare sonunda en çok bu kadar (ms) beklenir; 0 → beklenmez. Bekleme bir
+    // olay (fare, klavye, pencere) gelince hemen biter. Editör, penceresi odakta
+    // değilken düzenleme ekranını saniyede ~10 kez çizer (pil, işlemci).
+    virtual int idleWaitMs() { return 0; }
+
     static Application* get();
     Window&           getWindow()  { return m_engine.window(); }
     const AppConfig&  getConfig() const { return m_config; }
