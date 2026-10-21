@@ -9,6 +9,7 @@
 #include "Platform/Process.h"
 #include "Scene/Components/Components.h"
 #include "Editor/Content/AssetTypes.h"
+#include "Editor/Tools/TextSearch.h"
 #include "RHI/GraphicsDevice.h"
 #include <imgui_internal.h>
 #include <cfloat>
@@ -1679,12 +1680,7 @@ bool AssetField(const char* id, std::string& path, AssetKind kind, const char* e
     ImGui::InvisibleButton("##field", ImVec2(w, h));
     const bool hovered = ImGui::IsItemHovered();
     const bool open = ImGui::IsPopupOpen("##asset_list");
-    if (ImGui::IsItemClicked(ImGuiMouseButton_Left)) {
-        ImGui::SetNextWindowPos(ImVec2(pos.x, pos.y + h + 3.f));
-        ImGui::SetNextWindowSizeConstraints(ImVec2(std::max(w, 240.f), 0.f),
-                                            ImVec2(std::max(w, 360.f), 380.f));
-        ImGui::OpenPopup("##asset_list");
-    }
+    if (ImGui::IsItemClicked(ImGuiMouseButton_Left)) ImGui::OpenPopup("##asset_list");
 
     // Proje panelinden sürükle-bırak
     if (ImGui::BeginDragDropTarget()) {
@@ -1722,14 +1718,24 @@ bool AssetField(const char* id, std::string& path, AssetKind kind, const char* e
     if (hovered && !path.empty() && !open)
         ImGui::SetTooltip("%s\nTıkla: değiştir · Proje'den sürükleyip bırakabilirsin", path.c_str());
 
+    // Boyut sınırı HER karede: satırlar genişliksiz (yazı çizim listesiyle) olduğu için
+    // yalnız açılışta verilen sınır sonraki karelerde kaybolup liste ince bir şeride daralıyordu.
+    // Altta liste kadar yer yoksa alanın üstünde açılır (alanı örtmez).
+    constexpr float kListMaxH = 380.f;
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    const float below = vp->WorkPos.y + vp->WorkSize.y - (pos.y + h + 3.f);
+    const bool upward = below < kListMaxH && pos.y - vp->WorkPos.y > below;
+    const float listMinW = std::max(w, 240.f);
+    const float listX = std::max(vp->WorkPos.x, std::min(pos.x, vp->WorkPos.x + vp->WorkSize.x - listMinW - 4.f));
+    ImGui::SetNextWindowPos(upward ? ImVec2(listX, pos.y - 3.f) : ImVec2(listX, pos.y + h + 3.f), ImGuiCond_Appearing,
+                            upward ? ImVec2(0.f, 1.f) : ImVec2(0.f, 0.f));
+    ImGui::SetNextWindowSizeConstraints(ImVec2(listMinW, 0.f), ImVec2(std::max(w, 360.f), kListMaxH));
     if (ImGui::BeginPopup("##asset_list")) {
         static char filter[96] = "";
         if (ImGui::IsWindowAppearing()) { filter[0] = '\0'; ImGui::SetKeyboardFocusHere(); }
         ImGui::SetNextItemWidth(-FLT_MIN);
         ImGui::InputTextWithHint("##filter", "Ara...", filter, sizeof(filter));
-        std::string needle = filter;
-        std::transform(needle.begin(), needle.end(), needle.begin(),
-                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        const bool searching = filter[0] != '\0';
 
         if (ImGui::Selectable("##none", path.empty(), 0, ImVec2(0.f, 26.f))) {
             if (!path.empty()) { path.clear(); changed = true; }
@@ -1742,26 +1748,69 @@ bool AssetField(const char* id, std::string& path, AssetKind kind, const char* e
         }
         ImGui::Separator();
 
+        // Satırlar: dosyalar klasörlerine göre başlık altında (yol sırası klasörleri
+        // bir arada tutar). Aramada düz liste, klasör dosya adının yanında.
+        struct Row { const std::string* file; std::string folder; };   // file == nullptr → başlık
         const std::vector<std::string>& files = ProjectFiles(kind);
-        std::vector<const std::string*> shownFiles;
-        for (const std::string& f : files) {
-            if (!needle.empty()) {
-                std::string low = f;
-                std::transform(low.begin(), low.end(), low.begin(),
-                               [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-                if (low.find(needle) == std::string::npos) continue;
+        std::vector<Row> rows;
+        std::size_t matched = 0;
+        bool manyFolders = false;
+        {
+            std::string firstDir;
+            bool first = true;
+            for (const std::string& f : files) {
+                const std::string dir = std::filesystem::path(f).parent_path().generic_string();
+                if (first) { firstDir = dir; first = false; }
+                else if (dir != firstDir) { manyFolders = true; break; }
             }
-            shownFiles.push_back(&f);
         }
-        if (shownFiles.empty())
+        const bool grouped = !searching && manyFolders;
+        std::string lastDir = "\x01";
+        for (const std::string& f : files) {
+            if (searching && !TextSearch::containsQuery(f, filter)) continue;
+            ++matched;
+            if (grouped) {
+                const std::string dir = std::filesystem::path(f).parent_path().generic_string();
+                if (dir != lastDir) {
+                    rows.push_back({ nullptr, dir.empty() ? "Proje kökü" : dir + "/" });
+                    lastDir = dir;
+                }
+            }
+            rows.push_back({ &f, {} });
+        }
+        if (matched == 0)
             ImGui::TextDisabled(files.empty() ? "Projede bu türden dosya yok."
                                               : "Eşleşen dosya yok.");
 
+        // Dosyalar kendi kaydırma alanında: arama kutusu ve "Yok" üstte sabit kalır.
+        const float listH = std::min(static_cast<float>(rows.size()) * 30.f, 300.f);
+        if (!rows.empty()) ImGui::BeginChild("##asset_files", ImVec2(0.f, listH));
+        // Açılışta seçili dosya görünür olsun (uzun listede aşağıda kalıyordu). İlk
+        // karelerde pencerenin içerik yüksekliği henüz yok: kaydırma birkaç kare yinelenir.
+        static int s_revealFrames = 0;
+        if (ImGui::IsWindowAppearing()) s_revealFrames = 3;
+        if (s_revealFrames > 0 && --s_revealFrames >= 0 && !path.empty() && !searching)
+            for (std::size_t i = 0; i < rows.size(); ++i)
+                if (rows[i].file && *rows[i].file == path) {
+                    ImGui::SetScrollY(ImGui::GetCursorPosY() + static_cast<float>(i) * 30.f - 90.f);
+                    break;
+                }
         ImGuiListClipper clipper;
-        clipper.Begin(static_cast<int>(shownFiles.size()), 30.f);
+        clipper.Begin(static_cast<int>(rows.size()), 30.f);
         while (clipper.Step()) {
             for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; ++i) {
-                const std::string& f = *shownFiles[static_cast<size_t>(i)];
+                const Row& row = rows[static_cast<size_t>(i)];
+                if (!row.file) {   // klasör başlığı (satır yüksekliği dosyalarla aynı)
+                    ImGui::Dummy(ImVec2(1.f, 26.f));
+                    const ImVec2 rmn = ImGui::GetItemRectMin();
+                    ImDrawList* pdl = ImGui::GetWindowDrawList();
+                    DrawIcon(pdl, Icon::Folder, ImVec2(rmn.x + 12.f, rmn.y + 15.f), 6.f,
+                             EditorTheme::U32(pal.textDim), 1.5f);
+                    pdl->AddText(ImVec2(rmn.x + 28.f, rmn.y + 7.f), EditorTheme::U32(pal.textDim),
+                                 row.folder.c_str());
+                    continue;
+                }
+                const std::string& f = *row.file;
                 ImGui::PushID(f.c_str());
                 if (ImGui::Selectable("##file", f == path, 0, ImVec2(0.f, 26.f))) {
                     if (f != path) { path = f; changed = true; }
@@ -1769,18 +1818,20 @@ bool AssetField(const char* id, std::string& path, AssetKind kind, const char* e
                 }
                 const ImVec2 rmn = ImGui::GetItemRectMin();
                 ImDrawList* pdl = ImGui::GetWindowDrawList();
-                drawPreview(pdl, kind, f, ImVec2(rmn.x + 2.f, rmn.y + 2.f),
-                            ImVec2(rmn.x + 24.f, rmn.y + 24.f), EditorTheme::U32(pal.textDim));
+                // Gruplu listede dosyalar başlığının altında içeriden başlar.
+                const float indent = grouped ? 14.f : 0.f;
+                drawPreview(pdl, kind, f, ImVec2(rmn.x + indent + 2.f, rmn.y + 2.f),
+                            ImVec2(rmn.x + indent + 24.f, rmn.y + 24.f), EditorTheme::U32(pal.textDim));
                 const std::filesystem::path fp(f);
                 const std::string name = fp.filename().string();
                 // Yazı tipi kendi biçimiyle (yüklendiyse): görerek seçilir.
                 ImFont* face = kind == AssetKind::Font ? PreviewFont(f) : nullptr;
-                if (face) pdl->AddText(face, 18.f, ImVec2(rmn.x + 32.f, rmn.y + 3.f), EditorTheme::U32(pal.text),
+                if (face) pdl->AddText(face, 18.f, ImVec2(rmn.x + indent + 32.f, rmn.y + 3.f), EditorTheme::U32(pal.text),
                                        name.c_str());
-                else pdl->AddText(ImVec2(rmn.x + 32.f, rmn.y + 5.f), EditorTheme::U32(pal.text),
+                else pdl->AddText(ImVec2(rmn.x + indent + 32.f, rmn.y + 5.f), EditorTheme::U32(pal.text),
                                   name.c_str());
                 const std::string dir = fp.parent_path().generic_string();
-                if (!dir.empty()) {
+                if (!grouped && !dir.empty()) {
                     const float nameW = face ? face->CalcTextSizeA(18.f, FLT_MAX, 0.f, name.c_str()).x
                                              : ImGui::CalcTextSize(name.c_str()).x;
                     const float nx = rmn.x + 40.f + nameW;
@@ -1790,6 +1841,7 @@ bool AssetField(const char* id, std::string& path, AssetKind kind, const char* e
                 ImGui::PopID();
             }
         }
+        if (!rows.empty()) ImGui::EndChild();
         ImGui::EndPopup();
     }
 

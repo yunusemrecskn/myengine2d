@@ -208,6 +208,33 @@ void fontFields(std::string& path, float& size, glm::vec4& color) {
 }
 
 // Hazır yerleşim (Godot "Layout"): boyut korunur, kutu ekran kenarından 16 birim içeride.
+// Konum seçici karosu: küçük bir ekran çerçevesi ve içinde kutunun yeri
+// (area: 0..1, sol alt köken). Hazır konum listeleri bu karolardan ızgaradır.
+bool anchorTile(const char* id, const glm::vec4& area, bool selected, const char* tip) {
+    const auto& pal = EditorTheme::pal();
+    const bool clicked = ImGui::InvisibleButton(id, ImVec2(46.f, 34.f));
+    const bool hovered = ImGui::IsItemHovered();
+    const ImVec2 mn = ImGui::GetItemRectMin(), mx = ImGui::GetItemRectMax();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    dl->AddRectFilled(mn, mx, EditorTheme::U32(selected ? EditorTheme::alpha(pal.accent, 0.18f)
+                                                        : (hovered ? pal.bg3 : pal.bg1)), 5.f);
+    if (selected) dl->AddRect(mn, mx, EditorTheme::U32(pal.accent), 5.f, 0, 1.5f);
+    const ImVec2 a(mn.x + 8.f, mn.y + 7.f), b(mx.x - 8.f, mx.y - 7.f);
+    dl->AddRect(a, b, EditorTheme::U32(hovered || selected ? pal.text : pal.textDim), 2.f);
+    const float fw = b.x - a.x, fh = b.y - a.y;
+    dl->AddRectFilled(ImVec2(a.x + area.x * fw, b.y - area.w * fh), ImVec2(a.x + area.z * fw, b.y - area.y * fh),
+                      EditorTheme::U32(pal.accent), 1.5f);
+    if (hovered) ImGui::SetTooltip("%s", tip);
+    return clicked;
+}
+
+// Ekranın bir noktasına tutunan kutunun karodaki yeri.
+glm::vec4 pointArea(glm::vec2 at) {
+    constexpr float k = 0.38f;
+    const glm::vec2 lo = at * (1.f - k);
+    return { lo.x, lo.y, lo.x + k, lo.y + k };
+}
+
 void applyUIPreset(UIRectComponent& r, int preset) {
     glm::vec2 size = r.rectMax - r.rectMin;
     if (size.x <= 0.f || size.y <= 0.f) size = glm::max(r.offsetMax - r.offsetMin, glm::vec2(40.f));
@@ -1084,9 +1111,17 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
                 const char* current = "Özel";
                 for (const Anchor& a : kAnchors) if (a.at == tx.anchor) current = a.name;
                 Property("Ekran köşesi");
+                ImGui::SetNextWindowSizeConstraints(ImVec2(0.f, 0.f), ImVec2(FLT_MAX, FLT_MAX));   // ızgara sığsın
                 if (EditorUI::BeginCombo("##anchor", current)) {
-                    for (const Anchor& a : kAnchors)
-                        if (ImGui::Selectable(a.name, a.at == tx.anchor)) tx.anchor = a.at;
+                    // 3 × 3 ızgara: karo, ekranın o noktasını gösterir.
+                    for (int i = 0; i < 9; ++i) {
+                        if (i % 3) ImGui::SameLine(0.f, 4.f);
+                        if (anchorTile(kAnchors[i].name, pointArea(kAnchors[i].at), kAnchors[i].at == tx.anchor,
+                                       kAnchors[i].name)) {
+                            tx.anchor = kAnchors[i].at;
+                            ImGui::CloseCurrentPopup();
+                        }
+                    }
                     ImGui::EndCombo();
                 }
             }
@@ -1174,9 +1209,32 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
                     "Sol şerit", "Sağ şerit" };
                 Property("Hazır konum", "Kutuyu ekranın (ya da ebeveyn kutunun) bir yerine\n"
                                         "tutturur; pencere büyüse de orada kalır.");
+                ImGui::SetNextWindowSizeConstraints(ImVec2(0.f, 0.f), ImVec2(FLT_MAX, FLT_MAX));   // ızgara sığsın
                 if (EditorUI::BeginCombo("##preset", "Seç...")) {
-                    for (int i = 0; i < 14; ++i)
-                        if (ImGui::Selectable(kPresets[i])) applyUIPreset(r, i);
+                    // İki grup: ekranın dokuz noktası (3 × 3) ve kenar boyu şeritler.
+                    static const glm::vec2 kPoints[9] = { { 0.f, 1.f }, { 0.5f, 1.f }, { 1.f, 1.f },
+                                                          { 0.f, 0.5f }, { 0.5f, 0.5f }, { 1.f, 0.5f },
+                                                          { 0.f, 0.f }, { 0.5f, 0.f }, { 1.f, 0.f } };
+                    static const glm::vec4 kStrips[5] = { { 0.f, 0.f, 1.f, 1.f }, { 0.f, 0.7f, 1.f, 1.f },
+                                                          { 0.f, 0.f, 1.f, 0.3f }, { 0.f, 0.f, 0.3f, 1.f },
+                                                          { 0.7f, 0.f, 1.f, 1.f } };
+                    auto tile = [&](int i, const glm::vec4& area) {
+                        if (anchorTile(kPresets[i], area, false, kPresets[i])) {
+                            applyUIPreset(r, i);
+                            ImGui::CloseCurrentPopup();
+                        }
+                    };
+                    ImGui::TextDisabled("Nokta");
+                    for (int i = 0; i < 9; ++i) {
+                        if (i % 3) ImGui::SameLine(0.f, 4.f);
+                        tile(i, pointArea(kPoints[i]));
+                    }
+                    ImGui::Spacing();
+                    ImGui::TextDisabled("Şerit ve tam ekran");
+                    for (int i = 0; i < 5; ++i) {
+                        if (i % 3) ImGui::SameLine(0.f, 4.f);
+                        tile(9 + i, kStrips[i]);
+                    }
                     ImGui::EndCombo();
                 }
                 Property("Çapa (sol alt)", "Ebeveyn kutusunda 0..1: (0,0) sol alt, (1,1) sağ üst.");
@@ -1408,8 +1466,19 @@ void InspectorPanel::draw(Scene* scene, entt::entity& selected,
                                      "sayılır (dokunmatik kontroller). Birden çok parmak birden çok düğmeye basar.");
             if (EditorUI::BeginCombo("##baction", b.action.empty() ? "(yok)" : b.action.c_str())) {
                 if (ImGui::Selectable("(yok)", b.action.empty())) b.action.clear();
-                for (const std::string& name : InputMap::actionNames())
-                    if (ImGui::Selectable(name.c_str(), name == b.action)) b.action = name;
+                // İki grup: oyunun eylemleri ve arayüz gezinme eylemleri (ui_*).
+                const std::vector<std::string> names = InputMap::actionNames();
+                for (const bool ui : { false, true }) {
+                    bool header = false;
+                    for (const std::string& name : names) {
+                        if ((name.rfind("ui_", 0) == 0) != ui) continue;
+                        if (!header) {
+                            ImGui::SeparatorText(ui ? "Arayüz gezinme" : "Oyun");
+                            header = true;
+                        }
+                        if (ImGui::Selectable(name.c_str(), name == b.action)) b.action = name;
+                    }
+                }
                 ImGui::EndCombo();
             }
             Property("Odak çerçevesi", "Klavye/gamepad ile seçiliyken çevresindeki çizgi.");
