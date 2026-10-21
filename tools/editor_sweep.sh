@@ -47,8 +47,8 @@ for tpl in templates/*/; do
             else
                 echo "  ✗ $name · $backend · $size"
                 grep -E "Assertion|COKME|\[TARAMA\]" "$log" | tail -6 | sed 's/^/      /'
-                cp "$log" "./editor_sweep_$name-$backend-$size.log"
-                echo "      günlük: editor_sweep_$name-$backend-$size.log"
+                cp "$log" "$BUILD/editor_sweep_$name-$backend-$size.log"
+                echo "      günlük: $BUILD/editor_sweep_$name-$backend-$size.log"
                 status=1
             fi
             grep -E "^\[(ERROR|WARN)\]" "$log" | grep -v "No content root" | sort | uniq -c | sed 's/^/      /' || true
