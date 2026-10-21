@@ -20,6 +20,7 @@
 #include "Physics/PhysicsWorld.h"
 #include "Renderer/Font.h"
 #include "Renderer/RichText.h"
+#include "Systems/UISystem.h"
 #include "Scene/Hierarchy.h"
 #include "Core/Utf8.h"
 #include "Core/JobSystem.h"
@@ -356,6 +357,23 @@ int main(int argc, char** argv) {
         CHECK(ParticleSystem::aliveCount(a.getRegistry()) == 20, "20 parcacik doldu");
         for (int i = 0; i < 60; i++) ParticleSystem::update(a, 0.05f);
         CHECK(countEntities(a) == before, "havuz bosalinca FX kendini yok eder");
+
+        // Olen parcacik siradakileri karistirmaz (yari saydamda cizim sirasi titremesin).
+        Entity o = a.createEntity("Sira");
+        auto& order = o.addComponent<ParticleEmitterComponent>();
+        order.emitting = false;
+        order.gravity = 0.f;
+        const float lifes[5] = { 0.05f, 1.f, 0.05f, 1.f, 1.f };
+        for (int i = 0; i < 5; ++i) {
+            ParticleEmitterComponent::Particle p;
+            p.pos = { static_cast<float>(i), 0.f };
+            p.vel = { 0.f, 0.f };
+            p.life = p.maxLife = lifes[i];
+            order.pool.push_back(p);
+        }
+        ParticleSystem::update(a, 0.1f);
+        CHECK(order.pool.size() == 3 && order.pool[0].pos.x == 1.f && order.pool[1].pos.x == 3.f &&
+              order.pool[2].pos.x == 4.f, "olen parcaciklar silinince kalanlarin dogum sirasi korunur");
     }
 
     // ── 8) Input kenar olaylari ─────────────────────────────────────────
@@ -583,6 +601,15 @@ int main(int argc, char** argv) {
         const RichText::Block split = RichText::layout(font, RichText::parse("aaaaaaaaaaaaaaaaaaaa", white), 1.f,
                                                        font.measureWidth("aaaaa") + 0.5f);
         CHECK(split.lines.size() >= 4, "sigmayan uzun kelime harften bolunur");
+        const float narrow = font.measureWidth("aaaaa") + 0.5f;
+        const RichText::Block late = RichText::layout(font, RichText::parse("ab aaaaaaaaaaaaaaaaaaaa", white), 1.f, narrow);
+        bool lateFits = late.lines.size() >= 5;
+        for (const auto& l : late.lines) lateFits = lateFits && l.width <= narrow + 0.01f;
+        CHECK(lateFits, "ilk kelime olmayan uzun kelime de bolunur (tasmaz)");
+        const std::vector<std::string> uiLines = UI::wrapText(font, "ab aaaaaaaaaaaaaaaaaaaa", narrow);
+        bool uiFits = uiLines.size() >= 5 && uiLines[0] == "ab";
+        for (const std::string& l : uiLines) uiFits = uiFits && font.measureWidth(l) <= narrow + 0.01f;
+        CHECK(uiFits, "arayuz yazisi: ilk kelime olmayan uzun kelime de bolunur");
     }
 
     // ── Malzeme ayarları: örnekleme kodu + serileştirme ────────────────

@@ -599,8 +599,12 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
     struct TextRef { const TextComponent* txt; glm::vec2 pos; float scaleMul; };
     static std::vector<TextRef> textBuckets[MAX_LAYERS];
     for (auto& b : textBuckets) b.clear();
+    // Ekrana sabit yazılar (HUD) burada süzülür: gizli ya da tuvaldeki yazı
+    // HUD geçişinde yeniden taranıp çizilmesin.
+    struct ScreenTextRef { const TextComponent* txt; const TransformComponent* t; };
+    static std::vector<ScreenTextRef> screenTexts;
+    screenTexts.clear();
     auto textView = reg.view<TransformComponent, TextComponent>();
-    bool hasScreenText = false;
     textView.each([&](entt::entity e, const TransformComponent& t, TextComponent& txt) {
         if (txt.text.empty() || hidden(e)) return;
         const bool inCanvas = underCanvas(e);
@@ -613,7 +617,7 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
         }
         if (!txt.font) return;
         if (inCanvas) return;   // tuval katmanının geçişinde
-        if (txt.screenSpace) { hasScreenText = true; return; }
+        if (txt.screenSpace) { screenTexts.push_back({ &txt, &t }); return; }
         const int layer = drawLayer(txt.layer);
         if (isChild(e)) {   // ebeveynin konumu ve ölçeği uygulanır (dönüş değil)
             const Hierarchy::World w = Hierarchy::world(reg, e);
@@ -884,14 +888,12 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
     }
 
     // ── Ekrana sabit metinler (HUD) — piksel uzayında, sahnenin üstünde ──
-    if (hasScreenText) {
+    if (!screenTexts.empty()) {
         const float w = static_cast<float>(width), h = static_cast<float>(height);
         Renderer2D::beginScene(glm::ortho(0.f, w, 0.f, h, -1.f, 1.f));
-        textView.each([&](const TransformComponent& t, const TextComponent& txt) {
-            if (!txt.font || txt.text.empty() || !txt.screenSpace) return;
-            drawTextAt(txt, { txt.anchor.x * w + t.position.x,
-                              txt.anchor.y * h + t.position.y });
-            });
+        for (const ScreenTextRef& ref : screenTexts)
+            drawTextAt(*ref.txt, { ref.txt->anchor.x * w + ref.t->position.x,
+                                   ref.txt->anchor.y * h + ref.t->position.y });
         Renderer2D::endScene();
     }
 

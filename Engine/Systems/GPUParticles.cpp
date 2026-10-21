@@ -2,6 +2,7 @@
 #include "Scene/Components/Components.h"
 #include "Scene/Scene.h"
 #include "Scene/Hierarchy.h"
+#include "Assets/AssetManager.h"
 #include "Renderer/Renderer2D.h"
 #include "Renderer/ShaderLibrary.h"
 #include "RHI/GraphicsDevice.h"
@@ -246,7 +247,9 @@ void renderLayer(entt::registry& reg, int layer) {
         if (!resolved) continue;   // derleyici yoksa (ya da cihaz yoksa) çizilmez
 
         unsigned int texture = p.textureID;
-        if (texture == 0 && !p.texturePath.empty()) texture = p.textureID = Renderer2D::loadTexture(p.texturePath);
+        // Koddan eklenen yayıcının dokusu: varlık önbelleğinden (paylaşılır, sahne
+        // değişince bırakılır; açılamayan dosya her karede yeniden okunmaz).
+        if (texture == 0 && !p.texturePath.empty()) texture = p.textureID = AssetManager::loadTexture(p.texturePath);
         if (texture == 0) texture = softCircle();
 
         glm::mat4 model(1.f);

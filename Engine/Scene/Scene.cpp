@@ -102,6 +102,7 @@ void Scene::destroyEntity(Entity entity) {
         // çağrı ya da onu hareket ettirmeye çalışan bir tween kalmasın.
         m_timers.cancelAllOwnedBy(node);
         m_tweens.cancelAllOn(node);
+        dropCollisionListeners(node);
 
         // Servisler (fizik: Box2D gövdesi dünyada 'hayalet' kalmasın) haber alır.
         for (std::size_t i = 0; i < m_services.size(); ++i)
@@ -162,6 +163,22 @@ void Scene::unlistenCollisions(std::uint64_t id) {
                               [id](const CollisionListener& l) { return l.id == id; }),
                list.end());
     if (list.empty()) m_collisionListeners.erase(it);
+}
+
+// Silinen nesnenin dinleyicileri (başka bir script'in kurduğu da olabilir):
+// sahibinin kaydı kalırsa harita sahne boyunca büyürdü.
+void Scene::dropCollisionListeners(entt::entity self) {
+    const auto it = m_collisionListeners.find(self);
+    if (it == m_collisionListeners.end()) return;
+    for (CollisionListener& l : it->second) {
+        m_collisionListenerOwner.erase(l.id);
+        l.alive = false;
+    }
+    if (m_collisionDispatchDepth > 0) {   // dağıtım sürüyor: bitince ayıklanır
+        m_collisionListenersDirty = true;
+        return;
+    }
+    m_collisionListeners.erase(it);
 }
 
 void Scene::dispatchCollision(entt::entity self, entt::entity other, bool began) {

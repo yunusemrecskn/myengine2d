@@ -75,19 +75,20 @@ void ParticleSystem::update(Scene& scene, float dt, bool onlyPreview) {
                 spawnOne(em, origin);
         }
 
-        // ── Entegrasyon + ölüm (swap-pop: sıra önemsiz, O(1) silme) ─────
-        for (size_t i = 0; i < em.pool.size();) {
-            auto& p = em.pool[i];
+        // ── Entegrasyon + ölüm: yaşayanlar yerinde sıkıştırılır (tek geçiş).
+        //    Doğum sırası korunur: yeni parçacık üstte kalır; ölen parçacığın
+        //    yerine sondakini koymak yarı saydam parçacıkların çizim sırasını
+        //    her karede karıştırıp titretirdi.
+        size_t alive = 0;
+        for (size_t i = 0; i < em.pool.size(); ++i) {
+            auto p = em.pool[i];
             p.life -= dt;
-            if (p.life <= 0.f) {
-                p = em.pool.back();
-                em.pool.pop_back();
-                continue;                   // aynı index'e gelen yeni elemanı işle
-            }
+            if (p.life <= 0.f) continue;
             p.vel.y += em.gravity * dt;
             p.pos += p.vel * dt;
-            i++;
+            em.pool[alive++] = p;
         }
+        em.pool.resize(alive);
 
         // ── Tek seferlik FX: havuz boşaldı → entity'yi topla ─────────────
         // Yalnız oyunda: editörün önizlemesi düzenlenen sahneden nesne silmez

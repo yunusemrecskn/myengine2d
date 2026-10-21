@@ -287,6 +287,7 @@ public:
 protected:
     void bindCollisionDispatch();
     void dispatchCollision(entt::entity self, entt::entity other, bool began);
+    void dropCollisionListeners(entt::entity self);
 
     std::string    m_name;
     entt::registry m_registry;

@@ -434,8 +434,10 @@ std::vector<std::string> wrapText(const Font& font, const std::string& text, flo
                     line = candidate;
                 }
             } else {
+                // Satır biter; kelime boş satırda yeniden denenir (sığmazsa orada bölünür).
                 out.push_back(line);
-                line = word;
+                line.clear();
+                continue;
             }
             i = wordEnd + 1;
         }
@@ -1072,6 +1074,8 @@ void update(Scene& scene) {
         auto& le = reg.get<UILineEditComponent>(st.editing);
         const auto& er = reg.get<UIRectComponent>(st.editing);
         std::string& t = le.text;
+        // Script yazı sürerken metni kısaltmış olabilir: imleç metnin içinde kalsın.
+        le.caret = std::min(le.caret, t.size());
         bool changed = false;
         const bool command = Input::isKeyHeld(SDLK_LCTRL) || Input::isKeyHeld(SDLK_RCTRL) ||
                              Input::isKeyHeld(SDLK_LGUI) || Input::isKeyHeld(SDLK_RGUI);

@@ -15,6 +15,10 @@
 static std::unordered_map<std::string, unsigned int>         s_textures;
 static std::unordered_map<std::string, long long>            s_textureStamps;
 static std::unordered_map<std::string, unsigned int>         s_virtualTextures;   // sahibi başka sistem
+// Açılamayan dosyalar → o anki değişiklik zamanı. Dosya değişmedikçe (ya da
+// oluşturulmadıkça) yeniden okunmaz: eksik bir görsel her karede diskten
+// okunup günlüğe hata yazmasın (arayüz resmi, zengin metin simgesi).
+static std::unordered_map<std::string, long long>            s_failedTextures;
 
 namespace {
 // Varlığın içe aktarma ayarına göre doku örneklemesi (yan dosya yoksa varsayılan).
@@ -127,6 +131,7 @@ void AssetManager::shutdown() {
     s_textures.clear();
     s_textureStamps.clear();
     s_virtualTextures.clear();
+    s_failedTextures.clear();
     clearAtlas();
     s_fonts.clear();    // unique_ptr otomatik temizler
     LOG_INFO("AssetManager shut down.");
@@ -145,15 +150,21 @@ unsigned int AssetManager::loadTexture(const std::string& path) {
             s_textures[path] = view;
             return view;
         }
+    if (const auto failed = s_failedTextures.find(path);
+        failed != s_failedTextures.end() && failed->second == fileStamp(path))
+        return 0;
     TextureFilter filter;
     bool mipmaps;
     importSettings(path, filter, mipmaps);
     unsigned int id = Renderer2D::loadTexture(path, filter, mipmaps);
-    // Başarısız yüklemeyi cache'leme: dosya daha sonra oluşturulur/değiştirilirse
-    // yeniden denenebilsin ve cache hiçbir renderer-owned fallback'e sahip olmasın.
+    // Başarısız yükleme dokular arasında tutulmaz (cache hiçbir renderer-owned
+    // fallback'e sahip olmasın); dosya oluşturulur/değiştirilirse yeniden denenir.
     if (id != 0 && id != Renderer2D::getWhiteTextureID()) {
         s_textures[path] = id;
         s_textureStamps[path] = fileStamp(path) ^ (fileStamp(AssetMeta::metaPath(path)) * 31);
+        s_failedTextures.erase(path);
+    } else if (Renderer2D::isInitialized()) {   // cihazsız (başsız) yükleme hata sayılmaz
+        s_failedTextures[path] = fileStamp(path);
     }
     return id;
 }

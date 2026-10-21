@@ -167,34 +167,30 @@ Block layout(const Font& font, const std::vector<Span>& spans, float scale, floa
     };
     auto addWord = [&](const Span& word) {
         const float w = spanWidth(font, word, scale, lineH, aspect);
-        const bool empty = line.spans.empty();
-        if (!wrap || empty || lineW + pendingW + w <= maxWidth) {
-            for (const Span& sp : pendingSpaces) append(sp, spanWidth(font, sp, scale, lineH, aspect));
-            pendingSpaces.clear();
-            pendingW = 0.f;
-            if (wrap && w > maxWidth && word.image.empty() && lineW <= 0.f) {
-                // Tek başına sığmayan kelime: harf harf bölünür.
-                Span piece = word;
-                piece.text.clear();
-                for (std::size_t k = 0; k < word.text.size();) {
-                    const std::size_t before = k;
-                    Utf8::next(word.text, k);
-                    Span next = piece;
-                    next.text += word.text.substr(before, k - before);
-                    if (!piece.text.empty() && spanWidth(font, next, scale, lineH, aspect) > maxWidth) {
-                        append(piece, spanWidth(font, piece, scale, lineH, aspect));
-                        endLine();
-                        piece.text = word.text.substr(before, k - before);
-                    } else {
-                        piece = next;
-                    }
+        // Sığmayan kelime yeni satıra geçer (orada da sığmazsa aşağıda bölünür).
+        if (wrap && !line.spans.empty() && lineW + pendingW + w > maxWidth) endLine();
+        for (const Span& sp : pendingSpaces) append(sp, spanWidth(font, sp, scale, lineH, aspect));
+        pendingSpaces.clear();
+        pendingW = 0.f;
+        if (wrap && w > maxWidth && word.image.empty() && lineW <= 0.f) {
+            // Tek başına sığmayan kelime: harf harf bölünür.
+            Span piece = word;
+            piece.text.clear();
+            for (std::size_t k = 0; k < word.text.size();) {
+                const std::size_t before = k;
+                Utf8::next(word.text, k);
+                Span next = piece;
+                next.text += word.text.substr(before, k - before);
+                if (!piece.text.empty() && spanWidth(font, next, scale, lineH, aspect) > maxWidth) {
+                    append(piece, spanWidth(font, piece, scale, lineH, aspect));
+                    endLine();
+                    piece.text = word.text.substr(before, k - before);
+                } else {
+                    piece = next;
                 }
-                append(piece, spanWidth(font, piece, scale, lineH, aspect));
-            } else {
-                append(word, w);
             }
+            append(piece, spanWidth(font, piece, scale, lineH, aspect));
         } else {
-            endLine();
             append(word, w);
         }
         paragraphStart = false;

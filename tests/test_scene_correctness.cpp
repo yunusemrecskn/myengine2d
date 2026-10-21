@@ -2849,6 +2849,9 @@ int main() {
         UI::focus(reg, box.getHandle());
         frame({ key(SDLK_RETURN) });
         frame({ key(SDLK_RETURN, false) });
+        le.text = "ab";   // script yazı sürerken metni kısalttı; imleç 4'te kaldı
+        frame({ text("c") });
+        CHECK(le.text == "abc" && le.caret == 3, "text shortened by a script while typing: the caret stays inside");
         scene.destroyEntity(box);
         frame({});
         CHECK(!UI::isEditingText(reg) && !Input::isKeyboardCaptured(), "deleting the box gives the keyboard back");
