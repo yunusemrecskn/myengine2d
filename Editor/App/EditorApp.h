@@ -95,6 +95,10 @@ protected:
     bool onEvent(const SDL_Event& e) override;
     void onQuitRequested() override;   // oyunun quitGame(): yalnız oynatma durur
     int  idleWaitMs() override;        // odak dışında düşük kare hızı
+    // Editör taraması (MYENGINE_EDITOR_SWEEP=1): bütün yüzeyleri sırayla açar (Editor/App/Sweep.cpp).
+    struct Sweep;
+    std::shared_ptr<Sweep> m_sweep;
+    void sweepTick();
 
 private:
     // ── UI çizimi (parça parça) ─────────────────────────────────────────

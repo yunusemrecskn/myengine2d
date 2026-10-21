@@ -1039,6 +1039,7 @@ bool EditorApp::onEvent(const SDL_Event& e) {
 // ════════════════════════════════════════════════════════════════════════════
 void EditorApp::onUpdate(float) {
     m_console.drainPending();
+    sweepTick();
     // Düzenlerken değişen dokular ve içe aktarma ayarları (yan dosya) saniyede
     // bir denetlenir: resim yan yana açık bir programda kaydedilince sahne
     // hemen güncellenir (odak değişimi beklenmez). Yüklü doku başına bir stat.

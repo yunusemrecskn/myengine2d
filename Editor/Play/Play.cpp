@@ -275,7 +275,7 @@ void EditorApp::onQuitRequested() {
 // klavye olayı beklemeyi hemen bitirir. Oynatma, ayrı penceredeki oyunun canlı
 // bağlantısı ve otomasyon (ekran görüntüsü) tam hızda sürer.
 int EditorApp::idleWaitMs() {
-    static const bool automation = std::getenv("MYENGINE_SCREENSHOT") != nullptr;
+    static const bool automation = std::getenv("MYENGINE_SCREENSHOT") || std::getenv("MYENGINE_EDITOR_SWEEP");
     if (automation || m_playing || m_debugClient.connected() || getWindow().hasInputFocus()) return 0;
     return 100;
 }
