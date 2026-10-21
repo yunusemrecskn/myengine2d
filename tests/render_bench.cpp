@@ -41,6 +41,7 @@
 #include "SceneRender/SceneRenderer.h"
 #include "Renderer/ScreenCapture.h"
 #include "Scene/Scene.h"
+#include "Scene/Hierarchy.h"
 #include "Physics/PhysicsWorld.h"
 #include "stb/stb_image.h"
 #include <glm/gtc/matrix_transform.hpp>
@@ -113,6 +114,7 @@ struct Textures {
     std::vector<unsigned int> checkers;   // 24 farklı dama tahtası
     unsigned int tileset = 0;
     Font* font = nullptr;                 // font yüklenemezse nullptr
+    std::string fontPath;                 // yüklenen fontun yolu (arayüz bileşenleri yoldan yükler)
 };
 
 const glm::vec4 kPalette[6] = {
@@ -444,6 +446,90 @@ std::vector<Scenario> makeScenarios() {
             return glm::vec4{ -640.f, -360.f, 640.f, 360.f };
         } });
 
+    list.push_back({ "litlayers", "10k sprite 4 katmanda + 8 gölgesiz ışık (katman geçişi batch'i bölmemeli)",
+        [](Scene& scene, const Textures&) {
+            const int side = gridSide(kSpriteCount);
+            for (int i = 0; i < kSpriteCount; ++i) {
+                auto& sp = addSprite(scene, i, side);
+                sp.textureID = Renderer2D::getWhiteTextureID();
+                sp.layer = i % 4;
+            }
+            const glm::vec4 b = gridBounds(kSpriteCount);
+            for (int i = 0; i < 8; ++i) {
+                const float a = static_cast<float>(i) / 8.f * 6.2831853f;
+                Entity l = scene.createEntity("bench_light");
+                l.getComponent<TransformComponent>().position = {
+                    std::cos(a) * b.z * 0.5f, std::sin(a) * b.z * 0.5f, 0.f };
+                auto& lc = l.addComponent<Light2DComponent>();
+                lc.color = { 0.6f + 0.05f * i, 0.8f, 1.f - 0.05f * i };
+                lc.radius = b.z * 0.6f;
+            }
+            scene.settings().environment.ambientLight = { 0.25f, 0.25f, 0.3f };
+            return b;
+        } });
+
+    list.push_back({ "shapes", "1000 çokgen (altıgen) + 1000 kalın çizgi (mesh yolu)",
+        [](Scene& scene, const Textures&) {
+            constexpr int kCount = 2000;
+            const int side = gridSide(kCount);
+            for (int i = 0; i < kCount; ++i) {
+                Entity e = scene.createEntity("bench_shape");
+                e.getComponent<TransformComponent>().position = gridPos(i, side);
+                if (i % 2 == 0) {
+                    auto& p = e.addComponent<Polygon2DComponent>();
+                    for (int k = 0; k < 6; ++k) {
+                        const float a = static_cast<float>(k) / 6.f * 6.2831853f;
+                        p.points.push_back({ std::cos(a) * 18.f, std::sin(a) * 18.f });
+                    }
+                    p.color = kPalette[i % 6];
+                } else {
+                    auto& l = e.addComponent<Line2DComponent>();
+                    l.points = { { -16.f, -10.f }, { -5.f, 10.f }, { 5.f, -10.f }, { 16.f, 10.f } };
+                    l.width = 5.f;
+                    l.color = kPalette[i % 6];
+                }
+            }
+            return gridBounds(kCount);
+        } });
+
+    list.push_back({ "ui", "arayüz: 24 panel × (başlık + 4 düğme + kaydırıcı + onay kutusu), her kare yerleşim",
+        [](Scene& scene, const Textures& tex) {
+            auto& reg = scene.getRegistry();
+            for (int p = 0; p < 24; ++p) {
+                Entity panel = scene.createEntity("bench_panel");
+                auto& r = panel.addComponent<UIRectComponent>();
+                r.setAnchored({ (static_cast<float>(p % 6) + 0.5f) / 6.f, (static_cast<float>(p / 6) + 0.5f) / 4.f },
+                              { 200.f, 170.f });
+                panel.addComponent<UIPanelComponent>();
+                auto& box = panel.addComponent<UIContainerComponent>();
+                box.type = UIContainerComponent::Type::VBox;
+                box.spacing = 2.f;
+                auto child = [&](const char* name) {
+                    Entity c = scene.createEntity(name);
+                    c.addComponent<UIRectComponent>();
+                    Hierarchy::setParent(reg, c.getHandle(), panel.getHandle());
+                    return c;
+                };
+                auto& title = child("bench_title").addComponent<UILabelComponent>();
+                title.text = "Panel " + std::to_string(p);
+                title.fontPath = tex.fontPath;
+                title.fontSize = 14.f;
+                for (int b = 0; b < 4; ++b) {
+                    auto& btn = child("bench_button").addComponent<UIButtonComponent>();
+                    btn.text = "Düğme " + std::to_string(b);
+                    btn.fontPath = tex.fontPath;
+                    btn.fontSize = 12.f;
+                }
+                auto& slider = child("bench_slider").addComponent<UISliderComponent>();
+                slider.value = slider.minValue + (slider.maxValue - slider.minValue) * 0.3f;
+                auto& cb = child("bench_check").addComponent<UICheckBoxComponent>();
+                cb.text = "Seçenek";
+                cb.fontPath = tex.fontPath;
+                cb.fontSize = 12.f;
+            }
+            return glm::vec4{ -640.f, -360.f, 640.f, 360.f };
+        }, false, true });
+
     list.push_back({ "overdraw1", "overdraw, tek doku (doku seçiminin GPU maliyetini ayırır)",
         [](Scene& scene, const Textures& tex) {
             for (int i = 0; i < 300; ++i) {
@@ -748,10 +834,14 @@ int main(int argc, char** argv) {
             static_cast<unsigned char>(220 - i * 5), static_cast<unsigned char>(40 + i * 8)));
     tex.tileset = makeTilesetTexture();
     Font font;
-    if (font.loadFromFile("Assets/fonts/Inter.ttf", 32.f) ||
-        font.loadFromFile("fonts/Inter.ttf", 32.f)) tex.font = &font;
-    else std::fprintf(stderr, "font (fonts/Inter.ttf) yuklenemedi (proje kokunden calistirin); "
-                              "'text' senaryosu atlanacak\n");
+    for (const char* path : { "Assets/fonts/Inter.ttf", "fonts/Inter.ttf" })
+        if (!tex.font && font.loadFromFile(path, 32.f)) {
+            tex.font = &font;
+            tex.fontPath = path;
+        }
+    if (!tex.font)
+        std::fprintf(stderr, "font (fonts/Inter.ttf) yuklenemedi (proje kokunden calistirin); "
+                             "'text' ve 'ui' senaryolari atlanacak\n");
 
 #ifdef NDEBUG
     const char* buildType = "Release";

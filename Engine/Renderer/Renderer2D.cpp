@@ -30,6 +30,13 @@ static size_t s_quadCount = 0;
 static bool   s_meshBatch = false;
 static std::vector<MeshVertex>    s_meshVertices;
 static std::vector<std::uint32_t> s_meshIndices;
+// Mesh beklerken gelen quad mesh'e dört köşe olarak katılır: arayüzde kutu
+// (mesh) ve yazı (quad) art arda gelir; her geçişte batch bölünseydi öğe
+// başına iki çizim çağrısı olurdu. Uzun quad dizisi (binlerce sprite) mesh'i
+// kapatıp instance yoluna döner: orada quad başına 64 bayt yeterlidir.
+static bool     s_quadIntoMesh = false;   // reserveQuad'ın kararı (bir sonraki pushInstance için)
+static unsigned s_meshQuadRun = 0;        // son mesh'ten bu yana mesh'e katılan quad
+constexpr unsigned kMaxMeshQuadRun = 512;
 
 static std::array<TextureHandle, Renderer2D::MAX_TEXTURES> s_textureSlots{};   // 0. = beyaz
 static std::array<SamplerCode, Renderer2D::MAX_TEXTURES>   s_slotSamplers{};
@@ -180,6 +187,8 @@ void Renderer2D::startBatch() {
     s_meshBatch = false;
     s_meshVertices.clear();
     s_meshIndices.clear();
+    s_quadIntoMesh = false;
+    s_meshQuadRun = 0;
     s_textureSlotCount = 1;
     // Kullanılmayan sampler unit'leri de her zaman geçerli bir fallback'e
     // bakar. Bu, Apple OpenGL'deki "texture unloadable" uyarısını önler.
@@ -341,6 +350,10 @@ void Renderer2D::beginScene(const glm::mat4& vp) {
 }
 
 void Renderer2D::setLighting(const LightingUniforms* lighting, unsigned int shadowTexture) {
+    // Sahne içinde aynı blok yeniden verilirse (katman döngüsü: maskesiz ışıklarda
+    // her katman aynı bloğu ister) batch bölünmez, blok yeniden yüklenmez.
+    // beginScene bloğu sıfırlar: her karenin ilk çağrısı içeriği tazeler.
+    if (lighting && lighting == s_lighting && shadowTexture == s_shadowTexture) return;
     if (s_quadCount > 0 || !s_meshIndices.empty()) {
         s_stats.flushStateChange++;
         flushBatch();
@@ -400,7 +413,24 @@ int Renderer2D::getTextureSlot(unsigned int textureID, SamplerCode sampler) {
 }
 
 int Renderer2D::reserveQuad(unsigned int textureID) {
-    if (s_meshBatch) flushBatch();   // bekleyen mesh önce (çizim sırası)
+    s_quadIntoMesh = false;
+    if (s_meshBatch) {
+        // Bekleyen mesh'e katılabilir mi? Kullanıcı shader'ının köşe aşaması
+        // quad ile mesh'te farklıdır; normal map quad'ın dönüş eksenlerini ister.
+        const bool joinable = s_shader.shader == kDefaultShader && s_normalMap == 0 &&
+                              s_meshQuadRun < kMaxMeshQuadRun &&
+                              s_meshVertices.size() + 4 <= RHI::kMaxMeshVertices &&
+                              s_meshIndices.size() + 6 <= RHI::kMaxMeshIndices;
+        if (!joinable) {
+            flushBatch();   // bekleyen mesh önce (çizim sırası)
+        } else {
+            const int code = reserveTextureCode(textureID);
+            // Doku yuvaları dolduysa mesh gönderildi: quad yeni (instance) batch'te.
+            s_quadIntoMesh = s_meshBatch;
+            if (s_quadIntoMesh) ++s_meshQuadRun;
+            return code;
+        }
+    }
     if (s_quadCount >= MAX_QUADS) {
         s_stats.flushQuadFull++;
         flushBatch();
@@ -428,6 +458,25 @@ void Renderer2D::pushInstance(const glm::vec3& center, const glm::vec4& axes,
     const glm::vec2& uvOffset, const glm::vec2& uvSize,
     std::uint32_t colorBL, std::uint32_t colorBR,
     std::uint32_t colorTR, std::uint32_t colorTL, int texSlot) {
+    if (s_quadIntoMesh) {
+        // Köşeler shader'daki quad yoluyla aynı: yerel (±0.5, ±0.5), BL BR TR TL.
+        s_quadIntoMesh = false;
+        static constexpr float kLocal[4][2] = { { -0.5f, -0.5f }, { 0.5f, -0.5f }, { 0.5f, 0.5f }, { -0.5f, 0.5f } };
+        const std::uint32_t colors[4] = { colorBL, colorBR, colorTR, colorTL };
+        const auto base = static_cast<std::uint32_t>(s_meshVertices.size());
+        for (int i = 0; i < 4; ++i) {
+            const float lx = kLocal[i][0], ly = kLocal[i][1];
+            MeshVertex v{};
+            v.position = { center.x + axes.x * lx + axes.z * ly, center.y + axes.y * lx + axes.w * ly, center.z };
+            v.texCode = static_cast<float>(texSlot);
+            v.uv = { uvOffset.x + uvSize.x * (lx + 0.5f), uvOffset.y + uvSize.y * (ly + 0.5f) };
+            v.color = colors[i];
+            s_meshVertices.push_back(v);
+        }
+        for (const std::uint32_t k : { 0u, 1u, 2u, 2u, 3u, 0u }) s_meshIndices.push_back(base + k);
+        s_stats.quadCount++;
+        return;
+    }
     QuadInstance& q = *s_instancePtr++;
     q.center    = center;
     q.texIndex  = static_cast<float>(texSlot);   // doku kodu (packTexCode)
@@ -466,6 +515,7 @@ void Renderer2D::drawMesh(const MeshVertex* vertices, size_t vertexCount,
     }
     const int code = reserveTextureCode(viewAtlasOnly(textureID));
     s_meshBatch = true;   // reserveTextureCode flush ettiyse tür sıfırlanmış olabilir
+    s_meshQuadRun = 0;    // ardından gelen quad'lar yine katılabilir
     const auto base = static_cast<std::uint32_t>(s_meshVertices.size());
     const float texCode = static_cast<float>(code);
     for (size_t i = 0; i < vertexCount; ++i) {
