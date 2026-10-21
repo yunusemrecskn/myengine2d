@@ -134,6 +134,10 @@ int main(int argc, char** argv) {
     // Ana araç çubuğu, dock başlıkları ve modal düğmeleri üst üste binmesin.
     cfg.minWidth = 900;
     cfg.minHeight = 600;
+    // Arka plandaki editöre ilk tıklama pencereyi öne getirirken düğmeye /
+    // alana da ulaşsın (yoksa her alan için iki tık gerekirdi). Oyunda kapalı
+    // kalır: odak tıklaması oyunda ateş etmesin.
+    SDL_SetHint(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, "1");
     EditorHost app(cfg);
     app.run();
     // Ayarlar > Çizim > "Şimdi yeniden başlat": yeni arka uçla yeniden açılır.

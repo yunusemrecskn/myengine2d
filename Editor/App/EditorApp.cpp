@@ -431,6 +431,9 @@ void EditorApp::onInit() {
         io.IniFilename = nullptr;
     }
     io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;   // docking branch
+    // Sayı alanları (Konum, Açı, px...) tek tıkla yazma kipine geçer; sürüklemek
+    // değeri eskisi gibi değiştirir. Varsayılanda yazmak için çift tık gerekiyordu.
+    io.ConfigDragClickToInputText = true;
     // Özel temanın renkleri (C2.10c) temadan önce okunur.
     if (const std::filesystem::path prefs = editorPreferencesPath();
         !prefs.empty() && !std::getenv("MYENGINE_EDITOR_NO_PERSIST")) {
@@ -1195,6 +1198,16 @@ void EditorApp::onUpdate(float) {
         }
         if (!ids.empty()) m_actions.run(ids.substr(0, ids.find(',')));
     }
+    // Görsel doğrulama: _CLICK="x,y" (pencere noktası) 60. karede sol tık basılır,
+    // 61. karede bırakılır (tek tıkla düzenleme gibi fare davranışları için).
+    if (const int f = ImGui::GetFrameCount(); f == 60 || f == 61)
+        if (const char* click = std::getenv("MYENGINE_EDITOR_CLICK")) {
+            float x = 0.f, y = 0.f;
+            if (std::sscanf(click, "%f,%f", &x, &y) == 2) {
+                ImGui::GetIO().AddMousePosEvent(x, y);
+                ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, f == 60);
+            }
+        }
     // Görsel doğrulama: _GUIDES="v:0,h:-120" 20. karede kılavuz ekler (diske yazılmaz).
     if (ImGui::GetFrameCount() == 20 && m_hasProject)
         if (const char* list = std::getenv("MYENGINE_EDITOR_GUIDES")) {
