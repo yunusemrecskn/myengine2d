@@ -210,8 +210,8 @@ void EditorApp::focusSelected() {
     }
 }
 
-void EditorApp::saveScene() {
-    if (m_playing || !m_editScene) return;
+bool EditorApp::saveScene() {
+    if (m_playing || !m_editScene) return false;
     AnimationPanel::Suspend noPreview(m_animation, m_editScene.get());   // önizlemesiz kaydet
     if (SceneSerializer::serialize(*m_editScene, m_scenePath)) {
         clearAutosave();
@@ -219,9 +219,10 @@ void EditorApp::saveScene() {
         markDirty(false);
         m_status = "Kaydedildi: " + m_scenePath;
         persistEditorPreferences();
-    } else {
-        m_status = "KAYDEDİLEMEDİ: " + m_scenePath;
+        return true;
     }
+    m_status = "KAYDEDİLEMEDİ: " + m_scenePath;
+    return false;
 }
 
 void EditorApp::openScene(const std::string& path, bool force) {
@@ -544,8 +545,13 @@ void EditorApp::drawSaveAsPopup() {
         // değişikliklerini "kurtarma" diye önerirdi.
         const std::string previous = m_scenePath;
         m_scenePath = target.string();
-        saveScene();
-        if (!m_dirty && previous != m_scenePath) {
+        if (!saveScene()) {
+            // Yazılamadı (izin, disk dolu): sekme eski dosyasına bağlı kalır;
+            // yoksa sonraki Ctrl+S de hiç oluşmamış yeni yola yazmayı denerdi.
+            const std::string failed = m_status;
+            m_scenePath = previous;
+            m_status = failed;
+        } else if (previous != m_scenePath) {
             std::error_code rm;
             if (const auto old = autosavePath(previous); !old.empty()) std::filesystem::remove(old, rm);
         }

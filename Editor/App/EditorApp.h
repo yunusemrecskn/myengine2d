@@ -208,7 +208,7 @@ private:
     void copySelected(bool cut);              // Ctrl/⌘+C, Ctrl/⌘+X (sistem panosu)
     void pasteClipboard(const glm::vec2* at = nullptr);   // Ctrl/⌘+V; at: ilk nesne oraya
     void focusSelected();                     // F — kamerayı seçiliye getir
-    void saveScene();                         // Ctrl+S ortak yolu
+    bool saveScene();                         // Ctrl+S ortak yolu; yazılamazsa false
     // force=false iken kaydedilmemiş değişiklik varsa açmaz; kullanıcıya
     // sormak için requestOpenScene / requestNewScene kullanılır.
     void openScene(const std::string& path, bool force = false);  // + geçmişi sıfırla
