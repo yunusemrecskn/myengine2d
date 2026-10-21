@@ -2,6 +2,7 @@
 #include "Runtime/DefaultSystems.h"
 #include "Core/Types.h"
 #include "Core/Log.h"
+#include "Core/BackgroundTasks.h"
 #include "Platform/Input.h"
 #include "Platform/InputMap.h"
 #include "Renderer/Renderer2D.h"
@@ -100,6 +101,8 @@ void Application::run() {
 
         Renderer2D::resetStats();
         s_lastCulled = 0;
+        // Biten arka plan işlerinin geri çağrıları (ana iş parçacığı, sahneden önce).
+        BackgroundTasks::pump();
 
         // Editör PLAY modunda duraklatma: bayrak açıkken sahne DONAR
         // (çizim sürer, simülasyon durur). Kare-kare ilerletme editörde.
@@ -163,6 +166,7 @@ void Application::run() {
     }
 
     onShutdown();
+    BackgroundTasks::shutdown();   // geri çağrılar kapanan sahnelere dokunmasın
     m_scaledTarget.destroy();   // cihaz kapanmadan
     Settings::flush();
     PlayerInput::flush();

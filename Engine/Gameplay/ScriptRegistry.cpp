@@ -1,4 +1,5 @@
 #include "Gameplay/ScriptRegistry.h"
+#include "Core/BackgroundTasks.h"
 #include "Gameplay/ScriptModule.h"
 #include <algorithm>
 #include <exception>
@@ -260,6 +261,11 @@ void ScriptRegistry::addModuleUnloadHook(ModuleUnloadHook hook) {
 }
 
 void ScriptRegistry::unregisterModule(int moduleId) {
+    // Arka plan işleri (runInBackground) modülün kodunu taşır: kuyruktakiler
+    // atılır, çalışanlar beklenir; modül kapandıktan sonra çalışamazlar.
+    if (BackgroundTasks::pending() > 0)
+        LOG_INFO("Script modülü kapanıyor: " << BackgroundTasks::pending() << " arka plan işi bekleniyor/atılıyor");
+    BackgroundTasks::shutdown();
     flushDeferred();
     describeCache().clear();   // ayar listeleri modülün koduyla okundu
     auto& map = factories();

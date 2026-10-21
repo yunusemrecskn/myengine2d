@@ -41,6 +41,9 @@
 #include <string>
 #include <vector>
 #include <thread>
+#include <atomic>
+#include <stdexcept>
+#include "Core/BackgroundTasks.h"
 
 
 static bool nearly(float a, float b, float eps = 0.001f) {
@@ -1601,6 +1604,49 @@ int main() {
         CHECK(probe.isOnScreen(inside) && !probe.isOnScreen(outside) && probe.isOnScreen(outside, 250.f) &&
                   probe.isOnScreen(edge),
               "isOnScreen: gorus alani, pay ve sprite boyutu (merkezi disarida kalan kenar sprite'i gorunur)");
+    }
+    {
+        // Arka plan işi: iş başka iş parçacığında, sonuç ana iş parçacığında (pump).
+        const std::thread::id mainThread = std::this_thread::get_id();
+        struct Probe : Script {};
+        Probe probe;
+        std::atomic<bool> workOnOtherThread{ false };
+        int result = 0;
+        bool doneOnMain = false;
+        probe.runInBackground(
+            [&workOnOtherThread, mainThread] {
+                workOnOtherThread = std::this_thread::get_id() != mainThread;
+                return 6 * 7;
+            },
+            [&](int v) {
+                result = v;
+                doneOnMain = std::this_thread::get_id() == mainThread;
+            });
+        const bool idle = BackgroundTasks::waitIdle(5.0);
+        CHECK(idle && result == 0 && workOnOtherThread, "runInBackground: is ayri is parcaciginda, sonuc pump'tan once gelmez");
+        BackgroundTasks::pump();
+        CHECK(result == 42 && doneOnMain && BackgroundTasks::pending() == 0,
+              "runInBackground: sonuc bir sonraki pump'ta ana is parcaciginda");
+
+        bool lateCalled = false;
+        {
+            auto gone = std::make_unique<Probe>();
+            gone->runInBackground([] { return 1; }, [&](int) { lateCalled = true; });
+        }   // script silindi
+        bool thrownDone = false;
+        BackgroundTasks::run([] { throw std::runtime_error("deneme"); }, [&] { thrownDone = true; });
+        BackgroundTasks::waitIdle(5.0);
+        BackgroundTasks::pump();
+        CHECK(!lateCalled && !thrownDone, "silinen script'in ve istisna atan isin geri cagrisi calismaz");
+        int voidDone = 0;
+        probe.runInBackground([] {}, [&] { ++voidDone; });
+        BackgroundTasks::waitIdle(5.0);
+        BackgroundTasks::shutdown();   // kapanış: bekleyen geri çağrılar atılır, havuz sonra yeniden kurulur
+        BackgroundTasks::pump();
+        probe.runInBackground([] {}, [&] { voidDone += 10; });
+        BackgroundTasks::waitIdle(5.0);
+        BackgroundTasks::pump();
+        CHECK(voidDone == 10, "shutdown bekleyen geri cagrilari atar, havuz yeniden kurulur");
     }
 
     {

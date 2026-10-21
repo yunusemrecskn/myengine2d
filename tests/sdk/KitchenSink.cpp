@@ -67,6 +67,8 @@ struct KitchenSink : Script {
         // Zamanlayıcı, tween, olaylar
         after(0.01f, [this] { ++timerFired; });
         every(0.02f, [this] { ++timerFired; });
+        runInBackground([] { return 2 + 3; }, [this](int v) { timerFired += v * 0; });
+        runInBackground([] {});
         tween().ease(Tween::Ease::InOutSine).moveBy({ 0.f, 4.f }, 0.1f);
         tween().propertyTo("sprite.color", glm::vec4(1.f, 1.f, 1.f, 0.9f), 0.1f);
         on<KitchenSinkEvent>([this](const KitchenSinkEvent& e) { eventValue = e.value; });
@@ -89,6 +91,8 @@ struct KitchenSink : Script {
         (void)Input::action("jump").pressed();
         (void)Input::axis("move_left", "move_right");
         (void)mouseWorldPosition();
+        (void)worldToScreen(glm::vec2(0.f, 0.f));
+        (void)isOnScreen(16.f);
         (void)InputMap::hasAction("jump");
         InputMap::Binding binding;
         if (Input::pressedBinding(binding)) InputMap::rebind("kitchen_action", binding);

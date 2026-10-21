@@ -23,8 +23,11 @@
 #include "Core/Localization.h"
 #include "Core/MathUtils.h"
 #include "Core/Random.h"
+#include "Core/BackgroundTasks.h"
 #include <algorithm>
 #include <limits>
+#include <optional>
+#include <type_traits>
 
 // ══════════════════════════════════════════════════════════════════════════════
 //  Script — Oyun davranışı yazmanın KISA yolu
@@ -731,6 +734,40 @@ struct Script : NativeScriptComponent::ScriptBase {
         return trackTimer(scene ? scene->every(seconds, guarded(std::move(fn)), entity) : kInvalidTimer);
     }
     void cancelTimer(TimerHandle handle) { if (scene) scene->cancelTimer(handle); }
+
+    // ── Arka plan işi (çoklu iş parçacığı) ──────────────────────────────
+    // Ağır bir hesap (prosedürel harita, uzun yol arama, büyük kayıt dosyası)
+    // oyunu dondurmasın: work arka plandaki bir iş parçacığında çalışır, done
+    // sonucu bir sonraki karenin başında ANA iş parçacığında alır — sahneye ve
+    // bileşenlere orada dokunun. work içinde sahneye, bileşenlere ve bu
+    // script'in üyelerine DOKUNMAYIN; girdileri değer olarak yakalayın.
+    // Script silinirse done çağrılmaz (Core/BackgroundTasks.h).
+    //     runInBackground([w = genislik, h = yukseklik] { return labirentUret(w, h); },
+    //                     [this](std::vector<int> harita) { haritayiKur(harita); });
+    template <typename Work, typename Done>
+    void runInBackground(Work work, Done done) {
+        using Result = std::invoke_result_t<Work&>;
+        std::weak_ptr<char> token = m_lifeToken;
+        Script* self = this;
+        if constexpr (std::is_void_v<Result>) {
+            BackgroundTasks::run(std::move(work), [self, token, done = std::move(done)]() mutable {
+                if (token.expired()) return;
+                ScriptRegistry::RunningScope running(self);
+                done();
+            });
+        } else {
+            auto result = std::make_shared<std::optional<Result>>();
+            BackgroundTasks::run([result, work = std::move(work)]() mutable { result->emplace(work()); },
+                                 [self, token, result, done = std::move(done)]() mutable {
+                                     if (token.expired() || !result->has_value()) return;
+                                     ScriptRegistry::RunningScope running(self);
+                                     done(std::move(**result));
+                                 });
+        }
+    }
+    // Sonucu beklenmeyen iş (ör. kayıt dosyasını sıkıştırıp yazmak).
+    template <typename Work>
+    void runInBackground(Work work) { BackgroundTasks::run(std::move(work)); }
 
     // ── Tween ───────────────────────────────────────────────────────────
     // onComplete script silinmişse çağrılmaz (başka nesnenin tween'i, bu

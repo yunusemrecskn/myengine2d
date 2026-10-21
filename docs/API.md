@@ -30,7 +30,7 @@ Script SDK'sı motorla aynı sürüm numarasını taşır (`MAJOR.MINOR.PATCH`, 
 
 ## İçindekiler
 
-- [Script](#script) — `Gameplay/Script.h` (164)
+- [Script](#script) — `Gameplay/Script.h` (166)
 - [ScriptProperties](#scriptproperties) — `Scene/ScriptProperties.h` (11)
 - [Input](#input) — `Platform/Input.h` (50)
 - [InputMap](#inputmap) — `Platform/InputMap.h` (30)
@@ -48,6 +48,7 @@ Script SDK'sı motorla aynı sürüm numarasını taşır (`MAJOR.MINOR.PATCH`, 
 - [Random](#random) — `Core/Random.h` (16)
 - [Math](#math) — `Core/MathUtils.h` (25)
 - [Localization](#localization) — `Core/Localization.h` (16)
+- [BackgroundTasks](#backgroundtasks) — `Core/BackgroundTasks.h` (6)
 
 ## Script
 
@@ -432,6 +433,22 @@ std::vector<std::string> languages() const;
 TimerHandle after(float seconds, std::function<void()> fn);
 TimerHandle every(float seconds, std::function<void()> fn);
 void cancelTimer(TimerHandle handle);
+```
+
+### Arka plan işi (çoklu iş parçacığı)
+
+```cpp
+// Ağır bir hesap (prosedürel harita, uzun yol arama, büyük kayıt dosyası)
+// oyunu dondurmasın: work arka plandaki bir iş parçacığında çalışır, done
+// sonucu bir sonraki karenin başında ANA iş parçacığında alır — sahneye ve
+// bileşenlere orada dokunun. work içinde sahneye, bileşenlere ve bu
+// script'in üyelerine DOKUNMAYIN; girdileri değer olarak yakalayın.
+// Script silinirse done çağrılmaz (Core/BackgroundTasks.h).
+// runInBackground([w = genislik, h = yukseklik] { return labirentUret(w, h); },
+// [this](std::vector<int> harita) { haritayiKur(harita); });
+template <typename Work, typename Done> void runInBackground(Work work, Done done);
+// Sonucu beklenmeyen iş (ör. kayıt dosyasını sıkıştırıp yazmak).
+template <typename Work> void runInBackground(Work work);
 ```
 
 ### Tween
@@ -1332,4 +1349,26 @@ std::string translate(const std::string& key);
 std::string format(const std::string& key, const std::vector<std::string>& args);
 // Dil ya da tablolar değişince artar (çeviriyi önbelleğe alanlar için).
 std::uint64_t revision();
+```
+
+## BackgroundTasks
+
+`#include "Core/BackgroundTasks.h"` (Engine.h içerir)
+
+```cpp
+// İşi kuyruğa koyar. done (varsa) iş bitince ana iş parçacığında, pump'ta çalışır.
+TaskId run(std::function<void()> work, std::function<void()> done =;
+// Ana iş parçacığı: bitmiş işlerin geri çağrıları (Application her karenin başında).
+// maxCallbacks < 0 → hepsi. Çağrılan geri çağrı sayısını döndürür.
+int pump(int maxCallbacks = -1);
+// Kuyrukta bekleyen + çalışan + geri çağrısı bekleyen iş sayısı.
+std::size_t pending();
+// Kuyruk ve çalışan işler bitene kadar bekler (testler, kapanış); geri
+// çağrılar pump'ta çalışır. Süre dolarsa false.
+bool waitIdle(double timeoutSeconds = 10.0);
+// İş parçacığı sayısı (henüz kurulmadıysa kurulacak sayı).
+int threadCount();
+// Kapanış: kuyrukta bekleyen işler ve geri çağrılar atılır, çalışanlar beklenir.
+// Sonra run yeniden çağrılırsa havuz yeniden kurulur.
+void shutdown();
 ```

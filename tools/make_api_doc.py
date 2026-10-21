@@ -35,6 +35,7 @@ HEADERS = [
     ("Core/Random.h", ["Random"]),
     ("Core/MathUtils.h", []),
     ("Core/Localization.h", ["Localization"]),
+    ("Core/BackgroundTasks.h", []),
 ]
 
 POLICY = """\
