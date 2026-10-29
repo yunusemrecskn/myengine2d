@@ -1,4 +1,5 @@
 #include "RHI/GLDevice.h"
+#include "RHI/ScissorBounds.h"
 #include "RHI/TextureBounds.h"
 #include "Core/Log.h"
 #include <GL/glew.h>
@@ -831,8 +832,17 @@ void GLDevice::setViewport(int x, int y, int width, int height) {
 
 // GL'nin kendi düzeni de sol alt kökenlidir: çevirme gerekmez.
 void GLDevice::setScissor(int x, int y, int width, int height) {
+    int targetWidth = m_drawableWidth, targetHeight = m_drawableHeight;
+    if (m_currentTarget != kDefaultRenderTarget) {
+        const auto index = m_targetSlots.index(m_currentTarget);
+        if (index < m_targets.size()) {
+            targetWidth = m_targets[index].width;
+            targetHeight = m_targets[index].height;
+        }
+    }
+    const auto clipped = RHI::clippedScissor(x, y, width, height, targetWidth, targetHeight);
     glEnable(GL_SCISSOR_TEST);
-    glScissor(x, y, std::max(width, 0), std::max(height, 0));
+    glScissor(clipped.x, clipped.y, clipped.width, clipped.height);
 }
 
 void GLDevice::clearScissor() { glDisable(GL_SCISSOR_TEST); }

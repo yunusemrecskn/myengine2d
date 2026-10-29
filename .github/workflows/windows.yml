@@ -91,11 +91,16 @@ jobs:
           if (-not $icd) { throw 'Mesa x64 lavapipe ICD yok' }
           $bin = Join-Path $PWD 'build/windows-ninja/${{ matrix.config }}'
           Copy-Item (Join-Path $icd.Directory.FullName '*.dll') $bin -Force
+          # Elevated processes ignore VK_DRIVER_FILES. Use the loader's normal
+          # machine driver registration only in this disposable CI runner.
+          $driverKey = 'HKLM:\SOFTWARE\Khronos\Vulkan\Drivers'
+          New-Item -Path $driverKey -Force | Out-Null
+          New-ItemProperty -Path $driverKey -Name $icd.FullName -Value 0 -PropertyType DWord -Force | Out-Null
           "VK_DRIVER_FILES=$($icd.FullName)" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
           "VK_ICD_FILENAMES=$($icd.FullName)" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
           'GALLIUM_DRIVER=llvmpipe' | Out-File $env:GITHUB_ENV -Append -Encoding utf8
           New-Item -ItemType Directory -Force build/qa | Out-Null
-          @{version='26.2.4';sha256=$digest;icd=$icd.FullName;opengl='llvmpipe';vulkan='lavapipe';physical_gpu=$false} |
+          @{version='26.2.4';sha256=$digest;icd=$icd.FullName;registry=$driverKey;opengl='llvmpipe';vulkan='lavapipe';physical_gpu=$false} |
             ConvertTo-Json | Set-Content build/qa/software-drivers.json -Encoding utf8
 
       - name: Windows OpenGL ve Vulkan (yazılım sürücüsü)
