@@ -171,7 +171,7 @@ bool build(const fs::path& projectRoot, const Assets& assets, Result& out, std::
     std::map<AssetMeta::TextureImport, std::vector<Image>> groups;
     for (const std::string& path : paths) {
         int w = 0, h = 0, n = 0;
-        stbi_set_flip_vertically_on_load(true);   // motorun global ayarı; satırlar aşağıda çevrilir
+        stbi_set_flip_vertically_on_load_thread(true);   // satırlar aşağıda çevrilir; diğer yükleyicileri etkilemez
         unsigned char* data = stbi_load(sources[path].u8string().c_str(), &w, &h, &n, 4);
         if (!data) continue;
         Image img{ path, w, h, std::vector<unsigned char>(static_cast<size_t>(w) * h * 4) };

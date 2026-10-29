@@ -329,7 +329,7 @@ int main(){
            "atlas: manifest sayfa ve dikdortgen yazar");
         // Sayfayı çöz: a.png'nin sol üst pikseli (mavi köşe) dikdörtgenin sol üstünde.
         int pw = 0, ph = 0, pn = 0;
-        stbi_set_flip_vertically_on_load(true);   // motorun global ayarı: satırlar alttan
+        stbi_set_flip_vertically_on_load_thread(true);   // motor gibi: satırlar alttan
         unsigned char* page = stbi_load_from_memory(reinterpret_cast<const unsigned char*>(pagePng.data()),
                                                     static_cast<int>(pagePng.size()), &pw, &ph, &pn, 4);
         auto pixel = [&](int x, int yTop) {

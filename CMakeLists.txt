@@ -928,12 +928,13 @@ if(BUILD_TESTING)
 
     add_executable(MyEngineRenderTests tests/render_correctness.cpp)
     target_link_libraries(MyEngineRenderTests PRIVATE MyEngineRuntime)
+    target_sources(MyEngineRenderTests PRIVATE tests/imgui_font_checks.cpp Editor/ImGuiBackend/ImGuiBackend.cpp)
+    target_include_directories(MyEngineRenderTests PRIVATE "${CMAKE_SOURCE_DIR}")
+    target_link_libraries(MyEngineRenderTests PRIVATE myengine_imgui)
     if(MYENGINE_ENABLE_METAL)
         set_source_files_properties(tests/metal_bloom_checks.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
         target_sources(MyEngineRenderTests PRIVATE tests/metal_bloom_checks.mm tests/metal_imgui_checks.cpp
-            Editor/ImGuiBackend/ImGuiBackend.cpp Editor/ImGuiBackend/ImGuiBackendMetal.mm)
-        target_include_directories(MyEngineRenderTests PRIVATE "${CMAKE_SOURCE_DIR}")
-        target_link_libraries(MyEngineRenderTests PRIVATE myengine_imgui)
+            Editor/ImGuiBackend/ImGuiBackendMetal.mm)
     endif()
 
     # Örnek oyun (Son Fener) uçtan uca: script'leri teste derlenir, pencere

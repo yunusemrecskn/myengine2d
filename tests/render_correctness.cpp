@@ -38,6 +38,7 @@
 #include <stdexcept>
 #include <vector>
 #include <filesystem>
+void imguiFontChecks(Window& window);
 #if MYENGINE_HAS_METAL
 void metalImGuiChecks(Window& window);
 std::vector<std::uint16_t> metalReadHalfTexture(GraphicsDevice&,TextureHandle);
@@ -1839,6 +1840,7 @@ int main(int argc,char** argv) {
         unknownLightingRevisionChecks(window,target);
         mipUpdateChecks(window,target);
         nativeReadChecks(window,target);
+        imguiFontChecks(window);
 #if MYENGINE_HAS_METAL
         metalImGuiChecks(window);
 #endif

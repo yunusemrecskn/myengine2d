@@ -830,7 +830,7 @@ namespace {
 // Dosyayı (paketten ya da diskten) çözer; satırlar GL düzeninde (alt satır
 // önce). Başarısızsa nullptr ve günlüğe neden yazılır; stbi_image_free ile bırakılır.
 unsigned char* decodeImage(const std::string& path, int& w, int& h, int& ch) {
-    stbi_set_flip_vertically_on_load(true);
+    stbi_set_flip_vertically_on_load_thread(true);
     std::string bytes;
     if (!VirtualFS::readFile(path, bytes)) {
         LOG_ERROR("Texture load failed: " << path << " (can't fopen)");

@@ -268,6 +268,13 @@ void render(ImDrawData* drawData) {
         break;
     case RenderBackend::Vulkan: {
 #if MYENGINE_HAS_VULKAN
+        // ImGui 1.92 font atlases are created/updated during NewFrame and
+        // layout. GetTexID() asserts until those requests have been uploaded.
+        // The backend normally does this in RenderDrawData(), but our native
+        // texture dependency scan must resolve them before inspecting commands.
+        if (drawData->Textures)
+            for (ImTextureData* texture : *drawData->Textures)
+                if (texture->Status != ImTextureStatus_OK) ImGui_ImplVulkan_UpdateTexture(texture);
         NativePass pass;
         std::vector<NativeTextureRead> reads;
         // Include only descriptors actually referenced by this draw data, also

@@ -209,7 +209,7 @@ bool makeIcns(const fs::path& png, const fs::path& icns, std::string& error) {
 // .exe'nin sonuna eklenmeden ÖNCE yapılmalı: kaynak güncellemesi ek veriyi atar.
 bool setExeIcon(const fs::path& exe, const fs::path& png, std::string& error) {
     int w = 0, h = 0, n = 0;
-    stbi_set_flip_vertically_on_load(false);
+    stbi_set_flip_vertically_on_load_thread(false);
     unsigned char* pixels = stbi_load(png.string().c_str(), &w, &h, &n, 4);
     if (!pixels) { error = "ikon okunamadı (PNG mi?): " + png.filename().string(); return false; }
     // Kutu süzgeciyle 256×256'ya (oran korunmaz; ikonlar kare olmalı).

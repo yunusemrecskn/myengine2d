@@ -276,7 +276,7 @@ void install(const std::string& appName, const std::filesystem::path& reportFile
     const std::wstring wide = reportFile.wstring();
     wcsncpy_s(s_reportPathW, wide.c_str(), _TRUNCATE);
 #endif
-    s_dialog = dialog;
+    s_dialog = dialog && !std::getenv("MYENGINE_NO_ERROR_DIALOGS");
     std::set_terminate(&onTerminate);
     if (s_installed) return;
     s_installed = true;

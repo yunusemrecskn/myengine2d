@@ -6,6 +6,10 @@
 #include "Scene/ValueStore.h"
 #include "Scene/Timers.h"
 #include "Scene/EventBus.h"
+#include "Renderer/Renderer2D.h"
+#include "stb/stb_image.h"
+#include <atomic>
+#include <thread>
 #include <chrono>
 #include <cmath>
 #include <filesystem>
@@ -84,6 +88,27 @@ int main(int argc, char** argv) {
     CHECK(staleCalls == 0 && freshCalls == 0, "clearing the event bus inside a listener safely cancels the old broadcast");
     events.emit(2);
     CHECK(freshCalls == 1 && events.listenerCount<int>() == 1, "a listener registered after clearing receives the next broadcast");
+    const unsigned char png[] = {137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82,0,0,0,1,0,0,0,2,8,6,0,0,0,153,129,182,39,0,0,0,17,73,68,65,84,120,156,99,248,207,192,0,68,12,255,255,3,0,17,248,3,253,117,2,46,72,0,0,0,0,73,69,78,68,174,66,96,130};
+    const auto imagePath = root / "orientation.png";
+    { std::ofstream out(imagePath, std::ios::binary); out.write(reinterpret_cast<const char*>(png), sizeof(png)); }
+    std::atomic<bool> changing{true};
+    std::thread foreignDecoder([&] { while (changing.load()) stbi_set_flip_vertically_on_load(false); });
+    std::vector<std::future<bool>> decoders;
+    for (int worker = 0; worker < 2; ++worker) decoders.push_back(std::async(std::launch::async, [&] {
+        bool correct = true;
+        for (int i = 0; i < 150; ++i) {
+            int w = 0, h = 0, ch = 0;
+            auto* pixels = Renderer2D::decodeImageFile(imagePath.u8string(), w, h, ch);
+            correct = pixels && w == 1 && h == 2 && ch == 4 && pixels[0] == 0 && pixels[2] == 255 && correct;
+            Renderer2D::freeDecodedImage(pixels);
+        }
+        return correct;
+    }));
+    bool orientation = true;
+    for (auto& decoder : decoders) orientation = decoder.get() && orientation;
+    changing = false;
+    foreignDecoder.join();
+    CHECK(orientation, "parallel image loading keeps engine orientation isolated from another decoder's flip setting");
     std::error_code ec;
     fs::remove_all(root, ec);
     return TestHarness::finish("Reliability");

@@ -64,6 +64,14 @@ jobs:
         shell: pwsh
         run: python tools/qa.py --build build/windows --config '${{ matrix.config }}' --profile smoke --stages headless --out 'build/qa/windows-${{ matrix.config }}'
 
+      # Hosted runner graphics drivers may not expose desktop GL/Vulkan.
+      # Preserve that evidence separately; headless/package success must not
+      # be reported as real GPU validation.
+      - name: GPU kabiliyeti ve doğruluk raporu
+        continue-on-error: true
+        shell: pwsh
+        run: python tools/qa.py --build build/windows --config '${{ matrix.config }}' --profile smoke --stages gpu --backends opengl vulkan --out 'build/qa/gpu-${{ matrix.config }}'
+
       - name: Test günlükleri
         if: always()
         uses: actions/upload-artifact@v6

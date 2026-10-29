@@ -219,11 +219,13 @@ def main(argv=None):
     out.mkdir(parents=True, exist_ok=True)
     cache = (build / "CMakeCache.txt").read_text(encoding="utf-8")
     binary_dir = binary_directory(build, cache, args.config)
+    cached_config = re.search(r"^CMAKE_BUILD_TYPE:[^=]+=(.+)$", cache, re.MULTILINE)
+    configuration = args.config if binary_dir != build or not cached_config else cached_config.group(1)
     compiled = [b for b in ("opengl", "metal", "vulkan") if f"MYENGINE_ENABLE_{b.upper()}:BOOL=ON" in cache]
     backends = list(dict.fromkeys(args.backends or compiled))
     stages = args.stages or (list(STAGES) if args.profile == "full" else ["headless", "gpu", "export"])
     metadata = {"profile": args.profile, "stages": stages, "backends": backends, "complete": False,
-                "platform": platform.platform(), "build": str(build), "config": args.config,
+                "platform": platform.platform(), "build": str(build), "config": configuration,
                 "source": source_state(), "cache_sha256": digest(build / "CMakeCache.txt"),
                 "started_utc": datetime.now(timezone.utc).isoformat(),
                 "limits": {"fuzz_seconds": args.fuzz_seconds, "soak_seconds": args.soak_seconds,
@@ -254,7 +256,7 @@ def main(argv=None):
     run.save()
     try:
         if "headless" in stages:
-            run.command("ctest", ["ctest", "--test-dir", build, "-C", args.config, "--output-on-failure",
+            run.command("ctest", ["ctest", "--test-dir", build, "-C", configuration, "--output-on-failure",
                                   "--no-tests=error", "--parallel", "1"], env=env, timeout=1800)
         if not backends and any(s in stages for s in ("gpu", "editor", "export", "soak")):
             run.record("backends", "BLOCKED", "no compiled backend")
