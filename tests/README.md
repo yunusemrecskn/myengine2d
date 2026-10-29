@@ -45,6 +45,8 @@ penceresini kapatır; başarısız oyun başlangıcı yine 1 çıkış kodu dön
 kayıtlar, tamsayı taşması, zamanlayıcı iptali ve olay yayını sırasında temizleme
 regresyonlarını denetler. `qa_runner` eksik binary/çıktı, zaman aşımı ve sıfır
 çıkış koduna rağmen hata günlüğü bulunan koşuların yeşile dönmesini önler.
+`image_allocation_failures` gerçek 16-bit PNG çözümünün her tahsisini sırayla
+başarısız kılar; 8/16-bit dönüşümünde tamponların sızmadığını denetler.
 Script arayüzü kaynak uyumludur; ABI 16 öncesi hazır native modüller yeni SDK
 ile yeniden derlenmelidir.
 

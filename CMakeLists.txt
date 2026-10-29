@@ -769,6 +769,10 @@ endif()
 
 # ---- Headless regression tests ---------------------------------------------
 if(BUILD_TESTING)
+    add_executable(MyEngineImageFailureTests tests/test_image_failure.cpp)
+    target_link_libraries(MyEngineImageFailureTests PRIVATE MyEngineRuntime)
+    add_test(NAME image_allocation_failures COMMAND MyEngineImageFailureTests)
+    set_tests_properties(image_allocation_failures PROPERTIES TIMEOUT 30 LABELS "headless")
     add_executable(MyEngineReliabilityTests tests/test_reliability.cpp)
     target_link_libraries(MyEngineReliabilityTests PRIVATE MyEngineRuntime)
     add_test(NAME reliability COMMAND MyEngineReliabilityTests)
@@ -993,7 +997,7 @@ if(BUILD_TESTING)
     if(WIN32)
         # Uygulamalarla aynı UTF-8 kod sayfası (Türkçe karakterli yollar) ve
         # hata anında pencere açmadan çıkış (tests/windows_test_init.cpp).
-        foreach(_test IN ITEMS MyEngineReliabilityTests MyEngineCoreTests MyEngineExporterTests
+        foreach(_test IN ITEMS MyEngineImageFailureTests MyEngineReliabilityTests MyEngineCoreTests MyEngineExporterTests
                 MyEngineScriptBuilderTests MyEngineGameplayTests MyEngineBaselineTests
                 MyEngineSceneCorrectnessTests MyEngineEditorTests MyEngineRhiParity
                 MyEngineSonFenerTests MyEngineRuntimeSoak MyEngineRuntimeWindowChecks MyEngineRenderTests

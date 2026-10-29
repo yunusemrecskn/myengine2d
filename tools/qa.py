@@ -321,8 +321,12 @@ def main(argv=None):
                                     backup.rename(module)
             if "soak" in stages:
                 project = copy_project(out, "sonfener", backend + "-soak")
+                # Long stability runs use production defaults. GPU/shader
+                # validation is exercised separately by the correctness stage;
+                # its instrumentation has a large memory/CPU cost on macOS.
+                soak_env = dict(env, MYENGINE_RHI=backend)
                 run.command(backend + "-soak", [executable(binary_dir, "MyEngineRuntimeSoak"), backend,
-                                               args.soak_seconds, project], env=graphics_env, cwd=project,
+                                               args.soak_seconds, project], env=soak_env, cwd=project,
                             timeout=args.soak_seconds + 120, marker="PASS soak complete", strict_errors=True)
         if "gpu" in stages and not sanitized:
             run.command("gpu-parity", [sys.executable, ROOT / "tools/render_checks.py", "--build", binary_dir,
