@@ -185,6 +185,12 @@ def executable(build, name):
     return next((p for p in candidates if p.is_file()), candidates[0])
 
 
+def binary_directory(build, cache, config):
+    # A leftover Debug/ directory is not evidence of a multi-config generator.
+    multi = re.search(r"^CMAKE_CONFIGURATION_TYPES:[^=]+=.+$", cache, re.MULTILINE)
+    return build / config if multi else build
+
+
 def copy_project(out, name, tag):
     target = out / "projects" / tag / "Örnek Proje"
     shutil.copytree(ROOT / "templates" / name, target,
@@ -207,12 +213,12 @@ def main(argv=None):
     if args.fuzz_seconds < 1 or args.soak_seconds < 1 or args.play_cycles < 0:
         parser.error("durations must be positive and cycles nonnegative")
     build = args.build.resolve()
-    binary_dir = build / args.config if (build / args.config).is_dir() else build
     out = (args.out or ROOT / "build/qa" / datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")).resolve()
     if (out / "results.json").exists():
         parser.error("output already contains a run; choose a new --out")
     out.mkdir(parents=True, exist_ok=True)
     cache = (build / "CMakeCache.txt").read_text(encoding="utf-8")
+    binary_dir = binary_directory(build, cache, args.config)
     compiled = [b for b in ("opengl", "metal", "vulkan") if f"MYENGINE_ENABLE_{b.upper()}:BOOL=ON" in cache]
     backends = list(dict.fromkeys(args.backends or compiled))
     stages = args.stages or (list(STAGES) if args.profile == "full" else ["headless", "gpu", "export"])
@@ -235,7 +241,7 @@ def main(argv=None):
         env["UBSAN_OPTIONS"] = "print_stacktrace=1:halt_on_error=1"
         # Only Apple's external PDF lexer is exempted; engine code remains instrumented.
         if sys.platform == "darwin":
-            env["ASAN_OPTIONS"] += ":suppressions=" + str(ROOT / "tests/asan-macos.supp")
+            env["ASAN_OPTIONS"] += ':suppressions="' + str(ROOT / "tests/asan-macos.supp") + '"'
     else:
         env.pop("ASAN_OPTIONS", None)
         env.pop("UBSAN_OPTIONS", None)

@@ -26,6 +26,11 @@ class RunnerTests(unittest.TestCase):
     def test_validation_error_overrides_zero_exit(self):
         self.assertFalse(self.command("print('Validation Error: bad lifetime')"))
 
+    def test_single_config_ignores_leftover_debug_directory(self):
+        (self.out / "Debug").mkdir()
+        self.assertEqual(qa.binary_directory(self.out, "CMAKE_BUILD_TYPE:STRING=Debug", "Debug"), self.out)
+        self.assertEqual(qa.binary_directory(self.out, "CMAKE_CONFIGURATION_TYPES:STRING=Debug;Release", "Release"), self.out / "Release")
+
     def test_missing_binary_is_blocked(self):
         self.assertFalse(self.run.command("missing", [self.out / "missing-executable"]))
         self.assertEqual(self.run.tests[0]["status"], "BLOCKED")
