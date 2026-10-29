@@ -1,4 +1,5 @@
 #include "Runtime/Application.h"
+#include "TestHarness.h"
 #include <SDL2/SDL.h>
 #include <cstdio>
 
@@ -33,6 +34,7 @@ public:
     void onShutdown() override { stopped = true; }
 };
 int main() {
+    const TestHarness::Init harness("Runtime window lifecycle");
     {
         InitQuitCheck app;
         app.run();

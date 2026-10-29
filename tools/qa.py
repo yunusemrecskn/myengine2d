@@ -260,6 +260,8 @@ def main(argv=None):
                                   "--no-tests=error", "--parallel", "1"], env=env, timeout=1800)
         if "editor" in stages and sys.platform == "darwin":
             run.command("native-close-menu", [executable(binary_dir, "MyEngineNativeMenuChecks")], env=env)
+        if "gpu" in stages and "opengl" in backends and os.name != "nt":
+            run.command("opengl-incomplete-startup", [executable(binary_dir, "MyEngineGLInitFailureChecks")], env=env)
         if not backends and any(s in stages for s in ("gpu", "editor", "export", "soak")):
             run.record("backends", "BLOCKED", "no compiled backend")
         for backend in backends:

@@ -28,6 +28,7 @@
 #include "SceneRender/SceneRenderer.h"
 #include "SceneRender/SpritePackets.h"
 #include "Core/Log.h"
+#include "TestHarness.h"
 #include <glm/gtc/matrix_transform.hpp>
 #include <algorithm>
 #include <array>
@@ -1788,6 +1789,7 @@ void windowChecks(Window& window, Framebuffer& target) {
 
 }
 int main(int argc,char** argv) {
+    const TestHarness::Init harness("Render correctness");
     if(argc!=2 && argc!=3) {std::fprintf(stderr,"usage: MyEngineRenderTests <opengl|metal|vulkan>\n");return 2;}
     try {
         RenderBackend backend;

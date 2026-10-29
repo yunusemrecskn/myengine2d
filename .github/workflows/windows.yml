@@ -75,6 +75,33 @@ jobs:
         shell: pwsh
         run: python tools/qa.py --build build/windows-ninja --config '${{ matrix.config }}' --profile smoke --stages gpu --backends opengl vulkan --out 'build/qa/gpu-${{ matrix.config }}'
 
+      # Hosted runners have no suitable physical graphics driver. Keep the
+      # native failure evidence above, then exercise both APIs with CPU drivers.
+      - name: Mesa yazılım sürücüleri (yalnız test klasörü)
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP 'mesa3d-26.2.4-release-msvc.7z'
+          Invoke-WebRequest 'https://github.com/pal1000/mesa-dist-win/releases/download/26.2.4/mesa3d-26.2.4-release-msvc.7z' -OutFile $archive
+          $digest = (Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($digest -ne '351fc8c8b695878ffb3eaa044b3ead08672a48b1a045e3c3e3975811df0f6695') { throw 'Mesa arşivi SHA256 eşleşmedi' }
+          $mesa = Join-Path $env:RUNNER_TEMP 'mesa-qa'
+          7z x $archive "-o$mesa" -y | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw 'Mesa arşivi açılamadı' }
+          $icd = Get-ChildItem $mesa -Recurse -File -Filter 'lvp_icd.x86_64.json' | Select-Object -First 1
+          if (-not $icd) { throw 'Mesa x64 lavapipe ICD yok' }
+          $bin = Join-Path $PWD 'build/windows-ninja/${{ matrix.config }}'
+          Copy-Item (Join-Path $icd.Directory.FullName '*.dll') $bin -Force
+          "VK_DRIVER_FILES=$($icd.FullName)" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+          "VK_ICD_FILENAMES=$($icd.FullName)" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+          'GALLIUM_DRIVER=llvmpipe' | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+          New-Item -ItemType Directory -Force build/qa | Out-Null
+          @{version='26.2.4';sha256=$digest;icd=$icd.FullName;opengl='llvmpipe';vulkan='lavapipe';physical_gpu=$false} |
+            ConvertTo-Json | Set-Content build/qa/software-drivers.json -Encoding utf8
+
+      - name: Windows OpenGL ve Vulkan (yazılım sürücüsü)
+        shell: pwsh
+        run: python tools/qa.py --build build/windows-ninja --config '${{ matrix.config }}' --profile smoke --stages gpu --backends opengl vulkan --out 'build/qa/software-gpu-${{ matrix.config }}'
+
       - name: Test günlükleri
         if: always()
         uses: actions/upload-artifact@v6

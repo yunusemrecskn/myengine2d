@@ -4,7 +4,7 @@
   "version-string": "5.0.0",
   "description": "MyEngine 2D dependencies (Windows: installed automatically by MyEngine.bat)",
   "dependencies": [
-    "sdl2",
+    { "name": "sdl2", "features": ["vulkan"] },
     "glew",
     "glm",
     "box2d",
