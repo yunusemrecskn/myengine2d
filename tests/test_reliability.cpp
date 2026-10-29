@@ -23,8 +23,13 @@ namespace fs = std::filesystem;
 int main(int argc, char** argv) {
     if (argc == 4 && std::string(argv[1]) == "--writer") {
         const std::string data(256 * 1024, argv[3][0]);
-        for (int i = 0; i < 24; ++i)
-            if (!FileUtil::writeFileAtomically(fs::u8path(argv[2]), data)) return 1;
+        for (int i = 0; i < 24; ++i) {
+            std::string error;
+            if (!FileUtil::writeFileAtomically(fs::u8path(argv[2]), data, &error)) {
+                std::fprintf(stderr, "writer %s iteration %d: %s\n", argv[3], i, error.c_str());
+                return 1;
+            }
+        }
         return 0;
     }
     const TestHarness::Init harness("Reliability");

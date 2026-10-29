@@ -62,7 +62,10 @@ jobs:
 
       - name: Tekrarlanabilir QA raporu
         shell: pwsh
-        run: python tools/qa.py --build build/windows --config '${{ matrix.config }}' --profile smoke --stages headless --out 'build/qa/windows-${{ matrix.config }}'
+        run: |
+          python tools/qa.py --build build/windows-ninja --config '${{ matrix.config }}' --profile smoke --stages headless --out 'build/qa/windows-${{ matrix.config }}'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ctest --test-dir build/windows-ninja -C '${{ matrix.config }}' --output-on-failure -R '^reliability$' --repeat until-fail:5
 
       # Hosted runner graphics drivers may not expose desktop GL/Vulkan.
       # Preserve that evidence separately; headless/package success must not
@@ -70,7 +73,7 @@ jobs:
       - name: GPU kabiliyeti ve doğruluk raporu
         continue-on-error: true
         shell: pwsh
-        run: python tools/qa.py --build build/windows --config '${{ matrix.config }}' --profile smoke --stages gpu --backends opengl vulkan --out 'build/qa/gpu-${{ matrix.config }}'
+        run: python tools/qa.py --build build/windows-ninja --config '${{ matrix.config }}' --profile smoke --stages gpu --backends opengl vulkan --out 'build/qa/gpu-${{ matrix.config }}'
 
       - name: Test günlükleri
         if: always()
@@ -79,7 +82,7 @@ jobs:
           name: Windows-QA-${{ matrix.config }}
           path: |
             build/qa/
-            build/windows/Testing/Temporary/
+            build/windows-ninja/Testing/Temporary/
 
       - name: vcpkg önbelleği (kaydet)
         if: always() && steps.vcpkg-cache.outputs.cache-hit != 'true'
