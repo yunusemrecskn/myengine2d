@@ -35,6 +35,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <stdexcept>
 #include <vector>
@@ -52,6 +53,20 @@ bool expectedNativeFailure=false;
 void require(bool condition, const char* message) {
     if (!condition) throw std::runtime_error(message);
 }
+// SDL_setenv updates the Windows process environment but not the CRT table
+// used by std::getenv in the renderer. Keep both views in sync, and verify
+// every switch so reference/optimized and fault-injection checks exercise
+// the requested paths on Windows as well as POSIX.
+void setTestEnv(const char* name, const char* value, int overwrite) {
+    if (!overwrite && std::getenv(name)) return;
+#if defined(_WIN32)
+    require(_putenv_s(name, value)==0, "CRT test environment update failed");
+#endif
+    require(SDL_setenv(name,value,1)==0, "SDL test environment update failed");
+    const char* actual=std::getenv(name);
+    require(actual ? std::strcmp(actual,value)==0 : value[0]=='\0',
+            "renderer cannot see requested test environment value");
+}
 struct RendererScope {
     bool active=true;
     void close() {if(active) {AssetManager::shutdown();Renderer2D::shutdown();active=false;}}
@@ -60,7 +75,7 @@ struct RendererScope {
 using Pixels = std::vector<unsigned char>;
 Pixels draw(Window& window, Framebuffer& target, Scene& scene, bool reference,
             const glm::mat4& camera = glm::ortho(-128.f,128.f,-128.f,128.f)) {
-    SDL_setenv("MYENGINE_RENDER_REFERENCE", reference ? "1" : "0", 1);
+    setTestEnv("MYENGINE_RENDER_REFERENCE", reference ? "1" : "0", 1);
     require(window.beginFrame(false), "beginFrame failed");
     Renderer2D::resetStats();
     target.bind();
@@ -536,18 +551,18 @@ void packetChecks(Window& window, Framebuffer& target) {
     {
         Scene scene("CPU culling override");
         populate(scene,10001,texture,entities);
-        SDL_setenv("MYENGINE_GPU_CULLING","0",1);
+        setTestEnv("MYENGINE_GPU_CULLING","0",1);
         const auto view=glm::ortho(-450.f,450.f,-450.f,450.f);
         const auto expected=draw(window,target,scene,true,view);
         same(expected,draw(window,target,scene,false,view),"CPU visibility override");
         require(window.getDevice()->frameCounters().gpuCullDraws==0,"CPU override still dispatched GPU culling");
         require(Renderer2D::getStats().quadCount>4096 && Renderer2D::getStats().quadCount<10001,
                 "CPU override did not exercise a partially visible large packet");
-        SDL_setenv("MYENGINE_GPU_CULLING","2",1);
+        setTestEnv("MYENGINE_GPU_CULLING","2",1);
         same(expected,draw(window,target,scene,false,view),"coarse packet and raster clipping");
         require(window.getDevice()->frameCounters().gpuCullDraws==0 && Renderer2D::getStats().quadCount==10001,
                 "coarse override did not preserve all candidates without compute");
-        SDL_setenv("MYENGINE_GPU_CULLING","1",1);
+        setTestEnv("MYENGINE_GPU_CULLING","1",1);
     }
     {
         Scene scene("direct writes");
@@ -604,7 +619,7 @@ void trackedChecks(Window& window,Framebuffer& target) {
     const auto texture=Renderer2D::createTexture(pixel,2,2,4,TextureFilter::Nearest);
     Scene scene("mixed tracked and compatible");std::vector<Entity> entities;
     populate(scene,20003,texture,entities);
-    SDL_setenv("MYENGINE_GPU_CULLING","2",1);
+    setTestEnv("MYENGINE_GPU_CULLING","2",1);
     for(size_t i=0;i<entities.size();i+=2) scene.setRenderUpdateMode(entities[i].getHandle(),RenderUpdateMode::Tracked);
     check(window,target,scene,"mixed update modes / initial split streams");
     for(size_t i=0;i<entities.size();i+=200) {auto edit=scene.editTransform(entities[i].getHandle());edit->position.x+=25;edit->rotation.z+=11;}
@@ -615,9 +630,9 @@ void trackedChecks(Window& window,Framebuffer& target) {
     require(window.getDevice()->frameCounters().uploadBytes==0,"unchanged split frame uploaded data");
     for(auto e:entities) {auto edit=scene.editTransform(e.getHandle());edit->position.x+=110;edit->position.y-=35;}
     check(window,target,scene,"all records moving with retained dense visibility");
-    SDL_setenv("MYENGINE_GPU_CULLING","0",1);
+    setTestEnv("MYENGINE_GPU_CULLING","0",1);
     check(window,target,scene,"dense-to-CPU visibility transition after motion");
-    SDL_setenv("MYENGINE_GPU_CULLING","2",1);
+    setTestEnv("MYENGINE_GPU_CULLING","2",1);
     check(window,target,scene,"CPU-to-dense visibility restores culled records");
     const auto shiftedView=glm::ortho(-250.f,6.f,-80.f,176.f);
     same(draw(window,target,scene,true,shiftedView),draw(window,target,scene,false,shiftedView),
@@ -649,11 +664,11 @@ void trackedChecks(Window& window,Framebuffer& target) {
     auto removed=entities[600].getHandle();scene.destroyEntity(entities[600]);
     auto replacement=scene.createEntity("replacement");replacement.addComponent<SpriteComponent>().size={17,21};
     (void)removed;check(window,target,scene,"generation-safe record removal and replacement");
-    SDL_setenv("MYENGINE_GPU_CULLING","1",1);Renderer2D::destroyTexture(texture);
+    setTestEnv("MYENGINE_GPU_CULLING","1",1);Renderer2D::destroyTexture(texture);
 }
 void shadowCacheChecks(Window& window,Framebuffer& target) {
     const char* old=SDL_getenv("MYENGINE_SHADOW_CACHE");
-    struct Restore {std::string value;~Restore(){SDL_setenv("MYENGINE_SHADOW_CACHE",value.c_str(),1);}} restore{old?old:""};
+    struct Restore {std::string value;~Restore(){setTestEnv("MYENGINE_SHADOW_CACHE",value.c_str(),1);}} restore{old?old:""};
     Scene scene("Exact shadow reuse");std::vector<Entity> entities;
     populate(scene,64,Renderer2D::getWhiteTextureID(),entities);
     auto light=scene.createEntity("cache light");light.getComponent<TransformComponent>().position={31,-17,0};
@@ -662,7 +677,7 @@ void shadowCacheChecks(Window& window,Framebuffer& target) {
     oc.points={{-13,-91},{-13,91},{17,91},{17,-91}};oc.frontLit=false;
     scene.settings().environment.ambientLight={.17f,.23f,.31f};
     for(int phase=0;phase<9;++phase) {
-        SDL_setenv("MYENGINE_SHADOW_CACHE","1",1);
+        setTestEnv("MYENGINE_SHADOW_CACHE","1",1);
         draw(window,target,scene,false); // prime the exact key and native bytes
         switch(phase) {
             case 1:light.getComponent<TransformComponent>().position.x+=19;break;
@@ -680,7 +695,7 @@ void shadowCacheChecks(Window& window,Framebuffer& target) {
         const auto after=Lighting2D::shadowStats();
         if(lc.shadows) require(after.rowsReused>before.rowsReused && after.uploadSkips>before.uploadSkips && after.uploads==before.uploads,
                               "unchanged shadow was rebuilt or uploaded");
-        SDL_setenv("MYENGINE_SHADOW_CACHE","0",1);
+        setTestEnv("MYENGINE_SHADOW_CACHE","0",1);
         same(cached,draw(window,target,scene,false),"shadow cache exact: light motion/radius/color/softness, occluder geometry/front face, ambient, enable");
     }
     std::puts("PASS exact shadow row/upload reuse and raw component invalidation");
@@ -692,7 +707,7 @@ void orderingChecks(Window& window,Framebuffer& target) {
     const auto texture=Renderer2D::createTexture(pixels,2,2,4,TextureFilter::Nearest);
     Scene scene("GPU resident order");std::vector<Entity> entities;populate(scene,10003,texture,entities);
     scene.settings().ySortLayers=1u<<1;
-    SDL_setenv("MYENGINE_GPU_CULLING","2",1);SDL_setenv("MYENGINE_GPU_ORDER","1",1);
+    setTestEnv("MYENGINE_GPU_CULLING","2",1);setTestEnv("MYENGINE_GPU_ORDER","1",1);
     check(window,target,scene,"GPU resident stable order / partial block / alpha");
     if(dev.supportsSpriteOrdering()) require(dev.frameCounters().gpuOrderDraws>0,"ordered sprite path was not exercised");
     for(auto entity:entities) entity.getComponent<TransformComponent>().position.y+=3.f;
@@ -728,7 +743,7 @@ void orderingChecks(Window& window,Framebuffer& target) {
         require(packets->prepareRoots(scene,{-128,-128,128,128},true,nullptr,nullptr),"CPU-only canonical preparation failed");
     }
     check(window,target,scene,"canonical changes survive unsubmitted views and a later unchanged frame");
-    SDL_setenv("MYENGINE_GPU_ORDER","0",1);
+    setTestEnv("MYENGINE_GPU_ORDER","0",1);
     check(window,target,scene,"GPU order to legacy stream transition");
     require(dev.frameCounters().gpuOrderDraws==0,"order disable ignored");
     for(int frame=0;frame<3;++frame) {
@@ -739,7 +754,7 @@ void orderingChecks(Window& window,Framebuffer& target) {
         require(packets->prepareRoots(scene,{-128,-128,128,128},true,nullptr,nullptr),"CPU-only legacy preparation failed");
     }
     check(window,target,scene,"legacy packet changes survive unsubmitted views and a later unchanged frame");
-    SDL_setenv("MYENGINE_GPU_ORDER","1",1);
+    setTestEnv("MYENGINE_GPU_ORDER","1",1);
     check(window,target,scene,"legacy stream to GPU order transition");
     scene.settings().ySortLayers=0;
     check(window,target,scene,"GPU order to unsorted layer transition");
@@ -750,7 +765,7 @@ void orderingChecks(Window& window,Framebuffer& target) {
     check(window,target,scene,"unsorted frames consume transform and appearance changes");
     scene.settings().ySortLayers=1u<<1;
     check(window,target,scene,"GPU order resumes after dormant canonical changes");
-    SDL_setenv("MYENGINE_GPU_CULLING","1",1);SDL_setenv("MYENGINE_GPU_ORDER","1",1);
+    setTestEnv("MYENGINE_GPU_CULLING","1",1);setTestEnv("MYENGINE_GPU_ORDER","1",1);
     Renderer2D::destroyTexture(texture);
 }
 
@@ -1069,10 +1084,10 @@ void lightGridChecks(Window& window,Framebuffer& target) {
             if(frame==3) lights[i].getComponent<Light2DComponent>().radius=1000.f;
         }
         const auto camera=glm::ortho(-128.f,128.f,-128.f,128.f)*glm::rotate(glm::mat4(1),.07f*frame,glm::vec3(0,0,1));
-        SDL_setenv("MYENGINE_TILED_LIGHTS","0",1);auto expected=draw(window,target,scene,false,camera);
-        SDL_setenv("MYENGINE_TILED_LIGHTS","1",1);same(expected,draw(window,target,scene,false,camera),"light grid exact: motion / normals / shadows / layers / alpha / rotated camera / overlap fallback");
+        setTestEnv("MYENGINE_TILED_LIGHTS","0",1);auto expected=draw(window,target,scene,false,camera);
+        setTestEnv("MYENGINE_TILED_LIGHTS","1",1);same(expected,draw(window,target,scene,false,camera),"light grid exact: motion / normals / shadows / layers / alpha / rotated camera / overlap fallback");
     }
-    SDL_setenv("MYENGINE_TILED_LIGHTS","1",1);Renderer2D::destroyTexture(normal);
+    setTestEnv("MYENGINE_TILED_LIGHTS","1",1);Renderer2D::destroyTexture(normal);
 }
 
 void metalFailureChecks(Window& window) {
@@ -1090,7 +1105,7 @@ void metalFailureChecks(Window& window) {
             // Exercise an actual new upload command even when asset-loading
             // copies normally share an outside-frame submission.
             require(dev.waitIdle(),"Metal fault boundary drain");
-            SDL_setenv("MYENGINE_METAL_FAIL",fault,1);
+            setTestEnv("MYENGINE_METAL_FAIL",fault,1);
             require(replace?!dev.replaceTexture(stable,desc):!dev.createTexture(desc),"Metal failed texture was published");
             require(!*SDL_getenv("MYENGINE_METAL_FAIL"),"Metal texture fault was not exercised");
             require(!dev.hasDeviceError(),"recoverable Metal texture failure poisoned device");
@@ -1100,7 +1115,7 @@ void metalFailureChecks(Window& window) {
         }
     }
     for(const char* fault:{"texture.create","texture.sampler","texture.metadata","texture.handle","target.metadata","target.handle"}) {
-        SDL_setenv("MYENGINE_METAL_FAIL",fault,1);
+        setTestEnv("MYENGINE_METAL_FAIL",fault,1);
         require(!dev.createRenderTarget(16,16,RenderTargetFormat::RGBA8),"Metal failed target was published");
         require(!*SDL_getenv("MYENGINE_METAL_FAIL"),"Metal target fault was not exercised");
         const auto stats=dev.resourceStats();
@@ -1110,7 +1125,7 @@ void metalFailureChecks(Window& window) {
     QuadInstance q{};q.axes={16,0,0,16};q.uvRect={0,0,1,1};
     std::fill(std::begin(q.colors),std::end(q.colors),0xffffffffu);
     for(const char* fault:{"buffer.metadata","buffer.handle"}) {
-        SDL_setenv("MYENGINE_METAL_FAIL",fault,1);
+        setTestEnv("MYENGINE_METAL_FAIL",fault,1);
         require(!dev.createInstanceBuffer(&q,1),"Metal failed retained buffer was published");
         require(!*SDL_getenv("MYENGINE_METAL_FAIL"),"Metal retained fault was not exercised");++operations;
     }
@@ -1137,7 +1152,7 @@ void metalReadbackChecks(Window& window) {
     require(pixels==Pixels({1,2,3}) && width==91 && height==92,"recording readback changed output");
     target.unbind();window.endFrame();
     for(const char* fault:{"readback.buffer","readback.command","readback.encoder","readback.complete"}) {
-        SDL_setenv("MYENGINE_METAL_FAIL",fault,1);
+        setTestEnv("MYENGINE_METAL_FAIL",fault,1);
         require(!device.readRenderTarget(target.getHandle(),pixels,width,height),"Metal failed readback reported success");
         require(!*SDL_getenv("MYENGINE_METAL_FAIL"),"Metal readback fault was not exercised");
         require(pixels==Pixels({1,2,3}) && width==91 && height==92,"failed Metal readback changed output");
@@ -1254,7 +1269,7 @@ void solidTextureChecks(Window& window,Framebuffer& target) {
 void indexedSpriteChecks(Window& window,Framebuffer& target) {
     auto& dev=*window.getDevice();
     const bool indexed=dev.supportsIndexedSprites();
-    SDL_setenv("MYENGINE_GPU_CULLING","2",1);
+    setTestEnv("MYENGINE_GPU_CULLING","2",1);
     std::vector<TextureHandle> textures;
     for(int i=0;i<270;++i) {
         const unsigned char pixels[]={static_cast<unsigned char>(20+(i*47)%230),static_cast<unsigned char>(20+(i*71)%230),
@@ -1288,9 +1303,9 @@ void indexedSpriteChecks(Window& window,Framebuffer& target) {
                 auto e=scene.createEntity("indexed occluder");e.addComponent<LightOccluder2DComponent>().points={{-30,-4},{30,-4},{30,4},{-30,4}};
             }
             if(phase==5) for(size_t i=0;i<entities.size();i+=5) entities[i].getComponent<SpriteComponent>().normalMapID=textures[0];
-            SDL_setenv("MYENGINE_BINDLESS","0",1);auto expected=draw(window,target,scene,!indexed);
+            setTestEnv("MYENGINE_BINDLESS","0",1);auto expected=draw(window,target,scene,!indexed);
             const auto oldDraws=Renderer2D::getStats().drawCalls;
-            SDL_setenv("MYENGINE_BINDLESS","1",1);same(expected,draw(window,target,scene,false),"indexed exact: 270 textures / sampler pairs / movement / Y sort / blend / layers / tiled lights / shadows / normal fallback");
+            setTestEnv("MYENGINE_BINDLESS","1",1);same(expected,draw(window,target,scene,false),"indexed exact: 270 textures / sampler pairs / movement / Y sort / blend / layers / tiled lights / shadows / normal fallback");
             if(phase==0 && indexed) require(Renderer2D::getStats().drawCalls<oldDraws/4,"indexed draw reduction not exercised");
             same(expected,draw(window,target,scene,false),"indexed cached unchanged frame");
         }
@@ -1337,14 +1352,14 @@ void indexedSpriteChecks(Window& window,Framebuffer& target) {
     Renderer2D::endScene();target.unbind();window.endFrame();require(dev.readRenderTarget(target.getHandle(),expected,w,h),"indexed reference read failed");
     same(expected,actual,"indexed pool rollover / eviction / in-flight replacement / stale handles / stream versions / legacy switch");
     for(auto texture:textures) Renderer2D::destroyTexture(texture);
-    SDL_setenv("MYENGINE_GPU_CULLING","1",1);
+    setTestEnv("MYENGINE_GPU_CULLING","1",1);
 }
 
 void fusedBloomChecks(Window& window) {
     auto& dev=*window.getDevice();
 #if MYENGINE_HAS_METAL
     const char* mode=std::getenv("MYENGINE_METAL_BLOOM");
-    struct RestoreBloom {bool present;std::string value;~RestoreBloom(){if(present) SDL_setenv("MYENGINE_METAL_BLOOM",value.c_str(),1);else unsetenv("MYENGINE_METAL_BLOOM");}} restore{mode!=nullptr,mode?mode:""};
+    struct RestoreBloom {bool present;std::string value;~RestoreBloom(){if(present) setTestEnv("MYENGINE_METAL_BLOOM",value.c_str(),1);else unsetenv("MYENGINE_METAL_BLOOM");}} restore{mode!=nullptr,mode?mode:""};
 #endif
     for(const auto size:{glm::ivec2{128,96},glm::ivec2{120,72},glm::ivec2{36,20}}) {
         Framebuffer source;require(source.create(size.x,size.y,RenderTargetFormat::RGBA16F),"bloom HDR source failed");
@@ -1369,7 +1384,7 @@ void fusedBloomChecks(Window& window) {
             }
             source.bind();const auto bound=dev.currentRenderTarget();
 #if MYENGINE_HAS_METAL
-            if(dev.backend()==RenderBackend::Metal) SDL_setenv("MYENGINE_METAL_BLOOM","compute",1);
+            if(dev.backend()==RenderBackend::Metal) setTestEnv("MYENGINE_METAL_BLOOM","compute",1);
 #endif
             const bool fused=dev.downsampleBloom(desc);
             require(dev.currentRenderTarget()==bound,"fused bloom changed current target");
@@ -1378,10 +1393,10 @@ void fusedBloomChecks(Window& window) {
 #if MYENGINE_HAS_METAL
             if(dev.backend()==RenderBackend::Metal) {
                 auto raster=desc;for(unsigned i=0;i<desc.levels;++i) raster.targets[i]=exact[i].getHandle();
-                SDL_setenv("MYENGINE_METAL_BLOOM","raster",1);
+                setTestEnv("MYENGINE_METAL_BLOOM","raster",1);
                 require(dev.downsampleBloom(raster),"exact raster bloom unavailable");
                 require(dev.currentRenderTarget()==bound,"raster bloom changed current target");
-                SDL_setenv("MYENGINE_METAL_BLOOM","compute",1);
+                setTestEnv("MYENGINE_METAL_BLOOM","compute",1);
             }
 #endif
             // Unsupported extents and aliases must reject without touching output/state.
@@ -1634,26 +1649,26 @@ void vulkanFailureChecks(Window& window) {
     const auto before=dev.resourceStats();
     for(const char* fault:{"image.create","image.allocate","image.bind","image.view","image.sampler","texture.metadata",
                           "buffer.create","buffer.bind","buffer.metadata","command.allocate","command.begin","command.end","fence.create"}) {
-        expectedNativeFailure=true;SDL_setenv("MYENGINE_VK_FAIL",fault,1);
+        expectedNativeFailure=true;setTestEnv("MYENGINE_VK_FAIL",fault,1);
         const auto created=dev.createTexture(desc);
         const bool replaced=dev.replaceTexture(stable,desc);
-        SDL_setenv("MYENGINE_VK_FAIL","",1);expectedNativeFailure=false;
+        setTestEnv("MYENGINE_VK_FAIL","",1);expectedNativeFailure=false;
         require(!created && !replaced,"injected create/replace failure published a texture");
         int w=0,h=0;require(dev.getTextureSize(stable,w,h) && w==1 && h==1,"failed replace destroyed old texture");
         require(!dev.hasDeviceError(),"recoverable allocation failure poisoned the device");
         const auto after=dev.resourceStats();require(after.textures==before.textures && after.textureBytes==before.textureBytes,"texture metadata rollback failed");
     }
     for(const char* fault:{"image.create","image.allocate","image.bind","image.view","image.sampler","texture.metadata","target.metadata"}) {
-        expectedNativeFailure=true;SDL_setenv("MYENGINE_VK_FAIL",fault,1);
+        expectedNativeFailure=true;setTestEnv("MYENGINE_VK_FAIL",fault,1);
         const auto target=dev.createRenderTarget(32,32,RenderTargetFormat::RGBA8);
-        SDL_setenv("MYENGINE_VK_FAIL","",1);expectedNativeFailure=false;
+        setTestEnv("MYENGINE_VK_FAIL","",1);expectedNativeFailure=false;
         require(!target,"injected target failure published a target");
         require(dev.resourceStats().targets==before.targets,"target stats leaked on failure");
     }
     for(const char* fault:{"buffer.allocate","buffer.map"}) {
-        expectedNativeFailure=true;SDL_setenv("MYENGINE_VK_FAIL",fault,1);
+        expectedNativeFailure=true;setTestEnv("MYENGINE_VK_FAIL",fault,1);
         const auto buffer=dev.createInstanceBuffer(nullptr,40000); // larger than pooled pages
-        SDL_setenv("MYENGINE_VK_FAIL","",1);expectedNativeFailure=false;
+        setTestEnv("MYENGINE_VK_FAIL","",1);expectedNativeFailure=false;
         require(!buffer,"injected buffer allocation/map failure published a buffer");
     }
     dev.destroyTexture(stable);
@@ -1673,9 +1688,9 @@ void swapchainFailureChecks(Window& window,Framebuffer& target) {
     for(const char* fault:faults) {
         require(dev.waitIdle(),"swapchain fault initial drain");
         dev.onResize(window.getDrawableWidth(),window.getDrawableHeight());
-        expectedNativeFailure=true;SDL_setenv("MYENGINE_VK_FAIL",fault,1);
+        expectedNativeFailure=true;setTestEnv("MYENGINE_VK_FAIL",fault,1);
         const bool began=window.beginFrame(true);
-        SDL_setenv("MYENGINE_VK_FAIL","",1);expectedNativeFailure=false;
+        setTestEnv("MYENGINE_VK_FAIL","",1);expectedNativeFailure=false;
         if(began) window.endFrame();
         require(!began && !dev.isFrameActive() && !dev.hasDeviceError(),"swapchain allocation failure was not recoverable");
         // A failed WSI recreation must not take offscreen rendering down.
@@ -1696,7 +1711,7 @@ void swapchainFailureChecks(Window& window,Framebuffer& target) {
         require(!loggedError.load() && !dev.hasDeviceError(),"swapchain rollback validation error");
     }
     require(window.beginFrame(true),"out-of-date fixture frame");dev.clear(.25f,.5f,.75f,1);
-    SDL_setenv("MYENGINE_VK_FAIL","present.out_of_date",1);window.endFrame();SDL_setenv("MYENGINE_VK_FAIL","",1);
+    setTestEnv("MYENGINE_VK_FAIL","present.out_of_date",1);window.endFrame();setTestEnv("MYENGINE_VK_FAIL","",1);
     require(!dev.hasDeviceError(),"enqueued out-of-date present poisoned device");
     require(window.beginFrame(true),"enqueued out-of-date present did not recreate");dev.clear(.25f,.5f,.75f,1);window.endFrame();
     require(!loggedError.load() && dev.waitIdle(),"out-of-date present retirement validation error");
@@ -1708,10 +1723,10 @@ void terminalVulkanFailure(Window& window,const std::string& fault) {
     auto& dev=*window.getDevice();expectedNativeFailure=true;
     if(fault=="queue.submit") {
         TextureDesc desc;const std::uint32_t white=0xffffffff;desc.width=desc.height=1;desc.pixels=&white;
-        SDL_setenv("MYENGINE_VK_FAIL",fault.c_str(),1);
+        setTestEnv("MYENGINE_VK_FAIL",fault.c_str(),1);
         require(!dev.createTexture(desc),"failed upload submit published a texture");
     } else if(fault=="descriptor.reset" || fault=="command.reset") {
-        SDL_setenv("MYENGINE_VK_FAIL",fault.c_str(),1);require(!window.beginFrame(false),"failed pool reset began frame");
+        setTestEnv("MYENGINE_VK_FAIL",fault.c_str(),1);require(!window.beginFrame(false),"failed pool reset began frame");
     } else if(fault=="present.queue" || fault=="present.wait" || fault=="present.reset") {
         if(fault!="present.queue") {
 #if MYENGINE_HAS_VULKAN
@@ -1722,16 +1737,16 @@ void terminalVulkanFailure(Window& window,const std::string& fault) {
         for(std::uint32_t frame=0;frame<attempts && !dev.hasDeviceError();++frame) {
             require(window.beginFrame(true),"present fault frame begin");dev.clear(.25f,.5f,.75f,1);
             // Leave real pending presents before failing recycle/queueing.
-            if(frame>=2) SDL_setenv("MYENGINE_VK_FAIL",fault.c_str(),1);
+            if(frame>=2) setTestEnv("MYENGINE_VK_FAIL",fault.c_str(),1);
             window.endFrame();
         }
     } else {
         require(fault=="frame.end" || fault=="frame.reset" || fault=="frame.submit","unknown terminal fault");
         require(window.beginFrame(true),"terminal fault frame begin");dev.clear(0,0,0,1);
-        SDL_setenv("MYENGINE_VK_FAIL",fault.c_str(),1);window.endFrame();
+        setTestEnv("MYENGINE_VK_FAIL",fault.c_str(),1);window.endFrame();
         require(dev.frameCounters().queueSubmits==0,"failed frame submitted or presented");
     }
-    SDL_setenv("MYENGINE_VK_FAIL","",1);expectedNativeFailure=false;
+    setTestEnv("MYENGINE_VK_FAIL","",1);expectedNativeFailure=false;
     require(dev.hasDeviceError() && !dev.isFrameActive(),"terminal failure did not close the frame/device");
     require(!window.beginFrame(false),"terminal failure continued into fence wait");
     require(!loggedError.load(),"terminal failure produced validation error");
@@ -1803,7 +1818,7 @@ int main(int argc,char** argv) {
         require(window.init("Render correctness",320,240,false,false,backend,false),"backend initialization failed");
         require(window.getBackend()==backend,"wrong backend");
         require(!window.getDevice()->configure({FrameDepth::One,false}),"live frame depth change accepted");
-        SDL_setenv("MYENGINE_GPU_CULLING","1",1);
+        setTestEnv("MYENGINE_GPU_CULLING","1",1);
         Renderer2D::init();RendererScope rendererScope;
         if(argc==3) {
             terminalVulkanFailure(window,argv[2]);rendererScope.close();window.shutdown();
