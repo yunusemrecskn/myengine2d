@@ -50,6 +50,36 @@ başarısız kılar; 8/16-bit dönüşümünde tamponların sızmadığını den
 Script arayüzü kaynak uyumludur; ABI 16 öncesi hazır native modüller yeni SDK
 ile yeniden derlenmelidir.
 
+`editor_documents` gerçek editörün ImGui modal kodunu pencere açmadan
+çalıştıran 60 kontrol içerir: sekmeyi kaydet/at/iptal, Escape, başarısız kayıtta
+kapatmayı engelleme, etkin olmayan sekmeleri kaydetme, çıkış politikası,
+otomatik kayıt/kurtarma ve tanı gezinmesinin taşma sınırları. Görsel tahsis
+hata testi PNG ve 16-bit PNM yollarında 12 kontrol çalıştırır.
+
+Windows `reliability` ayrıca silme paylaşımı olmayan dosya kilidini açar:
+kısa kilit kalkınca kayıt tamamlanmalı, kalıcı kilitte eski içerik korunmalıdır.
+CI bu hedefi her yapılandırmada beş kez tekrarlar. SDL2'nin `vulkan` özelliği
+manifestte açık olmalıdır; yalnız Vulkan yükleyicisini kurmak yeterli değildir.
+
+Editör aşaması, macOS'ta yerel Cmd+W menüsünün editör sekmelerine yönlendirilmesini
+de sınar. `MyEngineGLInitFailureChecks` (OpenGL açık, Windows dışı derlemeler)
+gerçek bağlamda eksik extension loader'ı taklit eder; desteklenmeyen GL
+işlevleri kaynak oluşturmadan reddedilmeli ve kısmi kapanış güvenli olmalıdır.
+Bu programlar grafik oturumu gerektirdiğinden başlıksız CTest'e kayıtlı değildir.
+
+Windows Actions yerel sürücü denemesinin günlüklerini ayrı saklar; hosted
+runner'da fiziksel GPU desteği varsayılmaz. Ardından SHA256 ile sabitlenmiş
+Mesa llvmpipe/lavapipe sürücüleri yalnız test binary klasörüne kopyalanır ve
+OpenGL/Vulkan API doğruluğu zorunlu olarak sınanır. Bu sonuç fiziksel Windows
+kartı veya Windows performansı kanıtı değildir; kurulum paketine Mesa eklenmez.
+Vulkan doğrulaması zorunlu tutulur: SHA256 ile sabitlenmiş LunarG SDK
+1.4.350.0 katmanı geçici runner'a kopyalanıp normal `ExplicitLayers` registry
+yoluna kaydedilir. Grafik testlerinin çalışma sırasında değiştirdiği bayraklar
+Windows CRT ve SDL ortamına birlikte yazılır; renderer'ın `std::getenv`
+okumasının istenen değeri gördüğü her geçişte doğrulanır.
+Yükseltilmiş Windows süreçleri sürücü ortam değişkenlerini yok sayabildiği için
+ICD manifesti yalnız geçici runner'ın normal Vulkan registry yoluna da kaydedilir.
+
 Motorun otomatik testleri CMake ve CTest üzerinden derlenip çalıştırılır. Elle hazırlanmış tekil `g++` komutları yerine bu akış kullanılmalıdır; böylece üretim hedefiyle aynı bağımlılık ve derleyici ayarları uygulanır.
 
 ## Test hedefleri
