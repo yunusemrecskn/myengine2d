@@ -1,5 +1,6 @@
 #pragma once
 #include <functional>
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -28,15 +29,19 @@ public:
     bool insertAfter(const std::string& anchor, std::string name, UpdateFn update);
     bool remove(const std::string& name);
     bool contains(const std::string& name) const;
-    void clear() { m_stages.clear(); }
+    void clear() { m_stages.clear(); m_stageIds.clear(); }
 
     // Sistemleri sırayla çalıştırır; trace verilirse adlarını çağrı sırasıyla ekler.
-    // Bir sistem çalışırken liste değişirse (ekleme/silme) kalanlar güvenle sürer.
+    // Silinen sistemler atlanır; eklenenler sonraki run'da çalışır. Liste
+    // değişikliği kalan sistemleri atlatmaz ya da aynı sistemi tekrarlatmaz.
     void run(Scene& scene, float dt, std::vector<std::string>* trace);
 
     const std::vector<Stage>& stages() const { return m_stages; }
     bool empty() const { return m_stages.empty(); }
 
 private:
+    void insertStage(std::size_t index, std::string name, UpdateFn update);
     std::vector<Stage> m_stages;
+    std::vector<std::uint64_t> m_stageIds;
+    std::uint64_t m_nextStageId=0;
 };

@@ -423,6 +423,7 @@ void EditorApp::drawQuitConfirmPopup() {
         ImGui::SameLine();
         if (ImGui::Button("İptal", ImVec2(90, 0))) {
             m_quitRequested = false;
+            g_restartRequested = false;
             ImGui::CloseCurrentPopup();
         }
         ImGui::EndPopup();

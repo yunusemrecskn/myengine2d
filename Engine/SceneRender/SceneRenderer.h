@@ -1,5 +1,6 @@
 #pragma once
 #include <glm/glm.hpp>
+#include "Renderer/RenderMetrics.h"
 
 class Scene;
 
@@ -47,6 +48,7 @@ public:
         // Sahnenin alt görüntüleri önce kendi dokularına çizilsin mi (alt
         // görüntünün kendi çiziminde kapalı: iç içe çizim olmaz).
         bool subViewports = true;
+        RenderMetrics* metrics = nullptr;
     };
 
     // Çizim yapıldıysa true (kamera bulunamadıysa false). Ekrana sabit

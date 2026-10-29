@@ -143,6 +143,14 @@ public:
                              unsigned int textureID, SamplerCode sampler,
                              const glm::mat4& model);
 
+    static void resolveSpriteTexture(TextureHandle& texture, glm::vec2& offset, glm::vec2& size);
+    static std::uint64_t textureViewRevision();
+    static void drawIndexedPacket(InstanceBufferHandle buffer,size_t count,const TextureHandle* textures,
+                                  const SamplerCode* samplers,BlendMode blend);
+    static void drawPacket(InstanceBufferHandle buffer, size_t count, const TextureHandle* textures,
+                           const SamplerCode* samplers, BlendMode blend, std::uint16_t textureMask, const glm::vec4* cullBounds, bool spriteStream = false,
+                           InstanceBufferHandle drawOrder = 0);
+
     // Üçgen listesi (dünya uzayı): Polygon2D, Line2D. Köşelerin texCode alanı
     // doku + normal map + unshaded durumuna göre doldurulur; indeksler 3'erli.
     // Ardışık mesh'ler aynı batch'te birleşir; quad'a geçişte gönderilir

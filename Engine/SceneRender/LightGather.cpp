@@ -45,11 +45,17 @@ bool build(entt::registry& reg, const glm::vec4& view, const glm::vec3& ambient,
            Lighting2D::Frame& out) {
     static std::vector<Lighting2D::Light> lights;
     lights.clear();
+    const bool finiteView = std::isfinite(view.x) && std::abs(view.x) < 1e30f &&
+                            std::isfinite(view.z) && std::abs(view.z) < 1e30f;
     reg.view<TransformComponent, Light2DComponent>().each(
         [&](entt::entity e, const TransformComponent& t, const Light2DComponent& l) {
-            if (!l.enabled || reg.all_of<HiddenTag>(e)) return;   // gizli nesnenin ışığı da yok
+            if (!l.enabled || l.radius <= 0.f || l.energy <= 0.f || reg.all_of<HiddenTag>(e)) return;
+            const glm::vec2 pos = worldPosition(reg, e, t);
+            if (finiteView && (pos.x + l.radius < view.x || pos.x - l.radius > view.z ||
+                               pos.y + l.radius < view.y || pos.y - l.radius > view.w))
+                return;
             Lighting2D::Light light;
-            light.position = worldPosition(reg, e, t);
+            light.position = pos;
             light.radius = l.radius;
             light.height = l.height;
             light.energy = l.energy;

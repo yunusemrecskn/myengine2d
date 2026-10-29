@@ -13,6 +13,7 @@
 #include "stb/stb_image.h"
 #include "stb/stb_image_write.h"
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
@@ -530,6 +531,59 @@ ExportOptions GameExporter::optionsFromProject(const std::string& projectRoot, c
     return o;
 }
 
+namespace {
+// Build beside the destination, then publish. A late pack/sign/zip failure
+// must not remove the user's last working export. Backups also allow rollback
+// if publishing one of the two artifacts fails.
+struct ExportStage {
+    fs::path path;
+    bool keep = false;
+    ~ExportStage() { if (!keep && !path.empty()) { std::error_code ec; fs::remove_all(path, ec); } }
+    bool create(const fs::path& out, std::string& error) {
+        static std::atomic<unsigned> next{0};
+        for (int i = 0; i < 64; ++i) {
+            const auto candidate = out / (".myengine-export-" + std::to_string(Process::currentId()) +
+                                           "-" + std::to_string(next.fetch_add(1)));
+            std::error_code ec;
+            if (fs::create_directory(candidate, ec)) { path = candidate; return true; }
+            if (ec && ec != std::errc::file_exists) break;
+        }
+        error = "Geçici dışa aktarma klasörü oluşturulamadı.";
+        return false;
+    }
+    bool publish(const fs::path& out, const std::vector<fs::path>& artifacts, std::string& error) {
+        struct Entry { fs::path source, target, backup; bool saved = false, installed = false; };
+        std::vector<Entry> entries;
+        for (const auto& source : artifacts)
+            entries.push_back({source, out / source.filename(), path / ("previous-" + std::to_string(entries.size()))});
+        std::error_code ec;
+        for (auto& entry : entries) {
+            if (fs::exists(entry.target, ec)) {
+                if (fs::is_directory(entry.target, ec) != fs::is_directory(entry.source, ec)) {
+                    error = "Hedef türü farklı: " + entry.target.u8string();
+                    break;
+                }
+                fs::rename(entry.target, entry.backup, ec);
+                if (ec) { error = "Eski çıktı korunamadı: " + ec.message(); break; }
+                entry.saved = true;
+            }
+            fs::rename(entry.source, entry.target, ec);
+            if (ec) { error = "Yeni çıktı yerleştirilemedi: " + ec.message(); break; }
+            entry.installed = true;
+        }
+        if (error.empty()) return true;
+        for (auto it = entries.rbegin(); it != entries.rend(); ++it) {
+            if (it->installed) fs::rename(it->target, it->source, ec);
+            if (it->saved) {
+                fs::rename(it->backup, it->target, ec);
+                if (ec) { keep = true; error += " — Yedek korundu: " + it->backup.u8string(); }
+            }
+        }
+        return false;
+    }
+};
+} // namespace
+
 // ════════════════════════════════════════════════════════════════════════════
 bool GameExporter::run(const ExportOptions& opt, std::string& summary, std::string& err,
                        ExportReport* report) {
@@ -617,6 +671,10 @@ bool GameExporter::run(const ExportOptions& opt, std::string& summary, std::stri
     fs::create_directories(out, ec);
     if (ec) { err = "Hedef klasör oluşturulamadı: " + out.string(); return false; }
     const fs::path outCanon = fs::weakly_canonical(out, ec);
+    if (ec || FileUtil::isInside(projectRoot, outCanon)) {
+        err = "Dışa aktarma hedefi proje klasörü ya da üst klasörü olamaz.";
+        return false;
+    }
 
     // ── 2) Varlıklar + açılış ayarı → paket girdileri ───────────────────
     std::vector<PakWriter::Entry> entries;
@@ -670,6 +728,11 @@ bool GameExporter::run(const ExportOptions& opt, std::string& summary, std::stri
         entries.push_back(PakWriter::Entry{ "game_boot.json", {}, boot.dump(2, ' ', false, nlohmann::json::error_handler_t::replace) });
     }
 
+    const fs::path publishOut = out;
+    ExportStage stage;
+    if (!stage.create(publishOut, err)) return false;
+    out = stage.path;
+
 #if defined(__APPLE__)
     // ── 3) macOS: oyun çalıştırıcısından .app ───────────────────────────
     const fs::path player = playerTemplate();
@@ -678,14 +741,13 @@ bool GameExporter::run(const ExportOptions& opt, std::string& summary, std::stri
         return false;
     }
     const fs::path app = out / fs::u8path(appName + ".app");
-    if (fs::exists(app, ec)) {
+    const fs::path previousApp = publishOut / app.filename();
+    if (fs::exists(previousApp, ec)) {
         // Yalnız daha önce bizim ürettiğimiz bir uygulamanın üstüne yazılır.
-        if (!fs::exists(app / "Contents" / "Info.plist", ec)) {
-            err = "Hedefte aynı adlı başka bir dosya var: " + app.string();
+        if (!fs::exists(previousApp / "Contents" / "Info.plist", ec)) {
+            err = "Hedefte aynı adlı başka bir dosya var: " + previousApp.string();
             return false;
         }
-        fs::remove_all(app, ec);
-        if (ec) { err = "Eski uygulama silinemedi: " + ec.message(); return false; }
     }
     progress(opt, "Uygulama hazırlanıyor...");
     fs::copy(player, app, fs::copy_options::recursive | fs::copy_options::copy_symlinks, ec);
@@ -764,9 +826,14 @@ bool GameExporter::run(const ExportOptions& opt, std::string& summary, std::stri
     fs::path runtimeSource = playerTemplate();
     if (runtimeSource.empty()) runtimeSource = selfP;   // script'leri gömülü motor
     const fs::path gameDir = out / fs::u8path(appName);
-    if (fs::exists(gameDir, ec) && !fs::is_directory(gameDir, ec)) {
-        err = "Hedefte aynı adlı bir dosya var: " + gameDir.string();
+    const fs::path previousGame = publishOut / gameDir.filename();
+    if (fs::exists(previousGame, ec) && !fs::is_directory(previousGame, ec)) {
+        err = "Hedefte aynı adlı bir dosya var: " + previousGame.string();
         return false;
+    }
+    if (fs::is_directory(previousGame, ec)) {
+        fs::copy(previousGame, gameDir, fs::copy_options::recursive | fs::copy_options::copy_symlinks, ec);
+        if (ec) { err = "Eski çıktı kopyalanamadı: " + ec.message(); return false; }
     }
     fs::create_directories(gameDir, ec);
 #if defined(_WIN32)
@@ -805,7 +872,8 @@ bool GameExporter::run(const ExportOptions& opt, std::string& summary, std::stri
         if (e.path().filename() == ScriptModule::defaultFileName()) continue;
         std::error_code copyEc;
         fs::copy_file(e.path(), gameDir / e.path().filename(), fs::copy_options::overwrite_existing, copyEc);
-        if (!copyEc) ++dlls;
+        if (copyEc) { err = "DLL kopyalanamadı: " + e.path().filename().u8string() + " — " + copyEc.message(); return false; }
+        ++dlls;
     }
     progress(opt, "Varlıklar paketleniyor (" + std::to_string(rep.assets) + " dosya)...");
     if (!PakWriter::write(exeDst, entries, err, /*append=*/true, &rep.packBytes)) {
@@ -837,6 +905,19 @@ bool GameExporter::run(const ExportOptions& opt, std::string& summary, std::stri
     }
 #endif
 #endif
+
+    std::vector<fs::path> artifacts;
+#if defined(__APPLE__)
+    artifacts.push_back(rep.app);
+#else
+    artifacts.push_back(rep.app.parent_path());
+#endif
+    if (!rep.zip.empty()) artifacts.push_back(rep.zip);
+    const fs::path relativeApp = rep.app.lexically_relative(stage.path);
+    const fs::path relativeZip = rep.zip.empty() ? fs::path{} : rep.zip.lexically_relative(stage.path);
+    if (!stage.publish(publishOut, artifacts, err)) return false;
+    rep.app = publishOut / relativeApp;
+    if (!relativeZip.empty()) rep.zip = publishOut / relativeZip;
 
     char buf[512];
     const std::string atlasNote = rep.atlasSprites > 0

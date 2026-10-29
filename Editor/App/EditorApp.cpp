@@ -1009,15 +1009,11 @@ bool EditorApp::onEvent(const SDL_Event& e) {
 
     // Pencere kapatma (X / Alt+F4): kaydedilmemiş değişiklik varsa önce onay sor.
     bool isQuit = (e.type == SDL_QUIT) ||
-        (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_CLOSE);
+        (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_CLOSE &&
+         e.window.windowID == SDL_GetWindowID(m_window.getSDLWindow()));
     if (isQuit) {
-        bool sceneDirty = anySceneDirty();   // bütün sahne sekmeleri
-        if (m_code.anyDirty() || sceneDirty) {
-            m_quitRequested = true;
-            m_openQuitPopup = true;
-            return true;            // kapatmayı şimdilik durdur, onay göster
-        }
-        return false;               // temiz → motorun kapatmasına izin ver
+        requestQuit();   // scenes, code and translations share one close policy
+        return true;
     }
 
     // Fare olayları: ImGui istiyorsa VE viewport'un üstünde değilsek yut

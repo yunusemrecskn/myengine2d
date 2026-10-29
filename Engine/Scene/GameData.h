@@ -37,6 +37,7 @@ public:
     static void        setInt(const std::string& key, int value);
     static int         getInt(const std::string& key, int fallback = 0);
     // Tamsayıya delta ekler ve YENİ değeri döndürür (yoksa 0'dan başlar).
+    // Sonuç int aralığını aşarsa en yakın sınıra sabitlenir.
     static int         addInt(const std::string& key, int delta);
 
     static void        setFloat(const std::string& key, float value);

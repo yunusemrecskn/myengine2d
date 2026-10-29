@@ -1,7 +1,11 @@
 #include "Core/FileUtil.h"
 #include <atomic>
+#include <cerrno>
+#include <cstdio>
+#include <fcntl.h>
 #include <fstream>
 #include <sstream>
+#include <sys/stat.h>
 
 #if defined(_WIN32)
   #ifndef NOMINMAX
@@ -9,6 +13,10 @@
   #endif
   #define WIN32_LEAN_AND_MEAN
   #include <windows.h>
+  #include <io.h>
+  #include <process.h>
+#else
+  #include <unistd.h>
 #endif
 
 namespace fs = std::filesystem;
@@ -30,26 +38,53 @@ bool writeFileAtomically(const fs::path& path, const std::string& contents, std:
         if (error) *error = message;
         return false;
     };
-    // Aynı süreçte eşzamanlı iki yazma aynı geçici adı kullanmasın.
+    // Süreçler arasında da benzersiz; eski dosya veya symlink asla açılmaz.
     static std::atomic<unsigned> sequence{ 0 };
-    const fs::path temporary =
-        path.string() + ".tmp" + std::to_string(sequence.fetch_add(1));
-    {
-        std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
-        if (!out) return fail(path.filename().string() + " yazılamadı");
-        out << contents;
-        out.flush();
-        if (!out) {
-            out.close();
-            std::error_code ignored;
-            fs::remove(temporary, ignored);
-            return fail(path.filename().string() + " tamamlanamadı (disk dolu olabilir)");
-        }
+    fs::path temporary;
+    int fd = -1;
+    for (int attempt = 0; attempt < 64; ++attempt) {
+        temporary = path;
+#if defined(_WIN32)
+        temporary += ".tmp" + std::to_string(_getpid()) + "-" + std::to_string(sequence.fetch_add(1));
+        fd = _wopen(temporary.c_str(), _O_WRONLY | _O_CREAT | _O_EXCL | _O_BINARY, _S_IREAD | _S_IWRITE);
+#else
+        temporary += ".tmp" + std::to_string(getpid()) + "-" + std::to_string(sequence.fetch_add(1));
+        fd = ::open(temporary.c_str(), O_WRONLY | O_CREAT | O_EXCL, 0666);
+#endif
+        if (fd >= 0 || errno != EEXIST) break;
+    }
+    if (fd < 0) return fail(path.filename().u8string() + " yazılamadı");
+#if defined(_WIN32)
+    FILE* out = _fdopen(fd, "wb");
+#else
+    FILE* out = fdopen(fd, "wb");
+#endif
+    const auto removeTemporary = [&] { std::error_code ignored; fs::remove(temporary, ignored); };
+    if (!out) {
+#if defined(_WIN32)
+        _close(fd);
+#else
+        ::close(fd);
+#endif
+        removeTemporary();
+        return fail(path.filename().u8string() + " yazılamadı");
+    }
+    bool ok = std::fwrite(contents.data(), 1, contents.size(), out) == contents.size();
+    if (std::fflush(out) != 0) ok = false;
+#if defined(_WIN32)
+    if (ok && _commit(fd) != 0) ok = false;
+#else
+    if (ok && fsync(fd) != 0) ok = false;
+#endif
+    if (std::fclose(out) != 0) ok = false;
+    if (!ok) {
+        removeTemporary();
+        return fail(path.filename().u8string() + " tamamlanamadı (disk dolu olabilir)");
     }
     if (!replaceFile(temporary, path)) {
         std::error_code ignored;
         fs::remove(temporary, ignored);
-        return fail(path.filename().string() + " yerine konamadı");
+        return fail(path.filename().u8string() + " yerine konamadı");
     }
     return true;
 }

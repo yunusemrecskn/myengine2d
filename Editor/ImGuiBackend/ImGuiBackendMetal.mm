@@ -28,6 +28,11 @@ bool init(GraphicsDevice& device) {
     probe.usage = MTLTextureUsageRenderTarget;
     probe.storageMode = MTLStorageModePrivate;
     g_formatProbe = [mtl newTextureWithDescriptor:probe];
+    if(!g_formatProbe) {
+        ImGui_ImplMetal_Shutdown();
+        ImGui_ImplSDL2_Shutdown();
+        return false;
+    }
     return true;
 }
 

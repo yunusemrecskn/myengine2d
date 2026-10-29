@@ -55,6 +55,11 @@ struct Light {
 void selectLights(std::vector<Light>& lights, const glm::vec4& viewAABB);
 bool anyShadows(const std::vector<Light>& lights);
 
+// Exact-content cache diagnostics; keeps the public uniform/frame layout intact.
+struct ShadowStats {std::uint64_t rowsBuilt=0,rowsReused=0,uploads=0,uploadSkips=0;};
+bool shadowCacheEnabled();
+ShadowStats shadowStats();
+
 
 
 // Çizim katmanının (0..15) ışıkları: bütün ışıklar o katmanı aydınlatıyorsa

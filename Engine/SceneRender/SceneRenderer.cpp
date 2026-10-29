@@ -1,4 +1,6 @@
 #include "SceneRender/SceneRenderer.h"
+#include "SceneRender/YSort.h"
+#include "SceneRender/SpritePackets.h"
 #include "Physics/PhysicsWorld.h"
 #include "Assets/AssetManager.h"
 #include "Systems/Navigation.h"
@@ -29,6 +31,7 @@
 #include <cfloat>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <cstdint>
 #include <unordered_set>
 #include <vector>
@@ -38,9 +41,9 @@ namespace {
 // Çizim katmanı 0–15 (sprite, çokgen, çizgi, tilemap, yazı). Aralık dışı değer
 // (koddan `layer = -1` gibi) sıkıştırılır ama sessizce değil: değer başına bir
 // kez uyarı; yoksa arka plan öndekilerle karışır ve nedeni görünmez.
-int drawLayer(int layer) {
+inline int drawLayer(int layer) {
+    if (static_cast<unsigned>(layer) < 16u) return layer;
     constexpr int kLayers = 16;
-    if (layer >= 0 && layer < kLayers) return layer;
     static std::unordered_set<int> warned;
     const int clamped = std::clamp(layer, 0, kLayers - 1);
     if (warned.insert(layer).second)
@@ -327,6 +330,41 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
     // Materyal (kullanıcı shader'ı): sahnede hiç yoksa arama yapılmaz.
     const auto& materialPool = reg.storage<ShaderMaterialComponent>();
     const bool anyMaterial = !materialPool.empty();
+    const auto& spritePool = reg.storage<SpriteComponent>();
+    const char* cullingMode = std::getenv("MYENGINE_GPU_CULLING");
+    const bool forceCompute = cullingMode && cullingMode[0] == '1';
+    const bool forceCoarse = cullingMode && cullingMode[0] == '2';
+    bool deferredVisibility = dev && !anyMaterial && spritePool.size() >= 4096;
+    if ((cullingMode && cullingMode[0] == '0') || (forceCompute && (!dev || !dev->supportsGpuCulling())))
+        deferredVisibility = false;
+    // Retain dense root packets and let raster clipping handle their cheap
+    // quads. Controlled measurements favour this over three compute passes on
+    // Apple GPUs. Sparse views keep CPU culling; compute remains forceable for
+    // validation and workloads where compaction is worth its dispatch cost.
+    if (deferredVisibility && !forceCompute && !forceCoarse) {
+        size_t visible = 0, tested = 0;
+        const size_t stride = std::max<size_t>(1, spritePool.size() / 64);
+        for (size_t i = 0; i < spritePool.size(); i += stride) {
+            const auto entity = spritePool.data()[i];
+            const auto* t = reg.try_get<TransformComponent>(entity);
+            if (!t || Hierarchy::hasParent(reg, entity)) continue;
+            const auto& sp = spritePool.get(entity);
+            const float radius = std::max(std::abs(sp.size.x*t->scale.x), std::abs(sp.size.y*t->scale.y)) * .70715f;
+            ++tested;
+            visible += !(t->position.x + radius < camAABB.x || t->position.y + radius < camAABB.y ||
+                         t->position.x - radius > camAABB.z || t->position.y - radius > camAABB.w);
+        }
+        deferredVisibility = tested > 0 && visible * 4 >= tested * 3;
+    }
+    const char* referencePath = std::getenv("MYENGINE_RENDER_REFERENCE");
+    const bool retainPackets = !referencePath || referencePath[0] != '1';
+    SpritePackets* spritePackets = nullptr;
+    if (retainPackets) {
+        spritePackets = scene.findService<SpritePackets>();
+        if (!spritePackets) spritePackets = &scene.setService(std::make_unique<SpritePackets>());
+    }
+    const bool cachedRoots=spritePackets && !forceCompute &&
+        spritePackets->prepareRoots(scene,camAABB,deferredVisibility,options.metrics,options.culledOut);
     auto materialOf = [&](entt::entity e) -> const ShaderMaterialComponent* {
         return anyMaterial && materialPool.contains(e) ? &materialPool.get(e) : nullptr;
     };
@@ -336,7 +374,7 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
     };
 
     // 1) Ebeveyni olmayan sprite'lar — en yaygın durum, ağaç maliyeti yok.
-    reg.view<TransformComponent, SpriteComponent>().each(
+    if(!cachedRoots) reg.view<TransformComponent, SpriteComponent>().each(
         [&](entt::entity e, const TransformComponent& t, const SpriteComponent& s) {
             if (isChild(e) || hidden(e) || isCanvas(e)) return;   // çocuklar 2. adımda, ağaç sırasıyla
             if (const ParallaxComponent* px = parallaxOf(e)) {
@@ -356,9 +394,12 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
             }
             // ── Frustum culling: kamera dışındaki sprite batch'e hiç girmez ──
             // Konservatif yarıçap: en büyük yarı-kenar × √2 (her rotasyonu kapsar).
-            const float hx = std::abs(s.size.x * t.scale.x) * 0.5f;
-            const float hy = std::abs(s.size.y * t.scale.y) * 0.5f;
-            if (culled({ t.position.x, t.position.y }, std::max(hx, hy) * 1.4143f)) return;
+            if (!deferredVisibility || !retainPackets || s.nineSlice || s.normalMapID ||
+                t.rotation.x != 0 || t.rotation.y != 0) {
+                const float hx = std::abs(s.size.x * t.scale.x) * 0.5f;
+                const float hy = std::abs(s.size.y * t.scale.y) * 0.5f;
+                if (culled({t.position.x,t.position.y}, std::max(hx,hy)*1.4143f)) return;
+            }
             const int layer = drawLayer(s.layer);
             layerBuckets[layer].push_back({ &t, &s, -1, rootKey(e), ItemKind::Sprite, nullptr,
                                             materialOf(e) });
@@ -630,14 +671,27 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
     // Y sıralı katmanlar (C1.10): sıra dünya y'sine göre, yukarıdaki (y'si büyük)
     // önce çizilir; eşitlikte ağaç sırası korunur.
     if (const std::uint16_t ySort = scene.settings().ySortLayers) {
-        auto sortY = [&](const SpriteRef& r) {
+        auto sortY = [&](const SpriteRef& r) -> float {
             const float y = r.world >= 0 ? s_worlds[static_cast<std::size_t>(r.world)].position.y : r.t->position.y;
             return y + (r.kind == ItemKind::Sprite && r.s ? r.s->sortOffset : 0.f);
         };
-        for (int L = 0; L < MAX_LAYERS; ++L)
-            if ((ySort >> L) & 1u)
-                std::stable_sort(layerBuckets[L].begin(), layerBuckets[L].end(),
-                                 [&](const SpriteRef& a, const SpriteRef& c) { return sortY(a) > sortY(c); });
+        static std::vector<YSort::Entry> s_ySortEntries,s_yRadixScratch;
+        static std::vector<SpriteRef> s_ySortScratch;
+        for (int L = 0; L < MAX_LAYERS; ++L) {
+            if (!((ySort >> L) & 1u)) continue;
+            auto& b = layerBuckets[L];
+            if (b.size() <= 1) continue;
+            s_ySortEntries.resize(b.size());
+            for (size_t i = 0; i < b.size(); ++i) {
+                s_ySortEntries[i] = { sortY(b[i]), static_cast<uint32_t>(i) };
+            }
+            YSort::sort(s_ySortEntries,s_yRadixScratch,YSort::configuredMode());
+            s_ySortScratch.resize(b.size());
+            for (size_t i = 0; i < b.size(); ++i) {
+                s_ySortScratch[i] = b[s_ySortEntries[i].index];
+            }
+            b.swap(s_ySortScratch);
+        }
     }
 
     for (int L = 0; L < MAX_LAYERS; L++) {
@@ -649,7 +703,32 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
             TilemapRenderer::renderMap(*ref.t, *ref.tm, camAABB, options.culledOut);
         }
 
-        for (const SpriteRef& ref : layerBuckets[L]) {
+        static std::vector<SpritePackets::Item> packetItems;
+        packetItems.clear();
+        const auto packetEligible=[](const SpriteRef& ref) {
+            return ref.kind==ItemKind::Sprite && !ref.material && !ref.s->nineSlice && !ref.s->normalMapID &&
+                (ref.world>=0 || (ref.t->rotation.x==0 && ref.t->rotation.y==0));
+        };
+        std::size_t span=0;
+        if(cachedRoots) spritePackets->renderRoots(L);
+        const auto& bucket=layerBuckets[L];
+        if (!cachedRoots) for (std::size_t index=0;index<bucket.size();++index) {
+            const auto& ref=bucket[index];
+            // Partition only neighboring compatible runs. One mesh, material,
+            // normal-mapped or nine-slice item no longer disables every other
+            // retained sprite in this layer. Alpha order is never changed.
+            if(spritePackets && packetEligible(ref) && (index==0 || !packetEligible(bucket[index-1]))) {
+                auto end=index+1;while(end<bucket.size() && packetEligible(bucket[end])) ++end;
+                if(end-index>=256) {
+                    packetItems.clear();bool packetGpuVisibility=deferredVisibility && forceCompute;
+                    for(auto j=index;j<end;++j) {
+                        const auto& item=bucket[j];if(item.world>=0) packetGpuVisibility=false;
+                        packetItems.push_back({item.t,item.s,item.world>=0?&s_worlds[std::size_t(item.world)]:nullptr});
+                    }
+                    spritePackets->render(L,packetItems,camAABB,packetGpuVisibility,span++);
+                    index=end-1;continue;
+                }
+            }
             if (ref.kind != ItemKind::Sprite) {   // çokgen / çizgi: üçgen listesi
                 const Hierarchy::World w = ref.world >= 0
                     ? s_worlds[static_cast<std::size_t>(ref.world)] : Hierarchy::local(*ref.t);
@@ -748,6 +827,7 @@ bool SceneRenderer::render(Scene& scene, int width, int height, const Options& o
             }
         }
 
+        if(spritePackets) spritePackets->finishLayer(L,span);
         Renderer2D::setShader(nullptr);
         ParticleSystem::renderLayer(reg, L);
         GPUParticles::renderLayer(reg, L);

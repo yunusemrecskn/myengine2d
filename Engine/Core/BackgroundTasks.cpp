@@ -102,6 +102,9 @@ void ensureThreads(Pool& p) {
 TaskId run(std::function<void()> work, std::function<void()> done) {
     Pool& p = pool();
     std::lock_guard<std::mutex> lock(p.mutex);
+    // A running worker may try to enqueue more work while shutdown joins it.
+    // Restarting the pool here would reset stop and keep the old workers alive.
+    if (p.stop) return 0;
     ensureThreads(p);
     Job job;
     job.id = ++p.nextId;

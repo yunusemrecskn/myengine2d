@@ -10,6 +10,8 @@
 #endif
 
 #include "Runtime/GameLauncher.h"
+#include "Platform/Window.h"
+#include <cstdio>
 #include "Gameplay/ScriptRegistry.h"
 #include "Platform/PlatformPaths.h"
 #include "Platform/CrashHandler.h"
@@ -102,6 +104,11 @@ int buildScriptsFromCommandLine(int argc, char** argv) {
 
 int main(int argc, char** argv) {
     GameLauncher::prepareProcess();
+    std::string rendererError;
+    if (!Window::configureBackendArguments(argc, argv, rendererError)) {
+        std::fprintf(stderr, "%s\n", rendererError.c_str());
+        return 2;
+    }
     for (int i = 1; i < argc; ++i) {
         if (std::string(argv[i]) == "--export") return exportFromCommandLine(argc, argv);
         if (std::string(argv[i]) == "--build-scripts") return buildScriptsFromCommandLine(argc, argv);

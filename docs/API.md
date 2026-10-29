@@ -30,7 +30,7 @@ Script SDK'sı motorla aynı sürüm numarasını taşır (`MAJOR.MINOR.PATCH`, 
 
 ## İçindekiler
 
-- [Script](#script) — `Gameplay/Script.h` (166)
+- [Script](#script) — `Gameplay/Script.h` (170)
 - [ScriptProperties](#scriptproperties) — `Scene/ScriptProperties.h` (11)
 - [Input](#input) — `Platform/Input.h` (50)
 - [InputMap](#inputmap) — `Platform/InputMap.h` (30)
@@ -90,6 +90,11 @@ void setPosition(const glm::vec2& p);
 void translate(const glm::vec2& delta);
 float rotation() const;
 void setRotation(float degrees);
+// Bildirimli çizim isteğe bağlıdır; ham alan yazımından sonra markRenderDirty çağrılır.
+void setRenderUpdateMode(RenderUpdateMode mode);
+void markRenderDirty(RenderDirty flags=RenderDirty::All);
+auto editTransform();
+auto editSprite();
 glm::vec2 globalPosition() const;
 void setGlobalPosition(const glm::vec2& p);
 float globalRotation() const;
@@ -895,6 +900,7 @@ static void processPending();
 static void setInt(const std::string& key, int value);
 static int getInt(const std::string& key, int fallback = 0);
 // Tamsayıya delta ekler ve YENİ değeri döndürür (yoksa 0'dan başlar).
+// Sonuç int aralığını aşarsa en yakın sınıra sabitlenir.
 static int addInt(const std::string& key, int delta);
 static void setFloat(const std::string& key, float value);
 static float getFloat(const std::string& key, float fallback = 0.f);

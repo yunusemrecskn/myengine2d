@@ -2,6 +2,7 @@
 #include "Gameplay/ScriptRegistry.h"
 #include "Gameplay/ModuleAbi.h"
 #include "Core/Log.h"
+#include "Core/BackgroundTasks.h"
 #include <system_error>
 
 #if defined(MYENGINE_SCRIPT_HOST) && MYENGINE_SCRIPT_HOST
@@ -37,10 +38,13 @@ namespace {
 void* s_handle = nullptr;
 int   s_generation = 0;
 fs::path s_loadedCopy;
+long processId();
 
 fs::path copyDirectory() {
     std::error_code ec;
-    return fs::temp_directory_path(ec) / "myengine_scripts";
+    // Unix permits unlinking another process's loaded library. Keep cleanup
+    // inside this process's directory, including the copy-to-dlopen interval.
+    return fs::temp_directory_path(ec) / "myengine_scripts" / std::to_string(processId());
 }
 
 // Önceki oturumlardan kalan kopyalar temizlenir (açık olanlara dokunulmaz).
@@ -51,7 +55,7 @@ void removeStaleCopies() {
     for (const auto& entry : fs::directory_iterator(dir, ec)) {
         if (entry.path() == s_loadedCopy) continue;
         std::error_code rm;
-        fs::remove(entry.path(), rm);   // başka bir süreç açık tutuyorsa atlanır
+        fs::remove(entry.path(), rm);
     }
 }
 
@@ -169,12 +173,17 @@ bool load(std::string& error) {
 
 void unload() {
     if (!s_handle) return;
+    // Work and callback destructors can execute code from this library, even
+    // after its last Script instance was destroyed. Join workers and discard
+    // callbacks while the library is still mapped.
+    BackgroundTasks::shutdown();
     ScriptRegistry::unregisterModule(s_generation);
     closeLibrary(s_handle);
     s_handle = nullptr;
     std::error_code ec;
     fs::remove(s_loadedCopy, ec);
     s_loadedCopy.clear();
+    fs::remove(copyDirectory(), ec); // only removes our directory when empty
 }
 
 bool loaded() { return s_handle != nullptr; }

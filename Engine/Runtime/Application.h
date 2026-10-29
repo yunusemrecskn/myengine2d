@@ -42,7 +42,7 @@ public:
     virtual void onShutdown() {}
 
     // SDL olayı motor işlemeden önce çağrılır. true dönersen olay yutulur
-    // (Input'a ve yerleşik F1/F12 kısayollarına ulaşmaz). Editör ImGui'ye
+    // (kapanış isteği ertelenir; Input'a ve F1/F12 kısayollarına ulaşmaz). Editör ImGui'ye
     // olay iletmek ve UI odaklıyken oyunun girdi almasını engellemek için kullanır.
     virtual bool onEvent(const SDL_Event& e) { (void)e; return false; }
 

@@ -44,10 +44,10 @@ bool start(Scene& scene, entt::entity entity) {
                   << " — script bu oyunda yeniden başlatılmayacak");
         if (!reg.valid(entity)) return;
         auto* current = reg.try_get<NativeScriptComponent>(entity);
-        if (!current) return;
-        if (current->instance == created) ScriptRegistry::destroyInstance(*current);
+        if (!current || current->instance!=created || current->scriptName!=scriptName) return;
+        ScriptRegistry::destroyInstance(*current);
         current = reg.try_get<NativeScriptComponent>(entity);   // onDestroy sonrası
-        if (current) current->startFailed = true;
+        if (current && !current->instance && current->scriptName==scriptName) current->startFailed = true;
     };
     try {
         created = ns->instantiate();
@@ -60,8 +60,10 @@ bool start(Scene& scene, entt::entity entity) {
         created->entity = entity;
         created->registry = &reg;
         created->scene = &scene;
-        ScriptRegistry::applyProperties(*ns);
         ScriptRegistry::RunningScope running(created);
+        ScriptRegistry::applyProperties(*ns);
+        const auto* bound=reg.valid(entity)?reg.try_get<NativeScriptComponent>(entity):nullptr;
+        if(!bound || bound->instance!=created) return false;
         created->onCreate();
     }
     catch (const std::exception& ex) {
@@ -116,15 +118,20 @@ void update(Scene& scene, float dt) {
     for (const entt::entity entity : order) {
         if (!reg.valid(entity)) continue;
         // Kapalı nesnenin başlamamış script'i açılınca başlar (C1.1).
-        const bool enabled = !reg.all_of<DisabledTag>(entity);
+        const bool enabledBeforeStart = !reg.all_of<DisabledTag>(entity);
         const auto* existing = reg.try_get<NativeScriptComponent>(entity);
-        if (!existing || (!enabled && !existing->instance)) continue;
+        if (!existing || (!enabledBeforeStart && !existing->instance)) continue;
         // Fizik adımında (çarpışma geri çağrısında) eklenen script'ler de
         // burada başlar; başlamış olanlar için yalnız bir arama.
         if (!start(scene, entity)) continue;
         auto* current = reg.try_get<NativeScriptComponent>(entity);
         if (!current || !current->instance) continue;
         auto* instance = current->instance;
+        const auto boundInstance=[&]() -> NativeScriptComponent* {
+            auto* bound=reg.valid(entity)?reg.try_get<NativeScriptComponent>(entity):nullptr;
+            return bound && bound->instance==instance?bound:nullptr;
+        };
+        const bool enabled = !reg.all_of<DisabledTag>(entity);
         // Kopya: onUpdate nesnesini hemen silerse bileşen (ve adı) gider.
         const std::string scriptName = current->scriptName;
         try {
@@ -133,12 +140,15 @@ void update(Scene& scene, float dt) {
             if (enabled != current->runtimeEnabled) {
                 current->runtimeEnabled = enabled;
                 if (enabled) instance->onEnable(); else instance->onDisable();
+                current=boundInstance();
+                if(!current) continue;
             }
-            if (!enabled || !reg.valid(entity) || reg.all_of<FrozenTag>(entity)) continue;
+            if (!enabled || reg.any_of<DisabledTag,FrozenTag>(entity)) continue;
             if (!current->runtimeReady) {   // bu karede başlayanların hepsi kuruldu
                 current->runtimeReady = true;
                 instance->onReady();
-                if (!reg.valid(entity) || !reg.all_of<NativeScriptComponent>(entity)) continue;
+                current=boundInstance();
+                if (!current || reg.any_of<DisabledTag,FrozenTag>(entity)) continue;
             }
             instance->onUpdate(dt);
         }
@@ -167,7 +177,7 @@ void forEachRunning(Scene& scene, const char* what, Call&& call) {
     }
     for (const entt::entity entity : order) {
         auto* current = reg.valid(entity) ? reg.try_get<NativeScriptComponent>(entity) : nullptr;
-        if (!current || !current->instance) continue;
+        if (!current || !current->instance || !current->runtimeReady || reg.any_of<DisabledTag,FrozenTag>(entity)) continue;
         auto* instance = current->instance;
         const std::string scriptName = current->scriptName;
         try {

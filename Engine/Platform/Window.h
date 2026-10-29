@@ -14,21 +14,24 @@
 class Window {
 public:
     Window() = default;
+    // Süreç başlangıcında çağrılır; ortam değişkenini değiştirmez.
+    static bool configureBackendArguments(int argc, char** argv, std::string& error);
     ~Window() { shutdown(); }
 
     Window(const Window&) = delete;
     Window& operator=(const Window&) = delete;
 
     // backend boş bırakılırsa platform varsayılanı kullanılır. İstenen backend
-    // kurulamaz ve allowFallback açıksa OpenGL denenir.
+    // kurulamaz ve allowFallback açıksa derlemedeki diğer arka uçlar denenir.
     bool init(const std::string& title, int width, int height, bool vsync = true,
               bool fullscreen = false,
               std::optional<RenderBackend> backend = std::nullopt,
-              bool allowFallback = true);
+              bool allowFallback = true, const RenderDeviceOptions& renderOptions = {});
     void shutdown();
 
     // Kare başlat — false dönerse bu kare atlanmalı (endFrame çağrılmaz).
-    bool beginFrame();
+    bool beginFrame(bool present = true);
+    GraphicsDevice::FrameStatus beginFrameStatus(bool present = true);
     void endFrame();
 
     void refreshSize();
@@ -41,6 +44,8 @@ public:
     RenderBackend   getBackend() const { return m_backend; }
     // İstenen arka uç (açılamayıp başkasına düşüldüyse getBackend'den farklı).
     RenderBackend   requestedBackend() const { return m_requestedBackend; }
+    const std::string& backendSource() const { return m_backendSource; }
+    const std::string& backendFallbackReason() const { return m_backendFallbackReason; }
 
     SDL_Window* getSDLWindow() const { return m_window; }
     int  getWidth()  const { return m_width;  }
@@ -57,6 +62,7 @@ public:
     void close()           { m_open = false;  }
 
 private:
+    RenderDeviceOptions m_renderOptions;
     bool createWindowAndDevice(const std::string& title, int width, int height,
                                bool vsync, bool fullscreen, RenderBackend backend);
 
@@ -69,4 +75,5 @@ private:
     int  m_drawableWidth  = 0;
     int  m_drawableHeight = 0;
     bool m_open   = false;
+    std::string m_backendSource, m_backendFallbackReason;
 };

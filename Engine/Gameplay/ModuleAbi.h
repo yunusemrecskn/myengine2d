@@ -36,7 +36,20 @@ constexpr const char* kSymbol = "myengine_module_abi";
 // Script arayüzünün sürümü: boyutu değiştirmeyen değişikliklerde (ScriptBase'e
 // sanal işlev eklemek sanal tabloyu kaydırır) el ile artırılır.
 // 2: onEnable/onDisable (C1.1). 3: onReady, onFixedUpdate, onLateUpdate (C1.2).
-constexpr std::uint64_t kInterfaceRevision = 3;
+// 4: GraphicsDevice frame/streaming virtual interface; rebuild native script modules.
+// 5: optional scene render journal and independent sprite stream interface.
+// 6: optional fused HDR pyramid interface on GraphicsDevice.
+// 7: optional indexed sprite submission interface.
+// 8: startup render configuration and RHI frame diagnostics layout.
+// 9: optional GPU-resident sprite ordering interface.
+// 10: resource ownership epochs, frame result and transactional framebuffer layout.
+// 11: device allocation limits and V2 resource ownership/readiness contract.
+// 12: texture/target capabilities and independent render journal events.
+// 13: V2 resource leases, lifetime registry and sized texture transfers.
+// 14: asynchronous RHI readback, device-wide staging budgets and V2 tickets.
+// 15: native sample declarations, retained draw limits and Vulkan diagnostics.
+// 16: EventBus channel ownership survives clear() during an in-flight emit.
+constexpr std::uint64_t kInterfaceRevision = 16;
 
 // Script'lerin doğrudan kullandığı türlerin boyutlarının özeti (FNV-1a).
 constexpr std::uint64_t layout() {

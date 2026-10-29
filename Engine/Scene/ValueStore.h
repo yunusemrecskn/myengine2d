@@ -1,5 +1,7 @@
 #pragma once
 #include "nlohmann/json.hpp"
+#include <cmath>
+#include <limits>
 #include <string>
 #include <unordered_map>
 #include <variant>
@@ -24,7 +26,12 @@ struct ValueStore {
         const Value* v = find(key);
         if (!v) return fallback;
         if (const int* i = std::get_if<int>(v)) return *i;
-        if (const float* f = std::get_if<float>(v)) return static_cast<int>(*f);
+        if (const float* f = std::get_if<float>(v)) {
+            const double value = *f;
+            if (!std::isfinite(value) || value < std::numeric_limits<int>::min() ||
+                value > std::numeric_limits<int>::max()) return fallback;
+            return static_cast<int>(value);
+        }
         if (const bool* b = std::get_if<bool>(v)) return *b ? 1 : 0;
         return fallback;
     }

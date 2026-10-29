@@ -58,6 +58,7 @@ void Application::run() {
     // Oyuncunun önceki oyunda değiştirdiği tuşlar (kayıt klasörü varsa: oyun).
     PlayerInput::begin();
 
+    m_running = true;
     onInit();
     SceneManager::processPending();
 
@@ -68,7 +69,6 @@ void Application::run() {
     const long  autoShotFrame = autoShotFrameEnv ? std::strtol(autoShotFrameEnv, nullptr, 10) : 60;
     long frameCounter = 0;
 
-    m_running = true;
     Uint64 prev = SDL_GetPerformanceCounter();
     const double freq = static_cast<double>(SDL_GetPerformanceFrequency());
 
@@ -125,7 +125,13 @@ void Application::run() {
         // hazır değil) bu kareyi atla — endFrame ÇAĞRILMAMALI. Kısa bir bekleme
         // koyuyoruz: hedef kalıcı olarak hazır değilse (ör. sıfır boyutlu
         // pencere) döngü CPU'yu boşa tüketmesin.
-        if (!m_window.beginFrame()) {
+        const auto frameStatus = m_window.beginFrameStatus();
+        if (frameStatus == GraphicsDevice::FrameStatus::DeviceLost) {
+            LOG_ERROR("Renderer device failed; stopping the render loop.");
+            m_running = false;
+            break;
+        }
+        if (frameStatus != GraphicsDevice::FrameStatus::Ready) {
             SDL_Delay(8);
             prev = SDL_GetPerformanceCounter();
             SceneManager::processPending();
@@ -189,12 +195,18 @@ void Application::processEvents() {
 
         const bool consumed = onEvent(e);
 
-        // Pencere yaşam döngüsü UI tarafından yutulamaz.
+        // Resize notifications always reach the device. Close requests may be
+        // consumed by the editor while it asks about unsaved documents.
         switch (e.type) {
         case SDL_QUIT:
-            m_window.close();
+            if (!consumed) m_window.close();
             break;
         case SDL_WINDOWEVENT:
+            if (e.window.event == SDL_WINDOWEVENT_CLOSE &&
+                e.window.windowID == SDL_GetWindowID(m_window.getSDLWindow())) {
+                if (!consumed) m_window.close();
+                break;
+            }
             if (e.window.event == SDL_WINDOWEVENT_RESIZED ||
                 e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED ||
                 e.window.event == SDL_WINDOWEVENT_MAXIMIZED ||

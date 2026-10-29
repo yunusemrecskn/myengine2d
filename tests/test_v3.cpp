@@ -13,6 +13,7 @@
 #include "SceneRender/TilemapRenderer.h"
 #include "Renderer/QuadMath.h"
 #include "RHI/RHITypes.h"
+#include "RHI/SpriteStreams.h"
 #include "Scene/Import/TiledImporter.h"
 #include "Scene/Autotile.h"
 #include "Systems/ParticleSystem.h"
@@ -71,6 +72,20 @@ int main(int argc, char** argv) {
     if (argc == 4 && std::strcmp(argv[1], "--crash-child") == 0) return crashChild(argv[2], argv[3]);
     Runtime::useDefaultSystems();   // sahneler uygulamadaki sistem sırasıyla çalışır
     const TestHarness::Init harness("v3 cekirdek");
+
+    // Backend precedence and invalid values must not silently change the selected API.
+    {
+        auto pick = RHI::selectBackend("opengl", "metal", "vulkan");
+        CHECK(pick.backend == RenderBackend::Vulkan && pick.source == "--rhi", "CLI wins over environment and preference");
+        pick = RHI::selectBackend("vulkan", "opengl", "");
+        CHECK(pick.backend == RenderBackend::OpenGL && pick.source == "MYENGINE_RHI", "environment wins over preference");
+        pick = RHI::selectBackend("metal", "", "");
+        CHECK(pick.backend == RenderBackend::Metal, "saved manual selection");
+        CHECK(RHI::selectBackend("vulkan", "metal", "auto").backend == RHI::defaultBackend(), "explicit auto overrides lower-priority choices");
+        CHECK(!RHI::selectBackend("opengl", "", "invalid").error.empty(), "invalid CLI rejected");
+        CHECK(!RHI::selectBackend("opengl", "invalid", "").error.empty(), "invalid environment rejected");
+        CHECK(RHI::selectBackend("opengl", "invalid", "metal").error.empty(), "overridden environment does not poison CLI");
+    }
 
     // ── C5.5: çökme işleyicisi ──────────────────────────────────────────
     printf("\n[C5.5] Cokme isleyicisi\n");
@@ -1375,6 +1390,50 @@ int main(int argc, char** argv) {
         fs::remove_all(dir, ec);
         Localization::clear();
         Localization::setLanguage("auto");
+    }
+
+    TestHarness::section("Render change journal and version replay");
+    {
+        Scene scene("render updates");
+        auto e=scene.createEntity("tracked");e.addComponent<SpriteComponent>();
+        CHECK(scene.getRegistry().storage<RenderTrackingState>().empty(),"render tracking is opt-in");
+        scene.setRenderUpdateMode(e.getHandle(),RenderUpdateMode::Tracked);
+        auto& journal=RenderChanges::journal(scene.getRegistry());
+        {auto edit=scene.editTransform(e.getHandle());edit->position.x=42;}
+        {auto edit=scene.editSprite(e.getHandle());edit->color.a=.5f;}
+        CHECK(journal.pending.size()==1 && scene.getRegistry().get<RenderTrackingState>(e.getHandle()).dirty==RenderDirty::All,
+              "edit guards coalesce all writes into one pending entity");
+        CHECK(!scene.setRenderUpdateMode(entt::null,RenderUpdateMode::Tracked),"invalid render entity is rejected");
+        scene.setRenderUpdateMode(e.getHandle(),RenderUpdateMode::Compatibility);
+        CHECK(e.getComponent<TransformComponent>().position.x==42,"mode changes preserve component data");
+    }
+    {
+        std::vector<SpriteTransform> transforms(128);std::vector<SpriteAppearance> appearances(128);
+        SpriteStreamHistory history;
+        SpriteStreamUpdate update{transforms.data(),appearances.data(),128};
+        CHECK(history.record(update),"initial sprite stream snapshot accepted");
+        const InstanceRange position{2,1},color{3,1};
+        update.transformRanges=&position;update.transformRangeCount=1;
+        CHECK(history.record(update),"partial transform change accepted");
+        auto ranges=history.since(1);
+        CHECK(ranges.transforms.size()==1 && ranges.transforms[0].first==2 && ranges.appearances.empty(),
+              "transform changes do not invalidate appearance");
+        update.transformRangeCount=0;update.appearanceRanges=&color;update.appearanceRangeCount=1;history.record(update);
+        ranges=history.since(1);
+        CHECK(ranges.transforms.size()==1 && ranges.appearances.size()==1 && ranges.appearances[0].first==3,
+              "old GPU versions replay changes in both streams");
+        for(int i=0;i<40;++i) history.record(update);
+        ranges=history.since(1);
+        CHECK(ranges.transforms.size()==1 && ranges.transforms[0].count==128 && ranges.appearances[0].count==128,
+              "expired history rebases a complete canonical snapshot");
+        const auto oldRevision=history.revision();update.count=4;update.appearanceRangeCount=0;history.record(update);
+        ranges=history.since(oldRevision-2);
+        CHECK(ranges.transforms[0].count==4 && ranges.appearances[0].count==4,"shrinking buffers never replay out-of-bounds old ranges");
+        const InstanceRange invalid{3,2};update.transformRanges=&invalid;update.transformRangeCount=1;
+        CHECK(!history.record(update),"out-of-bounds sprite updates are rejected");
+        std::vector<InstanceRange> fragmented;for(size_t i=0;i<33;++i) fragmented.push_back({i*2,1});
+        SpriteStreamHistory::coalesce(fragmented,128);
+        CHECK(fragmented.size()==1 && fragmented[0].first==0 && fragmented[0].count==128,"fragmented writes collapse to one full stream");
     }
 
     return TestHarness::finish("v3 cekirdek");

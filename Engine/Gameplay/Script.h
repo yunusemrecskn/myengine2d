@@ -77,7 +77,11 @@ struct Script : NativeScriptComponent::ScriptBase {
     bool valid() const { return registry && registry->valid(entity); }
 
     // ── Bileşenler ──────────────────────────────────────────────────────
-    template <typename T> T& get() { return registry->get<T>(entity); }
+    template <typename T> T& get() {
+        if constexpr(std::is_same_v<T,TransformComponent>) RenderChanges::mark(*registry,entity,RenderDirty::Transform);
+        if constexpr(std::is_same_v<T,SpriteComponent>) RenderChanges::mark(*registry,entity,RenderDirty::All);
+        return registry->get<T>(entity);
+    }
     template <typename T> T* tryGet() { return registry->try_get<T>(entity); }
     template <typename T> bool has() const { return registry->all_of<T>(entity); }
     template <typename T, typename... Args> T& add(Args&&... args) {
@@ -85,8 +89,8 @@ struct Script : NativeScriptComponent::ScriptBase {
     }
     template <typename T> void remove() { registry->remove<T>(entity); }
 
-    TransformComponent& transform() { return registry->get<TransformComponent>(entity); }
-    SpriteComponent*    sprite()    { return registry->try_get<SpriteComponent>(entity); }
+    TransformComponent& transform() { RenderChanges::mark(*registry,entity,RenderDirty::Transform); return registry->get<TransformComponent>(entity); }
+    SpriteComponent*    sprite()    { RenderChanges::mark(*registry,entity); return registry->try_get<SpriteComponent>(entity); }
 
     const std::string& name() const {
         static const std::string empty;
@@ -104,6 +108,7 @@ struct Script : NativeScriptComponent::ScriptBase {
     void setPosition(const glm::vec2& p) {
         if (auto* t = registry->try_get<TransformComponent>(entity)) {
             t->position.x = p.x; t->position.y = p.y;
+            RenderChanges::mark(*registry,entity,RenderDirty::Transform);
         }
     }
     void translate(const glm::vec2& delta) { setPosition(position() + delta); }
@@ -113,9 +118,17 @@ struct Script : NativeScriptComponent::ScriptBase {
         return t ? t->rotation.z : 0.f;
     }
     void setRotation(float degrees) {
-        if (auto* t = registry->try_get<TransformComponent>(entity))
+        if (auto* t = registry->try_get<TransformComponent>(entity)) {
             t->rotation.z = degrees;
+            RenderChanges::mark(*registry,entity,RenderDirty::Transform);
+        }
     }
+
+    // Bildirimli çizim isteğe bağlıdır; ham alan yazımından sonra markRenderDirty çağrılır.
+    void setRenderUpdateMode(RenderUpdateMode mode) { if(scene) scene->setRenderUpdateMode(entity,mode); }
+    void markRenderDirty(RenderDirty flags=RenderDirty::All) { if(registry) RenderChanges::mark(*registry,entity,flags); }
+    auto editTransform() { return scene->editTransform(entity); }
+    auto editSprite() { return scene->editSprite(entity); }
 
     glm::vec2 globalPosition() const {
         return registry ? Hierarchy::world(*registry, entity).position : glm::vec2{ 0.f, 0.f };

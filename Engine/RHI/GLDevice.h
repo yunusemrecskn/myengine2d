@@ -1,5 +1,7 @@
 #pragma once
 #include "RHI/GraphicsDevice.h"
+#include "RHI/ResourceSlots.h"
+#include "RHI/SpriteStreams.h"
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -26,13 +28,18 @@ public:
 
     RenderBackend backend() const override { return RenderBackend::OpenGL; }
     const char*   deviceName() const override { return m_deviceName.c_str(); }
+    const char* presentationMode() const override;
+    std::uint32_t maxTextureDimension() const override { return m_maxTextureDimension; }
+    std::uint32_t maxTargetDimension() const override { return m_maxTargetDimension; }
 
     bool init(SDL_Window* window, bool vsync) override;
     void shutdown() override;
     void onResize(int drawableWidth, int drawableHeight) override;
 
-    bool beginFrame() override;
+    bool beginFrame(bool present = true) override;
+    bool waitIdle() override;
     void endFrame() override;
+    bool isFrameActive() const override {return m_frameActive;}
 
     void bindRenderTarget(RenderTargetHandle target) override;
     void clear(float r, float g, float b, float a) override;
@@ -56,6 +63,12 @@ public:
     bool               readRenderTarget(RenderTargetHandle target,
                                         std::vector<unsigned char>& outRGBA,
                                         int& outWidth, int& outHeight) override;
+    RHI::ReadbackCapabilities asyncReadbackCapabilities() const override;
+    RHI::ReadbackRequestResult enqueueReadback(RenderTargetHandle target,std::uint64_t maxBytes) override;
+    RHI::ReadbackPollResult pollReadback(RHI::ReadbackHandle handle,RHI::ReadbackData& output) override;
+    bool cancelReadback(RHI::ReadbackHandle handle) override;
+    void collectReadbacks() override;
+    RHI::ReadbackStats readbackStats() const override {return m_readbacks.stats();}
     void               requestBackbufferCapture() override { m_captureRequested = true; }
     float              lastGpuFrameMs() const override { return m_gpuFrameMs; }
     bool               fetchCapture(std::vector<unsigned char>& outRGBA,
@@ -69,13 +82,21 @@ public:
                               size_t count) override;
     void destroyInstanceBuffer(InstanceBufferHandle buffer) override;
     void submitRetained(const RetainedDrawDesc& desc) override;
+    bool supportsSpriteStreams() const override { return true; }
+    InstanceBufferHandle createSpriteBuffer(const SpriteStreamUpdate& update) override;
+    void updateSpriteBuffer(InstanceBufferHandle buffer, const SpriteStreamUpdate& update) override;
+    void destroySpriteBuffer(InstanceBufferHandle buffer) override;
+    void submitSpriteBuffer(const RetainedDrawDesc& desc) override;
     ShaderHandle createShader(const ShaderDesc& desc, std::string& error) override;
     void         destroyShader(ShaderHandle shader) override;
     void drawFullscreen(const FullscreenDesc& desc) override;
 
     NativeDeviceInfo nativeInfo() const override;
     bool          beginNativePass(NativePass& out) override;
-    void          nativeStateChanged() override { invalidateStateCache(); }
+    void          nativeStateChanged() override {
+        invalidateStateCache();
+        for(auto& sprite:m_sprites) sprite.attributeFirst=~size_t(0);
+    }
     bool          nativeTexture(TextureHandle texture, NativeTexture& out) const override;
 
 private:
@@ -102,9 +123,11 @@ private:
     struct RenderTarget {
         unsigned int fbo      = 0;
         unsigned int colorTex = 0;
+        TextureHandle colorHandle = 0;
         unsigned int depthRbo = 0;
         int          width    = 0;
         int          height   = 0;
+        RenderTargetFormat format=RenderTargetFormat::RGBA8;
     };
 
     void createBatchResources();
@@ -128,6 +151,7 @@ private:
 
     SDL_Window*   m_window    = nullptr;
     SDL_GLContext m_glContext = nullptr;
+    bool m_frameActive=false;
     std::string   m_deviceName = "OpenGL";
 
     ProgramState m_quadProgram;
@@ -174,7 +198,11 @@ private:
     };
     std::unordered_map<unsigned int, TextureInfo> m_textureInfo;
     // GL adına boyut, içerik, filtre ve mipmap'i (yeniden) yazar.
-    void specifyTexture(unsigned int id, const TextureDesc& desc);
+    bool specifyTexture(unsigned int id, const TextureDesc& desc);
+    unsigned int textureName(TextureHandle handle) const {
+        const auto name=m_textureSlots.index(handle);
+        return name==RHI::ResourceSlots::invalid ? 0u : static_cast<unsigned int>(name);
+    }
     // Sampler nesneleri: (filtre 3 × kenar 3 × mipmap 2); 0 = henüz yok.
     static constexpr size_t kSamplerSlots = 18;
     unsigned int m_samplers[kSamplerSlots] = {};
@@ -185,17 +213,36 @@ private:
         size_t       count = 0;
     };
     std::vector<RetainedBuffer> m_retained;
+    RHI::ResourceSlots m_retainedSlots,m_spriteSlots,m_targetSlots,m_shaderSlots,m_textureSlots;
+    struct SpriteBuffer {
+        struct Version {unsigned int name=0;size_t capacity=0;std::uint64_t revision=0,lastUse=0;};
+        struct Stream {std::vector<Version> versions;size_t current=0;bool versioned=false;};
+        unsigned int transforms=0, appearances=0, vao=0;
+        size_t count=0, attributeFirst=~size_t(0);
+        SpriteStreamHistory history;
+        Stream transformVersions,appearanceVersions;
+    };
+    std::vector<SpriteBuffer> m_sprites;
+    void collectStreamFences();
+    std::deque<std::pair<void*,std::uint64_t>> m_streamFences;
+    std::uint64_t m_streamCompleted=0;
+    bool m_streamingDrawn=false;
 
     // handle = index + 1  (0 = varsayılan framebuffer)
     std::vector<RenderTarget> m_targets;
     RenderTargetHandle        m_currentTarget = kDefaultRenderTarget;
     int m_drawableWidth  = 0;
+    std::uint32_t m_maxTextureDimension=0,m_maxTargetDimension=0;
     int m_drawableHeight = 0;
 
     // Ekran görüntüsü
     bool m_captureRequested = false;
     std::vector<unsigned char> m_captureData;
     int  m_captureWidth = 0, m_captureHeight = 0;
+    struct AsyncReadback {unsigned int buffer=0;void* fence=nullptr;};
+    RHI::ReadbackQueue<AsyncReadback> m_readbacks;
+    void releaseReadback(AsyncReadback& job);
+    RHI::ReadbackState readbackState(const AsyncReadback& job);
 
     // GPU kare süresi (C2.9): GL_TIME_ELAPSED sorgu halkası; sonuç hazır
     // olunca okunur, hiç beklenmez (değer birkaç kare geriden gelir).
@@ -203,6 +250,7 @@ private:
     static constexpr int kTimerQueries = 4;
     unsigned int m_timerQueries[kTimerQueries] = {};
     bool  m_timerPending[kTimerQueries] = {};
+    std::uint64_t m_timerSerial[kTimerQueries] = {};
     int   m_timerIndex = 0;
     bool  m_timerActive = false;
     bool  m_timersSupported = false;

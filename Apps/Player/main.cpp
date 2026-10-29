@@ -10,9 +10,16 @@
 #endif
 
 #include "Runtime/GameLauncher.h"
+#include "Platform/Window.h"
+#include <cstdio>
 
 int main(int argc, char** argv) {
     GameLauncher::prepareProcess();
+    std::string rendererError;
+    if (!Window::configureBackendArguments(argc, argv, rendererError)) {
+        std::fprintf(stderr, "%s\n", rendererError.c_str());
+        return 2;
+    }
     GameLauncher::Options options;
 #ifdef MYENGINE_EMBEDDED_GAME
     // Script'leri uygulamaya gömülü derleme (script host'suz Windows).

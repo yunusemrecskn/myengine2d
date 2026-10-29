@@ -3,6 +3,8 @@
 #include "Scene/ProjectSettings.h"
 #include "Scene/Components/Components.h"
 #include "Core/Log.h"
+#include "Runtime/SceneManager.h"
+#include <algorithm>
 #include <imgui.h>
 #include <imgui_internal.h>
 #include <cstdlib>
@@ -32,6 +34,7 @@ struct EditorApp::Sweep {
     std::size_t       next = 0;
     int               wait = 0;
     bool              built = false;
+    bool              failed = false;
 
     // Sıradaki adımın hemen arkasına (adım kendi alt adımlarını üretir).
     void insertNext(std::vector<Step> more) {
@@ -153,6 +156,34 @@ void EditorApp::sweepTick() {
         s.steps.push_back({ "duraklat", [this] { m_actions.run("play.pause"); }, 5 });
         s.steps.push_back({ "tek kare", [this] { m_actions.run("play.step"); }, 5 });
         s.steps.push_back({ "durdur", [this] { if (m_playing) m_actions.run("play.toggle"); }, 10 });
+        // QA: başarılı görünen fakat hiç başlayamamış bir Oynat da hatadır.
+        int cycles = 0;
+        if (const char* value = std::getenv("MYENGINE_EDITOR_PLAY_CYCLES"))
+            cycles = std::clamp(std::atoi(value), 0, 1000);
+        if (cycles > 0) s.steps.push_back({ "QA başlangıç sahnesi ve script derlemesi", [this, &s] {
+            m_hotReload.wait();
+            m_hotReload.update();
+            if (m_hotReload.state() != ScriptHotReload::State::Idle) {
+                s.failed = true; LOG_ERROR("[TARAMA] Script derlemesi tamamlanamadı");
+            }
+            const std::string start = ProjectSettings::resolveStartScene(m_projectRoot);
+            if (!start.empty()) openSceneTab((fs::u8path(m_projectRoot) / fs::u8path(start)).u8string());
+        }, 4 });
+        for (int i = 0; i < cycles; ++i) {
+            s.steps.push_back({ "QA oynat", [this, &s] {
+                startPlay();
+                if (!m_playing) { s.failed = true; LOG_ERROR("[TARAMA] Oynat başlayamadı"); }
+            }, 3 });
+            s.steps.push_back({ "QA duraklat / tek kare", [this] {
+                m_actions.run("play.pause"); m_actions.run("play.step");
+            }, 2 });
+            s.steps.push_back({ "QA durdur", [this, &s] {
+                stopPlay();
+                if (m_playing || SceneManager::getCurrent()) {
+                    s.failed = true; LOG_ERROR("[TARAMA] Oynat oturumu kapanmadı");
+                }
+            }, 2 });
+        }
     }
 
     if (s.wait > 0) {
@@ -162,6 +193,7 @@ void EditorApp::sweepTick() {
     // Önceki adımın açtığı liste ve pencereler kapanır (bir sonraki karede).
     if (GImGui) GImGui->OpenPopupStack.resize(0);
     if (s.next >= s.steps.size()) {
+        if (s.failed) { LOG_ERROR("[TARAMA] başarısız"); quit(); return; }
         LOG_INFO("[TARAMA] bitti: " << s.steps.size() << " adım, ImGui doğrulaması temiz");
         quit();
         return;

@@ -765,7 +765,7 @@ Testler başlıksızdır: pencere ve GPU olmadan çalışır. Bütün test progr
 
 - **`rhi_parity`:** üç arka uçta piksel eşliği (§7.12).
 - **`MyEngineRenderBench`:** oyunun ve editörün kullandığı çizim yolunu deterministik senaryolarla ölçer (10 000 sprite: dönüşsüz/ölçekli/dönen/24 dokulu; 200×200 tilemap; 10 000 parçacık; metin; çarpıştırıcı çizgileri; ekran efektleri; hiyerarşi; overdraw; fizik), son kareleri PNG yazar ve iki kareyi piksel toleransıyla karşılaştırır. Optimizasyonlar hem hız hem görsel eşdeğerlik açısından sayıyla doğrulandı.
-- **Godot karşılaştırması** (`bench/godot` + `tools/compare_godot.sh`): aynı senaryoların Godot 4 karşılığı; iki motorun son kareleri piksel düzeyinde aynı ya da kanal başına en fazla 1 farklıdır.
+- **Godot karşılaştırması** (`bench/godot` + `tools/bench_suite.sh`): aynı senaryoların Godot 4 karşılığı; koşullar denetlenir (prizde değilse ölçmez), her koşunun ham sonucu ve ortam kaydedilir, sıra her turda değişir, iki motorun son kareleri piksel piksel karşılaştırılır ve `tools/bench_report.py` bütün koşuların dağılımını gösterir (§17.3, `docs/OLCUM_GODOT.md`).
 
 ### 15.4 Sanitizer ve fuzz
 
@@ -856,14 +856,24 @@ Kalan maddeler öncelik sırasına konup Faz C'nin başına (C0) **15 iş** olar
 
 Ayrıca tilemap parçalarının GPU'da kalıcı tutulmasıyla 200×200 haritada sahne CPU süresi ~0,5 ms'den ~0,1 ms'ye indi; Box2D'nin çok çekirdekte çalışmasıyla 10 000 gövdede fizik adımı 5,7 ms'den 2,5 ms'ye indi.
 
-### 17.3 Godot 4 ile karşılaştırma (v3.12; Apple M4, pilde)
+### 17.3 Godot 4 ile karşılaştırma (2026-10-20; Apple M4, prizde)
 
-Aynı senaryolar, aynı dokular, konumlar, kamera ve çizim sırası; son kareler piksel düzeyinde aynı ya da kanal başına en fazla 1 farklı:
+Ayrıntılı yöntem, bütün koşular ve görüntü kanıtları: [`docs/OLCUM_GODOT.md`](OLCUM_GODOT.md); ham veri `bench/results/2026-10-20-godot*/`.
 
-- **Çizim:** başa baş ya da önde (hiyerarşi 1,5×, çok dokulu 1,4×, ekran efektli 1,1×); ışıklı sahnede başa baş ve daha düşük CPU süresi. Overdraw sahnesinde GPU fragment süresi Metal izinde Godot'tan %7 uzun.
-- **Fizik:** 3000 gövdede kare hızı ~5×, fizik adımı ~19× hızlı (0,8 ms'ye karşı 16 ms; iki motorda da uyku kapalı, ham çözücü hızı).
+**Koşullar:** MyEngine 5.1.0 (Release) ↔ Godot 4.7.2 (resmi), ikisi de Metal, 1280×720 piksel pencere, VSync kapalı; prizde, düşük güç modu kapalı, ekran uyanık, başka yük yok. Her senaryo her motorda 5 kez, sıra her turda değişerek; 210 koşunun hiçbirinde termal uyarı yok. Sahneler iki motorda satır satır aynıdır ve son kareler piksel piksel karşılaştırıldı (boş sahne ve tilemap birebir aynı; sprite, ölçek, çok dokulu ve overdraw sahnelerinde fark en çok 1/255; parlama, ışık ve yazıda iki motorun algoritması farklı olduğu için görüntüler de farklı). Bir motor ancak **en kötü koşusu öbürünün en iyi koşusundan iyiyse** "hızlı" sayıldı.
 
-Bu ölçümler makine pildeyken alındı; macOS pilde GPU'yu düşük güç durumunda tuttuğu için sonuçlar gürültülüdür. Faz B'nin mimari değişikliklerinden sonraki önce/sonra karşılaştırması prizde alınmak üzere bekleyen bir iştir (§18).
+| Yük | Sonuç |
+|---|---|
+| 10 bin sprite (normal oyun ölçeği) | İki motor da macOS'un pencere sunum tabanında (~2,1 ms ≈ 470 FPS); 11 çizim senaryosunun 8'inde fark ölçülemiyor (**başa baş**). 24 dokulu sahnede MyEngine **1,55×**, yazıda 1,31× hızlı. |
+| 100 bin sprite (çizici yükü) | MyEngine **5,7–6,1×** hızlı (statik, ölçekli, döndürülen, ışıklı, efektli), 24 dokulu sahnede **8,4×**. Godot'nun süresi sprite sayısıyla doğru orantılı (sprite başına ~160 ns CPU; MyEngine ~19 ns). |
+| Fizik, 1000 gövde (iki çözücü de yığını tutuyor) | Kutularda MyEngine **1,32×**, dairelerde **Godot 1,12×** hızlı. |
+| Fizik, 3000 gövde | MyEngine ~6× hızlı, ancak eşit şartlı değil: Godot'nun çözücüsü bu sayıda yığını sızdırıyor (yalnız zorlama testi). |
+
+**Adalet notu:** test Godot'nun olağan yolunu (her sprite bir `Sprite2D` düğümü) kullanır; Godot'nun on binlerce nesne için önerdiği `MultiMeshInstance2D` yolu bu kıyasın kapsamında değildir. Farkın kaynağı mimaridir: Godot düğüm başına iş yapar, MyEngine sprite'ları ECS bileşeni olarak tutar ve tek instance ile toplu çizer.
+
+**Geri çekilen eski iddialar:** daha önce pildeyken ölçülen "hiyerarşi 1,5×, ekran efektli 1,1×" (10 bin nesnede fark ölçülemiyor) ve "fizikte ~19× hızlı adım" (Godot'nun yığını sızdırdığı, eşit şartlı olmayan bir testten ve motorların kendi adım sayaçlarından geliyordu).
+
+Faz B'nin mimari değişikliklerinden önceki sürümle (v4.1) aynı yöntemle önce/sonra karşılaştırması henüz yapılmadı (§18).
 
 ---
 
@@ -876,7 +886,7 @@ Bu ölçümler makine pildeyken alındı; macOS pilde GPU'yu düşük güç duru
 - **Yazı:** tek kanallı SDF kullanılır; MSDF (sivri köşelerin keskinliği) ve sağdan sola/harf birleştirmeli yazılar (Arapça, Hintçe) yoktur.
 - **Ses:** gerçek oda yankısı (reverb) yoktur.
 - **Ağ** ve **iskelet animasyonu (Skeleton2D, IK)** plan dışı bırakıldı.
-- **Ölçüm:** Faz B sonrası performans karşılaştırması prizde yeniden alınmalıdır.
+- **Ölçüm:** Godot karşılaştırması prizde ve kanıtlı yöntemle yeniden yapıldı (§17.3); Faz B öncesi sürümle (v4.1) önce/sonra karşılaştırması henüz yapılmadı.
 - **Windows'ta bir kez görülen aralıklı çökme:** Windows CI'da bir koşuda ses testinin hemen ardından çökme görüldü, aynı commit'in yeniden koşusu temiz geçti; çökme işleyicisi bundan sonra böyle bir durumda yığın izini verecektir.
 
 ---

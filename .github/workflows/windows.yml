@@ -26,9 +26,15 @@ env:
 
 jobs:
   test:
-    name: Testler (Debug)
+    name: Testler (${{ matrix.config }})
     runs-on: windows-latest
     timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        config: [Debug, Release]
+    env:
+      MYENGINE_CONFIG: ${{ matrix.config }}
     steps:
       - uses: actions/checkout@v7
 
@@ -48,11 +54,24 @@ jobs:
         with:
           version: "v0.18.0"
 
-      - name: Derle ve test et (Debug)
+      - name: Derle ve test et
         shell: cmd
         run: |
           set "MYENGINE_SCCACHE=%SCCACHE_PATH%"
           powershell -NoProfile -ExecutionPolicy Bypass -File tools\windows\MyEngine.ps1 -Mode test -NoPause
+
+      - name: Tekrarlanabilir QA raporu
+        shell: pwsh
+        run: python tools/qa.py --build build/windows --config '${{ matrix.config }}' --profile smoke --stages headless --out 'build/qa/windows-${{ matrix.config }}'
+
+      - name: Test günlükleri
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: Windows-QA-${{ matrix.config }}
+          path: |
+            build/qa/
+            build/windows/Testing/Temporary/
 
       - name: vcpkg önbelleği (kaydet)
         if: always() && steps.vcpkg-cache.outputs.cache-hit != 'true'

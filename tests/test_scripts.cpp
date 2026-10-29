@@ -5,10 +5,12 @@
 #include "TestHarness.h"
 #include "Runtime/DefaultSystems.h"
 #include "Core/FileUtil.h"
+#include "Core/BackgroundTasks.h"
 #include "Scene/Components/Components.h"
 #include "Gameplay/ModuleAbi.h"
 #include "Gameplay/ScriptModule.h"
 #include "Gameplay/ScriptRegistry.h"
+#include "Platform/Process.h"
 #include "Scene/GameData.h"
 #include "Scene/ProjectSettings.h"
 #include "Scene/Scene.h"
@@ -69,7 +71,10 @@ int main() {
               "başlık klasörü olmayan SDK reddedilir");
     }
 
-    const fs::path root = fs::temp_directory_path() / "myengine_script_builder_test";
+    // Debug and sanitizer suites may run concurrently; neither may overwrite
+    // the other's source files or remove its in-progress compiler outputs.
+    const fs::path root = fs::temp_directory_path() /
+        ("myengine_script_builder_test_" + std::to_string(Process::currentId()));
     fs::remove_all(root);
 
     std::puts("\n[2] Kaynaklar");
@@ -298,7 +303,8 @@ int main() {
 
             // ── [5] SDK'nın geniş kesiti: derlenir, oyun gibi yüklenir, çalışır ──
             std::puts("\n[5] Her şey script'i (tests/sdk/KitchenSink.cpp)");
-            const fs::path sinkRoot = fs::temp_directory_path() / "myengine_kitchen_sink";
+            const fs::path sinkRoot = fs::temp_directory_path() /
+                ("myengine_kitchen_sink_" + std::to_string(Process::currentId()));
             fs::remove_all(sinkRoot);
             std::string source;
             FileUtil::readFile(fs::path(MYENGINE_TEST_SOURCE_DIR) / "tests" / "sdk" / "KitchenSink.cpp", source);
@@ -312,12 +318,17 @@ int main() {
             CHECK(built.ok && fs::is_regular_file(built.module),
                   "üretilen SDK'ya karşı derlenir ve bağlanır");
             if (built.ok) {
+                const fs::path foreignCopy = fs::temp_directory_path() / "myengine_scripts" /
+                    ("foreign-process-" + std::to_string(Process::currentId()) + ".dylib");
+                writeFile(foreignCopy, "owned by a different process");
                 std::string loadError;
                 ScriptModule::setModulePath(built.module);
                 const bool loaded = ScriptModule::load(loadError);   // RTLD_NOW: her sembol çözülmeli
                 if (!loaded) std::printf("    | %s\n", loadError.c_str());
                 CHECK(loaded && ScriptRegistry::has("KitchenSink"),
                       "modül yüklenir (motor sembollerinin hepsi bulunur), script kaydolur");
+                CHECK(fs::is_regular_file(foreignCopy), "modül temizliği başka sürecin kopyasını silmez");
+                fs::remove(foreignCopy);
                 if (loaded) {
                     GameData::clear();
                     {
@@ -341,6 +352,8 @@ int main() {
                     SceneManager::processPending();
                     ScriptModule::unload();
                     CHECK(!ScriptRegistry::has("KitchenSink"), "modül kapanınca kaydı silinir");
+                    CHECK(BackgroundTasks::pending() == 0 && !GameData::getBool("kitchen_async_callback"),
+                          "module unload joins active work and discards native callbacks before closing the library");
                 }
             }
             fs::remove_all(sinkRoot);

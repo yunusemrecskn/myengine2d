@@ -442,6 +442,8 @@ void EditorApp::applyProjectSettings(const ProjectInfo& info) {
 void EditorApp::openSettings(SettingsWindow::Page page) {
     m_settings.editorRenderer = m_editorRenderer;
     m_settings.runningRenderer = RHI::backendKey(m_window.getBackend());
+    m_settings.rendererSource = m_window.backendSource();
+    m_settings.rendererFallbackReason = m_window.backendFallbackReason();
     m_settings.open(m_hasProject ? m_projectRoot : std::string(), page);
 }
 
@@ -516,6 +518,10 @@ void EditorApp::persistEditorPreferences() const {
 }
 
 void EditorApp::markDirty(bool dirty) {
+    if(dirty && m_editScene) {
+        auto& registry=m_editScene->getRegistry();
+        for(auto entity:registry.view<RenderTrackingState>()) RenderChanges::mark(registry,entity);
+    }
     m_dirty = dirty;
     if (!m_hasProject) {
         SDL_SetWindowTitle(m_window.getSDLWindow(), "MyEngine 2D");

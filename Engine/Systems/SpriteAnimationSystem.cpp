@@ -36,6 +36,7 @@ void SpriteAnimationSystem::syncSheetSize(SpriteAnimationComponent& anim, const 
 }
 
 void SpriteAnimationSystem::update(Scene& scene, float dt) {
+    RenderChanges::markMatching<SpriteAnimationComponent>(scene.getRegistry(),RenderDirty::Appearance);
     // Kapalı ya da donuk (duraklatılmış) nesnenin karesi ilerlemez (C1.1).
     scene.getRegistry().view<SpriteAnimationComponent, SpriteComponent>(entt::exclude<DisabledTag, FrozenTag>).each(
         [frameDt = dt](auto& anim, auto& sprite) {

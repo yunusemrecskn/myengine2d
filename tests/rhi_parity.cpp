@@ -45,6 +45,8 @@
 #include <cstring>
 #include <string>
 #include <vector>
+#include "Core/Log.h"
+#include <atomic>
 
 namespace {
 
@@ -676,6 +678,9 @@ bool lifetimeChecks(GraphicsDevice& dev, RenderBackend backend) {
 }
 
 int main(int argc, char** argv) {
+    std::atomic<bool> loggedError{false};
+    struct ResetSink { ~ResetSink() { Log::setSink(nullptr); } } resetSink;
+    Log::setSink([&](Log::Level level, const std::string&) { if (level == Log::Level::Error) loggedError.store(true); });
     Runtime::useDefaultSystems();   // sahneler uygulamadaki sistem sırasıyla çalışır
     AssetManager::init();           // shader materyallerinin dokuları (uygulamadaki gibi)
     const std::string backendName = argc > 1 ? argv[1] : "opengl";
@@ -719,7 +724,7 @@ int main(int argc, char** argv) {
 
     // İki kare çiz: ilk karede sürücü tarafı ısınır, ikincisi ölçülür.
     for (int frame = 0; frame < 2; ++frame) {
-        if (!window.beginFrame()) continue;
+        if (!window.beginFrame()) return 11;
         fbo.bind();
         if (frame == 0 && !lifetimeChecks(*window.getDevice(), backend)) return 10;
         Renderer2D::clear(0.12f, 0.13f, 0.18f, 1.f);
@@ -775,8 +780,10 @@ int main(int argc, char** argv) {
 
     std::printf("%s -> %s (%dx%d)\n", RHI::backendName(backend), outPath.c_str(), w, h);
 
+    const bool failed = loggedError.load() || window.getDevice()->hasDeviceError() || !window.getDevice()->waitIdle();
     fbo.destroy();
     Renderer2D::shutdown();
     window.shutdown();
-    return 0;
+    Log::setSink(nullptr);
+    return failed ? 12 : 0;
 }

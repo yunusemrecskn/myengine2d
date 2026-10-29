@@ -37,11 +37,12 @@ struct AppConfig {
 
     // ── Render backend seçimi ────────────────────────────────────────────
     // Boş  → platformun varsayılanı (macOS: Metal, diğerleri: OpenGL).
-    // Ortam degiskeni MYENGINE_RHI veya `--rhi=<backend>` argümanı bunu ezer.
+    // Öncelik: --rhi=<backend> > MYENGINE_RHI > bu tercih > platform.
     std::optional<RenderBackend> backend;
 
-    // İstenen backend kurulamazsa OpenGL'e düş (kapatılırsa hata verip çıkar).
+    // İstenen kurulamazsa derlemedeki diğer backend'leri dene; kapalıysa hata.
     bool allowBackendFallback = true;
+    RenderDeviceOptions renderDevice;
 
     // Geliştirici kısayolları: F1 çarpışma şekilleri, F12 ekran görüntüsü.
     // Dışa aktarılan oyunda kapalıdır (oyuncu F1'e basınca hata ayıklama

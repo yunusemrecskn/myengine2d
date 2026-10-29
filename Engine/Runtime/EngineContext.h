@@ -2,6 +2,8 @@
 #include "Platform/AppConfig.h"
 #include "Platform/Window.h"
 
+namespace RenderV2 { class RendererContext; }
+
 // ══════════════════════════════════════════════════════════════════════════════
 //  EngineContext — süreç düzeyindeki sistemlerin yaşam döngüsü (Faz B9c)
 //
@@ -19,7 +21,7 @@
 // ══════════════════════════════════════════════════════════════════════════════
 class EngineContext {
 public:
-    EngineContext() = default;
+    EngineContext();
     ~EngineContext();   // stop()
     EngineContext(const EngineContext&) = delete;
     EngineContext& operator=(const EngineContext&) = delete;
@@ -31,10 +33,12 @@ public:
     bool running() const { return m_running; }
 
     Window& window() { return m_window; }
+    RenderV2::RendererContext* renderer() { return m_renderer.get(); }
 
 private:
     void applyIcon(const std::string& path);   // PNG → pencere simgesi (okunamazsa sessiz)
 
     Window m_window;
+    std::unique_ptr<RenderV2::RendererContext> m_renderer;
     bool   m_running = false;
 };

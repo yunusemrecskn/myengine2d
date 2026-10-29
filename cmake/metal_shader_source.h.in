@@ -1,0 +1,12 @@
+// Generated from the canonical .metal source. Do not edit.
+#pragma once
+static NSString* const kMetalShaderSource = @R"MYENGINE_MSL(
+@MYENGINE_METAL_SOURCE@
+)MYENGINE_MSL";
+
+static NSString* const kCullMetalSource = @R"MYENGINE_MSL(
+@MYENGINE_METAL_CULL_SOURCE@
+)MYENGINE_MSL";
+static NSString* const kBloomMetalSource = @R"MYENGINE_MSL(
+@MYENGINE_METAL_BLOOM_SOURCE@
+)MYENGINE_MSL";

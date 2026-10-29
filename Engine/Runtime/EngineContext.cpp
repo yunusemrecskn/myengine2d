@@ -1,5 +1,6 @@
 #include "Runtime/EngineContext.h"
 #include "Renderer/Renderer2D.h"
+#include "Renderer/V2/RendererContext.h"
 #include "Assets/AssetManager.h"
 #include "Audio/AudioEngine.h"
 #include "Platform/Input.h"
@@ -7,6 +8,7 @@
 #include "Core/Log.h"
 #include <vector>
 
+EngineContext::EngineContext() = default;
 EngineContext::~EngineContext() { stop(); }
 
 void EngineContext::applyIcon(const std::string& path) {
@@ -32,7 +34,7 @@ bool EngineContext::start(const AppConfig& config) {
     if (m_running) return true;
     if (!m_window.init(config.title, config.width, config.height,
                        config.vsync, config.fullscreen,
-                       config.backend, config.allowBackendFallback)) {
+                       config.backend, config.allowBackendFallback, config.renderDevice)) {
         LOG_ERROR("Window could not be created!");
         return false;
     }
@@ -42,6 +44,7 @@ bool EngineContext::start(const AppConfig& config) {
     if (!config.icon.empty()) applyIcon(config.icon);
 
     Renderer2D::init();
+    m_renderer=std::make_unique<RenderV2::RendererContext>(*m_window.getDevice());
     AssetManager::init();       // doku yükleyicisi Renderer2D'yi kullanır
     AudioEngine::init();        // aygıt yoksa sessiz sürer
     JobSystem::get();           // işçiler ilk karede değil açılışta başlar
@@ -55,6 +58,7 @@ void EngineContext::stop() {
     AudioEngine::shutdown();
     AssetManager::shutdown();   // dokular cihaz yaşarken bırakılır
     Input::shutdown();          // oyun kolları
+    m_renderer.reset();         // V2 resources retire while the device is alive
     Renderer2D::shutdown();
     m_window.shutdown();        // en son: GPU cihazı
 }

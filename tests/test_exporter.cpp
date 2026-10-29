@@ -5,6 +5,7 @@
 #include "Assets/AssetManager.h"
 #include "Renderer/Renderer2D.h"
 #include "Core/VirtualFS.h"
+#include "Core/FileUtil.h"
 #include "stb/stb_image.h"
 #include "stb/stb_image_write.h"
 #include "Platform/Process.h"
@@ -158,6 +159,42 @@ int main(){
     VirtualFS::unmount();
     // ikinci calistirma (uzerine yazma) sorunsuz mu
     CHECK(GameExporter::run(o,sum,err), "ikinci aktarim (overwrite) sorunsuz");
+
+    // An asset can disappear while the export is running. The last working
+    // application and shareable zip must survive a failure after runtime copy.
+    std::string previousPack;
+    FileUtil::readFile(pak, previousPack);
+    ExportOptions interrupted = o;
+    interrupted.onLine = [&](const std::string& line) {
+        if (line.find("Varlıklar paketleniyor") != std::string::npos)
+            fs::remove(project / "ornekler/harita.tmj");
+    };
+    CHECK(!GameExporter::run(interrupted, sum, err), "disappearing asset fails the export");
+    std::string retainedPack;
+    CHECK(FileUtil::readFile(pak, retainedPack) && retainedPack == previousPack,
+          "failed export preserves the previous working application's package");
+    writeFile(project / "ornekler/harita.tmj", "{}");
+
+    ExportOptions projectRootOutput = o;
+    projectRootOutput.outDir = project.u8string();
+    CHECK(!GameExporter::run(projectRootOutput, sum, err), "project root cannot be used as an export destination");
+#if defined(__APPLE__) || defined(_WIN32)
+    const fs::path zipFile = out / (o.exeName +
+#if defined(__APPLE__)
+        "-macOS.zip"
+#else
+        "-Windows.zip"
+#endif
+    );
+    const fs::path zipBackup = sandbox / "original.zip";
+    fs::rename(zipFile, zipBackup);
+    writeFile(zipFile / "keep.txt", "unrelated directory");
+    CHECK(!GameExporter::run(o, sum, err), "an incompatible zip destination fails publication");
+    CHECK(FileUtil::readFile(pak, retainedPack) && retainedPack == previousPack && fs::exists(zipFile / "keep.txt"),
+          "failed publication rolls back the application and preserves unrelated destination data");
+    fs::remove_all(zipFile);
+    fs::rename(zipBackup, zipFile);
+#endif
 
     // Proje dışındaki mevcut bir sahnenin paketlenmesine izin verilmemeli.
     // Doğrulama runtime/çıktı oluşturmadan önce yapılır.

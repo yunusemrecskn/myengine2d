@@ -1,3 +1,6 @@
+#if MYENGINE_HAS_METAL
+#include "RHI/MetalDevice.h"
+#endif
 #include "Renderer/PostProcess.h"
 #include "Renderer/Framebuffer.h"
 #include "Renderer/Renderer2D.h"
@@ -5,6 +8,7 @@
 #include "Renderer/RenderSettings.h"
 #include <algorithm>
 #include <cstdint>
+#include <cstdlib>
 #include <memory>
 #include <vector>
 
@@ -18,7 +22,8 @@ constexpr std::uint64_t kEvictAfterUses = 240;
 // Canlı boyutlandırmada her kare yeni boyut gelir: sınır aşılınca en uzun
 // süredir kullanılmayan atılır, bellek birikmez. Editörde aynı karede birkaç
 // görüntü alanı (sahne, oyun) kendi zincirini kullanır; hepsi sığar.
-constexpr std::size_t kMaxChains = 4;
+constexpr std::size_t kMaxChains = 12;
+constexpr std::size_t kMaxVersions = 3;
 
 struct Chain {
     int width = 0, height = 0;
@@ -27,6 +32,7 @@ struct Chain {
     int levelCount = 0;
     Framebuffer screenCopy;            // RGBA16F; ekran okuyan shader'lar için (ilk kullanımda)
     std::uint64_t lastUse = 0;
+    std::uint64_t lastFrame = 0;
 };
 
 std::vector<std::unique_ptr<Chain>> g_chains;
@@ -37,14 +43,34 @@ TextureHandle      g_black = kInvalidTexture;   // parlama kapalıyken ikinci gi
 int                g_lastLevels = 0;
 bool               g_screenCaptured = false;   // bu begin/end arasında kopya alındı mı
 
+bool fusedBloomEnabled(const GraphicsDevice& dev) {
+    if(const char* mode=std::getenv("MYENGINE_FUSED_BLOOM")) return mode[0]=='1';
+    // MoltenVK gained throughput but regressed p95/p99 in paired testing.
+    // Keep Vulkan opt-in until both throughput and tail gates pass.
+    return dev.backend()==RenderBackend::Metal;
+}
+
 Chain* acquireChain(int width, int height) {
     ++g_uses;
+    auto* dev=RHI::device();
+    const auto serial=dev->recordingFrame(),completed=dev->completedFrame();
+    const char* versionMode=std::getenv("MYENGINE_POST_VERSIONS");
+    // Paired bloom tests favored one synchronized chain on both native APIs.
+    // Keep extra HDR versions opt-in until their tail latency also improves.
+    const bool versioned=versionMode && versionMode[0]=='1';
+    Chain* busy=nullptr;std::size_t matching=0;
     for (auto& chain : g_chains) {
         if (chain->width == width && chain->height == height) {
-            chain->lastUse = g_uses;
-            return chain.get();
+            ++matching;
+            if(!versioned || chain->lastFrame<=completed || chain->lastFrame==serial) {
+                chain->lastUse=g_uses;chain->lastFrame=serial;return chain.get();
+            }
+            if(!busy || chain->lastUse<busy->lastUse) busy=chain.get();
         }
     }
+    // Bound memory even if an external caller queues more work than usual.
+    // Reuse remains correct through backend barriers; it just loses overlap.
+    if(matching>=kMaxVersions) {busy->lastUse=g_uses;busy->lastFrame=serial;return busy;}
     g_chains.erase(std::remove_if(g_chains.begin(), g_chains.end(),
                                   [](const std::unique_ptr<Chain>& c) {
                                       return c->lastUse + kEvictAfterUses < g_uses &&
@@ -64,13 +90,18 @@ Chain* acquireChain(int width, int height) {
     chain->width = width;
     chain->height = height;
     chain->lastUse = g_uses;
+    chain->lastFrame = serial;
     if (!chain->scene.create(width, height, RenderTargetFormat::RGBA16F)) return nullptr;
     int w = width, h = height;
     for (int i = 0; i < kMaxLevels; ++i) {
         w = std::max(1, w / 2);
         h = std::max(1, h / 2);
         if (i > 0 && std::min(w, h) < 4) break;
-        if (!chain->levels[i].create(w, h, RenderTargetFormat::RGBA16F)) break;
+        bool storage=i<4 && fusedBloomEnabled(*dev);
+#if MYENGINE_HAS_METAL
+        if(dev->backend()==RenderBackend::Metal && metalRasterBloomEnabled(*dev)) storage=false;
+#endif
+        if (!chain->levels[i].create(w, h, RenderTargetFormat::RGBA16F, storage)) break;
         chain->levelCount++;
     }
     g_chains.push_back(std::move(chain));
@@ -95,6 +126,10 @@ TextureHandle blackTexture(GraphicsDevice& dev) {
 glm::vec4 texel(const Framebuffer& fb) {
     return { 1.f / static_cast<float>(fb.getWidth()), 1.f / static_cast<float>(fb.getHeight()),
              0.f, 0.f };
+}
+
+bool alignedHalf(const Framebuffer& source,const Framebuffer& destination) {
+    return source.getWidth()==2*destination.getWidth() && source.getHeight()==2*destination.getHeight();
 }
 
 }  // namespace
@@ -129,8 +164,20 @@ void PostProcess::end(const EnvironmentSettings& env) {
     int levels = 0;
     if (env.glow && chain->levelCount > 0) {
         levels = chain->levelCount;
+        BloomDownsampleDesc fused;
+        fused.source=sceneTex;
+        fused.threshold=env.glowThreshold;
+        fused.knee=std::max(env.glowThreshold*.5f,.05f);
+        for(int i=0;i<std::min(levels,4);++i) {
+            if(!alignedHalf(i?chain->levels[i-1]:chain->scene,chain->levels[i])) break;
+            fused.targets[fused.levels++]=chain->levels[i].getHandle();
+        }
+        const int generated=fused.levels>=2 && fusedBloomEnabled(*dev) && dev->downsampleBloom(fused)
+            ? static_cast<int>(fused.levels) : 0;
+        if(!generated) {
         FullscreenDesc d;
-        d.pass = PostPass::Prefilter;
+        d.pass = alignedHalf(chain->scene,chain->levels[0])?PostPass::Prefilter2x:PostPass::Prefilter;
+        d.overwritesTarget = true;
         d.textures[0] = sceneTex;
         d.params[0] = texel(chain->scene);
         d.params[0].z = env.glowThreshold;
@@ -138,9 +185,12 @@ void PostProcess::end(const EnvironmentSettings& env) {
         dev->bindRenderTarget(chain->levels[0].getHandle());
         dev->drawFullscreen(d);
 
-        for (int i = 1; i < levels; ++i) {
+        }
+
+        for (int i = std::max(generated,1); i < levels; ++i) {
             FullscreenDesc down;
-            down.pass = PostPass::Downsample;
+            down.pass = alignedHalf(chain->levels[i-1],chain->levels[i])?PostPass::Downsample2x:PostPass::Downsample;
+            down.overwritesTarget = true;
             down.textures[0] = chain->levels[i - 1].getColorTexture();
             down.params[0] = texel(chain->levels[i - 1]);
             dev->bindRenderTarget(chain->levels[i].getHandle());
@@ -163,6 +213,7 @@ void PostProcess::end(const EnvironmentSettings& env) {
     // ── Birleştirme (çıkış hedefine) ─────────────────────────────────────
     FullscreenDesc c;
     c.pass = PostPass::Composite;
+    c.overwritesTarget = true;
     c.textures[0] = sceneTex;
     c.textures[1] = levels > 0 ? chain->levels[0].getColorTexture() : blackTexture(*dev);
     // Seviye 0, kademe sayısı kadar bulanık kopyanın toplamıdır → ortalama.
@@ -191,6 +242,7 @@ unsigned int PostProcess::captureScreen() {
         Renderer2D::flush();
         FullscreenDesc copy;
         copy.pass = PostPass::Copy;
+        copy.overwritesTarget = true;
         copy.textures[0] = chain->scene.getColorTexture();
         dev->bindRenderTarget(chain->screenCopy.getHandle());
         dev->drawFullscreen(copy);

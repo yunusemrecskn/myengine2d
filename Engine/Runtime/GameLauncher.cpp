@@ -94,6 +94,7 @@ public:
     std::string language = "auto";   // çeviri dili (project.json → game.language)
     fs::path    scriptModule; // boşsa script modülü yok (script'ler gömülü ya da hiç yok)
     int         debugPort = 0; // editörün canlı hata ayıklayıcısı (--debug-port); 0 = yok
+    bool        startupSucceeded = false;
 
     void onInit() override {
         // Arayüz, oyunun tasarlandığı (taban) çözünürlüğe göre ölçeklenir.
@@ -126,8 +127,11 @@ public:
         LOG_INFO("Başlangıç sahnesi: " << startScene);
         SceneManager::loadScene(startScene);
         SceneManager::processPending();
-        if (!SceneManager::getCurrent())
+        if (!SceneManager::getCurrent()) {
             fail("Başlangıç sahnesi açılamadı: " + startScene);
+            return;
+        }
+        startupSucceeded = true;
         if (debugPort > 0) m_debug.connect(debugPort, getConfig().title);
     }
 
@@ -156,8 +160,9 @@ private:
         std::string text = message;
         if (const fs::path logs = PlatformPaths::logDirectory(getConfig().title); !logs.empty())
             text += "\n\nAyrıntılar: " + (logs / "game.log").string();
-        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, getConfig().title.c_str(), text.c_str(),
-                                 getWindow().getSDLWindow());
+        if (!std::getenv("MYENGINE_NO_ERROR_DIALOGS"))
+            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, getConfig().title.c_str(), text.c_str(),
+                                     getWindow().getSDLWindow());
         quit();
     }
 };
@@ -262,7 +267,7 @@ int play(const AppConfig& cfg, const std::string& startScene, const std::string&
     game.scriptModule = scriptModule;
     game.debugPort = debugPort;
     game.run();
-    return 0;
+    return game.startupSucceeded ? 0 : 1;
 }
 
 } // namespace
