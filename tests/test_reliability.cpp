@@ -17,6 +17,13 @@
 #include <future>
 #include <limits>
 #include <string>
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#endif
 
 namespace fs = std::filesystem;
 
@@ -59,6 +66,35 @@ int main(int argc, char** argv) {
           "failed replacement preserves the destination directory");
     CHECK(!FileUtil::writeFileAtomically(root / "missing" / "save.json", "bad"),
           "missing parent is reported as a save failure");
+#if defined(_WIN32)
+    HANDLE locked = CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                                nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    CHECK(locked != INVALID_HANDLE_VALUE, "Windows target is opened without delete sharing");
+    if (locked != INVALID_HANDLE_VALUE) {
+        std::promise<void> started;
+        auto ready = started.get_future();
+        auto saving = std::async(std::launch::async, [&] {
+            started.set_value();
+            return FileUtil::writeFileAtomically(file, "after transient lock");
+        });
+        ready.wait();
+        CHECK(saving.wait_for(std::chrono::milliseconds(50)) == std::future_status::timeout,
+              "atomic save waits for a transient Windows sharing lock");
+        CloseHandle(locked);
+        CHECK(saving.get() && FileUtil::readFile(file, text) && text == "after transient lock",
+              "atomic save succeeds once the sharing lock is released");
+    }
+    locked = CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                         nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    CHECK(locked != INVALID_HANDLE_VALUE, "persistent sharing lock fixture opens");
+    if (locked != INVALID_HANDLE_VALUE) {
+        CHECK(!FileUtil::writeFileAtomically(file, "must not replace locked target"),
+              "persistent Windows sharing lock returns failure within the retry bound");
+        CloseHandle(locked);
+        CHECK(FileUtil::readFile(file, text) && text == "after transient lock",
+              "persistent sharing failure preserves the last committed contents");
+    }
+#endif
 
     ValueStore values;
     for (float v : {1e30f, -1e30f, std::numeric_limits<float>::infinity(),

@@ -10,6 +10,7 @@
 #include "Renderer/ShaderLibrary.h"
 #include <chrono>
 #include "Editor/Tools/NativeFileDialog.h"
+#include "Editor/Shell/NativeMenu.h"
 #include "Editor/Content/EntityTemplates.h"
 #include "Editor/UI/EditorAnim.h"
 #include "Editor/UI/EditorTheme.h"
@@ -960,10 +961,15 @@ void EditorApp::onInit() {
         }
     }
 
+    EditorNativeMenu::setCloseHandler([this] {
+        if (!m_playing && m_tabs.size() > 1) requestCloseSceneTab(m_activeTab);
+        else requestQuit();
+    });
     LOG_INFO("Editor started.");
 }
 
 void EditorApp::onShutdown() {
+    EditorNativeMenu::setCloseHandler({});
     if (m_exportJob && m_exportJob->thread.joinable()) m_exportJob->thread.join();
     m_hotReload.wait();
     persistEditorPreferences();

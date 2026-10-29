@@ -25,6 +25,7 @@ void* resize(void* pointer, std::size_t size) {
 #define STB_IMAGE_STATIC
 #define STB_IMAGE_IMPLEMENTATION
 #define STBI_ONLY_PNG
+#define STBI_ONLY_PNM
 #define STBI_NO_STDIO
 #define STBI_MALLOC(size) allocate(size)
 #define STBI_REALLOC(pointer, size) resize(pointer, size)
@@ -58,5 +59,22 @@ int main() {
     CHECK(!converted && live.empty(), "failed 8-to-16 conversion releases its decoded input");
     for (const auto& entry : live) std::free(entry.first);
     live.clear();
-    return TestHarness::finish("Image allocation failures");
+
+    // The static analyzer's remaining path is the real 16-bit PNM decoder.
+    const unsigned char pnm[] = {'P','5','\n','1',' ','1','\n','6','5','5','3','5','\n',255,255};
+    attempts = 0; failAt = 0;
+    image = stbi_load_from_memory(pnm, sizeof(pnm), &width, &height, &channels, 0);
+    CHECK(image && width == 1 && height == 1 && channels == 1 && image[0] == 255, "16-bit PNM static-analysis path decodes correctly");
+    const int pnmAttempts = attempts;
+    stbi_image_free(image);
+    CHECK(live.empty(), "PNM success frees every allocation");
+    for (int failure = 1; failure <= pnmAttempts; ++failure) {
+        attempts = 0; failAt = failure;
+        image = stbi_load_from_memory(pnm, sizeof(pnm), &width, &height, &channels, 0);
+        stbi_image_free(image);
+        CHECK(live.empty(), "every PNM allocation failure frees decoded input");
+        for (const auto& entry : live) std::free(entry.first);
+        live.clear();
+    }
+    return TestHarness::finish("Image allocation failures including PNM");
 }

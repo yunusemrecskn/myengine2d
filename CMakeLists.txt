@@ -435,7 +435,7 @@ if(MYENGINE_ENABLE_METAL)
 endif()
 
 if(APPLE)
-    set_source_files_properties(Editor/Tools/NativeFileDialogMac.mm
+    set_source_files_properties(Editor/Tools/NativeFileDialogMac.mm Editor/Shell/NativeMenuMac.mm
         PROPERTIES COMPILE_OPTIONS
         "-fobjc-arc;${MYENGINE_OBJCXX_SYSTEM_WARNING_FLAGS}")
     # miniaudio'nun CoreAudio sistem başlıkları C++ pedantic modunda yüzlerce
@@ -488,6 +488,7 @@ endif()
 add_library(myengine_editor STATIC ${MYENGINE_EDITOR_CPP})
 if(APPLE)
     target_sources(myengine_editor PRIVATE Editor/Tools/NativeFileDialogMac.mm)
+    target_sources(myengine_editor PRIVATE Editor/Shell/NativeMenuMac.mm)
 endif()
 if(MYENGINE_ENABLE_METAL)
     target_sources(myengine_editor PRIVATE Editor/ImGuiBackend/ImGuiBackendMetal.mm)
@@ -898,6 +899,17 @@ if(BUILD_TESTING)
         MYENGINE_TEST_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
     add_test(NAME editor_tools COMMAND MyEngineEditorTests)
 
+    add_executable(MyEngineEditorDocumentTests tests/test_editor_documents.cpp)
+    target_link_libraries(MyEngineEditorDocumentTests PRIVATE myengine_editor MyEngineRuntime)
+    add_test(NAME editor_documents COMMAND MyEngineEditorDocumentTests)
+    set_tests_properties(editor_documents PROPERTIES TIMEOUT 30 LABELS "headless"
+        ENVIRONMENT "MYENGINE_EDITOR_NO_PERSIST=1;MYENGINE_NO_ERROR_DIALOGS=1")
+    if(APPLE)
+        add_executable(MyEngineNativeMenuChecks tests/native_menu_checks.mm)
+        set_source_files_properties(tests/native_menu_checks.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+        target_link_libraries(MyEngineNativeMenuChecks PRIVATE myengine_editor MyEngineRuntime)
+    endif()
+
     # Güvenilmeyen içerik okuyucularının fuzz hedefleri (C5.2). Varsayılan:
     # her derleyicide çalışan mutasyon sürücüsü; ctest kısa bir duman koşusu
     # yapar. MYENGINE_LIBFUZZER=ON: clang'in libFuzzer'ıyla (uzun koşular).
@@ -1000,7 +1012,7 @@ if(BUILD_TESTING)
         # hata anında pencere açmadan çıkış (tests/windows_test_init.cpp).
         foreach(_test IN ITEMS MyEngineImageFailureTests MyEngineReliabilityTests MyEngineCoreTests MyEngineExporterTests
                 MyEngineScriptBuilderTests MyEngineGameplayTests MyEngineBaselineTests
-                MyEngineSceneCorrectnessTests MyEngineEditorTests MyEngineRhiParity
+                MyEngineSceneCorrectnessTests MyEngineEditorTests MyEngineEditorDocumentTests MyEngineRhiParity
                 MyEngineSonFenerTests MyEngineRuntimeSoak MyEngineRuntimeWindowChecks MyEngineRenderTests
                 MyEngineRuntimeLifecycleTests MyEngineRenderGraphTests MyEngineRenderExtractTests
                 MyEngineRenderWorldTests MyEngineV2ResourceTests MyEngineAsyncReadbackTests

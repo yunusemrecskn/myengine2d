@@ -258,6 +258,8 @@ def main(argv=None):
         if "headless" in stages:
             run.command("ctest", ["ctest", "--test-dir", build, "-C", configuration, "--output-on-failure",
                                   "--no-tests=error", "--parallel", "1"], env=env, timeout=1800)
+        if "editor" in stages and sys.platform == "darwin":
+            run.command("native-close-menu", [executable(binary_dir, "MyEngineNativeMenuChecks")], env=env)
         if not backends and any(s in stages for s in ("gpu", "editor", "export", "soak")):
             run.record("backends", "BLOCKED", "no compiled backend")
         for backend in backends:

@@ -12,6 +12,7 @@
 #include <climits>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <string_view>
 #include <system_error>
 #include <unordered_set>
@@ -382,7 +383,7 @@ void CodeEditorPanel::pumpChecks() {
 }
 
 void CodeEditorPanel::jumpToDiagnostic(Doc& d, int direction) {
-    if (d.diagnostics.empty()) return;
+    if (d.diagnostics.empty() || d.diagnostics.size() > static_cast<std::size_t>(std::numeric_limits<int>::max())) return;
     // Satır sırasıyla; hatalar uyarılardan önce değil, dosyadaki sırayla.
     std::vector<int> order(d.diagnostics.size());
     for (int i = 0; i < static_cast<int>(order.size()); ++i) order[i] = i;
@@ -394,7 +395,11 @@ void CodeEditorPanel::jumpToDiagnostic(Doc& d, int direction) {
     const int n = static_cast<int>(order.size());
     int position = 0;
     for (int i = 0; i < n; ++i) if (order[i] == d.diagnosticCursor) position = i;
-    if (d.diagnosticCursor >= 0) position = ((position + direction) % n + n) % n;
+    if (d.diagnosticCursor >= 0) {
+        std::int64_t next = (static_cast<std::int64_t>(position) + direction) % n;
+        if (next < 0) next += n;
+        position = static_cast<int>(next);
+    }
     else if (direction < 0) position = n - 1;
     d.diagnosticCursor = order[position];
     const CodeDiagnostic& target = d.diagnostics[d.diagnosticCursor];
