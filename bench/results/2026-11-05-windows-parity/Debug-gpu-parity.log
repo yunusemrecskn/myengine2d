@@ -1,0 +1,29 @@
+opengl correctness PASS
+opengl batch PASS
+opengl post PASS
+opengl light PASS
+opengl shapes PASS
+opengl shader PASS
+opengl viewport PASS
+vulkan correctness PASS
+vulkan frame.end PASS
+vulkan frame.reset PASS
+vulkan frame.submit PASS
+vulkan queue.submit PASS
+vulkan descriptor.reset PASS
+vulkan command.reset PASS
+vulkan present.queue PASS
+vulkan present.wait PASS
+vulkan present.reset PASS
+vulkan batch PASS
+vulkan post PASS
+vulkan light PASS
+vulkan shapes PASS
+vulkan shader PASS
+vulkan viewport PASS
+vulkan batch parity PASS
+vulkan post parity PASS
+vulkan light parity FAIL
+vulkan shapes parity FAIL
+vulkan shader parity FAIL
+vulkan viewport parity PASS

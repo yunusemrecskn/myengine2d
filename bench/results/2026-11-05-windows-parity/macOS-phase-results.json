@@ -1,0 +1,56 @@
+[
+  {
+    "phase": "zero",
+    "mode": "light",
+    "passed": true,
+    "detail": "[INFO]  AssetManager initialized.\nAYNI  /Users/mehmet/Desktop/2D Game Engine/build/qa/sampling-native-20261105/zero/vulkan-light.png | 0 / 86016 piksel farkli (0.0000%), en buyuk kanal farki 0 (tolerans 2)\n"
+  },
+  {
+    "phase": "zero",
+    "mode": "shapes",
+    "passed": true,
+    "detail": "[INFO]  AssetManager initialized.\nAYNI  /Users/mehmet/Desktop/2D Game Engine/build/qa/sampling-native-20261105/zero/vulkan-shapes.png | 0 / 86016 piksel farkli (0.0000%), en buyuk kanal farki 0 (tolerans 1)\n"
+  },
+  {
+    "phase": "zero",
+    "mode": "shader",
+    "passed": true,
+    "detail": "[INFO]  AssetManager initialized.\nAYNI  /Users/mehmet/Desktop/2D Game Engine/build/qa/sampling-native-20261105/zero/vulkan-shader.png | 0 / 86016 piksel farkli (0.0000%), en buyuk kanal farki 0 (tolerans 1)\n"
+  },
+  {
+    "phase": "positive",
+    "mode": "light",
+    "passed": true,
+    "detail": "[INFO]  AssetManager initialized.\nAYNI  /Users/mehmet/Desktop/2D Game Engine/build/qa/sampling-native-20261105/positive/vulkan-light.png | 0 / 86016 piksel farkli (0.0000%), en buyuk kanal farki 0 (tolerans 2)\n"
+  },
+  {
+    "phase": "positive",
+    "mode": "shapes",
+    "passed": true,
+    "detail": "[INFO]  AssetManager initialized.\nAYNI  /Users/mehmet/Desktop/2D Game Engine/build/qa/sampling-native-20261105/positive/vulkan-shapes.png | 0 / 86016 piksel farkli (0.0000%), en buyuk kanal farki 0 (tolerans 1)\n"
+  },
+  {
+    "phase": "positive",
+    "mode": "shader",
+    "passed": true,
+    "detail": "[INFO]  AssetManager initialized.\nAYNI  /Users/mehmet/Desktop/2D Game Engine/build/qa/sampling-native-20261105/positive/vulkan-shader.png | 0 / 86016 piksel farkli (0.0000%), en buyuk kanal farki 0 (tolerans 1)\n"
+  },
+  {
+    "phase": "negative",
+    "mode": "light",
+    "passed": true,
+    "detail": "[INFO]  AssetManager initialized.\nAYNI  /Users/mehmet/Desktop/2D Game Engine/build/qa/sampling-native-20261105/negative/vulkan-light.png | 0 / 86016 piksel farkli (0.0000%), en buyuk kanal farki 0 (tolerans 2)\n"
+  },
+  {
+    "phase": "negative",
+    "mode": "shapes",
+    "passed": true,
+    "detail": "[INFO]  AssetManager initialized.\nAYNI  /Users/mehmet/Desktop/2D Game Engine/build/qa/sampling-native-20261105/negative/vulkan-shapes.png | 0 / 86016 piksel farkli (0.0000%), en buyuk kanal farki 0 (tolerans 1)\n"
+  },
+  {
+    "phase": "negative",
+    "mode": "shader",
+    "passed": true,
+    "detail": "[INFO]  AssetManager initialized.\nAYNI  /Users/mehmet/Desktop/2D Game Engine/build/qa/sampling-native-20261105/negative/vulkan-shader.png | 0 / 86016 piksel farkli (0.0000%), en buyuk kanal farki 0 (tolerans 1)\n"
+  }
+]

@@ -1,0 +1,186 @@
+{
+  "validation": true,
+  "vulkan_faults": true,
+  "correctness_only": false,
+  "backends": [
+    "opengl",
+    "vulkan"
+  ],
+  "binary_sha256": {
+    "D:\\a\\MyEngine2D\\MyEngine2D\\build\\windows-ninja\\Release\\MyEngineRenderBench.exe": "7241b07534869fbb3633c647ec657b91e9f4b3517bee2916bd33231ff31e437c",
+    "D:\\a\\MyEngine2D\\MyEngine2D\\build\\windows-ninja\\Release\\MyEngineRhiParity.exe": "9bf7d6d99f11c62597db39e13edfbee6ea81a4e84a1888c593ac0d26c46ac7c9",
+    "D:\\a\\MyEngine2D\\MyEngine2D\\build\\windows-ninja\\Release\\MyEngineRenderTests.exe": "794e8b0c591c838c6c9f47a2c85989db7b50b8dd406b3415f2daff4c41a48ffb"
+  },
+  "binaries_unchanged": true,
+  "test_options": {},
+  "unavailable_optional_tests": [],
+  "tests": [
+    {
+      "backend": "opengl",
+      "test": "correctness",
+      "passed": true,
+      "effective_configuration": null
+    },
+    {
+      "backend": "opengl",
+      "test": "batch",
+      "passed": true
+    },
+    {
+      "backend": "opengl",
+      "test": "post",
+      "passed": true
+    },
+    {
+      "backend": "opengl",
+      "test": "light",
+      "passed": true
+    },
+    {
+      "backend": "opengl",
+      "test": "shapes",
+      "passed": true
+    },
+    {
+      "backend": "opengl",
+      "test": "shader",
+      "passed": true
+    },
+    {
+      "backend": "opengl",
+      "test": "viewport",
+      "passed": true
+    },
+    {
+      "backend": "vulkan",
+      "test": "correctness",
+      "passed": true,
+      "effective_configuration": {
+        "synchronization2": true,
+        "frame_depth": 3,
+        "present_completion": "KHR maintenance1 fences",
+        "sprite_color": "interpolated",
+        "solid_shader": "disabled",
+        "color_io": "float32 fallback",
+        "driver": "llvmpipe Mesa 26.2.4 (git-9a0169f2a7) (LLVM 23.1.2)"
+      }
+    },
+    {
+      "backend": "vulkan",
+      "test": "fault-frame.end",
+      "passed": true
+    },
+    {
+      "backend": "vulkan",
+      "test": "fault-frame.reset",
+      "passed": true
+    },
+    {
+      "backend": "vulkan",
+      "test": "fault-frame.submit",
+      "passed": true
+    },
+    {
+      "backend": "vulkan",
+      "test": "fault-queue.submit",
+      "passed": true
+    },
+    {
+      "backend": "vulkan",
+      "test": "fault-descriptor.reset",
+      "passed": true
+    },
+    {
+      "backend": "vulkan",
+      "test": "fault-command.reset",
+      "passed": true
+    },
+    {
+      "backend": "vulkan",
+      "test": "fault-present.queue",
+      "passed": true
+    },
+    {
+      "backend": "vulkan",
+      "test": "fault-present.wait",
+      "passed": true
+    },
+    {
+      "backend": "vulkan",
+      "test": "fault-present.reset",
+      "passed": true
+    },
+    {
+      "backend": "vulkan",
+      "test": "batch",
+      "passed": true
+    },
+    {
+      "backend": "vulkan",
+      "test": "post",
+      "passed": true
+    },
+    {
+      "backend": "vulkan",
+      "test": "light",
+      "passed": true
+    },
+    {
+      "backend": "vulkan",
+      "test": "shapes",
+      "passed": true
+    },
+    {
+      "backend": "vulkan",
+      "test": "shader",
+      "passed": true
+    },
+    {
+      "backend": "vulkan",
+      "test": "viewport",
+      "passed": true
+    },
+    {
+      "backend": "vulkan",
+      "reference": "opengl",
+      "test": "batch-parity",
+      "passed": true,
+      "detail": "[INFO]  AssetManager initialized.\nAYNI  D:\\a\\MyEngine2D\\MyEngine2D\\build\\qa\\software-gpu-Release\\render\\vulkan-batch.png | 0 / 86016 piksel farkli (0.0000%), en buyuk kanal farki 0 (tolerans 1)\n"
+    },
+    {
+      "backend": "vulkan",
+      "reference": "opengl",
+      "test": "post-parity",
+      "passed": true,
+      "detail": "[INFO]  AssetManager initialized.\nAYNI  D:\\a\\MyEngine2D\\MyEngine2D\\build\\qa\\software-gpu-Release\\render\\vulkan-post.png | 242 / 86016 piksel farkli (0.2813%), en buyuk kanal farki 1 (tolerans 1)\n"
+    },
+    {
+      "backend": "vulkan",
+      "reference": "opengl",
+      "test": "light-parity",
+      "passed": false,
+      "detail": "[INFO]  AssetManager initialized.\nFARKLI D:\\a\\MyEngine2D\\MyEngine2D\\build\\qa\\software-gpu-Release\\render\\vulkan-light.png | 170 / 86016 piksel farkli (0.1976%), en buyuk kanal farki 31 (tolerans 2)\n"
+    },
+    {
+      "backend": "vulkan",
+      "reference": "opengl",
+      "test": "shapes-parity",
+      "passed": false,
+      "detail": "[INFO]  AssetManager initialized.\nFARKLI D:\\a\\MyEngine2D\\MyEngine2D\\build\\qa\\software-gpu-Release\\render\\vulkan-shapes.png | 2 / 86016 piksel farkli (0.0023%), en buyuk kanal farki 206 (tolerans 1)\n"
+    },
+    {
+      "backend": "vulkan",
+      "reference": "opengl",
+      "test": "shader-parity",
+      "passed": false,
+      "detail": "[INFO]  AssetManager initialized.\nFARKLI D:\\a\\MyEngine2D\\MyEngine2D\\build\\qa\\software-gpu-Release\\render\\vulkan-shader.png | 90 / 86016 piksel farkli (0.1046%), en buyuk kanal farki 46 (tolerans 1)\n"
+    },
+    {
+      "backend": "vulkan",
+      "reference": "opengl",
+      "test": "viewport-parity",
+      "passed": true,
+      "detail": "[INFO]  AssetManager initialized.\nAYNI  D:\\a\\MyEngine2D\\MyEngine2D\\build\\qa\\software-gpu-Release\\render\\vulkan-viewport.png | 0 / 86016 piksel farkli (0.0000%), en buyuk kanal farki 0 (tolerans 1)\n"
+    }
+  ]
+}

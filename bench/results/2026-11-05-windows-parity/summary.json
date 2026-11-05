@@ -1,0 +1,20 @@
+{
+  "Debug": {
+    "passed": 26,
+    "total": 29,
+    "failed": [
+      "light-parity",
+      "shapes-parity",
+      "shader-parity"
+    ]
+  },
+  "Release": {
+    "passed": 26,
+    "total": 29,
+    "failed": [
+      "light-parity",
+      "shapes-parity",
+      "shader-parity"
+    ]
+  }
+}
