@@ -60,8 +60,11 @@ public:
         m_slots.clear();
     }
 
-    bool   empty() const { return m_slots.empty(); }
-    size_t size()  const { return m_slots.size(); }
+    bool   empty() const { return size() == 0; }
+    size_t size()  const {
+        return static_cast<size_t>(std::count_if(m_slots.begin(), m_slots.end(),
+            [](const Slot& slot) { return slot.alive; }));
+    }
 
     void emit(Args... args) const {
         // Liste kopyalanmaz: yayın sırasında silinen dinleyici yalnız

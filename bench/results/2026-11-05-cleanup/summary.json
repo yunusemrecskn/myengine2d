@@ -1,0 +1,8 @@
+{
+  "before_allocated_bytes": 25016270848,
+  "after_allocated_bytes": 9465700352,
+  "freed_allocated_bytes": 15550570496,
+  "source_files_verified_unchanged": 786,
+  "retained": "Current mac-debug apps, 39 CTest targets, latest Bitirme II QA and exports, benchmark summaries/frozen source and binaries, verified original profile archives",
+  "removed": "Derived 7.9 GB XML, old sanitizer build after saving logs/configuration, 83 disposable QA copies/cache directories"
+}

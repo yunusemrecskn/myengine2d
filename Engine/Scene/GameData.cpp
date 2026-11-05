@@ -7,6 +7,8 @@
 #include <algorithm>
 #include <cctype>
 #include <chrono>
+#include <cmath>
+#include <limits>
 #include <unordered_map>
 #include <variant>
 
@@ -56,8 +58,19 @@ ValueStore ValueStore::fromJson(const nlohmann::json& in) {
         const auto it = entry->begin();          // tek alan: tür etiketi → değer
         const std::string& type = it.key();
         const nlohmann::json& v = it.value();
-        if (type == "i" && v.is_number_integer()) out.values[entry.key()] = v.get<int>();
-        else if (type == "f" && v.is_number()) out.values[entry.key()] = v.get<float>();
+        if (type == "i" && v.is_number_integer()) {
+            if (v.is_number_unsigned()) {
+                if (v.get<std::uint64_t>() <= static_cast<std::uint64_t>(std::numeric_limits<int>::max()))
+                    out.values[entry.key()] = v.get<int>();
+            } else if (const auto value = v.get<std::int64_t>();
+                       value >= std::numeric_limits<int>::min() && value <= std::numeric_limits<int>::max())
+                out.values[entry.key()] = static_cast<int>(value);
+        }
+        else if (type == "f" && v.is_number()) {
+            const double value = v.get<double>();
+            if (std::isfinite(value) && std::abs(value) <= std::numeric_limits<float>::max())
+                out.values[entry.key()] = static_cast<float>(value);
+        }
         else if (type == "b" && v.is_boolean()) out.values[entry.key()] = v.get<bool>();
         else if (type == "s" && v.is_string()) out.values[entry.key()] = v.get<std::string>();
     }
@@ -68,7 +81,10 @@ void GameData::setInt(const std::string& key, int value) { store().values[key] =
 int GameData::getInt(const std::string& key, int fallback) { return store().getInt(key, fallback); }
 
 int GameData::addInt(const std::string& key, int delta) {
-    const int next = getInt(key, 0) + delta;
+    const auto sum = static_cast<std::int64_t>(getInt(key, 0)) + delta;
+    const int next = static_cast<int>(std::clamp(sum,
+        static_cast<std::int64_t>(std::numeric_limits<int>::min()),
+        static_cast<std::int64_t>(std::numeric_limits<int>::max())));
     setInt(key, next);
     return next;
 }

@@ -14,6 +14,7 @@
 
 #include <unordered_map>
 #include <vector>
+#include <algorithm>
 
 namespace {
 
@@ -31,6 +32,8 @@ constexpr std::size_t   kMaxSets = kPoolSize - 16;
 
 struct VulkanSet {
     VkDescriptorSet set = VK_NULL_HANDLE;
+    TextureHandle texture=kInvalidTexture;
+    std::uint64_t nativeView=0;
     std::uint64_t   lastUse = 0;   // set'i kullanan son kare (GraphicsDevice::recordingFrame)
 };
 std::unordered_map<TextureHandle, VulkanSet> g_sets;
@@ -132,6 +135,8 @@ void newFrameVulkan() {
 }
 
 std::uint64_t textureIdVulkan(TextureHandle texture) {
+    // Every UI reference pins the prospective frame, including cached sets.
+    NativeTexture current;if(!g_device->nativeTexture(texture,current)) return 0;
     auto it = g_sets.find(texture);
     if (it == g_sets.end()) {
         NativeTexture native;
@@ -139,7 +144,7 @@ std::uint64_t textureIdVulkan(TextureHandle texture) {
         // Havuz dolduysa ve yer açılamazsa (hepsi bu karelerde kullanıldı)
         // küçük resim bu kare çizilmez; havuz taşıp boş set dönmez.
         if (liveSetCount() >= kMaxSets && !evictOldestSet()) return 0;
-        VulkanSet entry;
+        VulkanSet entry;entry.texture=texture;entry.nativeView=native.handle;
         entry.set = ImGui_ImplVulkan_AddTexture(static_cast<VkSampler>(native.sampler),
                                                 reinterpret_cast<VkImageView>(native.handle),
                                                 static_cast<VkImageLayout>(native.layout));
@@ -263,8 +268,24 @@ void render(ImDrawData* drawData) {
         break;
     case RenderBackend::Vulkan: {
 #if MYENGINE_HAS_VULKAN
+        // ImGui 1.92 font atlases are created/updated during NewFrame and
+        // layout. GetTexID() asserts until those requests have been uploaded.
+        // The backend normally does this in RenderDrawData(), but our native
+        // texture dependency scan must resolve them before inspecting commands.
+        if (drawData->Textures)
+            for (ImTextureData* texture : *drawData->Textures)
+                if (texture->Status != ImTextureStatus_OK) ImGui_ImplVulkan_UpdateTexture(texture);
         NativePass pass;
-        if (!g_device->beginNativePass(pass)) return;
+        std::vector<NativeTextureRead> reads;
+        // Include only descriptors actually referenced by this draw data, also
+        // retaining a deleted/replaced version already embedded in a command.
+        std::vector<ImTextureID> ids;
+        for(const auto* list:drawData->CmdLists) for(const auto& command:list->CmdBuffer) ids.push_back(command.GetTexID());
+        std::sort(ids.begin(),ids.end());ids.erase(std::unique(ids.begin(),ids.end()),ids.end());
+        auto used=[&](const VulkanSet& entry) {return std::binary_search(ids.begin(),ids.end(),reinterpret_cast<ImTextureID>(entry.set));};
+        for(const auto& pair:g_sets) if(used(pair.second)) reads.push_back({pair.second.texture,NativeSampleStage::Fragment,pair.second.nativeView});
+        for(const auto& entry:g_retiredSets) if(used(entry)) reads.push_back({entry.texture,NativeSampleStage::Fragment,entry.nativeView});
+        if(!g_device->beginNativePass(pass,reads.data(),reads.size())) return;
         ImGui_ImplVulkan_RenderDrawData(drawData, static_cast<VkCommandBuffer>(pass.commandBuffer));
         g_device->nativeStateChanged();
 #endif

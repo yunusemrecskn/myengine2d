@@ -6,6 +6,7 @@
 #include "Gameplay/ScriptRegistry.h"
 #include "Core/Types.h"
 #include <algorithm>
+#include <exception>
 
 namespace {
 enum class ActionType { Push, PushExisting, Pop, Replace, Clear, LoadFile, PushFile };
@@ -45,6 +46,23 @@ std::vector<std::shared_ptr<Scene>>           s_stack;   // alttan üste
 std::vector<PendingAction>                    s_pending;
 Transition                                    s_transition;
 int                                           s_teardownDepth = 0;
+
+std::shared_ptr<Scene> createRegisteredScene(const std::string& name) {
+    const auto found=s_factories.find(name);
+    if(found==s_factories.end()) {LOG_ERROR("Scene not registered: "<<name);return {};}
+    try {
+        // A factory may register/replace factories, including itself.
+        const auto factory=found->second.factory;
+        auto scene=factory?factory():nullptr;
+        if(!scene) LOG_ERROR("Scene factory returned null: "<<name);
+        return scene;
+    } catch(const std::exception& error) {
+        LOG_ERROR("Scene factory failed ("<<name<<"): "<<error.what());
+    } catch(...) {
+        LOG_ERROR("Scene factory failed ("<<name<<"): unknown exception");
+    }
+    return {};
+}
 
 // Süren asenkron yükleme (C1.3).
 struct AsyncLoad {
@@ -171,6 +189,7 @@ bool SceneManager::consumeQuitRequest() {
 }
 
 void SceneManager::clear() {
+    if (rejectDuringTeardown("clear")) return;
     // Temizleme kendinden önce kuyruğa girmiş geçişleri geçersiz kılar:
     // aksi halde Durdur'dan hemen sonra bekleyen bir loadScene yeni bir
     // sahne (ve müziğini) başlatırdı.
@@ -330,12 +349,10 @@ void SceneManager::processPending() {
         switch (action.type) {
 
         case ActionType::Push: {
-            auto it = s_factories.find(action.sceneName);
-            if (it == s_factories.end()) {
-                LOG_ERROR("Scene not registered: " << action.sceneName);
-                break;
-            }
-            pushOnTop(it->second.factory());
+            auto scene=createRegisteredScene(action.sceneName);
+            if(!scene) break;
+            pushOnTop(std::move(scene));
+            activateTop();
             LOG_INFO("Scene pushed: " << action.sceneName
                      << " (stack size: " << s_stack.size() << ")");
             break;
@@ -361,13 +378,11 @@ void SceneManager::processPending() {
         }
 
         case ActionType::Replace: {
-            auto it = s_factories.find(action.sceneName);
-            if (it == s_factories.end()) {
-                LOG_ERROR("Scene not registered: " << action.sceneName);
-                break;
-            }
+            auto scene=createRegisteredScene(action.sceneName);
+            if(!scene) break;
             popAndDestroy(/*reveal=*/false);   // alttaki örtülü kalır
-            pushOnTop(it->second.factory());
+            pushOnTop(std::move(scene));
+            activateTop();
             LOG_INFO("Scene replaced with: " << action.sceneName);
             break;
         }

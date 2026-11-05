@@ -1,3 +1,4 @@
+#include "Scene/RenderChanges.h"
 #include "Scene/TweenManager.h"
 #include "Core/Random.h"
 #include "Core/SafeCall.h"
@@ -157,6 +158,7 @@ void TweenManager::captureFrom(Track& track, entt::registry& registry) {
 
 void TweenManager::applyValue(const Track& track, entt::registry& registry, float t) {
     const float k = Tween::apply(track.ease, t);
+    RenderChanges::mark(registry,track.entity);
 
     switch (track.target) {
     case Target::Position: {
@@ -203,6 +205,7 @@ void TweenManager::applyValue(const Track& track, entt::registry& registry, floa
 // arka arkaya sarsıntılar nesneyi yavaşça kaydırır.
 void TweenManager::restoreShake(const Track& track, entt::registry& registry) {
     if (track.target != Target::Shake) return;
+    RenderChanges::mark(registry,track.entity,RenderDirty::Transform);
     if (auto* tr = registry.try_get<TransformComponent>(track.entity)) {
         tr->position.x = track.from.x;
         tr->position.y = track.from.y;

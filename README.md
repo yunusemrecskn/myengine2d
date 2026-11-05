@@ -1016,7 +1016,9 @@ Paket adları dağıtıma göre değişir.
 | `MYENGINE_LIBFUZZER` | `OFF` | Fuzz hedeflerini clang libFuzzer'ıyla derler (yoksa her derleyicide çalışan sürücüyle) |
 | `BUILD_TESTING` | `ON` | CTest hedeflerini oluşturur |
 
-Arka uç seçimi çalışma zamanında `MYENGINE_RHI` ile değiştirilebilir:
+Arka uç editörde **Ayarlar → Editör → Çizim**, oyun için **Proje → Görüntü** üzerinden seçilir. Editör seçimi yeniden başlatınca uygulanır. Komut satırında `--rhi metal` / `--rhi vulkan` / `--rhi opengl` / `--rhi auto` kullanılabilir. Öncelik: komut satırı → `MYENGINE_RHI` → kayıtlı tercih → platform varsayılanı.
+
+Ortam değişkeni örnekleri:
 
 ```bash
 MYENGINE_RHI=opengl ./MyEngine
@@ -1031,7 +1033,7 @@ $env:MYENGINE_RHI="vulkan"
 .\MyEngine.exe
 ```
 
-İstenen arka uç derlenmemiş veya başlatılamamışsa motor uygun bir arka uca geri dönmeyi dener ve sonucu günlüğe yazar.
+İstenen arka uç derlenmemiş veya başlatılamamışsa motor uygun bir arka uca geri dönmeyi dener ve nedeni gösterir. Ölçüm ve grafik testleri geri dönüş yapmaz. Kalıcı sprite paketleri, GPU culling/indirect çizim, kaynak ömrü ve doğrulama protokolü: [Render backend'leri](docs/RENDER.md).
 
 ## Editör kullanımı
 
@@ -1136,26 +1138,36 @@ cmake --preset mac-release && cmake --build --preset mac-release --parallel
 ./build/mac-release/MyEngineRenderBench compare once.png sonra.png 2  # piksel farkı (tolerans 2)
 ```
 
-Senaryo başına CPU süresinin medyanı ve en iyi değeri, `beginFrame`/`endFrame` beklemeleri, kare süresi, draw call ve batch bölünme sayıları raporlanır. Metal ve Vulkan'da kare süresi büyük ölçüde sunum (drawable/present) beklemesine bağlıdır; çizim maliyetini karşılaştırırken CPU sütunlarına bakın (pencere yüzeyini bekleme süresi CPU'dan düşülür).
+Senaryo başına CPU/GPU süreleri, p50/p95/p99, `beginFrame`/`endFrame` beklemeleri, draw call, upload, tahsis ve descriptor sayaçları raporlanır. Varsayılan offscreen yol Metal drawable/Vulkan swapchain edinmez ve sunum yapmaz. Toplam süre GPU kuyruğunun tamamlanmasını içerir; ekran okuma ve dosya yazımı ölçüm dışındadır. Kontrollü önce/sonra karşılaştırması, ham kare kayıtları ve görüntü delilleri için [render protokolünü](docs/RENDER.md) kullanın.
 
 `--window` sahneyi offscreen hedef yerine 1280×720 piksellik pencereye doğrudan çizer (gerçek oyun döngüsü), `--count N` sprite/gövde sayısını değiştirir. Ek senaryolar: `empty`, `glow` (ekran efektleri), `hierarchy` (100 dönen ebeveyn × 100 çocuk), `overdraw` (300 adet 512×512 yarı saydam katman), `physics_boxes`/`physics_circles` (kaba dökülen gövdeler; her kare bir 1/60 sn fizik adımı).
 
 ### Godot ile karşılaştırma
 
-`bench/godot`, bench senaryolarının Godot 4 karşılığıdır: aynı sayılar, boyutlar, konumlar, dokular, kamera ve çizim sırası. Sprite, tilemap ve overdraw sahnelerinde iki motorun son kareleri piksel düzeyinde karşılaştırılmıştır: aynı ya da kanal başına en fazla 1 farklı. Karşılaştırma betiği iki motoru dönüşümlü çalıştırır ve en iyi koşuları yan yana basar:
+`bench/godot`, ölçüm senaryolarının Godot 4 karşılığıdır: aynı sayılar, boyutlar, konumlar, dokular, kamera ve çizim sırası. Son ölçüm (2026-10-20, Apple M4, prizde, Godot 4.7.2, Metal; ayrıntılar ve bütün koşular [`docs/OLCUM_GODOT.md`](docs/OLCUM_GODOT.md)):
+
+- **10 bin sprite:** iki motor da macOS'un pencere sunum tabanında (~2,1 ms); çizim senaryolarının çoğunda fark ölçülemiyor. 24 dokulu sahnede MyEngine 1,55× hızlı.
+- **100 bin sprite:** MyEngine 5,7–6,1× hızlı, 24 dokulu sahnede 8,4× (Godot'da her sprite bir `Sprite2D` düğümü; `MultiMeshInstance2D` yolu kapsam dışı).
+- **Fizik, 1000 gövde:** kutularda MyEngine 1,32×, dairelerde Godot 1,12× hızlı. 3000 gövdede Godot'nun çözücüsü yığını sızdırdığı için o test eşit şartlı değildir.
+
+Kanıtlı ölçüm betiği koşulları denetler (pilde ya da düşük güç modunda ölçmez), ortamı kaydeder, iki motoru sırası her turda değişerek çalıştırır, her koşunun ham sonucunu saklar ve son kareleri piksel piksel karşılaştırır:
 
 ```bash
 cmake --build --preset mac-release --parallel
-./tools/compare_godot.sh                                   # Metal, 10k sprite, 3000 gövde
-./tools/compare_godot.sh --backends "metal vulkan opengl" --count 100000
-GODOT=/yol/Godot ./tools/compare_godot.sh --scenarios "static glow" --physics ""
+caffeinate -d -i -m ./tools/bench_suite.sh --out bench/results/<tarih>-godot --reps 5
+caffeinate -d -i -m ./tools/bench_suite.sh --out bench/results/<tarih>-godot-100k \
+    --scenarios "static glow lights scaled rotated multitex" --physics "" --frames 600 --count 100000
+python3 tools/bench_report.py bench/results/<tarih>-godot     # report.md: bütün koşuların dağılımı
+./tools/compare_godot.sh                                       # hızlı göz atma (yalnız en iyi koşular)
 ```
 
-Godot `~/Desktop/Godot.app`, `/Applications/Godot.app` ya da `PATH` içinde aranır. Fizik senaryolarında iki motorda da uyku kapalıdır; ham çözücü hızı ölçülür. Godot `--fixed-fps 60` ile her kare tam bir fizik adımı atar.
-
-Ölçümü bilgisayar **şarja takılıyken** alın. Pilde macOS GPU'yu düşük performans durumunda tutar ve sonuçlar oynar. Pencere kipinde kare süresi büyük ölçüde pencere sunucusunun kare akışına bağlıdır. Kesin GPU karşılaştırması için Metal System Trace kullanılabilir: `xcrun xctrace record --template 'Metal System Trace' ...`
+Godot `~/Desktop/Godot.app` (ya da `GODOT=/yol/Godot`). Fizik senaryolarında iki motorda da uyku kapalıdır; Godot `--fixed-fps 60` ile her kare tam bir fizik adımı atar. Ölçüm sırasında bilgisayar kullanılmamalı ve video oynatılmamalıdır (pencere sunucusunu meşgul eder; arka plana düşen pencere 60 Hz'e kısılır).
 
 ## Testler
+
+Birleşik kalite taraması: `python3 tools/qa.py --build build/mac-debug --profile smoke`.
+Tam editör, dışa aktarma, sanitizer/fuzz ve uzun kararlılık koşuları için
+[test yönergesine](tests/README.md#birleşik-kalite-doğrulaması) bakın.
 
 CTest 14 başlıksız hedef çalıştırır; sekiz test programında toplam 1226 kontrol, üç fuzz hedefi ve üç betik denetimi vardır:
 

@@ -69,12 +69,9 @@ done
 
 mkdir -p "$ENGINE/LICENSES"
 cp cmake/THIRD_PARTY.txt "$ENGINE/LICENSES/"
-SRC="$ROOT/build/deps-mac/src"
-cp "$SRC/SDL2/LICENSE.txt" "$ENGINE/LICENSES/SDL2-LICENSE.txt"
-cp "$SRC/box2d/LICENSE" "$ENGINE/LICENSES/Box2D-LICENSE.txt"
-cp "$SRC/glm/copying.txt" "$ENGINE/LICENSES/GLM-LICENSE.txt"
-cp "$SRC/glslang/LICENSE.txt" "$ENGINE/LICENSES/glslang-LICENSE.txt"
-cp "$SRC/spirv-cross/LICENSE" "$ENGINE/LICENSES/SPIRV-Cross-LICENSE.txt"
+# Lisanslar kaynak indirme önbelleğinden bağımsızdır. Temizlenmiş bir
+# build/deps-mac/src, hazır statik bağımlılıklarla paketlemeyi bozmamalı.
+cp "$ROOT"/cmake/licenses/*-LICENSE.txt "$ENGINE/LICENSES/"
 
 # İmza: Apple Developer ID varsa (MYENGINE_SIGN_ID="Developer ID Application: ...")
 # hardened runtime ile imzalanır ve MYENGINE_NOTARY_PROFILE verilmişse notarize

@@ -1,0 +1,64 @@
+[INFO]  Content root: /Users/mehmet/Desktop/2D Game Engine/build/qa/bitirme2-20261105-native/projects/metal-empty-1000x700/Örnek Proje
+2026-11-05 15:26:10.185 MyEngine[6528:80339] ApplePersistenceIgnoreState: Existing state will not be touched. New state will be written to /var/folders/bz/7zw_kzw54rl9c_91l81gmxfw0000gn/T/com.myengine.2d.savedState
+2026-11-05 15:26:10.187 MyEngine[6528:80339] Metal API Validation Enabled
+2026-11-05 15:26:10.187 MyEngine[6528:80339] Metal GPU Validation Enabled
+[INFO]  Metal pipeline compiler: legacy, archive=disabled(shader-validation)
+[INFO]  Metal sprite fetch: instanced
+[INFO]  Metal bloom path: compute
+[INFO]  Metal frame transfers: legacy
+[INFO]  RHI: Metal — Apple M4
+[INFO]  Metal runtime: api=legacy, requested=auto, depth=3, auto_promotion=pending-validation
+[INFO]  Metal sprite path: reference
+[INFO]  Pencere açıldı: 1000x700 (drawable 2000x1400) — Metal
+[INFO]  GPU: Apple M4
+[INFO]  Renderer2D (batch) hazır — Metal, batch başına en fazla 10000 quad
+[INFO]  AssetManager initialized.
+[INFO]  AudioEngine initialized (miniaudio).
+[INFO]  JobSystem: 4 işçi (ana iş parçacığı dahil)
+[INFO]  Arayüz fontu: /Users/mehmet/Desktop/2D Game Engine/Assets/fonts/Inter.ttf
+[INFO]  Kod fontu: JetBrains Mono (+kalın)
+[INFO]  Konsol fontu: /Users/mehmet/Desktop/2D Game Engine/Assets/fonts/JetBrainsMono-Regular.ttf
+[INFO]  Editor started.
+[INFO]  Main loop started.
+[INFO]  [TARAMA] 1/27 bütün bileşenler
+[INFO]  [TARAMA] 2/27 bileşen ekle listesi
+[INFO]  [TARAMA] 3/27 bileşen ara
+[INFO]  [TARAMA] 4/27 çoklu seçim
+[INFO]  [TARAMA] 5/27 çoğalt / geri al / yinele
+[INFO]  [TARAMA] 6/27 ayarlar sayfası
+[INFO]  [TARAMA] 7/27 ayarlar sayfası
+[INFO]  [TARAMA] 8/27 ayarlar sayfası
+[INFO]  [TARAMA] 9/27 ayarlar sayfası
+[INFO]  [TARAMA] 10/27 ayarlar sayfası
+[INFO]  [TARAMA] 11/27 ayarlar sayfası
+[INFO]  [TARAMA] 12/27 ayarlar sayfası
+[INFO]  [TARAMA] 13/27 Ekle menüsü
+[INFO]  [TARAMA] 14/27 paneller
+[INFO]  [TARAMA] 15/27 hızlı aç
+[INFO]  [TARAMA] 16/27 komut paleti
+[INFO]  [TARAMA] 17/27 hakkında
+[INFO]  [TARAMA] 18/27 tema editörü
+[INFO]  Ekran görüntüsü kaydedildi: /Users/mehmet/Desktop/2D Game Engine/build/qa/bitirme2-20261105-native/metal-empty-1000x700.png (2000x1400)
+[INFO]  [TARAMA] 19/27 kod editörü
+[INFO]  [TARAMA] 20/27 tile paleti ve animasyon
+[INFO]  [TARAMA] 21/27 animasyon paneli
+[INFO]  [TARAMA] 22/27 proje yöneticisi
+[INFO]  [TARAMA] 23/27 proje yöneticisinden dön
+[INFO]  [TARAMA] 24/27 oynat
+[INFO]  Scene serialized: /Users/mehmet/Desktop/2D Game Engine/build/qa/bitirme2-20261105-native/projects/metal-empty-1000x700/Örnek Proje/.editor_play/Sahne.json (2 entities)
+[INFO]  Scene deserialized: /Users/mehmet/Desktop/2D Game Engine/build/qa/bitirme2-20261105-native/projects/metal-empty-1000x700/Örnek Proje/.editor_play/Sahne.json (2 entities)
+[INFO]  PhysicsWorld (Box2D v3) created — 4 işçi.
+[INFO]  PhysicsWorld bound to scene: Sahne
+[INFO]  Editor: PLAY
+[INFO]  Scene pushed (existing) (stack size: 1)
+[INFO]  [TARAMA] 25/27 duraklat
+[INFO]  [TARAMA] 26/27 tek kare
+[INFO]  [TARAMA] 27/27 durdur
+[INFO]  PhysicsWorld destroyed.
+[INFO]  Editor: STOP
+[INFO]  [TARAMA] bitti: 27 adım, ImGui doğrulaması temiz
+[INFO]  Scene stack cleared
+[INFO]  AudioEngine shut down.
+[INFO]  AssetManager shut down.
+[INFO]  Metal pipeline cache: creations=53, legacy_hits=0, legacy_misses=0
+[INFO]  Engine shut down.

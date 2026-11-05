@@ -1,0 +1,30 @@
+[INFO]  Oyun paketi: /Users/mehmet/Desktop/2D Game Engine/build/qa/bitirme2-20261105-native/exports/export-metal-empty/QA.app/Contents/Resources/game.pak (12 dosya)
+2026-11-05 15:26:57.453 QA[6656:81704] ApplePersistenceIgnoreState: Existing state will not be touched. New state will be written to /var/folders/bz/7zw_kzw54rl9c_91l81gmxfw0000gn/T/com.myengine.qa.savedState
+2026-11-05 15:26:57.455 QA[6656:81704] Metal API Validation Enabled
+2026-11-05 15:26:57.455 QA[6656:81704] Metal GPU Validation Enabled
+[INFO]  Metal pipeline compiler: legacy, archive=disabled(shader-validation)
+[INFO]  Metal sprite fetch: instanced
+[INFO]  Metal bloom path: compute
+[INFO]  Metal frame transfers: legacy
+[INFO]  RHI: Metal — Apple M4
+[INFO]  Metal runtime: api=legacy, requested=auto, depth=3, auto_promotion=pending-validation
+[INFO]  Metal sprite path: reference
+[INFO]  Pencere açıldı: 1249x720 (drawable 2498x1440) — Metal
+[INFO]  GPU: Apple M4
+[INFO]  Renderer2D (batch) hazır — Metal, batch başına en fazla 10000 quad
+[INFO]  AssetManager initialized.
+[INFO]  AudioEngine initialized (miniaudio).
+[INFO]  JobSystem: 4 işçi (ana iş parçacığı dahil)
+[INFO]  Başlangıç sahnesi: Main.json
+[INFO]  Scene deserialized: Main.json (1 entities)
+[INFO]  PhysicsWorld (Box2D v3) created — 4 işçi.
+[INFO]  PhysicsWorld bound to scene: Main
+[INFO]  Sahne açıldı: Main.json
+[INFO]  Main loop started.
+[INFO]  Ekran görüntüsü kaydedildi: /Users/mehmet/Desktop/2D Game Engine/build/qa/bitirme2-20261105-native/export-metal-empty.png (2498x1440)
+[INFO]  PhysicsWorld destroyed.
+[INFO]  Scene stack cleared
+[INFO]  AudioEngine shut down.
+[INFO]  AssetManager shut down.
+[INFO]  Metal pipeline cache: creations=49, legacy_hits=0, legacy_misses=0
+[INFO]  Engine shut down.

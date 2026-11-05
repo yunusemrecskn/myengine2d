@@ -56,7 +56,7 @@ bool load(const std::string& path, Image& out) {
     int w = 0, h = 0, n = 0;
     // Motor dokuları çevirerek yükler (global ayar); aynı ayarla yüklenip satırlar
     // burada geri çevrilir: ayarı değiştirmek eşzamanlı bir doku yüklemesini bozardı.
-    stbi_set_flip_vertically_on_load(true);
+    stbi_set_flip_vertically_on_load_thread(true);
     unsigned char* data = stbi_load(path.c_str(), &w, &h, &n, 4);
     if (!data) return false;
     out.width = w;

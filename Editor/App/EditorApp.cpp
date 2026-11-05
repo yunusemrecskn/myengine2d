@@ -10,6 +10,7 @@
 #include "Renderer/ShaderLibrary.h"
 #include <chrono>
 #include "Editor/Tools/NativeFileDialog.h"
+#include "Editor/Shell/NativeMenu.h"
 #include "Editor/Content/EntityTemplates.h"
 #include "Editor/UI/EditorAnim.h"
 #include "Editor/UI/EditorTheme.h"
@@ -960,10 +961,15 @@ void EditorApp::onInit() {
         }
     }
 
+    EditorNativeMenu::setCloseHandler([this] {
+        if (!m_playing && m_tabs.size() > 1) requestCloseSceneTab(m_activeTab);
+        else requestQuit();
+    });
     LOG_INFO("Editor started.");
 }
 
 void EditorApp::onShutdown() {
+    EditorNativeMenu::setCloseHandler({});
     if (m_exportJob && m_exportJob->thread.joinable()) m_exportJob->thread.join();
     m_hotReload.wait();
     persistEditorPreferences();
@@ -1009,15 +1015,11 @@ bool EditorApp::onEvent(const SDL_Event& e) {
 
     // Pencere kapatma (X / Alt+F4): kaydedilmemiş değişiklik varsa önce onay sor.
     bool isQuit = (e.type == SDL_QUIT) ||
-        (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_CLOSE);
+        (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_CLOSE &&
+         e.window.windowID == SDL_GetWindowID(m_window.getSDLWindow()));
     if (isQuit) {
-        bool sceneDirty = anySceneDirty();   // bütün sahne sekmeleri
-        if (m_code.anyDirty() || sceneDirty) {
-            m_quitRequested = true;
-            m_openQuitPopup = true;
-            return true;            // kapatmayı şimdilik durdur, onay göster
-        }
-        return false;               // temiz → motorun kapatmasına izin ver
+        requestQuit();   // scenes, code and translations share one close policy
+        return true;
     }
 
     // Fare olayları: ImGui istiyorsa VE viewport'un üstünde değilsek yut

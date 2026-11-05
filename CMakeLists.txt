@@ -329,6 +329,79 @@ elseif(WIN32)
 endif()
 
 if(MYENGINE_ENABLE_METAL)
+    # A single source drives both offline libraries and the runtime fallback.
+    set(MYENGINE_METAL_GENERATED "${CMAKE_CURRENT_BINARY_DIR}/generated/metal")
+    file(MAKE_DIRECTORY "${MYENGINE_METAL_GENERATED}")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+        "${CMAKE_CURRENT_SOURCE_DIR}/Engine/RHI/shaders/batch.metal"
+        "${CMAKE_CURRENT_SOURCE_DIR}/Engine/RHI/shaders/cull.metal"
+        "${CMAKE_CURRENT_SOURCE_DIR}/Engine/RHI/shaders/bloom.metal")
+    file(READ "${CMAKE_CURRENT_SOURCE_DIR}/Engine/RHI/shaders/batch.metal" MYENGINE_METAL_SOURCE)
+    file(READ "${CMAKE_CURRENT_SOURCE_DIR}/Engine/RHI/shaders/cull.metal" MYENGINE_METAL_CULL_SOURCE)
+    file(READ "${CMAKE_CURRENT_SOURCE_DIR}/Engine/RHI/shaders/bloom.metal" MYENGINE_METAL_BLOOM_SOURCE)
+    configure_file(cmake/metal_shader_source.h.in
+        "${MYENGINE_METAL_GENERATED}/metal_shader_source.h" @ONLY)
+    target_include_directories(MyEngineRuntime PRIVATE "${MYENGINE_METAL_GENERATED}")
+    find_program(MYENGINE_XCRUN xcrun)
+    set(MYENGINE_METAL_XCRUN_OPTIONS)
+    if(MYENGINE_XCRUN)
+        # Recent Xcode installations can expose a launcher without the actual
+        # downloadable Metal toolchain. Finding the launcher is insufficient.
+        execute_process(COMMAND "${MYENGINE_XCRUN}" --sdk macosx metal --version
+            RESULT_VARIABLE MYENGINE_METAL_COMPILER_RESULT
+            OUTPUT_QUIET ERROR_QUIET)
+        if(NOT MYENGINE_METAL_COMPILER_RESULT EQUAL 0)
+            # The downloadable toolchain may be installed without replacing
+            # Xcode's default launcher. Resolve its registered identifier.
+            execute_process(COMMAND xcodebuild -showComponent MetalToolchain -json
+                OUTPUT_VARIABLE MYENGINE_METAL_COMPONENT
+                RESULT_VARIABLE MYENGINE_METAL_COMPONENT_RESULT ERROR_QUIET)
+            if(MYENGINE_METAL_COMPONENT_RESULT EQUAL 0)
+                string(JSON MYENGINE_METAL_TOOLCHAIN ERROR_VARIABLE MYENGINE_METAL_JSON_ERROR
+                    GET "${MYENGINE_METAL_COMPONENT}" toolchainIdentifier)
+                if(NOT MYENGINE_METAL_JSON_ERROR)
+                    set(MYENGINE_METAL_XCRUN_OPTIONS --toolchain "${MYENGINE_METAL_TOOLCHAIN}")
+                    execute_process(COMMAND "${MYENGINE_XCRUN}" ${MYENGINE_METAL_XCRUN_OPTIONS}
+                        --sdk macosx metal --version RESULT_VARIABLE MYENGINE_METAL_COMPILER_RESULT
+                        OUTPUT_QUIET ERROR_QUIET)
+                endif()
+            endif()
+        endif()
+    endif()
+    if(MYENGINE_XCRUN AND MYENGINE_METAL_COMPILER_RESULT EQUAL 0)
+        set(MYENGINE_METAL_LIBRARIES)
+        foreach(VARIANT IN ITEMS batch ordinary indexed cull bloom)
+            set(MYENGINE_METAL_DEFINES)
+            if(VARIANT STREQUAL "ordinary")
+                list(APPEND MYENGINE_METAL_DEFINES -DMYENGINE_ORDINARY_SPRITES=1)
+            elseif(VARIANT STREQUAL "indexed")
+                list(APPEND MYENGINE_METAL_DEFINES -DMYENGINE_INDEXED_TEXTURES=1)
+            endif()
+            set(MYENGINE_METAL_INPUT batch)
+            if(VARIANT STREQUAL "cull" OR VARIANT STREQUAL "bloom")
+                set(MYENGINE_METAL_INPUT "${VARIANT}")
+            endif()
+            add_custom_command(OUTPUT "${MYENGINE_METAL_GENERATED}/${VARIANT}.metallib"
+                COMMAND "${MYENGINE_XCRUN}" ${MYENGINE_METAL_XCRUN_OPTIONS} --sdk macosx metal -std=macos-metal2.3
+                    ${MYENGINE_METAL_DEFINES} -c
+                    "${CMAKE_CURRENT_SOURCE_DIR}/Engine/RHI/shaders/${MYENGINE_METAL_INPUT}.metal"
+                    -o "${MYENGINE_METAL_GENERATED}/${VARIANT}.air"
+                COMMAND "${MYENGINE_XCRUN}" ${MYENGINE_METAL_XCRUN_OPTIONS} --sdk macosx metallib
+                    "${MYENGINE_METAL_GENERATED}/${VARIANT}.air"
+                    -o "${MYENGINE_METAL_GENERATED}/${VARIANT}.metallib"
+                DEPENDS "Engine/RHI/shaders/${MYENGINE_METAL_INPUT}.metal" VERBATIM)
+            list(APPEND MYENGINE_METAL_LIBRARIES "${MYENGINE_METAL_GENERATED}/${VARIANT}.metallib")
+        endforeach()
+        add_custom_command(OUTPUT "${MYENGINE_METAL_GENERATED}/metal_shader_library.h"
+            COMMAND "${CMAKE_COMMAND}" "-DLIBRARY_DIR=${MYENGINE_METAL_GENERATED}"
+                "-DOUTPUT=${MYENGINE_METAL_GENERATED}/metal_shader_library.h"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedMetal.cmake"
+            DEPENDS ${MYENGINE_METAL_LIBRARIES} cmake/EmbedMetal.cmake VERBATIM)
+        target_sources(MyEngineRuntime PRIVATE "${MYENGINE_METAL_GENERATED}/metal_shader_library.h")
+        target_compile_definitions(MyEngineRuntime PRIVATE MYENGINE_METAL_OFFLINE=1)
+    else()
+        message(STATUS "Metal offline toolchain unavailable: using embedded canonical MSL")
+    endif()
     # imgui'nin Metal arka ucu ve MetalDevice.mm ARC ile yazilmistir.
     # Yeni SDK başlıklarının eski deployment target'ları için ürettiği
     # binlerce sistem uyarısı motorun kendi uyarılarını görünmez kılmamalı.
@@ -362,7 +435,7 @@ if(MYENGINE_ENABLE_METAL)
 endif()
 
 if(APPLE)
-    set_source_files_properties(Editor/Tools/NativeFileDialogMac.mm
+    set_source_files_properties(Editor/Tools/NativeFileDialogMac.mm Editor/Shell/NativeMenuMac.mm
         PROPERTIES COMPILE_OPTIONS
         "-fobjc-arc;${MYENGINE_OBJCXX_SYSTEM_WARNING_FLAGS}")
     # miniaudio'nun CoreAudio sistem başlıkları C++ pedantic modunda yüzlerce
@@ -415,6 +488,7 @@ endif()
 add_library(myengine_editor STATIC ${MYENGINE_EDITOR_CPP})
 if(APPLE)
     target_sources(myengine_editor PRIVATE Editor/Tools/NativeFileDialogMac.mm)
+    target_sources(myengine_editor PRIVATE Editor/Shell/NativeMenuMac.mm)
 endif()
 if(MYENGINE_ENABLE_METAL)
     target_sources(myengine_editor PRIVATE Editor/ImGuiBackend/ImGuiBackendMetal.mm)
@@ -673,6 +747,8 @@ elseif(WIN32)
                 PATTERN ".myengine" EXCLUDE PATTERN ".DS_Store" EXCLUDE PATTERN "imgui.ini" EXCLUDE)
         install(DIRECTORY Assets/fonts/ DESTINATION engine/Assets/fonts)
         install(FILES cmake/THIRD_PARTY.txt DESTINATION engine/LICENSES)
+        install(DIRECTORY cmake/licenses/ DESTINATION engine/LICENSES
+                FILES_MATCHING PATTERN "*-LICENSE.txt")
         install(FILES tools/windows/BENIOKU.txt DESTINATION .)
     else()
         install(TARGETS MyEngine RUNTIME DESTINATION .)
@@ -696,6 +772,97 @@ endif()
 
 # ---- Headless regression tests ---------------------------------------------
 if(BUILD_TESTING)
+    add_executable(MyEngineImageFailureTests tests/test_image_failure.cpp)
+    target_link_libraries(MyEngineImageFailureTests PRIVATE MyEngineRuntime)
+    add_test(NAME image_allocation_failures COMMAND MyEngineImageFailureTests)
+    set_tests_properties(image_allocation_failures PROPERTIES TIMEOUT 30 LABELS "headless")
+    add_executable(MyEngineReliabilityTests tests/test_reliability.cpp)
+    target_link_libraries(MyEngineReliabilityTests PRIVATE MyEngineRuntime)
+    add_test(NAME reliability COMMAND MyEngineReliabilityTests)
+    set_tests_properties(reliability PROPERTIES TIMEOUT 60 LABELS "headless")
+    add_executable(MyEngineSystemSchedulerTests tests/test_system_scheduler.cpp)
+    target_link_libraries(MyEngineSystemSchedulerTests PRIVATE MyEngineRuntime)
+    add_test(NAME system_scheduler COMMAND MyEngineSystemSchedulerTests)
+    add_test(NAME system_scheduler_serial COMMAND MyEngineSystemSchedulerTests)
+    set_tests_properties(system_scheduler PROPERTIES TIMEOUT 60 LABELS "headless"
+        ENVIRONMENT "MYENGINE_WORKERS=4")
+    set_tests_properties(system_scheduler_serial PROPERTIES TIMEOUT 60 LABELS "headless"
+        ENVIRONMENT "MYENGINE_WORKERS=1")
+
+    add_executable(MyEngineRuntimeLifecycleTests tests/test_runtime_lifecycle.cpp)
+    target_link_libraries(MyEngineRuntimeLifecycleTests PRIVATE MyEngineRuntime)
+    add_test(NAME runtime_lifecycle COMMAND MyEngineRuntimeLifecycleTests)
+    set_tests_properties(runtime_lifecycle PROPERTIES TIMEOUT 30 LABELS "headless")
+    add_executable(MyEngineRuntimeWindowChecks tests/runtime_window_checks.cpp)
+    target_link_libraries(MyEngineRuntimeWindowChecks PRIVATE MyEngineRuntime)
+    if(MYENGINE_ENABLE_OPENGL AND NOT WIN32)
+        add_executable(MyEngineGLInitFailureChecks tests/gl_init_failure_checks.cpp)
+        target_link_libraries(MyEngineGLInitFailureChecks PRIVATE MyEngineRuntime)
+    endif()
+
+    add_executable(MyEngineRenderGraphTests tests/test_render_graph.cpp)
+    target_link_libraries(MyEngineRenderGraphTests PRIVATE MyEngineRuntime)
+    add_test(NAME render_graph COMMAND MyEngineRenderGraphTests)
+    set_tests_properties(render_graph PROPERTIES TIMEOUT 30 LABELS "headless")
+    add_executable(MyEngineRenderExtractTests tests/test_render_extract.cpp)
+    target_link_libraries(MyEngineRenderExtractTests PRIVATE MyEngineRuntime)
+    add_test(NAME render_extract COMMAND MyEngineRenderExtractTests)
+    set_tests_properties(render_extract PROPERTIES TIMEOUT 30 LABELS "headless")
+    add_executable(MyEngineRenderWorldTests tests/test_render_world.cpp)
+    target_link_libraries(MyEngineRenderWorldTests PRIVATE MyEngineRuntime)
+    add_test(NAME render_world COMMAND MyEngineRenderWorldTests)
+    set_tests_properties(render_world PROPERTIES TIMEOUT 30 LABELS "headless")
+    add_executable(MyEngineV2ResourceTests tests/test_v2_resources.cpp)
+    target_link_libraries(MyEngineV2ResourceTests PRIVATE MyEngineRuntime)
+    add_test(NAME render_v2_resources COMMAND MyEngineV2ResourceTests)
+
+    add_executable(MyEngineAsyncReadbackTests tests/test_async_readback.cpp)
+    target_link_libraries(MyEngineAsyncReadbackTests PRIVATE MyEngineRuntime)
+    add_test(NAME render_async_readback COMMAND MyEngineAsyncReadbackTests)
+    set_tests_properties(render_v2_resources render_async_readback PROPERTIES TIMEOUT 30 LABELS "headless")
+    add_executable(MyEngineRenderLifetimeTests tests/test_render_lifetime.cpp)
+    target_link_libraries(MyEngineRenderLifetimeTests PRIVATE MyEngineRuntime)
+    add_test(NAME render_lifetime COMMAND MyEngineRenderLifetimeTests)
+    set_tests_properties(render_lifetime PROPERTIES TIMEOUT 30 LABELS "headless")
+    add_executable(MyEngineLightGridTests tests/test_light_grid.cpp)
+    target_include_directories(MyEngineLightGridTests PRIVATE "${CMAKE_SOURCE_DIR}/Engine" "${CMAKE_SOURCE_DIR}/ThirdParty")
+    if(TARGET glm::glm)
+        target_link_libraries(MyEngineLightGridTests PRIVATE glm::glm)
+    endif()
+    if(MYENGINE_ENABLE_SANITIZERS AND CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
+        target_compile_options(MyEngineLightGridTests PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+        target_link_options(MyEngineLightGridTests PRIVATE -fsanitize=address,undefined)
+    endif()
+    add_test(NAME render_light_grid COMMAND MyEngineLightGridTests)
+    add_executable(MyEngineYSortTests tests/test_y_sort.cpp)
+    add_executable(MyEngineBufferRangeTests tests/test_buffer_ranges.cpp)
+    add_executable(MyEngineBenchThermalTests tests/test_bench_thermal.cpp)
+    add_test(NAME render_bench_thermal COMMAND MyEngineBenchThermalTests)
+    set_tests_properties(render_bench_thermal PROPERTIES TIMEOUT 30 LABELS "headless")
+    target_include_directories(MyEngineBufferRangeTests PRIVATE "${CMAKE_SOURCE_DIR}/Engine")
+    add_test(NAME render_buffer_ranges COMMAND MyEngineBufferRangeTests)
+    set_tests_properties(render_buffer_ranges PROPERTIES TIMEOUT 30 LABELS "headless")
+    if(MYENGINE_ENABLE_VULKAN)
+        add_executable(MyEngineVulkanStateTests tests/test_vulkan_state.cpp)
+        target_include_directories(MyEngineVulkanStateTests PRIVATE "${CMAKE_SOURCE_DIR}/Engine")
+        target_link_libraries(MyEngineVulkanStateTests PRIVATE Vulkan::Headers)
+        add_test(NAME render_vulkan_state COMMAND MyEngineVulkanStateTests)
+        set_tests_properties(render_vulkan_state PROPERTIES TIMEOUT 30 LABELS "headless")
+    endif()
+    if(MYENGINE_ENABLE_SANITIZERS AND CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
+        foreach(_range_test MyEngineBufferRangeTests MyEngineVulkanStateTests MyEngineBenchThermalTests)
+            if(TARGET ${_range_test})
+                target_compile_options(${_range_test} PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+                target_link_options(${_range_test} PRIVATE -fsanitize=address,undefined)
+            endif()
+        endforeach()
+    endif()
+    target_include_directories(MyEngineYSortTests PRIVATE "${CMAKE_SOURCE_DIR}/Engine")
+    if(MYENGINE_ENABLE_SANITIZERS AND CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
+        target_compile_options(MyEngineYSortTests PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+        target_link_options(MyEngineYSortTests PRIVATE -fsanitize=address,undefined)
+    endif()
+    add_test(NAME render_y_sort COMMAND MyEngineYSortTests)
     add_executable(MyEngineCoreTests tests/test_v3.cpp)
     target_link_libraries(MyEngineCoreTests PRIVATE myengine_editor MyEngineRuntime)
     target_compile_definitions(MyEngineCoreTests PRIVATE
@@ -747,6 +914,17 @@ if(BUILD_TESTING)
         MYENGINE_TEST_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
     add_test(NAME editor_tools COMMAND MyEngineEditorTests)
 
+    add_executable(MyEngineEditorDocumentTests tests/test_editor_documents.cpp)
+    target_link_libraries(MyEngineEditorDocumentTests PRIVATE myengine_editor MyEngineRuntime)
+    add_test(NAME editor_documents COMMAND MyEngineEditorDocumentTests)
+    set_tests_properties(editor_documents PROPERTIES TIMEOUT 30 LABELS "headless"
+        ENVIRONMENT "MYENGINE_EDITOR_NO_PERSIST=1;MYENGINE_NO_ERROR_DIALOGS=1")
+    if(APPLE)
+        add_executable(MyEngineNativeMenuChecks tests/native_menu_checks.mm)
+        set_source_files_properties(tests/native_menu_checks.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+        target_link_libraries(MyEngineNativeMenuChecks PRIVATE myengine_editor MyEngineRuntime)
+    endif()
+
     # Güvenilmeyen içerik okuyucularının fuzz hedefleri (C5.2). Varsayılan:
     # her derleyicide çalışan mutasyon sürücüsü; ctest kısa bir duman koşusu
     # yapar. MYENGINE_LIBFUZZER=ON: clang'in libFuzzer'ıyla (uzun koşular).
@@ -775,11 +953,25 @@ if(BUILD_TESTING)
     add_executable(MyEngineRhiParity tests/rhi_parity.cpp)
     target_link_libraries(MyEngineRhiParity PRIVATE MyEngineRuntime)
 
+    add_executable(MyEngineRenderTests tests/render_correctness.cpp)
+    target_link_libraries(MyEngineRenderTests PRIVATE MyEngineRuntime)
+    target_sources(MyEngineRenderTests PRIVATE tests/imgui_font_checks.cpp Editor/ImGuiBackend/ImGuiBackend.cpp)
+    target_include_directories(MyEngineRenderTests PRIVATE "${CMAKE_SOURCE_DIR}")
+    target_link_libraries(MyEngineRenderTests PRIVATE myengine_imgui)
+    if(MYENGINE_ENABLE_METAL)
+        set_source_files_properties(tests/metal_bloom_checks.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+        target_sources(MyEngineRenderTests PRIVATE tests/metal_bloom_checks.mm tests/metal_imgui_checks.cpp
+            Editor/ImGuiBackend/ImGuiBackendMetal.mm)
+    endif()
+
     # Örnek oyun (Son Fener) uçtan uca: script'leri teste derlenir, pencere
     # açmadan klavye olaylarıyla oynanır (menü → üç bölüm → son; hareket hissi,
     # kontrol noktası, düşmanlar, bulmacalar, duraklatma).
     set(MYENGINE_SONFENER_DIR "${CMAKE_SOURCE_DIR}/templates/sonfener")
     file(GLOB MYENGINE_SONFENER_SCRIPTS CONFIGURE_DEPENDS "${MYENGINE_SONFENER_DIR}/Scripts/*.cpp")
+    add_executable(MyEngineRuntimeSoak tests/runtime_soak.cpp ${MYENGINE_SONFENER_SCRIPTS})
+    target_include_directories(MyEngineRuntimeSoak PRIVATE "${MYENGINE_SONFENER_DIR}/Scripts")
+    target_link_libraries(MyEngineRuntimeSoak PRIVATE MyEngineRuntime)
     add_executable(MyEngineSonFenerTests tests/test_sonfener.cpp ${MYENGINE_SONFENER_SCRIPTS})
     target_include_directories(MyEngineSonFenerTests PRIVATE "${MYENGINE_SONFENER_DIR}/Scripts")
     target_link_libraries(MyEngineSonFenerTests PRIVATE MyEngineRuntime)
@@ -790,6 +982,18 @@ if(BUILD_TESTING)
     # Katman kuralı (tools/check_layers.py --strict): hiçbir ihlal kabul edilmez.
     find_package(Python3 COMPONENTS Interpreter)
     if(Python3_Interpreter_FOUND)
+        add_test(NAME qa_runner COMMAND ${Python3_EXECUTABLE} "${CMAKE_SOURCE_DIR}/tests/test_qa.py")
+        set_tests_properties(qa_runner PROPERTIES TIMEOUT 30 LABELS "headless")
+        add_test(NAME render_report COMMAND ${Python3_EXECUTABLE} "${CMAKE_SOURCE_DIR}/tests/test_render_report.py")
+        add_test(NAME render_performance_report COMMAND ${Python3_EXECUTABLE} "${CMAKE_SOURCE_DIR}/tests/test_render_performance.py")
+        add_test(NAME vulkan_scene_selection_report COMMAND ${Python3_EXECUTABLE} "${CMAKE_SOURCE_DIR}/tests/test_vulkan_scene_select.py")
+        set_tests_properties(vulkan_scene_selection_report PROPERTIES TIMEOUT 30 LABELS "headless")
+        add_test(NAME metal_scene_comparison_report COMMAND ${Python3_EXECUTABLE} "${CMAKE_SOURCE_DIR}/tests/test_metal_scene_compare.py")
+        set_tests_properties(metal_scene_comparison_report PROPERTIES TIMEOUT 30 LABELS "headless")
+        add_test(NAME render_frontier_report COMMAND ${Python3_EXECUTABLE} "${CMAKE_SOURCE_DIR}/tests/test_render_frontier.py")
+        add_test(NAME vulkan_comparison_report COMMAND ${Python3_EXECUTABLE} "${CMAKE_SOURCE_DIR}/tests/test_vulkan_compare.py")
+        add_test(NAME render_checks_report COMMAND ${Python3_EXECUTABLE} "${CMAKE_SOURCE_DIR}/tests/test_render_checks.py")
+        set_tests_properties(render_report render_performance_report render_frontier_report vulkan_comparison_report render_checks_report PROPERTIES TIMEOUT 30 LABELS "headless")
         add_test(NAME architecture_layers
                  COMMAND ${Python3_EXECUTABLE} "${CMAKE_SOURCE_DIR}/tools/check_layers.py" --strict)
         set_tests_properties(architecture_layers PROPERTIES TIMEOUT 60 LABELS "headless")
@@ -821,10 +1025,15 @@ if(BUILD_TESTING)
     if(WIN32)
         # Uygulamalarla aynı UTF-8 kod sayfası (Türkçe karakterli yollar) ve
         # hata anında pencere açmadan çıkış (tests/windows_test_init.cpp).
-        foreach(_test IN ITEMS MyEngineCoreTests MyEngineExporterTests
+        foreach(_test IN ITEMS MyEngineSystemSchedulerTests MyEngineImageFailureTests MyEngineReliabilityTests MyEngineCoreTests MyEngineExporterTests
                 MyEngineScriptBuilderTests MyEngineGameplayTests MyEngineBaselineTests
-                MyEngineSceneCorrectnessTests MyEngineEditorTests MyEngineRhiParity
-                MyEngineSonFenerTests MyEngineFuzz_scene MyEngineFuzz_pak MyEngineFuzz_project)
+                MyEngineSceneCorrectnessTests MyEngineEditorTests MyEngineEditorDocumentTests MyEngineRhiParity
+                MyEngineSonFenerTests MyEngineRuntimeSoak MyEngineRuntimeWindowChecks MyEngineRenderTests
+                MyEngineRuntimeLifecycleTests MyEngineRenderGraphTests MyEngineRenderExtractTests
+                MyEngineRenderWorldTests MyEngineV2ResourceTests MyEngineAsyncReadbackTests
+                MyEngineRenderLifetimeTests MyEngineLightGridTests MyEngineYSortTests
+                MyEngineBufferRangeTests MyEngineBenchThermalTests
+                MyEngineFuzz_scene MyEngineFuzz_pak MyEngineFuzz_project)
             target_sources(${_test} PRIVATE tests/windows_test_init.cpp
                                             "${CMAKE_SOURCE_DIR}/cmake/windows.manifest")
         endforeach()
@@ -835,17 +1044,24 @@ endif()
 # Geçti/kaldı testi değildir, ctest'e bağlı değildir. Ölçüm yalnız Release'te
 # anlamlı olduğundan BUILD_TESTING kapalı olan mac-release'te de derlenir.
 if(MYENGINE_BUILD_BENCH)
+    add_executable(MyEngineFrontierBench tests/render_frontier_bench.cpp)
+    target_link_libraries(MyEngineFrontierBench PRIVATE MyEngineRuntime)
+    if(APPLE)
+        target_sources(MyEngineFrontierBench PRIVATE tests/bench_thermal_mac.mm)
+        set_source_files_properties(tests/bench_thermal_mac.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+        target_link_libraries(MyEngineFrontierBench PRIVATE "-framework Foundation")
+    endif()
     add_executable(MyEngineRenderBench tests/render_bench.cpp)
     target_link_libraries(MyEngineRenderBench PRIVATE MyEngineRuntime)
     if(WIN32)
         target_sources(MyEngineRenderBench PRIVATE "${CMAKE_SOURCE_DIR}/cmake/windows.manifest")
     endif()
     if(APPLE)
-        target_sources(MyEngineRenderBench PRIVATE tests/bench_front_mac.mm)
+        target_sources(MyEngineRenderBench PRIVATE tests/bench_front_mac.mm tests/bench_thermal_mac.mm)
         set_source_files_properties(tests/bench_front_mac.mm PROPERTIES COMPILE_OPTIONS
             "-fobjc-arc;-Wno-deprecated-declarations")
         target_compile_definitions(MyEngineRenderBench PRIVATE MYENGINE_BENCH_FRONT=1)
-        target_link_libraries(MyEngineRenderBench PRIVATE "-framework AppKit")
+        target_link_libraries(MyEngineRenderBench PRIVATE "-framework AppKit" "-framework Foundation")
     endif()
 endif()
 

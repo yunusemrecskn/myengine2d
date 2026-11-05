@@ -1,3 +1,4 @@
+#include "Scene/RenderChanges.h"
 #include "Systems/AnimationSystem.h"
 #include "Systems/SpriteAnimationSystem.h"
 #include "Scene/Components/Components.h"
@@ -217,6 +218,7 @@ bool getProperty(const entt::registry& reg, entt::entity e, const std::string& i
 
 bool setProperty(entt::registry& reg, entt::entity e, const std::string& id, const glm::vec4& v) {
     if (!reg.valid(e)) return false;
+    RenderChanges::mark(reg,e);
     const bool on = v.x > 0.5f;
     if (const FieldTrack* track = findFieldTrack(id)) {
         void* component = track->component->find(reg, e);

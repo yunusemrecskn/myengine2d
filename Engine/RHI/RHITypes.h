@@ -20,16 +20,30 @@ enum class RenderBackend {
     Vulkan,
 };
 
+// Startup-only: changing queue depth while resources are in flight is unsafe.
+enum class FrameDepth : std::uint8_t { Auto = 0, One = 1, Two = 2, Three = 3 };
+namespace RHI {
+struct ReadbackLimits {
+    std::uint64_t stagingBytes=128ull*1024ull*1024ull;
+    std::uint32_t requests=64;
+};
+}
+struct RenderDeviceOptions {
+    FrameDepth frameDepth = FrameDepth::Auto;
+    bool gpuTimestamps = true;
+    // Device-wide, across every RendererContext. Zero disables async readback.
+    RHI::ReadbackLimits readback{};
+};
+
 // Doku tanıtıcısı. Motorun geri kalanı bunu opak bir sayı olarak taşır.
-// OpenGL backend'inde bu doğrudan GL texture name'idir; Metal/Vulkan
-// backend'lerinde device içindeki tabloya işaret eden sentetik bir ID'dir.
+// Bütün backend'lerde opaktır; yerel GL/Metal/Vulkan nesnesi değildir.
+// Yerel nesne yalnız GraphicsDevice::nativeTexture üzerinden alınır.
 // 0 daima "doku yok" anlamına gelir.
 using TextureHandle = unsigned int;
 inline constexpr TextureHandle kInvalidTexture = 0;
 
-// Metal/Vulkan tablo tanıtıcısı: alt 20 bit = yuva + 1, üst 12 bit = yuvanın
-// nesli. Silinen dokunun yuvası yeni dokuya verilince nesil artar; elde
-// kalmış bayat tanıtıcı geçersiz sayılır, başka bir resmi çizmez.
+// Eski packing yardımcıları kaynak uyumluluğu için korunur. Backend'ler artık
+// ResourceSlots kullanır; public kimlik silindikten sonra yeniden atanmaz.
 namespace RHI {
 inline constexpr unsigned kHandleIndexBits = 20;
 inline constexpr TextureHandle kHandleIndexMask = (1u << kHandleIndexBits) - 1u;
@@ -68,6 +82,17 @@ struct NativeDeviceInfo {
 struct NativePass {
     void* commandBuffer = nullptr;   // VkCommandBuffer / id<MTLCommandBuffer>
     void* encoder = nullptr;         // id<MTLRenderCommandEncoder>
+};
+
+// Explicit native sampling declarations. The old beginNativePass overload
+// remains conservative; explicit lists must include every sampled RHI texture.
+enum class NativeSampleStage : std::uint8_t { Fragment=1, Vertex=2, VertexAndFragment=3 };
+struct NativeTextureRead {
+    TextureHandle texture=kInvalidTexture;
+    NativeSampleStage stages=NativeSampleStage::Fragment;
+    // Optional physical image view from nativeTexture(). Pins a replaced or
+    // deleted texture version that already appears in recorded native UI data.
+    std::uint64_t nativeHandle=0;
 };
 
 // Dokunun yerel karşılığı: GL doku adı / id<MTLTexture> / VkImageView (+ VkSampler).
@@ -131,13 +156,25 @@ enum class RenderTargetFormat : std::uint8_t {
 //              p2 = (renk tonu.rgb, en-boy oranı)
 //              p3 = (vinyet rengi.rgb, vinyet açık)
 // texel = GİRİŞ dokusunun (tex0) 1/boyutu.
-enum class PostPass : std::uint8_t { Copy = 0, Prefilter, Downsample, Upsample, Composite };
+// Aligned variants require a full-extent 2:1 reduction and linear filtering.
+// At these pixel centers the four adjacent texels equal one bilinear sample.
+enum class PostPass : std::uint8_t { Copy = 0, Prefilter, Downsample, Upsample, Composite, Prefilter2x, Downsample2x };
+
+// Optional fused HDR pyramid: 2–4 exact 2:1 levels, distinct RGBA16F targets.
+// Intermediate values must round to FP16 exactly as separate render passes do.
+struct BloomDownsampleDesc {
+    TextureHandle source = 0;
+    RenderTargetHandle targets[4]{};
+    unsigned levels = 0;
+    float threshold = 1.f, knee = .5f;
+};
 
 struct FullscreenDesc {
     PostPass      pass = PostPass::Copy;
     TextureHandle textures[2] = { 0, 0 };   // [1] yalnız Composite'te (parlama)
     glm::vec4     params[4]{};
     bool          additive = false;         // true: hedefe EKLE (ONE, ONE); false: üzerine yaz
+    bool          overwritesTarget = false; // hint: full viewport, no preserved destination pixels
 };
 // Shader'lardaki uniform bloğu ile birebir (GLSL std140 / MSL / push constant).
 struct PostUniforms {
@@ -241,6 +278,35 @@ static_assert(offsetof(QuadInstance, axes)     == 16, "QuadInstance.axes offset 
 static_assert(offsetof(QuadInstance, uvRect)   == 32, "QuadInstance.uvRect offset degisti");
 static_assert(offsetof(QuadInstance, colors)   == 48, "QuadInstance.colors offset degisti");
 
+// Retained ordinary sprites: independently versioned transform/appearance
+// streams. Coordinates remain FP32; the existing general quad ABI is intact.
+struct SpriteTransform {
+    glm::vec3 center{};
+    float reserved = 0;
+    glm::vec4 axes{};
+};
+struct SpriteAppearance {
+    glm::vec4 uvRect{};
+    std::uint32_t color = 0xffffffffu;
+    float texIndex = 0;
+    std::uint32_t reserved[2]{};
+};
+static_assert(sizeof(SpriteTransform) == 32 && offsetof(SpriteTransform, axes) == 16, "sprite transform layout");
+static_assert(sizeof(SpriteAppearance) == 32 && offsetof(SpriteAppearance, color) == 16 &&
+              offsetof(SpriteAppearance, texIndex) == 20, "sprite appearance layout");
+struct InstanceRange { size_t first = 0, count = 0; };
+struct SpriteStreamUpdate {
+    // Full current canonical arrays remain readable for this call. Ranges
+    // identify changes since the preceding update, not since a GPU version.
+    const SpriteTransform* transforms = nullptr;
+    const SpriteAppearance* appearances = nullptr;
+    size_t count = 0;
+    const InstanceRange* transformRanges = nullptr;
+    size_t transformRangeCount = 0;
+    const InstanceRange* appearanceRanges = nullptr;
+    size_t appearanceRangeCount = 0;
+};
+
 // 0..1 float rengi RGBA8'e paketler (kırpma + en yakına yuvarlama). Bellekte
 // bayt sırası R, G, B, A olur: GL_UNSIGNED_BYTE×4 normalized,
 // VK_FORMAT_R8G8B8A8_UNORM ve MTLVertexFormatUChar4Normalized ile birebir.
@@ -316,6 +382,13 @@ static_assert(sizeof(MeshVertex) == 32, "MeshVertex duzeni shader'larla uyusmuyo
 static_assert(offsetof(MeshVertex, texCode) == 12 && offsetof(MeshVertex, uv) == 16 &&
               offsetof(MeshVertex, color) == 24, "MeshVertex offsetleri degisti");
 
+// Frame-owned mapped range; valid until that frame completes. Tokens are opaque.
+struct InstanceAllocation {
+    QuadInstance* data = nullptr;
+    std::uint64_t token = 0;
+    size_t offset = 0, capacity = 0;
+};
+
 // Tek bir draw call'a karşılık gelen batch tanımı.
 struct BatchDrawDesc {
     const QuadInstance*  instances   = nullptr;
@@ -333,6 +406,7 @@ struct BatchDrawDesc {
     // Kullanıcı shader'ı (0 = varsayılan). Kullanıcı shader'ı TIME ve
     // parametrelerini lighting bloğundan okur: o zaman lighting boş olamaz.
     ShaderHandle         shader = kDefaultShader;
+    std::uint16_t textureMask = 0; // bit n: base-color slot actually used; 0 = unknown
 };
 
 // Üçgen listesi çizimi (indices 3'erli). Doku/örnekleme/karışım/VP/ışık
@@ -367,6 +441,10 @@ struct RetainedDrawDesc {
     const LightingUniforms* lighting = nullptr;
     std::uint64_t        lightingRevision = 0;
     ShaderHandle         shader = kDefaultShader;
+    std::uint16_t textureMask = 0; // bit n: base-color slot actually used; 0 = unknown
+    // Explicit producer promise: ordinary sprite colors/UVs, no SDF or normal map.
+    // Raw RHI callers retain the general shader contract by default.
+    bool ordinarySprite = false;
 };
 
 namespace RHI {
@@ -384,6 +462,18 @@ inline constexpr std::uint32_t kQuadIndices[6] = { 0, 1, 2, 2, 3, 0 };
 inline constexpr size_t kMaxMeshVertices = 65536;
 inline constexpr size_t kMaxMeshIndices  = kMaxMeshVertices * 3;
 
+struct BackendSelection {
+    RenderBackend backend;
+    std::string source;
+    std::string error;
+};
+// Saf seçim işlevi: CLI > ortam > tercih; "auto" platform varsayılanıdır.
+// 0 = full lighting, 1 = unlit, 2/3 = unlit with one base texture in slot 0/1.
+std::uint8_t batchVariant(const LightingUniforms* lighting, std::uint16_t textureMask);
+BackendSelection selectBackend(const std::string& preference, const std::string& environment,
+                               const std::string& commandLine);
+bool prepareVulkanLoader();
+void releaseVulkanLoader();
 const char*   backendName(RenderBackend backend);
 // "opengl" / "gl" / "metal" / "vulkan" (büyük-küçük harf duyarsız).
 bool          parseBackend(const std::string& text, RenderBackend& out);

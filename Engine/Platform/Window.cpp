@@ -27,17 +27,7 @@ void disableWindowRestoration() {
 }
 #endif
 
-// Ortam değişkeni / komut satırı ile backend zorlama:
-//     MYENGINE_RHI=vulkan ./MyEngine
-std::optional<RenderBackend> backendFromEnvironment() {
-    const char* raw = std::getenv("MYENGINE_RHI");
-    if (!raw || !*raw) return std::nullopt;
-    RenderBackend parsed{};
-    if (RHI::parseBackend(raw, parsed)) return parsed;
-    LOG_WARN("MYENGINE_RHI değeri tanınmadı: '" << raw
-             << "' (opengl | metal | vulkan)");
-    return std::nullopt;
-}
+std::string s_commandLineBackend;
 
 // OpenGL bağlam nitelikleri SDL_CreateWindow'dan ÖNCE ayarlanmalıdır.
 void configureOpenGLAttributes() {
@@ -59,12 +49,43 @@ void configureOpenGLAttributes() {
 
 }  // namespace
 
+bool Window::configureBackendArguments(int argc, char** argv, std::string& error) {
+    s_commandLineBackend.clear();
+    for (int i = 1; i < argc; ++i) {
+        const std::string arg = argv[i];
+        if (arg == "--rhi") {
+            if (++i >= argc) { error = "--rhi için backend gerekli"; return false; }
+            s_commandLineBackend = argv[i];
+        } else if (arg.rfind("--rhi=", 0) == 0) {
+            s_commandLineBackend = arg.substr(6);
+            if (s_commandLineBackend.empty()) { error = "--rhi için backend gerekli"; return false; }
+        }
+    }
+    error = RHI::selectBackend({}, {}, s_commandLineBackend).error;
+    return error.empty();
+}
+
 bool Window::init(const std::string& title, int width, int height, bool vsync,
                   bool fullscreen, std::optional<RenderBackend> backend,
-                  bool allowFallback) {
+                  bool allowFallback, const RenderDeviceOptions& renderOptions) {
     shutdown();
+    m_renderOptions = renderOptions;
     m_width  = width;
     m_height = height;
+
+    const char* environment = std::getenv("MYENGINE_RHI");
+    const auto selection = RHI::selectBackend(backend ? RHI::backendKey(*backend) : "auto",
+                                              environment ? environment : "", s_commandLineBackend);
+    m_backendSource = selection.source;
+    m_backendFallbackReason.clear();
+    if (!selection.error.empty()) { LOG_ERROR(selection.error); shutdown(); return false; }
+    const RenderBackend requested = selection.backend;
+    m_requestedBackend = requested;
+    if (!allowFallback && !RHI::isBackendAvailable(requested)) {
+        m_backendFallbackReason = std::string(RHI::backendName(requested)) + " bu derlemede yok.";
+        LOG_ERROR(m_backendFallbackReason);
+        shutdown(); return false;
+    }
 
 #if defined(__APPLE__)
     disableWindowRestoration();
@@ -84,20 +105,15 @@ bool Window::init(const std::string& title, int width, int height, bool vsync,
         Localization::setSystemLanguage(code);
     }
 
-    // Öncelik: ortam değişkeni > çağıranın isteği > platform varsayılanı.
-    RenderBackend requested = backendFromEnvironment()
-                                  .value_or(backend.value_or(RHI::defaultBackend()));
     if (!RHI::isBackendAvailable(requested)) {
-        LOG_WARN(RHI::backendName(requested)
-                 << " bu derlemede yok; varsayılan backend kullanılacak.");
-        requested = RHI::defaultBackend();
-    }
-
-    m_requestedBackend = requested;
-    if (createWindowAndDevice(title, width, height, vsync, fullscreen, requested)) {
+        m_backendFallbackReason = std::string(RHI::backendName(requested)) + " bu derlemede yok.";
+    } else if (createWindowAndDevice(title, width, height, vsync, fullscreen, requested)) {
         m_open = true;
         return true;
     }
+    if (m_backendFallbackReason.empty())
+        m_backendFallbackReason = std::string(RHI::backendName(requested)) + " GPU aygıtı başlatılamadı; ayrıntılar günlükte.";
+    LOG_WARN(m_backendFallbackReason);
 
     // İstenen açılamadı (sürücü yok, eski kart): derlemedeki diğerleri
     // tercih sırasıyla denenir; oyun siyah ekranla kapanmaz.
@@ -108,6 +124,8 @@ bool Window::init(const std::string& title, int width, int height, bool vsync,
                      << RHI::backendName(other) << " deneniyor.");
             if (createWindowAndDevice(title, width, height, vsync, fullscreen, other)) {
                 m_open = true;
+                const std::string message = m_backendFallbackReason + "\nEtkin backend: " + RHI::backendName(other);
+                SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, "Render backend", message.c_str(), m_window);
                 return true;
             }
         }
@@ -126,6 +144,10 @@ bool Window::createWindowAndDevice(const std::string& title, int width, int heig
     if (m_window) { SDL_DestroyWindow(m_window); m_window = nullptr; }
 
     if (backend == RenderBackend::OpenGL) configureOpenGLAttributes();
+    if (backend == RenderBackend::Vulkan && !RHI::prepareVulkanLoader()) {
+        m_backendFallbackReason = std::string("Vulkan yükleyicisi açılamadı: ") + SDL_GetError();
+        return false;
+    }
 
     const Uint32 flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_SHOWN |
                          SDL_WINDOW_ALLOW_HIGHDPI |
@@ -136,12 +158,17 @@ bool Window::createWindowAndDevice(const std::string& title, int width, int heig
                                 SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
                                 width, height, flags);
     if (!m_window) {
+        m_backendFallbackReason = SDL_GetError();
         LOG_ERROR("SDL_CreateWindow başarısız (" << RHI::backendName(backend)
                   << "): " << SDL_GetError());
         return false;
     }
 
     m_device = RHI::createDevice(backend);
+    if (m_device && !m_device->configure(m_renderOptions)) {
+        LOG_ERROR("Invalid render device options");
+        m_device.reset();
+    }
     if (!m_device || !m_device->init(m_window, vsync)) {
         m_device.reset();
         SDL_DestroyWindow(m_window);
@@ -168,12 +195,17 @@ void Window::shutdown() {
     }
     RHI::setDevice(nullptr);
     if (m_window) { SDL_DestroyWindow(m_window); m_window = nullptr; }
+    RHI::releaseVulkanLoader();
     if (SDL_WasInit(0) != 0) SDL_Quit();
     m_width = m_height = m_drawableWidth = m_drawableHeight = 0;
 }
 
-bool Window::beginFrame() {
-    return m_device ? m_device->beginFrame() : false;
+bool Window::beginFrame(bool present) {
+    return beginFrameStatus(present) == GraphicsDevice::FrameStatus::Ready;
+}
+
+GraphicsDevice::FrameStatus Window::beginFrameStatus(bool present) {
+    return m_device ? m_device->beginFrameStatus(present) : GraphicsDevice::FrameStatus::DeviceLost;
 }
 
 void Window::endFrame() {

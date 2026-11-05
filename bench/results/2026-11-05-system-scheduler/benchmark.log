@@ -1,0 +1,19 @@
+=== System scheduler ===
+[INFO]  JobSystem: 4 işçi (ana iş parçacığı dahil)
+  [PASS] all independent work joins before any commit
+  [PASS] all independent work joins before any commit
+  [PASS] owner phases and deterministic commit order
+  [PASS] trace stays in logical registration order
+  [PASS] independent work actually overlaps
+  [PASS] parallel submission diagnostics
+  [PASS] RAW, WAW and WAR conflicts enforce a full phase barrier
+  [PASS] RAW, WAW and WAR conflicts enforce a full phase barrier
+  [PASS] RAW, WAW and WAR conflicts enforce a full phase barrier
+  [PASS] worker errors propagate only after sibling jobs join
+  [PASS] prepared phases reject pipeline mutations
+  [PASS] serial and parallel animation/particle results match exactly
+  [PASS] autoDestroy commits after all worker access ends
+  [PASS] both built-in systems use scheduler
+BENCH workers=4 serial_ms=0.479 parallel_ms=0.245 speedup=1.95x (CPU systems only)
+
+=== System scheduler: 14 PASS / 0 FAIL ===

@@ -1,3 +1,4 @@
+#include "Scene/RenderChanges.h"
 #include "Physics/PhysicsWorld.h"
 #include "Scene/Scene.h"
 #include "Scene/Hierarchy.h"
@@ -1305,6 +1306,7 @@ void PhysicsWorld::syncMovedBodies() {
             rb->runtimeSyncedValid = true;
             continue;
         }
+        RenderChanges::mark(reg,e,RenderDirty::Transform);
         t->position.x = toPixels(pos.x);
         t->position.y = toPixels(pos.y);
         if (!rb->fixedRotation)
@@ -1500,6 +1502,7 @@ void PhysicsWorld::beginRenderInterpolation() {
         t.position.x = pose.x;
         t.position.y = pose.y;
         t.rotation.z = pose.z;
+        RenderChanges::mark(reg,e,RenderDirty::Transform);
     }
 }
 
@@ -1511,6 +1514,7 @@ void PhysicsWorld::endRenderInterpolation() {
             t->position.x = pose.x;
             t->position.y = pose.y;
             t->rotation.z = pose.z;
+            RenderChanges::mark(reg,e,RenderDirty::Transform);
         }
     }
     m_renderSaved.clear();

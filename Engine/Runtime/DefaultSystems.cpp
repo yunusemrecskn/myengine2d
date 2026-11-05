@@ -45,8 +45,12 @@ void installDefaultSystems(Scene& scene) {
     // Animasyon durum makineleri: script'lerin bu karede yazdığı parametrelerle
     // geçişler; yeni durumun animasyonu aşağıdaki sistemlerde aynı karede oynar.
     systems.add("animation_tree", &AnimationTree::update);
-    systems.add("sprite_animation", &SpriteAnimationSystem::update);
-    systems.add("particles", [](Scene& s, float dt) { ParticleSystem::update(s, dt, /*onlyPreview=*/false); });
+    systems.addPrepared("sprite_animation",
+        {{"AssetManager"}, {"SpriteAnimationComponent", "SpriteComponent"}},
+        &SpriteAnimationSystem::prepare);
+    systems.addPrepared("particles",
+        {{"TransformComponent", "RelationshipComponent"}, {"ParticleEmitterComponent", "GPUParticlesComponent"}},
+        [](Scene& s,float dt) { return ParticleSystem::prepare(s,dt,false); });
     // Ses kaynakları: "başlangıçta çal", ses düzeyi, veri yolu, konum; dinleyici = kamera.
     systems.add("audio_sources", [](Scene& s, float) { AudioSource::updateScene(s); });
     // Sahne servisleri script'lerden SONRA: aynı karede kurulan bir

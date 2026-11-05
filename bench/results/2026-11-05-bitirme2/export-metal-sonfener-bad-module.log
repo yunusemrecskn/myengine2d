@@ -1,0 +1,27 @@
+[INFO]  Oyun paketi: /Users/mehmet/Desktop/2D Game Engine/build/qa/bitirme2-20261105-native/exports/export-metal-sonfener/QA.app/Contents/Resources/game.pak (94 dosya)
+[INFO]  Sprite atlası: 17 görsel, 1 sayfa
+2026-11-05 15:27:09.783 QA[6753:82762] ApplePersistenceIgnoreState: Existing state will not be touched. New state will be written to /var/folders/bz/7zw_kzw54rl9c_91l81gmxfw0000gn/T/com.myengine.son-fener.savedState
+2026-11-05 15:27:09.784 QA[6753:82762] Metal API Validation Enabled
+2026-11-05 15:27:09.784 QA[6753:82762] Metal GPU Validation Enabled
+[INFO]  Metal pipeline compiler: legacy, archive=disabled(shader-validation)
+[INFO]  Metal sprite fetch: instanced
+[INFO]  Metal bloom path: compute
+[INFO]  Metal frame transfers: legacy
+[INFO]  RHI: Metal — Apple M4
+[INFO]  Metal runtime: api=legacy, requested=auto, depth=3, auto_promotion=pending-validation
+[INFO]  Metal sprite path: reference
+[INFO]  Pencere açıldı: 1249x720 (drawable 2498x1440) — Metal
+[INFO]  GPU: Apple M4
+[INFO]  Pencere simgesi: game_icon.png (256x256)
+[INFO]  Renderer2D (batch) hazır — Metal, batch başına en fazla 10000 quad
+[INFO]  AssetManager initialized.
+[INFO]  AudioEngine initialized (miniaudio).
+[INFO]  JobSystem: 4 işçi (ana iş parçacığı dahil)
+[INFO]  Girdi haritası yüklendi: input.json (13 eylem)
+[ERROR] Script modülü yüklenemedi: dlopen(/var/folders/bz/7zw_kzw54rl9c_91l81gmxfw0000gn/T/myengine_scripts/6753/GameScripts.6753.1.dylib, 0x0006): tried: '/var/folders/bz/7zw_kzw54rl9c_91l81gmxfw0000gn/T/myengine_scripts/6753/GameScripts.6753.1.dylib' (slice is not valid mach-o file), '/System/Volumes/Preboot/Cryptexes/OS/var/folders/bz/7zw_kzw54rl9c_91l81gmxfw0000gn/T/myengine_scripts/6753/GameScripts.6753.1.dylib' (no such file), '/var/folders/bz/7zw_kzw54rl9c_91l81gmxfw0000gn/T/myengine_scripts/6753/GameScripts.6753.1.dylib' (slice is not valid mach-o file), '/private/var/folders/bz/7zw_kzw54rl9c_91l81gmxfw0000gn/T/myengine_scripts/6753/GameScripts.6753.1.dylib' (slice is not valid mach-o file), '/System/Volumes/Preboot/Cryptexes/OS/private/var/folders/bz/7zw_kzw54rl9c_91l81gmxfw0000gn/T/myengine_scripts/6753/GameScripts.6753.1.dylib' (no such file), '/private/var/folders/bz/7zw_kzw54rl9c_91l81gmxfw0000gn/T/myengine_scripts/6753/GameScripts.6753.1.dylib' (slice is not valid mach-o file)
+[INFO]  Main loop started.
+[INFO]  Scene stack cleared
+[INFO]  AudioEngine shut down.
+[INFO]  AssetManager shut down.
+[INFO]  Metal pipeline cache: creations=49, legacy_hits=0, legacy_misses=0
+[INFO]  Engine shut down.

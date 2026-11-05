@@ -1,4 +1,5 @@
 #pragma once
+#include "Scene/SystemPipeline.h"
 
 class Scene;
 
@@ -10,6 +11,7 @@ struct SpriteComponent;
 
 namespace SpriteAnimationSystem {
 void update(Scene& scene, float dt);
+SystemPipeline::Work prepare(Scene& scene, float dt);
 // Boşluklu/aralıklı sayfada (margin/spacing) karelerin yeri dokunun piksel
 // boyuna bağlıdır: sheetSize'ı sprite'ın dokusundan doldurur (editör önizlemesi de).
 void syncSheetSize(SpriteAnimationComponent& anim, const SpriteComponent& sprite);

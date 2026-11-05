@@ -1,6 +1,7 @@
 #pragma once
 #include <entt/entt.hpp>
 #include <string>
+#include <type_traits>
 #include <memory>
 #include <functional>
 #include <typeindex>
@@ -12,6 +13,7 @@
 #include "Scene/EventBus.h"
 #include "Scene/SystemPipeline.h"
 #include "Scene/SceneService.h"
+#include "Scene/RenderChanges.h"
 #include "Scene/Timers.h"
 #include "Scene/TweenManager.h"
 
@@ -221,6 +223,21 @@ public:
     // Birincil kamerayı sarsar (hasar/patlama geri bildirimi).
     void shakeCamera(float strength, float duration);
 
+    // Render bildirimli hızlı yol isteğe bağlıdır. Varsayılan Compatibility,
+    // bileşenlere doğrudan yazan eski kodu değer karşılaştırmasıyla izler.
+    bool setRenderUpdateMode(entt::entity entity,RenderUpdateMode mode) {
+        return RenderChanges::setMode(m_registry,entity,mode);
+    }
+    void markRenderDirty(entt::entity entity,RenderDirty flags=RenderDirty::All) {
+        RenderChanges::mark(m_registry,entity,flags);
+    }
+    auto editTransform(entt::entity entity) {
+        return RenderChanges::Edit<TransformComponent>(m_registry,entity,RenderDirty::Transform);
+    }
+    auto editSprite(entt::entity entity) {
+        return RenderChanges::Edit<SpriteComponent>(m_registry,entity,RenderDirty::All);
+    }
+
     // ── Servisler (Faz B7) ─────────────────────────────────────────────
     // Sahnenin sahip olduğu, üst katmanların kurduğu nesneler (fizik dünyası,
     // yol bulma durumu…); türe göre bir tane. Kayıt defterinden önce, eklenme
@@ -349,6 +366,8 @@ public:
 
     template<typename T>
     T& getComponent() {
+        if constexpr(std::is_same_v<T,TransformComponent>) m_scene->markRenderDirty(m_handle,RenderDirty::Transform);
+        if constexpr(std::is_same_v<T,SpriteComponent>) m_scene->markRenderDirty(m_handle);
         return m_scene->m_registry.get<T>(m_handle);
     }
 

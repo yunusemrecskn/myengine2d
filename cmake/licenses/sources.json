@@ -1,0 +1,32 @@
+{
+  "SDL2-LICENSE.txt": {
+    "url": "https://raw.githubusercontent.com/libsdl-org/SDL/release-2.32.10/LICENSE.txt",
+    "sha256": "97f35b302b361680ec1e891e95d2d52097bb95abff361434916d99dc1305f127",
+    "bytes": 884
+  },
+  "Box2D-LICENSE.txt": {
+    "url": "https://raw.githubusercontent.com/erincatto/box2d/v3.1.1/LICENSE",
+    "sha256": "68a3e676d7e94093b102d5cba0d4e04af812040d6f230c3db67a6664574e43d2",
+    "bytes": 1067
+  },
+  "GLM-LICENSE.txt": {
+    "url": "https://raw.githubusercontent.com/g-truc/glm/1.0.1/copying.txt",
+    "sha256": "62d2d642c7d054d4fb4c9b42faad617d6c88fcd91e317f8035aa9f277cc159c3",
+    "bytes": 2865
+  },
+  "glslang-LICENSE.txt": {
+    "url": "https://raw.githubusercontent.com/KhronosGroup/glslang/16.0.0/LICENSE.txt",
+    "sha256": "17e70c676e1521ff3e4686f04a2053d93a7e28a33be8de7ec37ab0ff72feb677",
+    "bytes": 54615
+  },
+  "SPIRV-Cross-LICENSE.txt": {
+    "url": "https://raw.githubusercontent.com/KhronosGroup/SPIRV-Cross/vulkan-sdk-1.4.350.1/LICENSE",
+    "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    "bytes": 11358
+  },
+  "GLEW-LICENSE.txt": {
+    "url": "https://raw.githubusercontent.com/nigels-com/glew/glew-2.3.1/LICENSE.txt",
+    "sha256": "8991cd11befec7c6a63662700f03c0cc42e864b6e77c7e70b80297c951a7f0ff",
+    "bytes": 3797
+  }
+}

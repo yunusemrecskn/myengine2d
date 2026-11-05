@@ -3,6 +3,8 @@
 #include "Assets/AssetManager.h"
 #include <algorithm>
 #include <cmath>
+#include <memory>
+#include <vector>
 
 namespace {
 
@@ -35,22 +37,32 @@ void SpriteAnimationSystem::syncSheetSize(SpriteAnimationComponent& anim, const 
     if (AssetManager::getTextureSize(sprite.textureID, w, h)) anim.sheetSize = { float(w), float(h) };
 }
 
-void SpriteAnimationSystem::update(Scene& scene, float dt) {
-    // Kapalı ya da donuk (duraklatılmış) nesnenin karesi ilerlemez (C1.1).
-    scene.getRegistry().view<SpriteAnimationComponent, SpriteComponent>(entt::exclude<DisabledTag, FrozenTag>).each(
-        [frameDt = dt](auto& anim, auto& sprite) {
-            if (anim.columns < 1 || anim.rows < 1) return;
+SystemPipeline::Work SpriteAnimationSystem::prepare(Scene& scene, float dt) {
+    struct Item { SpriteAnimationComponent* anim; SpriteComponent* sprite; };
+    auto items=std::make_shared<std::vector<Item>>();
+    auto view=scene.getRegistry().view<SpriteAnimationComponent,SpriteComponent>(entt::exclude<DisabledTag,FrozenTag>);
+    items->reserve(view.size_hint());
+    view.each([&](auto& anim,auto& sprite) {
+        syncSheetSize(anim,sprite); // asset cache stays on owner thread
+        items->push_back({&anim,&sprite});
+    });
+    SystemPipeline::Work work;
+    work.items=items->size();
+    work.execute=[items,dt](std::size_t begin,std::size_t end) {
+        for (auto i=begin;i<end;++i) {
+            auto& anim=*(*items)[i].anim; auto& sprite=*(*items)[i].sprite;
+            const float frameDt=dt;
+            if (anim.columns < 1 || anim.rows < 1) continue;
             const float dt = frameDt * anim.speedScale;
-            syncSheetSize(anim, sprite);
             // Adlı klip: kendi kareleri, hızı ve döngüsü.
             if (const SpriteClip* clip = anim.activeClip()) {
                 advance(anim.clipIndex, static_cast<int>(clip->frames.size()), clip->fps, clip->loop,
                         anim.timer, anim.playing, dt);
                 anim.currentFrame = anim.displayFrame();
                 anim.frameUV(anim.currentFrame, sprite.uvOffset, sprite.uvSize);
-                return;
+                continue;
             }
-            if (anim.frameCount <= 1) return;
+            if (anim.frameCount <= 1) continue;
             // Kare sayısı Inspector'dan sayfadakinden büyük girilmiş olabilir:
             // sayfanın dışına taşma.
             // (64 bit: dev sütun × satır taşmasın; fuzz.)
@@ -62,5 +74,14 @@ void SpriteAnimationSystem::update(Scene& scene, float dt) {
             // doğru görünür (eskiden ilk kare değişene kadar tüm sheet görünüyordu).
             anim.frameUV(anim.currentFrame, sprite.uvOffset, sprite.uvSize);
         }
-    );
+    };
+    work.complete=[&scene] {
+        RenderChanges::markMatching<SpriteAnimationComponent>(scene.getRegistry(),RenderDirty::Appearance);
+    };
+    return work;
+}
+void SpriteAnimationSystem::update(Scene& scene,float dt) {
+    auto work=prepare(scene,dt);
+    work.execute(0,work.items);
+    work.complete();
 }

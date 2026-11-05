@@ -1,0 +1,310 @@
+=== Render correctness ===
+[INFO]  AssetManager initialized.
+2026-11-05 15:25:56.071 MyEngineRenderTests[6512:79921] Metal API Validation Enabled
+2026-11-05 15:25:56.071 MyEngineRenderTests[6512:79921] Metal GPU Validation Enabled
+[INFO]  Metal pipeline compiler: legacy, archive=disabled(shader-validation)
+[INFO]  Metal sprite fetch: instanced
+[INFO]  Metal bloom path: compute
+[INFO]  Metal frame transfers: legacy
+[INFO]  RHI: Metal — Apple M4
+[INFO]  Metal runtime: api=legacy, requested=auto, depth=3, auto_promotion=pending-validation
+[INFO]  Metal sprite path: reference
+[INFO]  Pencere açıldı: 320x240 (drawable 640x480) — Metal
+[INFO]  GPU: Apple M4
+[INFO]  Renderer2D (batch) hazır — Metal, batch başına en fazla 10000 quad
+[WARN]  Metal injected failure: texture.create
+[WARN]  Metal injected failure: texture.create
+[WARN]  Metal injected failure: upload.buffer
+[WARN]  Metal injected failure: upload.buffer
+[WARN]  Metal injected failure: upload.command
+[WARN]  Metal injected failure: upload.command
+[WARN]  Metal injected failure: upload.encoder
+[WARN]  Metal injected failure: upload.encoder
+[WARN]  Metal injected failure: texture.sampler
+[WARN]  Metal injected failure: texture.sampler
+[WARN]  Metal injected failure: texture.metadata
+[WARN]  Metal injected failure: texture.metadata
+[WARN]  Metal injected failure: texture.handle
+[WARN]  Metal injected failure: texture.handle
+[WARN]  Metal injected failure: texture.create
+[WARN]  Metal injected failure: texture.sampler
+[WARN]  Metal injected failure: texture.metadata
+[WARN]  Metal injected failure: texture.handle
+[WARN]  Metal injected failure: target.metadata
+[WARN]  Metal injected failure: target.handle
+[WARN]  Metal injected failure: buffer.metadata
+[WARN]  Metal injected failure: buffer.handle
+PASS Metal texture/replace/target/buffer rollback and recovery: 22 faults
+[WARN]  Metal injected failure: readback.buffer
+[WARN]  Metal injected failure: readback.command
+[WARN]  Metal injected failure: readback.encoder
+[WARN]  Metal injected failure: readback.complete
+PASS Metal synchronous readback rejects recording / allocation+encoder+completion failure preserves output
+PASS Metal batched upload ownership / count+byte boundaries / replace+destroy / frame ordering / readback flush
+PASS V2 typed resources / retained legacy adapter
+PASS V2 typed resources / sprite legacy adapter
+PASS V2 context: typed identity / native adapters / generation / lifetime
+PASS leased old snapshot survives texture replace/destroy
+PASS leased current snapshot survives public ID retirement
+PASS leased old snapshot survives texture replace/destroy
+PASS leased current snapshot survives public ID retirement
+PASS leased old snapshot survives texture replace/destroy
+PASS leased current snapshot survives public ID retirement
+PASS leased old snapshot survives texture replace/destroy
+PASS leased current snapshot survives public ID retirement
+PASS leased old snapshot survives texture replace/destroy
+PASS leased current snapshot survives public ID retirement
+PASS leased old snapshot survives texture replace/destroy
+PASS leased current snapshot survives public ID retirement
+PASS leased old snapshot survives texture replace/destroy
+PASS leased current snapshot survives public ID retirement
+PASS leased old snapshot survives texture replace/destroy
+PASS leased current snapshot survives public ID retirement
+PASS leased instance stream copy-on-write preserves old/new pixels
+PASS leased split stream copy-on-write preserves old/new pixels
+PASS leased instance stream copy-on-write preserves old/new pixels
+PASS leased split stream copy-on-write preserves old/new pixels
+PASS immutable texture/target/stream/shader leases and snapshot ownership
+PASS viewport preserves clip / oversized scissor / bound target pending-clear retirement
+PASS sized padded texture upload / byte budget / leased RGBA8 readback
+PASS asynchronous RGBA8 readback / padded rows / submission order / pinned target / quotas / cancel / close
+PASS gray-alpha to RGBA replacement preserves public handle and resets sampling
+PASS failed texture replacement preserves existing color and dimensions
+PASS read-only ECS extraction / hierarchy / Y-sort / snapshot GPU parity
+PASS read-only ECS extraction / hierarchy / Y-sort / snapshot GPU parity
+PASS read-only ECS extraction / hierarchy / Y-sort / snapshot GPU parity
+PASS read-only ECS extraction / hierarchy / Y-sort / snapshot GPU parity
+PASS graph render/sample/reuse barriers and imported output
+PASS graph render/sample/reuse barriers and imported output
+PASS graph pins explicit versions and imports retired between passes
+PASS snapshot mixed sprite/mesh/clip draw
+PASS snapshot dormant view replays all missed transform and appearance changes
+PASS snapshot renderer can materialize an older immutable snapshot
+PASS snapshot stream cache / local mixed spans / dormant views / preflight
+PASS stale retained buffer and wrong-kind writes are rejected
+PASS stale sprite buffer and wrong-kind writes are rejected
+PASS stale shader cannot delete new pipeline
+PASS resource identity: texture / target / retained / sprite / shader / wrong kind
+PASS mixed mesh preserves neighboring retained sprite spans
+PASS unchanged retained frame
+PASS mixed span removal retires unused packet caches
+PASS unchanged retained frame
+PASS mixed spans return to root canonical path without stale packets
+PASS unchanged retained frame
+PASS stable alpha compaction / partial workgroup / packet boundary
+PASS unchanged retained frame
+PASS stable alpha compaction / partial workgroup / packet boundary
+PASS unchanged retained frame
+PASS stable alpha compaction / partial workgroup / packet boundary
+PASS unchanged retained frame
+PASS stable alpha compaction / partial workgroup / packet boundary
+PASS unchanged retained frame
+PASS stable alpha compaction / partial workgroup / packet boundary
+PASS unchanged retained frame
+[INFO]  JobSystem: 4 işçi (ana iş parçacığı dahil)
+PASS stable alpha compaction / partial workgroup / packet boundary
+PASS unchanged retained frame
+PASS CPU visibility override
+PASS coarse packet and raster clipping
+PASS initial retained packets
+PASS unchanged retained frame
+PASS transform-only dirty packets / parallel bounds
+PASS unchanged retained frame
+PASS transform-only dirty packets / parallel bounds
+PASS unchanged retained frame
+PASS transform-only dirty packets / parallel bounds
+PASS unchanged retained frame
+PASS direct transform/color/UV/flip writes
+PASS unchanged retained frame
+PASS Y-sort with retained packets
+PASS unchanged retained frame
+PASS blend and sampler re-batching
+PASS unchanged retained frame
+PASS hierarchy world transforms
+PASS unchanged retained frame
+PASS hidden subtree invalidation
+PASS unchanged retained frame
+PASS entity removal and packet rebuild
+PASS unchanged retained frame
+PASS same-handle physical texture replacement
+PASS unchanged retained frame
+PASS mixed update modes / initial split streams
+PASS unchanged retained frame
+PASS partial tracked transforms / stream versions
+PASS unchanged split streams
+PASS all records moving with retained dense visibility
+PASS unchanged retained frame
+PASS dense-to-CPU visibility transition after motion
+PASS unchanged retained frame
+PASS CPU-to-dense visibility restores culled records
+PASS unchanged retained frame
+PASS dense camera change after motion
+PASS tracked nine-slice fallback persists without notifications
+PASS unchanged retained frame
+PASS tracked motion while special sprite fallback is active
+PASS unchanged retained frame
+PASS return from fallback rebuilds cached stream data
+PASS unchanged retained frame
+PASS compatibility color/layer writes beside tracked sprites
+PASS unchanged retained frame
+PASS cached stable Y-sort invalidation
+PASS unchanged retained frame
+[WARN]  Tracked render write without notification; entity restored to Compatibility: 100
+PASS unnotified tracked write falls back safely in debug
+PASS unchanged retained frame
+PASS generation-safe record removal and replacement
+PASS unchanged retained frame
+PASS GPU resident stable order / partial block / alpha
+PASS unchanged retained frame
+PASS uniform Y motion keeps stable order
+PASS order codes change independently of geometry
+PASS unchanged retained frame
+PASS GPU canonical motion / appearance / order crossing
+PASS unchanged retained frame
+PASS GPU order generation reuse / same canonical count
+PASS unchanged retained frame
+PASS canonical changes survive unsubmitted views and a later unchanged frame
+PASS unchanged retained frame
+PASS GPU order to legacy stream transition
+PASS unchanged retained frame
+PASS legacy packet changes survive unsubmitted views and a later unchanged frame
+PASS unchanged retained frame
+PASS legacy stream to GPU order transition
+PASS unchanged retained frame
+PASS GPU order to unsorted layer transition
+PASS unchanged retained frame
+PASS unsorted frames consume transform and appearance changes
+PASS unchanged retained frame
+PASS GPU order resumes after dormant canonical changes
+PASS unchanged retained frame
+PASS unchanged cached shadow image
+PASS shadow cache exact: light motion/radius/color/softness, occluder geometry/front face, ambient, enable
+PASS unchanged cached shadow image
+PASS shadow cache exact: light motion/radius/color/softness, occluder geometry/front face, ambient, enable
+PASS unchanged cached shadow image
+PASS shadow cache exact: light motion/radius/color/softness, occluder geometry/front face, ambient, enable
+PASS unchanged cached shadow image
+PASS shadow cache exact: light motion/radius/color/softness, occluder geometry/front face, ambient, enable
+PASS unchanged cached shadow image
+PASS shadow cache exact: light motion/radius/color/softness, occluder geometry/front face, ambient, enable
+PASS unchanged cached shadow image
+PASS shadow cache exact: light motion/radius/color/softness, occluder geometry/front face, ambient, enable
+PASS unchanged cached shadow image
+PASS shadow cache exact: light motion/radius/color/softness, occluder geometry/front face, ambient, enable
+PASS unchanged cached shadow image
+PASS shadow cache exact: light motion/radius/color/softness, occluder geometry/front face, ambient, enable
+PASS unchanged cached shadow image
+PASS shadow cache exact: light motion/radius/color/softness, occluder geometry/front face, ambient, enable
+PASS exact shadow row/upload reuse and raw component invalidation
+PASS independent stream version replay / same-frame writes / retirement
+PASS recorded draws retain their own buffer version
+PASS in-flight retained updates and destruction
+PASS aligned 2:1 post filters / linear reference / HDR targets
+PASS Metal compute/raster bloom: raw FP16 bit equality / 2-3-4 levels / partial extents / repeated reuse
+PASS HDR pyramid: fused 2-3-4 levels / partial groups / reuse / alias rejection
+PASS light grid exact: motion / normals / shadows / layers / alpha / rotated camera / overlap fallback
+PASS light grid exact: motion / normals / shadows / layers / alpha / rotated camera / overlap fallback
+PASS light grid exact: motion / normals / shadows / layers / alpha / rotated camera / overlap fallback
+PASS light grid exact: motion / normals / shadows / layers / alpha / rotated camera / overlap fallback
+PASS indexed exact: 270 textures / sampler pairs / movement / Y sort / blend / layers / tiled lights / shadows / normal fallback
+PASS indexed cached unchanged frame
+PASS indexed exact: 270 textures / sampler pairs / movement / Y sort / blend / layers / tiled lights / shadows / normal fallback
+PASS indexed cached unchanged frame
+PASS indexed exact: 270 textures / sampler pairs / movement / Y sort / blend / layers / tiled lights / shadows / normal fallback
+PASS indexed cached unchanged frame
+PASS indexed exact: 270 textures / sampler pairs / movement / Y sort / blend / layers / tiled lights / shadows / normal fallback
+PASS indexed cached unchanged frame
+PASS indexed exact: 270 textures / sampler pairs / movement / Y sort / blend / layers / tiled lights / shadows / normal fallback
+PASS indexed cached unchanged frame
+PASS indexed exact: 270 textures / sampler pairs / movement / Y sort / blend / layers / tiled lights / shadows / normal fallback
+PASS indexed cached unchanged frame
+PASS indexed pool rollover / eviction / in-flight replacement / stale handles / stream versions / legacy switch
+PASS solid white specialization / in-frame upload invalidation / replacement / destruction
+PASS render target vertex sampling / transient-retained-mesh synchronization
+PASS render target vertex sampling / transient-retained-mesh synchronization
+PASS render target vertex sampling / transient-retained-mesh synchronization
+PASS 65536 color/alpha combinations / sampled texture / lighting / blended background
+PASS 65536 color/alpha combinations / sampled texture / lighting / blended background
+PASS 65536 color/alpha combinations / sampled texture / lighting / blended background
+PASS 65536 color/alpha combinations / sampled texture / lighting / blended background
+PASS 65536 color/alpha combinations / sampled texture / lighting / blended background
+PASS 65536 color/alpha combinations / sampled texture / lighting / blended background
+PASS 65536 color/alpha combinations / sampled texture / lighting / blended background
+PASS 65536 color/alpha combinations / sampled texture / lighting / blended background
+PASS sprite color precision: 256 channel values x256 alpha, white/filtered texture, lighting/background
+PASS solid sprite / SDF partial update / resize / blend / in-frame texture change / projection
+PASS solid sprite / SDF partial update / resize / blend / in-frame texture change / projection
+PASS solid sprite / SDF partial update / resize / blend / in-frame texture change / projection
+PASS solid sprite / SDF partial update / resize / blend / in-frame texture change / projection
+PASS solid sprite / SDF partial update / resize / blend / in-frame texture change / projection
+PASS solid sprite / SDF partial update / resize / blend / in-frame texture change / projection
+PASS solid sprite / SDF partial update / resize / blend / in-frame texture change / projection
+PASS solid sprite / SDF partial update / resize / blend / in-frame texture change / projection
+PASS solid sprite / SDF partial update / resize / blend / in-frame texture change / projection
+PASS solid sprite / SDF partial update / resize / blend / in-frame texture change / projection
+PASS solid sprite / SDF partial update / resize / blend / in-frame texture change / projection
+PASS solid sprite / SDF partial update / resize / blend / in-frame texture change / projection
+PASS solid sprite / SDF partial update / resize / blend / in-frame texture change / projection
+PASS solid sprite / SDF partial update / resize / blend / in-frame texture change / projection
+PASS solid sprite / SDF partial update / resize / blend / in-frame texture change / projection
+PASS solid sprite / SDF partial update / resize / blend / in-frame texture change / projection
+PASS solid sprite / SDF partial update / resize / blend / in-frame texture change / projection
+PASS solid sprite / SDF partial update / resize / blend / in-frame texture change / projection
+PASS solid sprite / SDF partial update / resize / blend / in-frame texture change / projection
+PASS solid sprite / SDF partial update / resize / blend / in-frame texture change / projection
+PASS solid sprite / SDF partial update / resize / blend / in-frame texture change / projection
+PASS solid sprite / SDF partial update / resize / blend / in-frame texture change / projection
+PASS solid sprite / SDF partial update / resize / blend / in-frame texture change / projection
+PASS solid sprite / SDF partial update / resize / blend / in-frame texture change / projection
+PASS solid sprite / SDF partial update / resize / blend / in-frame texture change / projection
+PASS solid sprite / SDF partial update / resize / blend / in-frame texture change / projection
+PASS solid sprite / SDF partial update / resize / blend / in-frame texture change / projection
+PASS solid sprite / SDF partial update / resize / blend / in-frame texture change / projection
+PASS solid sprite / SDF partial update / resize / blend / in-frame texture change / projection
+PASS solid sprite / SDF partial update / resize / blend / in-frame texture change / projection
+PASS solid sprite / SDF partial update / resize / blend / in-frame texture change / projection
+PASS solid sprite / SDF partial update / resize / blend / in-frame texture change / projection
+PASS solid sprite / SDF partial update / resize / blend / in-frame texture change / projection
+PASS solid sprite / SDF partial update / resize / blend / in-frame texture change / projection
+PASS solid sprite / SDF partial update / resize / blend / in-frame texture change / projection
+PASS solid sprite / SDF partial update / resize / blend / in-frame texture change / projection
+PASS solid sprite / SDF partial update / resize / blend / in-frame texture change / projection
+PASS solid sprite / SDF partial update / resize / blend / in-frame texture change / projection
+PASS solid sprite / SDF partial update / resize / blend / in-frame texture change / projection
+PASS solid sprite / SDF partial update / resize / blend / in-frame texture change / projection
+PASS solid sprite / SDF partial update / resize / blend / in-frame texture change / projection
+PASS solid sprite / SDF partial update / resize / blend / in-frame texture change / projection
+PASS solid sprite / SDF partial update / resize / blend / in-frame texture change / projection
+PASS solid sprite / SDF partial update / resize / blend / in-frame texture change / projection
+PASS solid sprite / SDF partial update / resize / blend / in-frame texture change / projection
+PASS solid sprite / SDF partial update / resize / blend / in-frame texture change / projection
+PASS solid sprite / SDF partial update / resize / blend / in-frame texture change / projection
+PASS solid sprite / SDF partial update / resize / blend / in-frame texture change / projection
+PASS solid sprite / SDF partial update / resize / blend / in-frame texture change / projection
+PASS solid sprite / SDF partial update / resize / blend / in-frame texture change / projection
+PASS solid sprite / SDF partial update / resize / blend / in-frame texture change / projection
+PASS solid sprite / SDF partial update / resize / blend / in-frame texture change / projection
+PASS solid sprite / SDF partial update / resize / blend / in-frame texture change / projection
+PASS solid sprite / SDF partial update / resize / blend / in-frame texture change / projection
+PASS solid sprite / SDF partial update / resize / blend / in-frame texture change / projection
+PASS solid sprite / SDF partial update / resize / blend / in-frame texture change / projection
+PASS solid sprite / SDF partial update / resize / blend / in-frame texture change / projection
+PASS solid sprite / SDF partial update / resize / blend / in-frame texture change / projection
+PASS solid sprite / SDF partial update / resize / blend / in-frame texture change / projection
+PASS solid sprite / SDF partial update / resize / blend / in-frame texture change / projection
+PASS solid sprite / SDF partial update / resize / blend / in-frame texture change / projection
+PASS solid sprite / SDF partial update / resize / blend / in-frame texture change / projection
+PASS solid sprite / SDF partial update / resize / blend / in-frame texture change / projection
+PASS solid sprite / SDF partial update / resize / blend / in-frame texture change / projection
+PASS revision0 must not alias different lighting blocks
+PASS unknown lighting revision / two distinct uniforms in one frame
+PASS outside-frame mip update
+PASS in-frame mip update
+PASS fresh-texture mip reference / outside and inside frame updates
+PASS explicit native sampling declaration / feedback rejection
+PASS ImGui dynamic font atlas first frame / glyph updates / actual text pixels
+PASS real Metal ImGui / UI-only capture / native old-version pin / clip+font / Metal4-legacy-Metal4 state restoration
+PASS window present / capture / resize / minimized offscreen / restore
+[INFO]  AssetManager shut down.
+[INFO]  Metal pipeline cache: creations=92, legacy_hits=0, legacy_misses=0
+PASS render correctness (metal, GPU culling enabled)

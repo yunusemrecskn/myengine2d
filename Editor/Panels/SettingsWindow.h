@@ -31,6 +31,7 @@ public:
     std::function<std::vector<std::string>()> sceneList;    // proje sahneleri (köke göreli)
     std::function<void(const ProjectInfo&)>   onProjectSaved;
     std::string editorRenderer = "auto";       // kayıtlı editör tercihi
+    std::string rendererSource, rendererFallbackReason;
     std::string runningRenderer;               // şu an çalışan arka ucun anahtarı
     std::function<void(const std::string&)> onEditorRendererChanged;
     std::function<void()> onRestart;           // editörü yeniden başlat

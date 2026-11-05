@@ -162,6 +162,8 @@ std::string appOrDefault(const std::string& appName) {
 
 fs::path userDataDirectory(const std::string& appName) {
     const std::string app = appOrDefault(appName);
+    if (const char* root = std::getenv("MYENGINE_USER_ROOT"); root && root[0])
+        return ensured(fs::u8path(root) / "data" / fs::u8path(app));
 #if defined(_WIN32)
     const fs::path base = knownFolder(FOLDERID_RoamingAppData);
     return ensured(base.empty() ? fs::path{} : base / "MyEngine" / app);
@@ -178,6 +180,8 @@ fs::path userDataDirectory(const std::string& appName) {
 
 fs::path cacheDirectory(const std::string& appName) {
     const std::string app = appOrDefault(appName);
+    if (const char* root = std::getenv("MYENGINE_USER_ROOT"); root && root[0])
+        return ensured(fs::u8path(root) / "cache" / fs::u8path(app));
 #if defined(_WIN32)
     const fs::path base = knownFolder(FOLDERID_LocalAppData);
     return ensured(base.empty() ? fs::path{} : base / "MyEngine" / app / "Cache");
@@ -193,6 +197,8 @@ fs::path cacheDirectory(const std::string& appName) {
 
 fs::path logDirectory(const std::string& appName) {
     const std::string app = appOrDefault(appName);
+    if (const char* root = std::getenv("MYENGINE_USER_ROOT"); root && root[0])
+        return ensured(fs::u8path(root) / "logs" / fs::u8path(app));
 #if defined(_WIN32)
     const fs::path base = knownFolder(FOLDERID_LocalAppData);
     return ensured(base.empty() ? fs::path{} : base / "MyEngine" / app / "Logs");

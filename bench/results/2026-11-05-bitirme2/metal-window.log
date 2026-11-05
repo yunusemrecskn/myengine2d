@@ -1,0 +1,95 @@
+=== Runtime window lifecycle ===
+2026-11-05 15:26:03.570 MyEngineRuntimeWindowChecks[6515:80086] Metal API Validation Enabled
+2026-11-05 15:26:03.570 MyEngineRuntimeWindowChecks[6515:80086] Metal GPU Validation Enabled
+[INFO]  Metal pipeline compiler: legacy, archive=disabled(shader-validation)
+[INFO]  Metal sprite fetch: instanced
+[INFO]  Metal bloom path: compute
+[INFO]  Metal frame transfers: legacy
+[INFO]  RHI: Metal — Apple M4
+[INFO]  Metal runtime: api=legacy, requested=auto, depth=3, auto_promotion=pending-validation
+[INFO]  Metal sprite path: reference
+[INFO]  Pencere açıldı: 1249x720 (drawable 2498x1440) — Metal
+[INFO]  GPU: Apple M4
+[INFO]  Renderer2D (batch) hazır — Metal, batch başına en fazla 10000 quad
+[INFO]  AssetManager initialized.
+[INFO]  AudioEngine initialized (miniaudio).
+[INFO]  JobSystem: 4 işçi (ana iş parçacığı dahil)
+[INFO]  Main loop started.
+[INFO]  Scene stack cleared
+[INFO]  AudioEngine shut down.
+[INFO]  AssetManager shut down.
+[INFO]  Metal pipeline cache: creations=49, legacy_hits=0, legacy_misses=0
+[INFO]  Engine shut down.
+[INFO]  Metal pipeline compiler: legacy, archive=disabled(shader-validation)
+[INFO]  Metal sprite fetch: instanced
+[INFO]  Metal bloom path: compute
+[INFO]  Metal frame transfers: legacy
+[INFO]  RHI: Metal — Apple M4
+[INFO]  Metal runtime: api=legacy, requested=auto, depth=3, auto_promotion=pending-validation
+[INFO]  Metal sprite path: reference
+[INFO]  Pencere açıldı: 320x240 (drawable 640x480) — Metal
+[INFO]  GPU: Apple M4
+[INFO]  Renderer2D (batch) hazır — Metal, batch başına en fazla 10000 quad
+[INFO]  AssetManager initialized.
+[INFO]  AudioEngine initialized (miniaudio).
+[INFO]  Main loop started.
+[INFO]  Scene stack cleared
+[INFO]  AudioEngine shut down.
+[INFO]  AssetManager shut down.
+[INFO]  Metal pipeline cache: creations=49, legacy_hits=0, legacy_misses=0
+[INFO]  Engine shut down.
+[INFO]  Metal pipeline compiler: legacy, archive=disabled(shader-validation)
+[INFO]  Metal sprite fetch: instanced
+[INFO]  Metal bloom path: compute
+[INFO]  Metal frame transfers: legacy
+[INFO]  RHI: Metal — Apple M4
+[INFO]  Metal runtime: api=legacy, requested=auto, depth=3, auto_promotion=pending-validation
+[INFO]  Metal sprite path: reference
+[INFO]  Pencere açıldı: 320x240 (drawable 640x480) — Metal
+[INFO]  GPU: Apple M4
+[INFO]  Renderer2D (batch) hazır — Metal, batch başına en fazla 10000 quad
+[INFO]  AssetManager initialized.
+[INFO]  AudioEngine initialized (miniaudio).
+[INFO]  Main loop started.
+[INFO]  Scene stack cleared
+[INFO]  AudioEngine shut down.
+[INFO]  AssetManager shut down.
+[INFO]  Metal pipeline cache: creations=49, legacy_hits=0, legacy_misses=0
+[INFO]  Engine shut down.
+[INFO]  Metal pipeline compiler: legacy, archive=disabled(shader-validation)
+[INFO]  Metal sprite fetch: instanced
+[INFO]  Metal bloom path: compute
+[INFO]  Metal frame transfers: legacy
+[INFO]  RHI: Metal — Apple M4
+[INFO]  Metal runtime: api=legacy, requested=auto, depth=3, auto_promotion=pending-validation
+[INFO]  Metal sprite path: reference
+[INFO]  Pencere açıldı: 320x240 (drawable 640x480) — Metal
+[INFO]  GPU: Apple M4
+[INFO]  Renderer2D (batch) hazır — Metal, batch başına en fazla 10000 quad
+[INFO]  AssetManager initialized.
+[INFO]  AudioEngine initialized (miniaudio).
+[INFO]  Main loop started.
+[INFO]  Scene stack cleared
+[INFO]  AudioEngine shut down.
+[INFO]  AssetManager shut down.
+[INFO]  Metal pipeline cache: creations=49, legacy_hits=0, legacy_misses=0
+[INFO]  Engine shut down.
+[INFO]  Metal pipeline compiler: legacy, archive=disabled(shader-validation)
+[INFO]  Metal sprite fetch: instanced
+[INFO]  Metal bloom path: compute
+[INFO]  Metal frame transfers: legacy
+[INFO]  RHI: Metal — Apple M4
+[INFO]  Metal runtime: api=legacy, requested=auto, depth=3, auto_promotion=pending-validation
+[INFO]  Metal sprite path: reference
+[INFO]  Pencere açıldı: 320x240 (drawable 640x480) — Metal
+[INFO]  GPU: Apple M4
+[INFO]  Renderer2D (batch) hazır — Metal, batch başına en fazla 10000 quad
+[INFO]  AssetManager initialized.
+[INFO]  AudioEngine initialized (miniaudio).
+[INFO]  Main loop started.
+[INFO]  Scene stack cleared
+[INFO]  AudioEngine shut down.
+[INFO]  AssetManager shut down.
+[INFO]  Metal pipeline cache: creations=49, legacy_hits=0, legacy_misses=0
+[INFO]  Engine shut down.
+PASS SDL quit/window-close veto and subsequent frames / accepted close / engine restart

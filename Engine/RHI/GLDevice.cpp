@@ -1,4 +1,6 @@
 #include "RHI/GLDevice.h"
+#include "RHI/ScissorBounds.h"
+#include "RHI/TextureBounds.h"
 #include "Core/Log.h"
 #include <GL/glew.h>
 #include <SDL2/SDL.h>
@@ -220,11 +222,15 @@ static const char* kPostFragmentSrc = R"(
         vec2 uv = vUV;
         vec4 p0 = u_Params[0];
 
-        if (pass == 1) {
+        if (pass == 1 || pass == 5) {
             vec2 t = p0.xy * 0.5;
-            vec3 c = texture(uTex0, uv + vec2(-t.x, -t.y)).rgb + texture(uTex0, uv + vec2(t.x, -t.y)).rgb +
+            vec3 c;
+            if (pass == 5) c = texture(uTex0, uv).rgb;
+            else {
+            c = texture(uTex0, uv + vec2(-t.x, -t.y)).rgb + texture(uTex0, uv + vec2(t.x, -t.y)).rgb +
                      texture(uTex0, uv + vec2(-t.x,  t.y)).rgb + texture(uTex0, uv + vec2(t.x,  t.y)).rgb;
             c *= 0.25;
+            }
             float br = max(c.r, max(c.g, c.b));
             float knee = max(p0.w, 1e-4);
             float soft = clamp(br - p0.z + knee, 0.0, 2.0 * knee);
@@ -233,6 +239,7 @@ static const char* kPostFragmentSrc = R"(
             FragColor = vec4(c * contrib, 1.0);
             return;
         }
+        if (pass == 6) { FragColor = vec4(texture(uTex0, uv).rgb, 1.0); return; }
         if (pass == 2) {
             vec2 h = p0.xy * 0.5;
             vec3 s = texture(uTex0, uv).rgb * 4.0;
@@ -371,6 +378,8 @@ GLDevice::~GLDevice() { shutdown(); }
 //  Yaşam döngüsü
 // ═══════════════════════════════════════════════════════════════════════════
 bool GLDevice::init(SDL_Window* window, bool vsync) {
+    resolveFrameDepth(0); // OpenGL queue depth is managed by the driver.
+    m_readbacks.configure(readbackLimits());
     m_window = window;
 
     m_glContext = SDL_GL_CreateContext(window);
@@ -393,8 +402,29 @@ bool GLDevice::init(SDL_Window* window, bool vsync) {
         shutdown();
         return false;
     }
+    // A legacy context can still initialize GLEW successfully while modern
+    // entry points remain null. Reject it before creating batch resources.
+    if (!GLEW_VERSION_3_3) {
+        const auto* version = reinterpret_cast<const char*>(glGetString(GL_VERSION));
+        LOG_ERROR("OpenGL 3.3 veya üstü gerekli; sürücü: " << (version ? version : "bilinmiyor"));
+        shutdown();
+        return false;
+    }
     // GLEW Core profilde destek sorgularken benign GL_INVALID_ENUM bırakabilir.
     while (glGetError() != GL_NO_ERROR) {}
+    // Batch shader declares 16 samplers. Validate the actual fragment and
+    // combined budgets before creating programs or binding texture slots.
+    GLint fragmentUnits=0,combinedUnits=0;
+    glGetIntegerv(GL_MAX_TEXTURE_IMAGE_UNITS,&fragmentUnits);
+    glGetIntegerv(GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS,&combinedUnits);
+    if (std::min(fragmentUnits,combinedUnits)<static_cast<GLint>(RHI::kMaxBatchTextures)) {
+        LOG_ERROR("OpenGL batch icin yetersiz doku slotu: " << fragmentUnits << "/" << combinedUnits);
+        shutdown();
+        return false;
+    }
+    GLint textureLimit=0,targetLimit=0;glGetIntegerv(GL_MAX_TEXTURE_SIZE,&textureLimit);glGetIntegerv(GL_MAX_RENDERBUFFER_SIZE,&targetLimit);
+    m_maxTextureDimension=std::uint32_t(std::max(textureLimit,0));
+    m_maxTargetDimension=std::uint32_t(std::max(0,std::min(textureLimit,targetLimit)));
 
     const char* renderer = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
     const char* version  = reinterpret_cast<const char*>(glGetString(GL_VERSION));
@@ -414,6 +444,7 @@ bool GLDevice::init(SDL_Window* window, bool vsync) {
     applyGLBlend(BlendMode::Mix);
 
     LOG_INFO("RHI: OpenGL — " << m_deviceName);
+    markResourceOwnerReady();
     return true;
 }
 
@@ -428,6 +459,7 @@ void GLDevice::createBatchResources() {
     m_ringOffset   = 0;
     glGenBuffers(1, &m_vbo);
     glBindBuffer(GL_ARRAY_BUFFER, m_vbo);
+    ++m_frameCounters.bufferAllocations;
     glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(m_ringCapacity),
                  nullptr, GL_STREAM_DRAW);
 
@@ -484,7 +516,7 @@ void GLDevice::createBatchResources() {
 
     for (size_t i = 0; i < RHI::kMaxBatchTextures; ++i) {
         glActiveTexture(GL_TEXTURE0 + static_cast<GLenum>(i));
-        glBindTexture(GL_TEXTURE_2D, m_fallbackTexture);
+        glBindTexture(GL_TEXTURE_2D, textureName(m_fallbackTexture));
     }
     glActiveTexture(GL_TEXTURE0);
     glBindVertexArray(0);
@@ -512,8 +544,8 @@ void GLDevice::initProgram(ProgramState& program, const char* vertexSrc) {
 }
 
 GLDevice::ProgramState& GLDevice::programFor(ShaderHandle shader, bool mesh) {
-    if (shader != kDefaultShader && shader <= m_shaders.size() && m_shaders[shader - 1]) {
-        CustomShader& custom = *m_shaders[shader - 1];
+    if (shader != kDefaultShader && m_shaderSlots.index(shader) < m_shaders.size() && m_shaders[m_shaderSlots.index(shader)]) {
+        CustomShader& custom = *m_shaders[m_shaderSlots.index(shader)];
         return mesh ? custom.mesh : custom.quad;
     }
     return mesh ? m_meshProgram : m_quadProgram;
@@ -562,20 +594,21 @@ ShaderHandle GLDevice::createShader(const ShaderDesc& desc, std::string& error) 
     for (size_t i = 0; i < m_shaders.size(); ++i) {
         if (!m_shaders[i]) {
             m_shaders[i] = std::move(shader);
-            return static_cast<ShaderHandle>(i + 1);
+            return m_shaderSlots.create(i);
         }
     }
     m_shaders.push_back(std::move(shader));
-    return static_cast<ShaderHandle>(m_shaders.size());
+    return m_shaderSlots.create(m_shaders.size()-1);
 }
 
 void GLDevice::destroyShader(ShaderHandle shader) {
-    if (shader == kDefaultShader || shader > m_shaders.size() || !m_shaders[shader - 1]) return;
+    if (shader == kDefaultShader || m_shaderSlots.index(shader) >= m_shaders.size() || !m_shaders[m_shaderSlots.index(shader)]) return;
     // GL programı kullanımda olsa bile silinebilir: sürücü, uçuştaki çizimler
     // bitince bırakır.
-    for (ProgramState* program : { &m_shaders[shader - 1]->quad, &m_shaders[shader - 1]->mesh })
+    for (ProgramState* program : { &m_shaders[m_shaderSlots.index(shader)]->quad, &m_shaders[m_shaderSlots.index(shader)]->mesh })
         if (program->id) glDeleteProgram(program->id);
-    m_shaders[shader - 1].reset();
+    m_shaders[m_shaderSlots.index(shader)].reset();
+    m_shaderSlots.erase(shader);
     m_boundProgram = kUnknownGL;
 }
 
@@ -611,15 +644,21 @@ void GLDevice::invalidateStateCache() const {
 }
 
 void GLDevice::destroyBatchResources() {
+    for(size_t i=0;i<m_sprites.size();++i) destroySpriteBuffer(m_spriteSlots.handle(i));
+    m_sprites.clear();
+    for(const auto& fence:m_streamFences) glDeleteSync(static_cast<GLsync>(fence.first));
+    m_streamFences.clear();m_streamCompleted=0;m_streamingDrawn=false;
     if (m_vao) { glDeleteVertexArrays(1, &m_vao); m_vao = 0; }
     if (m_vbo) { glDeleteBuffers(1, &m_vbo); m_vbo = 0; }
     if (m_ibo) { glDeleteBuffers(1, &m_ibo); m_ibo = 0; }
-    if (m_fallbackTexture) { glDeleteTextures(1, &m_fallbackTexture); m_fallbackTexture = 0; }
+    if (m_fallbackTexture) {
+        const auto fallback=m_fallbackTexture;m_fallbackTexture=0;destroyTexture(fallback);
+    }
     for (ProgramState* program : { &m_quadProgram, &m_meshProgram }) {
         if (program->id) glDeleteProgram(program->id);
         *program = ProgramState{};
     }
-    for (ShaderHandle h = 1; h <= m_shaders.size(); ++h) destroyShader(h);
+    for (size_t i = 0; i < m_shaders.size(); ++i) destroyShader(m_shaderSlots.handle(i));
     m_shaders.clear();
     if (m_meshVao) { glDeleteVertexArrays(1, &m_meshVao); m_meshVao = 0; }
     if (m_meshVbo) { glDeleteBuffers(1, &m_meshVbo); m_meshVbo = 0; }
@@ -634,9 +673,12 @@ void GLDevice::destroyBatchResources() {
 }
 
 void GLDevice::shutdown() {
+    invalidateResourceOwners();
     if (m_glContext) {
+        if(!m_readbacks.empty()) glFinish(); // Device teardown, never the polling path.
+        m_readbacks.clearAfterIdle([&](auto& job){releaseReadback(job);});
         for (RenderTarget& t : m_targets) {
-            if (t.colorTex) glDeleteTextures(1, &t.colorTex);
+            if (t.colorHandle) destroyTexture(t.colorHandle);
             if (t.depthRbo) glDeleteRenderbuffers(1, &t.depthRbo);
             if (t.fbo)      glDeleteFramebuffers(1, &t.fbo);
         }
@@ -647,11 +689,21 @@ void GLDevice::shutdown() {
         for (unsigned int& q : m_timerQueries) q = 0;
         m_timersSupported = false;
         destroyBatchResources();
+        // The device owns even textures whose external wrappers were dropped.
+        for(const auto& item:m_textureInfo) {
+            const auto name=item.first;
+            const auto handle=m_textureSlots.handle(name);
+            if(handle) {notifyTextureReleased(handle);untrackTexture(handle);}
+            glDeleteTextures(1,&name);
+        }
+        m_textureInfo.clear();
         SDL_GL_DeleteContext(m_glContext);
         m_glContext = nullptr;
     }
     m_targets.clear();
     m_window = nullptr;
+    m_frameActive=false;
+    m_retainedSlots.clear();m_spriteSlots.clear();m_targetSlots.clear();m_shaderSlots.clear();m_textureSlots.clear();
 }
 
 void GLDevice::onResize(int drawableWidth, int drawableHeight) {
@@ -661,16 +713,24 @@ void GLDevice::onResize(int drawableWidth, int drawableHeight) {
         glViewport(0, 0, drawableWidth, drawableHeight);
 }
 
-bool GLDevice::beginFrame() {
+const char* GLDevice::presentationMode() const { return SDL_GL_GetSwapInterval() ? "display-synchronized" : "immediate"; }
+
+bool GLDevice::beginFrame(bool present) {
+    if (hasDeviceError()) return false;
+    collectReadbacks();if(hasDeviceError()) return false;
+    m_frameActive=true;
+    startMeasuredFrame(present);
+    collectStreamFences();
     // Kare arasında başka kod (ImGui, platform katmanı) GL durumuna
     // dokunmuş olabilir; önbelleğe güvenmeden yeniden bağla.
     invalidateStateCache();
     bindRenderTarget(kDefaultRenderTarget);
-    if (m_timersSupported && !m_timerActive) {
+    if (gpuTimestampsEnabled() && m_timersSupported && !m_timerActive) {
         collectTimers();
         if (!m_timerPending[m_timerIndex]) {   // yuvanın önceki sonucu okunmadıysa bu kare ölçülmez
             glBeginQuery(GL_TIME_ELAPSED, m_timerQueries[m_timerIndex]);
             m_timerActive = true;
+            m_timerSerial[m_timerIndex] = frameNumber();
         }
     }
     return true;
@@ -688,6 +748,7 @@ void GLDevice::collectTimers() {
         glGetQueryObjectui64v(m_timerQueries[slot], GL_QUERY_RESULT, &nanoseconds);
         m_gpuFrameMs = static_cast<float>(static_cast<double>(nanoseconds) / 1.0e6);
         m_timerPending[slot] = false;
+        completeMeasuredFrame(m_timerSerial[slot], m_gpuFrameMs);
     }
 }
 
@@ -705,7 +766,34 @@ void GLDevice::endFrame() {
                               m_captureWidth, m_captureHeight))
             m_captureData.clear();
     }
-    if (m_window) SDL_GL_SwapWindow(m_window);
+    if(m_streamingDrawn) {
+        const auto fence=glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE,0);
+        if(fence) m_streamFences.emplace_back(fence,frameNumber());else deviceError();
+        m_streamingDrawn=false;
+        // Dropping an observation does not imply completion. A later fence
+        // covers earlier work; buffers keep their conservative lastUse serial.
+        if(m_streamFences.size()>32) {
+            glDeleteSync(static_cast<GLsync>(m_streamFences.front().first));m_streamFences.pop_front();
+        }
+    }
+    const auto submitStart = measurementStart();
+    if (m_window && m_presentFrame) {
+        SDL_GL_SwapWindow(m_window);
+        m_frameCounters.presentMs = measurementElapsed(submitStart);
+    } else {
+        glFlush();
+        m_frameCounters.submitMs = measurementElapsed(submitStart);
+    }
+    m_frameActive=false;
+}
+
+bool GLDevice::waitIdle() {
+    glFinish();
+    collectReadbacks();
+    collectStreamFences();
+    collectTimers();
+    if (glGetError() != GL_NO_ERROR) deviceError();
+    return !hasDeviceError();
 }
 
 bool GLDevice::fetchCapture(std::vector<unsigned char>& outRGBA,
@@ -730,7 +818,7 @@ void GLDevice::bindRenderTarget(RenderTargetHandle target) {
         glViewport(0, 0, m_drawableWidth, m_drawableHeight);
         return;
     }
-    const size_t index = target - 1;
+    const size_t index = m_targetSlots.index(target);
     if (index >= m_targets.size() || m_targets[index].fbo == 0) {
         LOG_WARN("bindRenderTarget: geçersiz hedef " << target);
         m_currentTarget = kDefaultRenderTarget;
@@ -754,8 +842,17 @@ void GLDevice::setViewport(int x, int y, int width, int height) {
 
 // GL'nin kendi düzeni de sol alt kökenlidir: çevirme gerekmez.
 void GLDevice::setScissor(int x, int y, int width, int height) {
+    int targetWidth = m_drawableWidth, targetHeight = m_drawableHeight;
+    if (m_currentTarget != kDefaultRenderTarget) {
+        const auto index = m_targetSlots.index(m_currentTarget);
+        if (index < m_targets.size()) {
+            targetWidth = m_targets[index].width;
+            targetHeight = m_targets[index].height;
+        }
+    }
+    const auto clipped = RHI::clippedScissor(x, y, width, height, targetWidth, targetHeight);
     glEnable(GL_SCISSOR_TEST);
-    glScissor(x, y, std::max(width, 0), std::max(height, 0));
+    glScissor(clipped.x, clipped.y, clipped.width, clipped.height);
 }
 
 void GLDevice::clearScissor() { glDisable(GL_SCISSOR_TEST); }
@@ -764,33 +861,34 @@ void GLDevice::clearScissor() { glDisable(GL_SCISSOR_TEST); }
 //  Doku
 // ═══════════════════════════════════════════════════════════════════════════
 TextureHandle GLDevice::createTexture(const TextureDesc& desc) {
-    if (desc.width <= 0 || desc.height <= 0) return kInvalidTexture;
-    if (desc.channels < 1 || desc.channels > 4) {
-        LOG_ERROR("Desteklenmeyen kanal sayısı: " << desc.channels);
-        return kInvalidTexture;
-    }
+    if (!m_glContext || !RHI::validTextureDesc(desc,maxTextureDimension(),maxBufferBytes())) return kInvalidTexture;
     unsigned int id = 0;
     glGenTextures(1, &id);
     if (id == 0) return kInvalidTexture;
-    specifyTexture(id, desc);
-    return id;
+    if(!specifyTexture(id,desc)) {glDeleteTextures(1,&id);return 0;}
+    const auto handle=m_textureSlots.create(id);
+    if(!handle) {glDeleteTextures(1,&id);m_textureInfo.erase(id);return 0;}
+    trackTexture(handle,desc.width,desc.height,m_textureInfo[id].mips);
+    return handle;
 }
 
 bool GLDevice::replaceTexture(TextureHandle texture, const TextureDesc& desc) {
-    if (desc.width <= 0 || desc.height <= 0 || desc.channels < 1 || desc.channels > 4) return false;
-    if (texture == kInvalidTexture || !m_textureInfo.count(texture)) return false;
-    specifyTexture(texture, desc);   // aynı GL adı, yeni boyut ve içerik
+    const auto name=textureName(texture);
+    if (!name || !m_textureInfo.count(name)) return false;
+    for(const auto& target:m_targets) if(target.fbo && target.colorHandle==texture) return false;
+    const auto temporary=createTexture(desc);if(!temporary) return false;
+    const auto replacement=textureName(temporary);m_textureSlots.erase(temporary);
+    if(!m_textureSlots.remap(texture,replacement)) {
+        glDeleteTextures(1,&replacement);m_textureInfo.erase(replacement);untrackTexture(temporary);return false;
+    }
+    notifyTextureReleased(texture);glDeleteTextures(1,&name);m_textureInfo.erase(name);
+    moveTextureTracking(temporary,texture);invalidateStateCache();
     return true;
 }
 
-void GLDevice::specifyTexture(unsigned int id, const TextureDesc& desc) {
-    GLenum fmt = GL_RGBA;
-    switch (desc.channels) {
-    case 1: fmt = GL_RED;  break;
-    case 2: fmt = GL_RG;   break;
-    case 3: fmt = GL_RGB;  break;
-    default: fmt = GL_RGBA; break;
-    }
+bool GLDevice::specifyTexture(unsigned int id, const TextureDesc& desc) {
+    if(glGetError()!=GL_NO_ERROR) {deviceError();return false;}
+    std::vector<std::uint8_t> expanded;const auto* pixels=RHI::rgbaTexturePixels(desc,expanded);
 
     GLint prevTexture = 0, prevAlignment = 4;
     glGetIntegerv(GL_TEXTURE_BINDING_2D, &prevTexture);
@@ -799,8 +897,8 @@ void GLDevice::specifyTexture(unsigned int id, const TextureDesc& desc) {
     // RGB satır genişliği 4 byte'a bölünmeyebilir; alignment=1 her kanal
     // sayısı için doğru ve taşınabilirdir.
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    glTexImage2D(GL_TEXTURE_2D, 0, static_cast<GLint>(fmt), desc.width, desc.height, 0,
-                 fmt, GL_UNSIGNED_BYTE, desc.pixels);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, desc.width, desc.height, 0,
+                 GL_RGBA, GL_UNSIGNED_BYTE, pixels);
 
     const bool wantMips = desc.generateMipmaps &&
                           desc.filter == TextureFilter::LinearMipmap;
@@ -824,32 +922,27 @@ void GLDevice::specifyTexture(unsigned int id, const TextureDesc& desc) {
         break;
     }
 
-    // Tek/çift kanallı dokular gri tonlama + alfa olarak örneklensin.
-    if (desc.channels == 1) {
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_R, GL_RED);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_G, GL_RED);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_B, GL_RED);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_A, GL_ONE);
-    } else if (desc.channels == 2) {
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_R, GL_RED);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_G, GL_RED);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_B, GL_RED);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_A, GL_GREEN);
-    }
+    // Storage is always RGBA8, matching full RGBA8 updates on Metal/Vulkan.
 
     glPixelStorei(GL_UNPACK_ALIGNMENT, prevAlignment);
     glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(prevTexture));
     invalidateStateCache();
+    const auto error=glGetError();if(error!=GL_NO_ERROR) {
+        if(error!=GL_OUT_OF_MEMORY) deviceError();
+        return false;
+    }
     m_textureInfo[id] = { desc.filter, wantMips };
-    trackTexture(id, desc.width, desc.height, wantMips);
+    return true;
 }
 
 void GLDevice::destroyTexture(TextureHandle texture) {
-    if (texture != kInvalidTexture && texture != m_fallbackTexture) {
+    const auto name=textureName(texture);
+    if (name && texture != m_fallbackTexture) {
         notifyTextureReleased(texture);
         // Silinen doku bağlı olduğu unit'lerden düşer (0 olur) → önbellek bayat.
-        glDeleteTextures(1, &texture);
-        m_textureInfo.erase(texture);
+        glDeleteTextures(1, &name);
+        m_textureInfo.erase(name);
+        m_textureSlots.erase(texture);
         untrackTexture(texture);
         invalidateStateCache();
     }
@@ -861,19 +954,22 @@ void GLDevice::updateTexture(TextureHandle texture, const void* rgbaPixels) {
     GLint prevTexture = 0, prevAlignment = 4;
     glGetIntegerv(GL_TEXTURE_BINDING_2D, &prevTexture);
     glGetIntegerv(GL_UNPACK_ALIGNMENT, &prevAlignment);
-    glBindTexture(GL_TEXTURE_2D, texture);
+    glBindTexture(GL_TEXTURE_2D, textureName(texture));
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
     glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, rgbaPixels);
+    const auto info=m_textureInfo.find(textureName(texture));
+    if(info!=m_textureInfo.end() && info->second.mips) glGenerateMipmap(GL_TEXTURE_2D);
     glPixelStorei(GL_UNPACK_ALIGNMENT, prevAlignment);
     glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(prevTexture));
     invalidateStateCache();
 }
 
 bool GLDevice::getTextureSize(TextureHandle texture, int& w, int& h) const {
-    if (!texture || glIsTexture(texture) != GL_TRUE) return false;
+    const auto name=textureName(texture);
+    if (!name || glIsTexture(name) != GL_TRUE) return false;
     GLint pw = 0, ph = 0, prev = 0;
     glGetIntegerv(GL_TEXTURE_BINDING_2D, &prev);
-    glBindTexture(GL_TEXTURE_2D, texture);
+    glBindTexture(GL_TEXTURE_2D, name);
     glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH,  &pw);
     glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &ph);
     glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(prev));
@@ -887,12 +983,13 @@ bool GLDevice::getTextureSize(TextureHandle texture, int& w, int& h) const {
 // ═══════════════════════════════════════════════════════════════════════════
 RenderTargetHandle GLDevice::createRenderTarget(int width, int height,
                                                 RenderTargetFormat format) {
-    if (width <= 0 || height <= 0) return kDefaultRenderTarget;
+    if (!m_glContext || !RHI::validTargetDesc(width,height,format,maxTargetDimension())) return kDefaultRenderTarget;
     const bool hdr = format == RenderTargetFormat::RGBA16F;
 
     RenderTarget t;
     t.width = width;
     t.height = height;
+    t.format = format;
 
     GLint prevFbo = 0;
     glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prevFbo);
@@ -932,30 +1029,39 @@ RenderTargetHandle GLDevice::createRenderTarget(int width, int height,
     }
 
     m_textureInfo[t.colorTex] = { TextureFilter::Linear, false };
+    t.colorHandle=m_textureSlots.create(t.colorTex);
+    if(!t.colorHandle) {
+        m_textureInfo.erase(t.colorTex);
+        glDeleteTextures(1,&t.colorTex);glDeleteRenderbuffers(1,&t.depthRbo);glDeleteFramebuffers(1,&t.fbo);
+        return kDefaultRenderTarget;
+    }
 
     // Boş bir yuva varsa yeniden kullan; yoksa listeyi büyüt.
     for (size_t i = 0; i < m_targets.size(); ++i) {
         if (m_targets[i].fbo == 0) {
             m_targets[i] = t;
-            trackTarget(static_cast<RenderTargetHandle>(i + 1), width, height, format);
-            return static_cast<RenderTargetHandle>(i + 1);
+            const auto handle=m_targetSlots.create(i);
+            trackTarget(handle, width, height, format);
+            return handle;
         }
     }
     m_targets.push_back(t);
-    trackTarget(static_cast<RenderTargetHandle>(m_targets.size()), width, height, format);
-    return static_cast<RenderTargetHandle>(m_targets.size());
+    const auto handle=m_targetSlots.create(m_targets.size()-1);
+    trackTarget(handle, width, height, format);
+    return handle;
 }
 
 void GLDevice::destroyRenderTarget(RenderTargetHandle target) {
     if (target == kDefaultRenderTarget) return;
-    const size_t index = target - 1;
+    const size_t index = m_targetSlots.index(target);
     if (index >= m_targets.size()) return;
     RenderTarget& t = m_targets[index];
     invalidateStateCache();
-    if (t.colorTex) { glDeleteTextures(1, &t.colorTex); m_textureInfo.erase(t.colorTex); }
+    if (t.colorHandle) destroyTexture(t.colorHandle);
     if (t.depthRbo) glDeleteRenderbuffers(1, &t.depthRbo);
     if (t.fbo)      glDeleteFramebuffers(1, &t.fbo);
     t = RenderTarget{};
+    m_targetSlots.erase(target);
     untrackTarget(target);
     if (m_currentTarget == target) bindRenderTarget(kDefaultRenderTarget);
 }
@@ -966,7 +1072,7 @@ bool GLDevice::targetSize(RenderTargetHandle target, int& width, int& height) co
         height = m_drawableHeight;
         return width > 0 && height > 0;
     }
-    const size_t index = target - 1;
+    const size_t index = m_targetSlots.index(target);
     if (index >= m_targets.size() || m_targets[index].fbo == 0) return false;
     width = m_targets[index].width;
     height = m_targets[index].height;
@@ -975,9 +1081,10 @@ bool GLDevice::targetSize(RenderTargetHandle target, int& width, int& height) co
 
 TextureHandle GLDevice::renderTargetTexture(RenderTargetHandle target) const {
     if (target == kDefaultRenderTarget) return kInvalidTexture;
-    const size_t index = target - 1;
+    const size_t index = m_targetSlots.index(target);
     if (index >= m_targets.size()) return kInvalidTexture;
-    return m_targets[index].colorTex;
+    const auto handle=m_targets[index].colorHandle;
+    return textureName(handle)?handle:kInvalidTexture;
 }
 
 bool GLDevice::readRenderTarget(RenderTargetHandle target,
@@ -992,7 +1099,7 @@ bool GLDevice::readRenderTarget(RenderTargetHandle target,
         h = m_drawableHeight;
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
     } else {
-        const size_t index = target - 1;
+        const size_t index = m_targetSlots.index(target);
         if (index >= m_targets.size() || m_targets[index].fbo == 0) return false;
         w = m_targets[index].width;
         h = m_targets[index].height;
@@ -1018,7 +1125,126 @@ bool GLDevice::readRenderTarget(RenderTargetHandle target,
 // ═══════════════════════════════════════════════════════════════════════════
 //  Çizim
 // ═══════════════════════════════════════════════════════════════════════════
+RHI::ReadbackCapabilities GLDevice::asyncReadbackCapabilities() const {
+    return {bool(m_glContext) && !hasDeviceError() && m_readbacks.enabled(),false,false,false,m_readbacks.limits()};
+}
+void GLDevice::releaseReadback(AsyncReadback& job) {
+    if(job.fence) glDeleteSync(static_cast<GLsync>(job.fence));
+    if(job.buffer) glDeleteBuffers(1,&job.buffer);
+    job={};
+}
+RHI::ReadbackState GLDevice::readbackState(const AsyncReadback& job) {
+    if(!job.fence) return RHI::ReadbackState::Failed;
+    const auto status=glClientWaitSync(static_cast<GLsync>(job.fence),0,0);
+    if(status==GL_ALREADY_SIGNALED || status==GL_CONDITION_SATISFIED) return RHI::ReadbackState::Ready;
+    if(status==GL_TIMEOUT_EXPIRED) return RHI::ReadbackState::Pending;
+    deviceError();return RHI::ReadbackState::Failed;
+}
+RHI::ReadbackRequestResult GLDevice::enqueueReadback(RenderTargetHandle target,std::uint64_t maxBytes) {
+    using Error=RHI::ReadbackError;
+    if(!m_glContext || hasDeviceError()) return {0,Error::DeviceLost};
+    if(m_frameActive) return {0,Error::InvalidState};
+    const auto index=m_targetSlots.index(target);
+    if(!target || index>=m_targets.size() || !m_targets[index].fbo) return {0,Error::InvalidTarget};
+    const auto& source=m_targets[index];
+    if(source.format!=RenderTargetFormat::RGBA8) return {0,Error::Unsupported};
+    const auto layout=RHI::readbackLayout(source.width,source.height,1,maxBufferBytes());
+    collectReadbacks();if(hasDeviceError()) return {0,Error::DeviceLost};
+    const auto reserved=m_readbacks.reserve(layout,maxBytes);if(!reserved) return reserved;
+    RHI::ReadbackReservation rollback(m_readbacks,reserved.handle,[&](auto& value){releaseReadback(value);});
+    auto* entry=m_readbacks.get(reserved.handle);auto& job=entry->native;
+    const auto abort=[&](Error error) {
+        m_readbacks.fail(reserved.handle,error);
+        m_readbacks.erase(reserved.handle,[&](auto& value){releaseReadback(value);});
+        return RHI::ReadbackRequestResult{0,error};
+    };
+    // Pixel-pack state is externally mutable. Reset every row/skip parameter
+    // before issuing a bounded PBO write, then restore both read FBOs' state.
+    struct PackState {
+        GLint framebuffer=0,buffer=0,alignment=4,rowLength=0,skipRows=0,skipPixels=0,swapBytes=0,lsbFirst=0;
+        GLuint source=0;GLint sourceReadBuffer=GL_COLOR_ATTACHMENT0;
+        PackState() {
+            glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING,&framebuffer);glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING,&buffer);
+            glGetIntegerv(GL_PACK_ALIGNMENT,&alignment);glGetIntegerv(GL_PACK_ROW_LENGTH,&rowLength);
+            glGetIntegerv(GL_PACK_SKIP_ROWS,&skipRows);glGetIntegerv(GL_PACK_SKIP_PIXELS,&skipPixels);
+            glGetIntegerv(GL_PACK_SWAP_BYTES,&swapBytes);glGetIntegerv(GL_PACK_LSB_FIRST,&lsbFirst);
+        }
+        void bind(GLuint fbo) {
+            source=fbo;glBindFramebuffer(GL_READ_FRAMEBUFFER,fbo);glGetIntegerv(GL_READ_BUFFER,&sourceReadBuffer);
+            glReadBuffer(GL_COLOR_ATTACHMENT0);glPixelStorei(GL_PACK_ALIGNMENT,1);glPixelStorei(GL_PACK_ROW_LENGTH,0);
+            glPixelStorei(GL_PACK_SKIP_ROWS,0);glPixelStorei(GL_PACK_SKIP_PIXELS,0);
+            glPixelStorei(GL_PACK_SWAP_BYTES,GL_FALSE);glPixelStorei(GL_PACK_LSB_FIRST,GL_FALSE);
+        }
+        ~PackState() {
+            if(source) {glBindFramebuffer(GL_READ_FRAMEBUFFER,source);glReadBuffer(sourceReadBuffer);}
+            glBindFramebuffer(GL_READ_FRAMEBUFFER,GLuint(framebuffer));glBindBuffer(GL_PIXEL_PACK_BUFFER,GLuint(buffer));
+            glPixelStorei(GL_PACK_ALIGNMENT,alignment);glPixelStorei(GL_PACK_ROW_LENGTH,rowLength);
+            glPixelStorei(GL_PACK_SKIP_ROWS,skipRows);glPixelStorei(GL_PACK_SKIP_PIXELS,skipPixels);
+            glPixelStorei(GL_PACK_SWAP_BYTES,swapBytes);glPixelStorei(GL_PACK_LSB_FIRST,lsbFirst);
+        }
+    } state;
+    glGenBuffers(1,&job.buffer);if(!job.buffer) return abort(Error::BackendFailure);
+    glBindBuffer(GL_PIXEL_PACK_BUFFER,job.buffer);
+    glBufferData(GL_PIXEL_PACK_BUFFER,GLsizeiptr(layout.storageBytes),nullptr,GL_STREAM_READ);
+    GLint64 allocated=0;glGetBufferParameteri64v(GL_PIXEL_PACK_BUFFER,GL_BUFFER_SIZE,&allocated);
+    if(glGetError()!=GL_NO_ERROR || allocated!=GLint64(layout.storageBytes)) return abort(Error::BackendFailure);
+    state.bind(source.fbo);
+    glReadPixels(0,0,layout.width,layout.height,GL_RGBA,GL_UNSIGNED_BYTE,nullptr);
+    if(glGetError()!=GL_NO_ERROR) return abort(Error::BackendFailure);
+    m_readbacks.submitted(reserved.handle);
+    job.fence=glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE,0);
+    if(!job.fence) {
+        // The read was already queued. Retain its PBO until device teardown;
+        // failure to create an observation fence is not GPU completion.
+        entry->poisoned=true;m_readbacks.fail(reserved.handle,Error::BackendFailure);
+        m_readbacks.abandon(reserved.handle,false);deviceError();glFlush();return {0,Error::BackendFailure};
+    }
+    glFlush();return reserved;
+}
+RHI::ReadbackPollResult GLDevice::pollReadback(RHI::ReadbackHandle handle,RHI::ReadbackData& output) {
+    using State=RHI::ReadbackState;using Error=RHI::ReadbackError;
+    auto* entry=m_readbacks.get(handle);if(!entry || entry->abandoned) return {};
+    if(!m_glContext || hasDeviceError()) return {State::Failed,Error::DeviceLost};
+    const auto status=readbackState(entry->native);
+    if(status==State::Pending) return {State::Pending,Error::None};
+    if(status!=State::Ready) {
+        entry->poisoned=true;m_readbacks.fail(handle,Error::DeviceLost);m_readbacks.abandon(handle,false);
+        return {State::Failed,Error::DeviceLost};
+    }
+    RHI::ReadbackData result;result.rgba.resize(std::size_t(entry->layout.outputBytes));
+    GLint previous=0;glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING,&previous);glBindBuffer(GL_PIXEL_PACK_BUFFER,entry->native.buffer);
+    const auto* data=glMapBufferRange(GL_PIXEL_PACK_BUFFER,0,GLsizeiptr(entry->layout.storageBytes),GL_MAP_READ_BIT);
+    bool copied=false;
+    if(data) {std::memcpy(result.rgba.data(),data,result.rgba.size());copied=glUnmapBuffer(GL_PIXEL_PACK_BUFFER)==GL_TRUE;}
+    glBindBuffer(GL_PIXEL_PACK_BUFFER,GLuint(previous));
+    if(!copied) {
+        m_readbacks.fail(handle,Error::BackendFailure);m_readbacks.erase(handle,[&](auto& job){releaseReadback(job);});
+        return {State::Failed,Error::BackendFailure};
+    }
+    result.width=entry->layout.width;result.height=entry->layout.height;result.rowStride=std::size_t(entry->layout.rowStride);
+    m_readbacks.erase(handle,[&](auto& job){releaseReadback(job);},true);output=std::move(result);return {State::Ready,Error::None};
+}
+bool GLDevice::cancelReadback(RHI::ReadbackHandle handle) {
+    if(!m_readbacks.abandon(handle)) return false;
+    collectReadbacks();return true;
+}
+void GLDevice::collectReadbacks() {
+    if(!m_glContext || hasDeviceError() || !m_readbacks.hasAbandoned()) return;
+    auto& entries=m_readbacks.entries();
+    for(auto it=entries.begin();it!=entries.end();) {
+        const auto handle=it->first;auto& entry=(it++)->second;
+        if(!entry.abandoned || entry.poisoned) continue;
+        const auto state=readbackState(entry.native);
+        if(state==RHI::ReadbackState::Ready) m_readbacks.erase(handle,[&](auto& job){releaseReadback(job);});
+        else if(state==RHI::ReadbackState::Failed) {
+            entry.poisoned=true;m_readbacks.fail(handle,RHI::ReadbackError::DeviceLost);break;
+        }
+    }
+}
+
 void GLDevice::submitBatch(const BatchDrawDesc& desc) {
+    ++m_frameCounters.transientDraws;
+    m_frameCounters.uploadBytes += desc.quadCount * sizeof(QuadInstance);
     if (desc.quadCount == 0 || !desc.instances || m_ringCapacity == 0) return;
 
     const size_t quadCount = desc.quadCount < m_maxQuadsPerBatch
@@ -1037,7 +1263,8 @@ void GLDevice::submitBatch(const BatchDrawDesc& desc) {
     // (UNSYNCHRONIZED) map güvenlidir. Halka dolunca buffer orphan edilir:
     // sürücü yeni bir depolama verir, eskisi uçuştaki çizimler bitince bırakılır.
     if (m_ringOffset + bytes > m_ringCapacity) {
-        glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(m_ringCapacity),
+        ++m_frameCounters.bufferAllocations;
+    glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(m_ringCapacity),
                      nullptr, GL_STREAM_DRAW);
         m_ringOffset = 0;
     }
@@ -1085,7 +1312,8 @@ void GLDevice::bindDrawState(ProgramState& program, const TextureHandle* texture
         }
         if (m_boundTex[i] == tex) continue;
         glActiveTexture(GL_TEXTURE0 + static_cast<GLenum>(i));
-        glBindTexture(GL_TEXTURE_2D, tex);
+        const auto name=textureName(tex);
+        glBindTexture(GL_TEXTURE_2D, name?name:textureName(m_fallbackTexture));
         m_boundTex[i] = tex;
         unitChanged = true;
     }
@@ -1111,7 +1339,7 @@ void GLDevice::bindDrawState(ProgramState& program, const TextureHandle* texture
     // Aydınlatma bloğu: içerik (revizyon) değişince yüklenir. nullptr → kapalı
     // (yalnız "açık" bayrağı sıfırlanır; ışık verisi okunmaz).
     const std::uint64_t key = lighting ? revision : 0;
-    if (program.lightingLocation >= 0 && (!program.lightingValid || program.lightingKey != key)) {
+    if (program.lightingLocation >= 0 && (!program.lightingValid || program.lightingKey != key || (lighting && !revision))) {
         if (lighting) {
             glUniform4fv(program.lightingLocation, program.lightingVec4s, &lighting->ambient.x);
         } else {
@@ -1119,7 +1347,7 @@ void GLDevice::bindDrawState(ProgramState& program, const TextureHandle* texture
             glUniform4fv(program.lightingLocation, 2, &kUnlit.ambient.x);
         }
         program.lightingKey   = key;
-        program.lightingValid = true;
+        program.lightingValid = !lighting || revision!=0;
     }
 
 }
@@ -1127,12 +1355,138 @@ void GLDevice::bindDrawState(ProgramState& program, const TextureHandle* texture
 // ═══════════════════════════════════════════════════════════════════════════
 //  Kalıcı instance tamponları
 // ═══════════════════════════════════════════════════════════════════════════
+InstanceBufferHandle GLDevice::createSpriteBuffer(const SpriteStreamUpdate& update) {
+    SpriteBuffer sprite;
+    glGenBuffers(1,&sprite.transforms); glGenBuffers(1,&sprite.appearances);
+    if(!sprite.transforms || !sprite.appearances) { if(sprite.transforms) glDeleteBuffers(1,&sprite.transforms); if(sprite.appearances) glDeleteBuffers(1,&sprite.appearances); deviceError(); return 0; }
+    size_t slot=0; while(slot<m_sprites.size() && m_sprites[slot].transforms) ++slot;
+    if(slot==m_sprites.size()) m_sprites.push_back({});
+    sprite.transformVersions.versions.push_back({sprite.transforms,0,0,0});
+    sprite.appearanceVersions.versions.push_back({sprite.appearances,0,0,0});
+    m_sprites[slot]=std::move(sprite);
+    const InstanceRange full{0,update.count}; auto initial=update;
+    initial.transformRanges=initial.appearanceRanges=&full;
+    initial.transformRangeCount=initial.appearanceRangeCount=1;
+    const auto handle=m_spriteSlots.create(slot);
+    if(!handle) {
+        for(auto name:{m_sprites[slot].transforms,m_sprites[slot].appearances}) glDeleteBuffers(1,&name);
+        m_sprites[slot]=SpriteBuffer{};return 0;
+    }
+    updateSpriteBuffer(handle,initial);
+    if(hasDeviceError()) {destroySpriteBuffer(handle);return 0;}
+    return handle;
+}
+void GLDevice::updateSpriteBuffer(InstanceBufferHandle handle,const SpriteStreamUpdate& update) {
+    if(!handle || m_spriteSlots.index(handle)>=m_sprites.size()) return;
+    auto& sprite=m_sprites[m_spriteSlots.index(handle)];
+    if(!sprite.transforms || !SpriteStreamHistory::validUpdate(update)) {deviceError();return;}
+    const bool resized=sprite.count!=update.count;
+    if(!sprite.history.record(update)) {deviceError();return;}
+    auto upload=[&](SpriteBuffer::Stream& stream,const void* source,bool appearance,bool dirty) {
+        auto& current=stream.versions[stream.current];
+        if(!dirty && !resized) {current.revision=sprite.history.revision();return current.name;}
+        auto changes=sprite.history.since(current.revision);
+        const auto& ranges=appearance?changes.appearances:changes.transforms;
+        size_t changed=0;for(const auto& range:ranges) changed+=range.count;
+        const char* rangeMode=std::getenv("MYENGINE_GL_RANGE_UPLOADS");
+        const bool partial=(!rangeMode || rangeMode[0]!='0') && !resized && update.count && changed<update.count/2;
+        size_t index=stream.current;
+        if(partial && (current.lastUse>m_streamCompleted || current.capacity<update.count)) {
+            index=0;
+            while(index<stream.versions.size() && (stream.versions[index].lastUse>m_streamCompleted || stream.versions[index].capacity<update.count)) ++index;
+            if(index==stream.versions.size() && stream.versions.size()<3) {
+                GLuint name=0;glGenBuffers(1,&name);
+                if(!name) {deviceError();return current.name;}
+                stream.versions.push_back({name,0,0,0});
+            } else if(index==stream.versions.size()) index=stream.current;
+        }
+        stream.current=index;
+        auto& version=stream.versions[index];glBindBuffer(GL_ARRAY_BUFFER,version.name);
+        const bool orphan=!partial || version.lastUse>m_streamCompleted || version.capacity<update.count;
+        std::uint64_t bytes=0;
+        if(orphan) {
+            glBufferData(GL_ARRAY_BUFFER,static_cast<GLsizeiptr>(std::max<size_t>(1,update.count)*32),source,GL_STREAM_DRAW);
+            ++m_frameCounters.bufferAllocations;bytes=update.count*32;version.capacity=update.count;
+        } else {
+            auto missed=sprite.history.since(version.revision);
+            for(const auto& range:appearance?missed.appearances:missed.transforms) {
+                glBufferSubData(GL_ARRAY_BUFFER,static_cast<GLintptr>(range.first*32),static_cast<GLsizeiptr>(range.count*32),
+                    static_cast<const unsigned char*>(source)+range.first*32);
+                bytes+=range.count*32;
+            }
+        }
+        if(partial) stream.versioned=true;
+        version.revision=sprite.history.revision();version.lastUse=0;
+        m_frameCounters.uploadBytes+=bytes;
+        (appearance?m_frameCounters.appearanceBytes:m_frameCounters.transformBytes)+=bytes;
+        return version.name;
+    };
+    const auto transform=upload(sprite.transformVersions,update.transforms,false,update.transformRangeCount!=0);
+    const auto appearance=upload(sprite.appearanceVersions,update.appearances,true,update.appearanceRangeCount!=0);
+    if(transform!=sprite.transforms || appearance!=sprite.appearances) sprite.attributeFirst=~size_t(0);
+    sprite.transforms=transform;sprite.appearances=appearance;sprite.count=update.count;
+}
+void GLDevice::destroySpriteBuffer(InstanceBufferHandle handle) {
+    if(!handle || m_spriteSlots.index(handle)>=m_sprites.size()) return;
+    auto& sprite=m_sprites[m_spriteSlots.index(handle)];
+    for(auto* stream:{&sprite.transformVersions,&sprite.appearanceVersions})
+        for(auto& version:stream->versions) if(version.name) glDeleteBuffers(1,&version.name);
+    if(sprite.vao) glDeleteVertexArrays(1,&sprite.vao);
+    sprite=SpriteBuffer{};
+    m_spriteSlots.erase(handle);
+}
+void GLDevice::collectStreamFences() {
+    while(!m_streamFences.empty()) {
+        const auto sync=static_cast<GLsync>(m_streamFences.front().first);
+        const auto result=glClientWaitSync(sync,0,0);
+        if(result==GL_TIMEOUT_EXPIRED) break;
+        if(result==GL_WAIT_FAILED) {deviceError();break;}
+        m_streamCompleted=std::max(m_streamCompleted,m_streamFences.front().second);
+        glDeleteSync(sync);m_streamFences.pop_front();
+    }
+}
+void GLDevice::submitSpriteBuffer(const RetainedDrawDesc& desc) {
+    if(!desc.buffer || m_spriteSlots.index(desc.buffer)>=m_sprites.size()) return;
+    auto& sprite=m_sprites[m_spriteSlots.index(desc.buffer)];
+    if(!sprite.transforms || !desc.count || desc.first>=sprite.count) return;
+    if(!sprite.vao) {
+        glGenVertexArrays(1,&sprite.vao);
+        glBindVertexArray(sprite.vao);
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,m_ibo);
+        for(GLuint loc=0;loc<8;++loc) {glEnableVertexAttribArray(loc);glVertexAttribDivisor(loc,1);}
+    } else glBindVertexArray(sprite.vao);
+    m_vaoBound=false;
+    if(sprite.attributeFirst!=desc.first) {
+    const size_t offset=desc.first*32;
+    auto at=[&](size_t field){ return reinterpret_cast<const void*>(offset+field); };
+    glBindBuffer(GL_ARRAY_BUFFER,sprite.transforms);
+    glVertexAttribPointer(0,3,GL_FLOAT,GL_FALSE,32,at(0));
+    glVertexAttribPointer(2,4,GL_FLOAT,GL_FALSE,32,at(16));
+    glBindBuffer(GL_ARRAY_BUFFER,sprite.appearances);
+    glVertexAttribPointer(1,1,GL_FLOAT,GL_FALSE,32,at(20));
+    glVertexAttribPointer(3,4,GL_FLOAT,GL_FALSE,32,at(0));
+    for(GLuint corner=0;corner<4;++corner) glVertexAttribPointer(4+corner,4,GL_UNSIGNED_BYTE,GL_TRUE,32,at(16));
+        sprite.attributeFirst=desc.first;
+    }
+    bindDrawState(programFor(desc.shader,false),desc.textures,desc.textureCount,desc.samplers,desc.blend,
+                  desc.viewProjection,desc.lighting,desc.lightingRevision);
+    auto& transformVersion=sprite.transformVersions.versions[sprite.transformVersions.current];
+    auto& appearanceVersion=sprite.appearanceVersions.versions[sprite.appearanceVersions.current];
+    transformVersion.lastUse=appearanceVersion.lastUse=frameNumber();
+    m_streamingDrawn|=sprite.transformVersions.versioned || sprite.appearanceVersions.versioned;
+    glDrawElementsInstanced(GL_TRIANGLES,6,GL_UNSIGNED_INT,nullptr,static_cast<GLsizei>(std::min(desc.count,sprite.count-desc.first)));
+    ++m_frameCounters.retainedDraws;
+}
+
 InstanceBufferHandle GLDevice::createInstanceBuffer(const QuadInstance* data, size_t count) {
+    if(!RHI::bufferRangeFits(std::max<size_t>(count,1),sizeof(QuadInstance),maxBufferBytes())) return 0;
+    m_frameCounters.uploadBytes += data ? count * sizeof(QuadInstance) : 0;
     if (count == 0) data = nullptr;   // boş tampon: kopyalanacak öğe yok (tek öğelik yer ayrılır)
     RetainedBuffer rb;
     glGenBuffers(1, &rb.vbo);
     if (!rb.vbo) return kInvalidInstanceBuffer;
     glBindBuffer(GL_ARRAY_BUFFER, rb.vbo);
+    ++m_frameCounters.bufferAllocations;
     glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(std::max<size_t>(count, 1) *
                                                           sizeof(QuadInstance)),
                  data, GL_STATIC_DRAW);
@@ -1140,21 +1494,24 @@ InstanceBufferHandle GLDevice::createInstanceBuffer(const QuadInstance* data, si
     for (size_t i = 0; i < m_retained.size(); ++i) {
         if (m_retained[i].vbo == 0) {
             m_retained[i] = rb;
-            return static_cast<InstanceBufferHandle>(i + 1);
+            return m_retainedSlots.create(i);
         }
     }
     m_retained.push_back(rb);
-    return static_cast<InstanceBufferHandle>(m_retained.size());
+    return m_retainedSlots.create(m_retained.size()-1);
 }
 
 void GLDevice::updateInstanceBuffer(InstanceBufferHandle buffer, const QuadInstance* data,
                                     size_t count) {
-    if (buffer == kInvalidInstanceBuffer || buffer > m_retained.size()) return;
-    RetainedBuffer& rb = m_retained[buffer - 1];
+    if(!RHI::bufferRangeFits(std::max<size_t>(count,1),sizeof(QuadInstance),maxBufferBytes())) {deviceError();return;}
+    m_frameCounters.uploadBytes += data ? count * sizeof(QuadInstance) : 0;
+    if (buffer == kInvalidInstanceBuffer || m_retainedSlots.index(buffer) >= m_retained.size()) return;
+    RetainedBuffer& rb = m_retained[m_retainedSlots.index(buffer)];
     if (!rb.vbo) return;
     if (count == 0) data = nullptr;   // boş tampon: kopyalanacak öğe yok
     // Yeni depolama (orphan): uçuştaki çizimler eski veriyi okumayı sürdürür.
     glBindBuffer(GL_ARRAY_BUFFER, rb.vbo);
+    ++m_frameCounters.bufferAllocations;
     glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(std::max<size_t>(count, 1) *
                                                           sizeof(QuadInstance)),
                  data, GL_STATIC_DRAW);
@@ -1162,15 +1519,17 @@ void GLDevice::updateInstanceBuffer(InstanceBufferHandle buffer, const QuadInsta
 }
 
 void GLDevice::destroyInstanceBuffer(InstanceBufferHandle buffer) {
-    if (buffer == kInvalidInstanceBuffer || buffer > m_retained.size()) return;
-    RetainedBuffer& rb = m_retained[buffer - 1];
+    if (buffer == kInvalidInstanceBuffer || m_retainedSlots.index(buffer) >= m_retained.size()) return;
+    RetainedBuffer& rb = m_retained[m_retainedSlots.index(buffer)];
     if (rb.vbo) glDeleteBuffers(1, &rb.vbo);
     rb = RetainedBuffer{};
+    m_retainedSlots.erase(buffer);
 }
 
 void GLDevice::submitRetained(const RetainedDrawDesc& desc) {
-    if (desc.buffer == kInvalidInstanceBuffer || desc.buffer > m_retained.size()) return;
-    const RetainedBuffer& rb = m_retained[desc.buffer - 1];
+    ++m_frameCounters.retainedDraws;
+    if (desc.buffer == kInvalidInstanceBuffer || m_retainedSlots.index(desc.buffer) >= m_retained.size()) return;
+    const RetainedBuffer& rb = m_retained[m_retainedSlots.index(desc.buffer)];
     if (!rb.vbo || desc.count == 0 || desc.first >= rb.count) return;
     const size_t count = std::min(desc.count, rb.count - desc.first);
 
@@ -1199,6 +1558,8 @@ void GLDevice::submitMesh(const MeshDrawDesc& desc) {
     // Akış tamponları: her çizimde yeni depolama (orphan) — uçuştaki çizimler
     // eski veriyi okumayı sürdürür.
     glBindBuffer(GL_ARRAY_BUFFER, m_meshVbo);
+    m_frameCounters.bufferAllocations += 2;
+    m_frameCounters.uploadBytes += desc.vertexCount * sizeof(MeshVertex) + desc.indexCount * sizeof(std::uint32_t);
     glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(desc.vertexCount * sizeof(MeshVertex)),
                  desc.vertices, GL_STREAM_DRAW);
     glBufferData(GL_ELEMENT_ARRAY_BUFFER,
@@ -1228,7 +1589,8 @@ void GLDevice::drawFullscreen(const FullscreenDesc& desc) {
         }
         if (m_boundTex[i] == tex) continue;
         glActiveTexture(GL_TEXTURE0 + static_cast<GLenum>(i));
-        glBindTexture(GL_TEXTURE_2D, tex);
+        const auto name=textureName(tex);
+        glBindTexture(GL_TEXTURE_2D, name?name:textureName(m_fallbackTexture));
         m_boundTex[i] = tex;
     }
     glActiveTexture(GL_TEXTURE0);
@@ -1254,7 +1616,7 @@ void GLDevice::drawFullscreen(const FullscreenDesc& desc) {
 unsigned int GLDevice::samplerFor(TextureHandle texture, SamplerCode code) {
     TextureFilter own = TextureFilter::LinearMipmap;
     bool mips = false;
-    const auto it = m_textureInfo.find(texture);
+    const auto it = m_textureInfo.find(textureName(texture));
     if (it != m_textureInfo.end()) { own = it->second.filter; mips = it->second.mips; }
     const TextureFilter filter = resolveSamplerFilter(code, own);
     const TextureWrap   wrap   = samplerWrapOf(code);
@@ -1303,8 +1665,9 @@ bool GLDevice::beginNativePass(NativePass&) {
 }
 
 bool GLDevice::nativeTexture(TextureHandle texture, NativeTexture& out) const {
-    if (texture == kInvalidTexture) return false;
+    const auto name=textureName(texture);
+    if (!name) return false;
     out = NativeTexture{};
-    out.handle = texture;   // GL doku adı
+    out.handle = name;
     return true;
 }

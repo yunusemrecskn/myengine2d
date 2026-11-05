@@ -164,12 +164,15 @@ const std::vector<ScriptProperties::Info>& ScriptRegistry::describe(const std::s
 
 void ScriptRegistry::applyProperties(NativeScriptComponent& component) {
     if (!component.instance || component.propertyValues.empty()) return;
+    auto* instance=component.instance;
+    const auto scriptName=component.scriptName;
+    const auto values=component.propertyValues;
     try {
-        ScriptProperties p = ScriptProperties::applier(component.propertyValues);
-        component.instance->properties(p);
+        ScriptProperties p = ScriptProperties::applier(values);
+        instance->properties(p);
     }
     catch (const std::exception& ex) {
-        LOG_ERROR("Script ayarları uygulanamadı (" << component.scriptName << "): " << ex.what());
+        LOG_ERROR("Script ayarları uygulanamadı (" << scriptName << "): " << ex.what());
     }
     catch (...) {}
 }
@@ -220,6 +223,9 @@ bool ScriptRegistry::bindTo(entt::registry& reg, entt::entity e,
     component->instantiate = {};
     component->destroy = {};
     component->scriptName = name;
+    component->startFailed = false;
+    component->runtimeReady = false;
+    component->runtimeEnabled = true;
 
     // Arama destroyInstance'tan SONRA yapılır: onDestroy içinden yeni bir
     // script kaydedilirse harita rehash olur ve önceden alınmış bir iterator

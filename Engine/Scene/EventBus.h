@@ -42,7 +42,10 @@ public:
     void emit(const Event& event) {
         auto it = m_channels.find(std::type_index(typeid(Event)));
         if (it == m_channels.end()) return;   // dinleyici yoksa iş yok
-        static_cast<Channel<Event>*>(it->second.get())->signal.emit(event);
+        // A listener may clear the bus (or destroy its owner). Keep this
+        // channel alive until its in-flight broadcast has returned.
+        const auto active = it->second;
+        static_cast<Channel<Event>*>(active.get())->signal.emit(event);
     }
 
     template <typename Event>
@@ -52,14 +55,21 @@ public:
         return static_cast<const Channel<Event>*>(it->second.get())->signal.size();
     }
 
-    void clear() { m_channels.clear(); }
+    void clear() {
+        for (auto& entry : m_channels) entry.second->disconnectAll();
+        m_channels.clear();
+    }
 
 private:
-    struct ChannelBase { virtual ~ChannelBase() = default; };
+    struct ChannelBase {
+        virtual ~ChannelBase() = default;
+        virtual void disconnectAll() = 0;
+    };
 
     template <typename Event>
     struct Channel : ChannelBase {
         Signal<const Event&> signal;
+        void disconnectAll() override { signal.disconnectAll(); }
     };
 
     template <typename Event>
@@ -67,9 +77,9 @@ private:
         const std::type_index key(typeid(Event));
         auto it = m_channels.find(key);
         if (it == m_channels.end())
-            it = m_channels.emplace(key, std::make_unique<Channel<Event>>()).first;
+            it = m_channels.emplace(key, std::make_shared<Channel<Event>>()).first;
         return static_cast<Channel<Event>*>(it->second.get())->signal;
     }
 
-    std::unordered_map<std::type_index, std::unique_ptr<ChannelBase>> m_channels;
+    std::unordered_map<std::type_index, std::shared_ptr<ChannelBase>> m_channels;
 };

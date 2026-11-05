@@ -1,0 +1,43 @@
+[INFO]  Oyun paketi: /Users/mehmet/Desktop/2D Game Engine/build/qa/bitirme2-20261105-native/exports/export-metal-sonfener/QA.app/Contents/Resources/game.pak (94 dosya)
+[INFO]  Sprite atlası: 17 görsel, 1 sayfa
+2026-11-05 15:27:05.188 QA[6743:82484] ApplePersistenceIgnoreState: Existing state will not be touched. New state will be written to /var/folders/bz/7zw_kzw54rl9c_91l81gmxfw0000gn/T/com.myengine.son-fener.savedState
+2026-11-05 15:27:05.190 QA[6743:82484] Metal API Validation Enabled
+2026-11-05 15:27:05.190 QA[6743:82484] Metal GPU Validation Enabled
+[INFO]  Metal pipeline compiler: legacy, archive=disabled(shader-validation)
+[INFO]  Metal sprite fetch: instanced
+[INFO]  Metal bloom path: compute
+[INFO]  Metal frame transfers: legacy
+[INFO]  RHI: Metal — Apple M4
+[INFO]  Metal runtime: api=legacy, requested=auto, depth=3, auto_promotion=pending-validation
+[INFO]  Metal sprite path: reference
+[INFO]  Pencere açıldı: 1249x720 (drawable 2498x1440) — Metal
+[INFO]  GPU: Apple M4
+[INFO]  Pencere simgesi: game_icon.png (256x256)
+[INFO]  Renderer2D (batch) hazır — Metal, batch başına en fazla 10000 quad
+[INFO]  AssetManager initialized.
+[INFO]  AudioEngine initialized (miniaudio).
+[INFO]  JobSystem: 4 işçi (ana iş parçacığı dahil)
+[INFO]  Girdi haritası yüklendi: input.json (13 eylem)
+[INFO]  Kayıtlı scriptler (21): Beacon, Beetle, Camera, Door, Ember, Ending, FallingPlatform, Hazard, Hint, Level, Menu, Pause, Plate, Player, RisingLava, Rope, Shade, Spark, Spring, Torch, Trigger
+[INFO]  Çeviri tabloları: 1 dosya, diller: tr, en
+[INFO]  Oyun dili: tr (ayar: auto)
+[INFO]  Başlangıç sahnesi: Menu.json
+[INFO]  Texture loaded: art/bg_cave_far.png (1280x720)
+[INFO]  Texture loaded: art/bg_cave_near.png (1280x720)
+[INFO]  Texture loaded: art/tiles_cave.png (256x192)
+[INFO]  Texture loaded: atlas/atlas0.png (1272x264)
+[INFO]  Texture loaded: art/player.png (720x48)
+[INFO]  Font loaded: fonts/PixelifySans.ttf (SDF, 330 glyph, atlas 1024x512)
+[INFO]  Scene deserialized: Menu.json (17 entities)
+[INFO]  PhysicsWorld (Box2D v3) created — 4 işçi.
+[INFO]  PhysicsWorld bound to scene: Menu
+[INFO]  Playing music: music/menu.mp3 (loop)
+[INFO]  Sahne açıldı: Menu.json
+[INFO]  Main loop started.
+[INFO]  Ekran görüntüsü kaydedildi: /Users/mehmet/Desktop/2D Game Engine/build/qa/bitirme2-20261105-native/export-metal-sonfener.png (2498x1440)
+[INFO]  PhysicsWorld destroyed.
+[INFO]  Scene stack cleared
+[INFO]  AudioEngine shut down.
+[INFO]  AssetManager shut down.
+[INFO]  Metal pipeline cache: creations=59, legacy_hits=0, legacy_misses=0
+[INFO]  Engine shut down.

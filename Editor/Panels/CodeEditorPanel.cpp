@@ -12,6 +12,7 @@
 #include <climits>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <string_view>
 #include <system_error>
 #include <unordered_set>
@@ -382,19 +383,24 @@ void CodeEditorPanel::pumpChecks() {
 }
 
 void CodeEditorPanel::jumpToDiagnostic(Doc& d, int direction) {
-    if (d.diagnostics.empty()) return;
+    const std::size_t total = d.diagnostics.size();
+    if (total == 0 || total > static_cast<std::size_t>(std::numeric_limits<int>::max())) return;
+    const int n = static_cast<int>(total);
     // Satır sırasıyla; hatalar uyarılardan önce değil, dosyadaki sırayla.
-    std::vector<int> order(d.diagnostics.size());
-    for (int i = 0; i < static_cast<int>(order.size()); ++i) order[i] = i;
+    std::vector<int> order(total);
+    for (int i = 0; i < n; ++i) order[i] = i;
     std::stable_sort(order.begin(), order.end(), [&](int a, int b) {
         const CodeDiagnostic& x = d.diagnostics[a];
         const CodeDiagnostic& y = d.diagnostics[b];
         return x.line != y.line ? x.line < y.line : x.column < y.column;
     });
-    const int n = static_cast<int>(order.size());
     int position = 0;
     for (int i = 0; i < n; ++i) if (order[i] == d.diagnosticCursor) position = i;
-    if (d.diagnosticCursor >= 0) position = ((position + direction) % n + n) % n;
+    if (d.diagnosticCursor >= 0) {
+        std::int64_t next = (static_cast<std::int64_t>(position) + direction) % n;
+        if (next < 0) next += n;
+        position = static_cast<int>(next);
+    }
     else if (direction < 0) position = n - 1;
     d.diagnosticCursor = order[position];
     const CodeDiagnostic& target = d.diagnostics[d.diagnosticCursor];

@@ -24,3 +24,12 @@ imgui.ini
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# Ölçüm görüntüleri (büyük; seçilenler docs/img altında)
+bench/results/*/shots/
+
+# Yerel performans/profil arşivleri; seçilen küçük raporlar ayrıca eklenir.
+/bench/results/
+
+# Python araçlarının yerel bytecode önbelleği
+__pycache__/

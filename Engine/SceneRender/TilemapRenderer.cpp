@@ -49,6 +49,7 @@ struct TilemapRenderCache {
     };
 
     GraphicsDevice* device = nullptr;
+    std::uint64_t deviceEpoch = 0;
     int   width = 0, height = 0, columns = 0, rows = 0;
     float cell = 0.f;
     glm::vec4 tint{ 0.f };
@@ -62,14 +63,14 @@ struct TilemapRenderCache {
 
     void release() {
         // Cihaz kapandıysa (ya da değiştiyse) tamponlar onunla birlikte gitti.
-        if (device && device == RHI::device())
+        if (device && device == RHI::device() && deviceEpoch == device->resourceEpoch())
             for (Chunk& c : chunks)
                 if (c.buffer != kInvalidInstanceBuffer) device->destroyInstanceBuffer(c.buffer);
         chunks.clear();
     }
 
     bool matches(const TilemapComponent& tm, float cellSize) const {
-        return device == RHI::device() && width == tm.width && height == tm.height &&
+        return device && device == RHI::device() && deviceEpoch == device->resourceEpoch() && width == tm.width && height == tm.height &&
                columns == std::max(1, tm.tilesetColumns) &&
                rows == std::max(1, tm.tilesetRows) && cell == cellSize && tint == tm.tint;
     }
@@ -77,6 +78,7 @@ struct TilemapRenderCache {
     void reset(const TilemapComponent& tm, float cellSize) {
         release();
         device  = RHI::device();
+        deviceEpoch = device ? device->resourceEpoch() : 0;
         width   = tm.width;
         height  = tm.height;
         columns = std::max(1, tm.tilesetColumns);

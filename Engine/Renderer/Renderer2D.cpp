@@ -1,4 +1,5 @@
 #include "Renderer/Renderer2D.h"
+#include "RHI/IndexedTextures.h"
 #include "Core/VirtualFS.h"
 #include "Core/Utf8.h"
 #include "Renderer/Font.h"
@@ -23,9 +24,12 @@ static TextureHandle s_whiteTexture = kInvalidTexture;
 static bool          s_initialized = false;
 
 // Batch durumu — instance düzeni RHI ile paylaşılır (RHI/RHITypes.h)
+static QuadInstance* s_cpuInstanceStorage = nullptr;
+static InstanceAllocation s_allocation;
 static QuadInstance* s_instanceBuffer = nullptr;   // CPU buffer, flush'ta GPU'ya yüklenir
 static QuadInstance* s_instancePtr = nullptr;      // yazma imleci
 static size_t s_quadCount = 0;
+static std::uint16_t s_textureMask = 0;
 // Bekleyen batch'in türü: quad'lar ya da mesh (ikisi aynı anda bekleyemez).
 static bool   s_meshBatch = false;
 static std::vector<MeshVertex>    s_meshVertices;
@@ -40,11 +44,13 @@ constexpr unsigned kMaxMeshQuadRun = 512;
 
 static std::array<TextureHandle, Renderer2D::MAX_TEXTURES> s_textureSlots{};   // 0. = beyaz
 static std::array<SamplerCode, Renderer2D::MAX_TEXTURES>   s_slotSamplers{};
+static std::array<std::uint64_t, Renderer2D::MAX_TEXTURES> s_slotKeys{};
 static size_t s_textureSlotCount = 0;
 // Son istenen doku ve yuvası — art arda aynı doku (tilemap, parçacık,
 // yazı) en yaygın durumdur; doğrusal yuva taramasını atlar.
 static TextureHandle s_lastSlotTexture = kInvalidTexture;
 static SamplerCode   s_lastSlotSampler = 0;
+static std::uint64_t s_lastSlotKey = 0;
 static int           s_lastSlot = 0;
 static BlendMode     s_blend   = BlendMode::Mix;
 static SamplerCode   s_sampler = 0;
@@ -68,14 +74,26 @@ static TextureHandle s_shadowTexture = kInvalidTexture;
 // Doku görünümleri (atlas bölgeleri). Boşken sprite çizimleri hiç aramaz.
 struct TextureView { TextureHandle atlas = kInvalidTexture; glm::vec4 region{ 0.f, 0.f, 1.f, 1.f }; int w = 0, h = 0; };
 static std::unordered_map<TextureHandle, TextureView> s_views;
+static std::uint64_t s_viewRevision = 1;
+
+static unsigned int s_lastViewInTex = 0;
+static const TextureView* s_lastViewResult = nullptr;
 
 // Sprite çizimi: görünümse atlas dokusu ve bölgeye çevrilmiş UV.
 static inline void resolveView(unsigned int& textureID, glm::vec2& uvOffset, glm::vec2& uvSize) {
-    if (s_views.empty()) return;
-    const auto it = s_views.find(textureID);
-    if (it == s_views.end()) return;
-    textureID = it->second.atlas;
-    Renderer2D::remapToRegion(it->second.region, uvOffset, uvSize);
+    if (s_views.empty() || textureID == 0) return;
+    const TextureView* view = nullptr;
+    if (textureID == s_lastViewInTex) {
+        view = s_lastViewResult;
+    } else {
+        const auto it = s_views.find(textureID);
+        view = (it != s_views.end()) ? &it->second : nullptr;
+        s_lastViewInTex = textureID;
+        s_lastViewResult = view;
+    }
+    if (!view) return;
+    textureID = view->atlas;
+    Renderer2D::remapToRegion(view->region, uvOffset, uvSize);
 }
 // UV'si çevrilemeyen yollar (mesh, kalıcı tampon): atlasın tamamı görünür;
 // dışa aktarma bu yollarda kullanılan dokuyu atlasa koymaz (bir kez uyarılır).
@@ -111,7 +129,8 @@ void Renderer2D::init() {
     }
 
     // CPU instance buffer — flush'ta tek parça halinde GPU'ya yüklenir.
-    s_instanceBuffer = new QuadInstance[MAX_QUADS];
+    s_cpuInstanceStorage = new QuadInstance[MAX_QUADS];
+    s_instanceBuffer = s_cpuInstanceStorage;
     s_instancePtr    = s_instanceBuffer;
 
     // 1x1 beyaz doku: dokusuz renkli quad'lar bunu örnekler.
@@ -140,6 +159,7 @@ void Renderer2D::init() {
 }
 
 void Renderer2D::shutdown() {
+    ++s_viewRevision;
     s_views.clear();           // yer tutucu dokular cihazla birlikte gider
     PostProcess::shutdown();   // ara hedefler cihaz kapanmadan bırakılır
     Lighting2D::shutdown();
@@ -153,11 +173,17 @@ void Renderer2D::shutdown() {
         s_clearTexture = kInvalidTexture;
     }
     s_feedbackTexture = kInvalidTexture;
-    delete[] s_instanceBuffer;
+    delete[] s_cpuInstanceStorage;
+    s_cpuInstanceStorage = nullptr;
+    s_allocation = {};
     s_instanceBuffer = nullptr;
     s_instancePtr    = nullptr;
     s_textureSlots.fill(kInvalidTexture);
     s_slotSamplers.fill(0);
+    s_slotKeys.fill(0);
+    s_lastSlotKey = 0;
+    s_lastViewInTex = 0;
+    s_lastViewResult = nullptr;
     s_textureSlotCount = 0;
     s_quadCount        = 0;
     s_blend            = BlendMode::Mix;
@@ -182,6 +208,9 @@ void Renderer2D::clear(float r, float g, float b, float a) {
 //  BATCH YÖNETİMİ
 // ═══════════════════════════════════════════════════════════════════════════
 void Renderer2D::startBatch() {
+    s_textureMask = 0;
+    s_allocation = {};
+    s_instanceBuffer = s_cpuInstanceStorage;
     s_instancePtr = s_instanceBuffer;
     s_quadCount = 0;
     s_meshBatch = false;
@@ -194,8 +223,11 @@ void Renderer2D::startBatch() {
     // bakar. Bu, Apple OpenGL'deki "texture unloadable" uyarısını önler.
     s_textureSlots.fill(s_whiteTexture);
     s_slotSamplers.fill(0);
+    s_slotKeys.fill(0);
+    s_slotKeys[0] = static_cast<std::uint64_t>(s_whiteTexture) << 8;
     s_lastSlotTexture = kInvalidTexture;
     s_lastSlotSampler = 0;
+    s_lastSlotKey = 0;
     s_lastSlot = 0;
     if (s_shader.textureCount > 0) reserveShaderTextures();
 }
@@ -281,6 +313,7 @@ void Renderer2D::flushBatch() {
     GraphicsDevice* dev = RHI::device();
     if (dev) {
         BatchDrawDesc draw;
+        draw.textureMask    = s_textureMask;
         draw.instances      = s_instanceBuffer;
         draw.quadCount      = s_quadCount;
         // 16 yuvanın hepsi verilir: boşlar beyaz, 15 gölge haritası.
@@ -293,7 +326,8 @@ void Renderer2D::flushBatch() {
         draw.lighting       = drawUniforms(s_shaderTexSlots, draw.lightingRevision);
         draw.shader         = s_shader.shader;
         draw.viewProjection = s_viewProjection;
-        dev->submitBatch(draw);
+        if (s_allocation.data) dev->submitAllocatedBatch(draw, s_allocation);
+        else dev->submitBatch(draw);
         s_stats.drawCalls++;
     }
 
@@ -389,23 +423,27 @@ int Renderer2D::getTextureSlot(unsigned int textureID) {
 int Renderer2D::getTextureSlot(unsigned int textureID, SamplerCode sampler) {
     if (textureID != 0 && textureID == s_feedbackTexture) textureID = s_clearTexture;   // hedef kendini okumaz
     if (textureID == 0 || textureID == s_whiteTexture) return 0; // beyaz texture
-    if (textureID == s_lastSlotTexture && sampler == s_lastSlotSampler) return s_lastSlot;
+    const std::uint64_t key = (static_cast<std::uint64_t>(textureID) << 8) | static_cast<std::uint64_t>(sampler);
+    if (key == s_lastSlotKey) return s_lastSlot;
 
     for (size_t i = 1; i < s_textureSlotCount; i++) {
-        if (s_textureSlots[i] == textureID && s_slotSamplers[i] == sampler) {
+        if (s_slotKeys[i] == key) {
+            s_lastSlotKey = key;
             s_lastSlotTexture = textureID;
             s_lastSlotSampler = sampler;
-            s_lastSlot = (int)i;
+            s_lastSlot = static_cast<int>(i);
             return s_lastSlot;
         }
     }
 
     if (s_textureSlotCount >= MAX_USER_TEXTURES) return -1; // dolu → flush
 
-    int slot = (int)s_textureSlotCount;
+    const int slot = static_cast<int>(s_textureSlotCount);
     s_textureSlots[slot] = textureID;
     s_slotSamplers[slot] = sampler;
+    s_slotKeys[slot] = key;
     s_textureSlotCount++;
+    s_lastSlotKey = key;
     s_lastSlotTexture = textureID;
     s_lastSlotSampler = sampler;
     s_lastSlot = slot;
@@ -477,6 +515,12 @@ void Renderer2D::pushInstance(const glm::vec3& center, const glm::vec4& axes,
         s_stats.quadCount++;
         return;
     }
+    if (s_quadCount == 0) {
+        if (GraphicsDevice* dev = RHI::device()) s_allocation = dev->allocateInstances(MAX_QUADS);
+        if (s_allocation.data) s_instanceBuffer = s_allocation.data;
+        s_instancePtr = s_instanceBuffer;
+    }
+    s_textureMask |= static_cast<std::uint16_t>(1u << (texSlot & 15));
     QuadInstance& q = *s_instancePtr++;
     q.center    = center;
     q.texIndex  = static_cast<float>(texSlot);   // doku kodu (packTexCode)
@@ -604,6 +648,51 @@ void Renderer2D::drawSpriteFast(const glm::vec3& centerPos,
                  rgba, rgba, rgba, rgba, texSlot);
 }
 
+std::uint64_t Renderer2D::textureViewRevision() { return s_viewRevision; }
+void Renderer2D::resolveSpriteTexture(TextureHandle& texture, glm::vec2& offset, glm::vec2& size) {
+    resolveView(texture, offset, size);
+}
+
+void Renderer2D::drawIndexedPacket(InstanceBufferHandle buffer,size_t count,const TextureHandle* textures,
+                                    const SamplerCode* samplers,BlendMode blend) {
+    auto* dev=RHI::device();if(!dev || !buffer || !count) return;
+    flushBatch();
+    std::array<TextureHandle,IndexedTextures::Count> slots;
+    std::copy(textures,textures+slots.size(),slots.begin());
+    for(auto& texture:slots) if(texture==s_feedbackTexture && s_feedbackTexture) texture=s_clearTexture;
+    slots[IndexedTextures::Shadow]=s_shadowTexture?s_shadowTexture:s_whiteTexture;
+    RetainedDrawDesc desc;desc.buffer=buffer;desc.count=count;desc.textures=slots.data();desc.textureCount=slots.size();
+    desc.samplers=samplers;desc.blend=blend;desc.viewProjection=s_viewProjection;
+    desc.lighting=s_lighting;desc.lightingRevision=s_lightingRevision;
+    desc.ordinarySprite=true;
+    dev->submitIndexedSprites(desc);++s_stats.drawCalls;s_stats.quadCount+=static_cast<unsigned>(count);
+}
+
+void Renderer2D::drawPacket(InstanceBufferHandle buffer, size_t count, const TextureHandle* textures,
+                            const SamplerCode* samplers, BlendMode blend, std::uint16_t mask, const glm::vec4* bounds, bool spriteStream,
+                            InstanceBufferHandle drawOrder) {
+    GraphicsDevice* dev = RHI::device();
+    if (!dev || !buffer || !count) return;
+    flushBatch();
+    std::array<TextureHandle, MAX_TEXTURES> slots;
+    std::copy(textures, textures + MAX_TEXTURES, slots.begin());
+    for (auto& texture : slots)
+        if (texture == s_feedbackTexture && s_feedbackTexture) texture = s_clearTexture;
+    slots[RHI::kShadowTextureSlot] = s_shadowTexture ? s_shadowTexture : s_whiteTexture;
+    RetainedDrawDesc draw;
+    draw.buffer = buffer; draw.count = count; draw.textureMask = mask;
+    draw.ordinarySprite=spriteStream;
+    draw.textures = slots.data(); draw.textureCount = MAX_TEXTURES;
+    draw.samplers = samplers; draw.blend = blend; draw.viewProjection = s_viewProjection;
+    draw.lighting = s_lighting; draw.lightingRevision = s_lightingRevision;
+    if (drawOrder) dev->submitOrderedSprites(draw,drawOrder);
+    else if (spriteStream) dev->submitSpriteBuffer(draw);
+    else if (bounds && dev->supportsGpuCulling()) dev->submitCulled(draw, *bounds);
+    else dev->submitRetained(draw);
+    ++s_stats.drawCalls;
+    s_stats.quadCount += static_cast<unsigned>(count);
+}
+
 void Renderer2D::drawRetained(InstanceBufferHandle buffer, size_t first, size_t count,
                               unsigned int textureID, SamplerCode sampler,
                               const glm::mat4& model) {
@@ -628,6 +717,7 @@ void Renderer2D::drawRetained(InstanceBufferHandle buffer, size_t first, size_t 
         shaderSlots[i] = slot;
     }
     RetainedDrawDesc draw;
+    draw.textureMask    = 1;
     draw.buffer         = buffer;
     draw.first          = first;
     draw.count          = count;
@@ -740,7 +830,7 @@ namespace {
 // Dosyayı (paketten ya da diskten) çözer; satırlar GL düzeninde (alt satır
 // önce). Başarısızsa nullptr ve günlüğe neden yazılır; stbi_image_free ile bırakılır.
 unsigned char* decodeImage(const std::string& path, int& w, int& h, int& ch) {
-    stbi_set_flip_vertically_on_load(true);
+    stbi_set_flip_vertically_on_load_thread(true);
     std::string bytes;
     if (!VirtualFS::readFile(path, bytes)) {
         LOG_ERROR("Texture load failed: " << path << " (can't fopen)");
@@ -849,6 +939,9 @@ unsigned int Renderer2D::createTexture(const void* pixels, int width, int height
 }
 
 unsigned int Renderer2D::createTextureView(unsigned int atlas, const glm::vec4& region, int w, int h) {
+    ++s_viewRevision;
+    s_lastViewInTex = 0;
+    s_lastViewResult = nullptr;
     // Tanıtıcı benzersiz olsun diye 1×1'lik yer tutucu bir doku ayrılır; çizimde atlas kullanılır.
     const unsigned char white[4] = { 255, 255, 255, 255 };
     const unsigned int id = createTexture(white, 1, 1, 4, TextureFilter::Nearest);
@@ -869,6 +962,9 @@ bool Renderer2D::textureView(unsigned int id, unsigned int& atlas, glm::vec4& re
 
 void Renderer2D::destroyTexture(unsigned int textureID) {
     if (textureID == kInvalidTexture || textureID == s_whiteTexture) return;
+    ++s_viewRevision;
+    s_lastViewInTex = 0;
+    s_lastViewResult = nullptr;
     s_views.erase(textureID);
     // Dokuyu kullanan, henüz çizilmemiş batch önce çizilir: yoksa silinen
     // (GL'de hemen yeniden verilebilen) ada bakan bir yuva kalırdı.

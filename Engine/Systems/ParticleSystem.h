@@ -1,4 +1,5 @@
 #pragma once
+#include "Scene/SystemPipeline.h"
 #include "RHI/RHITypes.h"   // BlendMode
 #include <entt/entt.hpp>
 #include <glm/glm.hpp>
@@ -41,6 +42,8 @@ public:
     // Tüm emitter'ları dt kadar ilerletir. onlyPreview=true → yalnız
     // preview bayrağı açık emitter'lar (editör EDIT modu önizlemesi).
     static void update(Scene& scene, float dt, bool onlyPreview = false);
+
+    static SystemPipeline::Work prepare(Scene& scene, float dt, bool onlyPreview = false);
 
     // Verilen katmandaki tüm canlı parçacıkları çizer.
     // Renderer2D::beginScene ↔ endScene ARASINDA çağrılmalıdır.

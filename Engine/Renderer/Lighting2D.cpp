@@ -5,6 +5,8 @@
 #include <array>
 #include <cmath>
 #include <cstring>
+#include <cstdlib>
+#include <new>
 
 namespace Lighting2D {
 namespace {
@@ -13,6 +15,24 @@ constexpr float kPi = 3.14159265358979323846f;
 
 TextureHandle   g_shadowTexture = kInvalidTexture;
 GraphicsDevice* g_shadowDevice  = nullptr;
+std::uint64_t g_shadowDeviceEpoch=0;
+std::vector<unsigned char> g_uploadedPixels;
+bool g_uploadCacheValid=false;
+ShadowStats g_shadowStats;
+struct ShadowJob {glm::vec2 pos;float radius;int row;};
+struct ShadowCache {
+    std::vector<ShadowJob> jobs;
+    std::vector<Segment> segments;
+    std::vector<unsigned char> pixels;
+    bool valid=false;
+} g_shadowCache;
+
+bool sameJob(const ShadowJob& a,const ShadowJob& b) {
+    return a.row==b.row && !std::memcmp(&a.pos,&b.pos,sizeof(a.pos)) && !std::memcmp(&a.radius,&b.radius,sizeof(a.radius));
+}
+bool sameSegment(const Segment& a,const Segment& b) {
+    return !std::memcmp(&a.a,&b.a,sizeof(a.a)) && !std::memcmp(&a.b,&b.b,sizeof(a.b)) && a.frontLit==b.frontLit;
+}
 
 // Açı kutusu merkezlerinin yön tablosu (shader'daki eşlemeyle aynı).
 const std::array<glm::vec2, RHI::kShadowBins>& binDirections() {
@@ -43,6 +63,7 @@ void buildShadowRow(const glm::vec2& light, float radius, const std::vector<Segm
     const float binW = 2.f * kPi / static_cast<float>(n);
     const bool useTable = n == RHI::kShadowBins;
     const auto& table = binDirections();
+    const float radiusSq = radius * radius;
 
     for (const Segment& seg : segments) {
         const glm::vec2 a = seg.a - light;
@@ -53,7 +74,8 @@ void buildShadowRow(const glm::vec2& light, float radius, const std::vector<Segm
         // Işık çemberine hiç değmeyen kenar atlanır (en yakın nokta testi).
         const float ee = glm::dot(e, e);
         const float tClosest = ee > 0.f ? std::clamp(-glm::dot(a, e) / ee, 0.f, 1.f) : 0.f;
-        if (glm::length(a + e * tClosest) >= radius) continue;
+        const glm::vec2 closest = a + e * tClosest;
+        if (glm::dot(closest, closest) >= radiusSq) continue;
 
         // Kenarın ışıktan görünen açı aralığı (kısa yay; ışık kenarın üstünde
         // değilse π'den küçüktür).
@@ -188,6 +210,12 @@ bool anyShadows(const std::vector<Light>& lights) {
     return std::any_of(lights.begin(), lights.end(), [](const Light& l) { return l.shadows; });
 }
 
+bool shadowCacheEnabled() {
+    const auto value=std::getenv("MYENGINE_SHADOW_CACHE");
+    return !value || std::strcmp(value,"0");
+}
+ShadowStats shadowStats() {return g_shadowStats;}
+
 bool build(const std::vector<Light>& candidates, const std::vector<Segment>& segments,
            const glm::vec3& ambient, Frame& out) {
     if (candidates.empty() && ambient == glm::vec3(1.f)) return false;
@@ -200,11 +228,6 @@ bool build(const std::vector<Light>& candidates, const std::vector<Segment>& seg
     out.layerReady = 0;
     out.shadowPixels.resize(static_cast<size_t>(RHI::kShadowBins) * RHI::kMaxLights * 4);
 
-    struct ShadowJob {
-        glm::vec2 pos;
-        float     radius;
-        int       row;
-    };
     static std::vector<ShadowJob> jobs;
     jobs.clear();
     for (size_t i = 0; i < candidates.size(); ++i) {
@@ -223,6 +246,21 @@ bool build(const std::vector<Light>& candidates, const std::vector<Segment>& seg
     out.uniforms.info = { static_cast<float>(candidates.size()),
                           static_cast<float>(RHI::kShadowBins),
                           static_cast<float>(RHI::kMaxLights), 0.f };
+
+    const bool cache=shadowCacheEnabled();
+    if(!cache) g_shadowCache.valid=false;
+    if(jobs.empty()) return true;
+    const size_t activeBytes=jobs.size()*RHI::kShadowBins*4;
+    if(cache && g_shadowCache.valid && jobs.size()==g_shadowCache.jobs.size() &&
+       segments.size()==g_shadowCache.segments.size() &&
+       std::equal(jobs.begin(),jobs.end(),g_shadowCache.jobs.begin(),sameJob) &&
+       std::equal(segments.begin(),segments.end(),g_shadowCache.segments.begin(),sameSegment)) {
+        // Only active rows belong to this build. Preserve the caller's unused
+        // tail exactly, including when alternating scenes or Frame objects.
+        std::copy(g_shadowCache.pixels.begin(),g_shadowCache.pixels.end(),out.shadowPixels.begin());
+        g_shadowStats.rowsReused+=jobs.size();
+        return true;
+    }
 
     // Gölge satırları birbirinden bağımsız: ışık başına paralel.
     struct Context {
@@ -250,13 +288,32 @@ bool build(const std::vector<Light>& candidates, const std::vector<Segment>& seg
             }
         },
         &ctx, static_cast<int>(jobs.size()), 1);
+    g_shadowStats.rowsBuilt+=jobs.size();
+    // One bounded entry, compared by exact float bits and explicit bools;
+    // never accept a hash collision or depend on ECS/component addresses.
+    g_shadowCache.valid=false;
+    if(cache && segments.size()<=65536 && jobs.size()<=RHI::kMaxLights) try {
+        g_shadowCache.jobs.assign(jobs.begin(),jobs.end());
+        g_shadowCache.segments.assign(segments.begin(),segments.end());
+        g_shadowCache.pixels.assign(out.shadowPixels.begin(),out.shadowPixels.begin()+activeBytes);
+        g_shadowCache.valid=true;
+    } catch(const std::bad_alloc&) {g_shadowCache.valid=false;}
     return true;
 }
 
 unsigned int uploadShadows(const Frame& frame) {
     GraphicsDevice* dev = RHI::device();
     if (!dev || frame.shadowRows == 0) return kInvalidTexture;
-    if (g_shadowTexture == kInvalidTexture || g_shadowDevice != dev) {
+    const bool cache=shadowCacheEnabled();
+    if(!cache) g_uploadCacheValid=false;
+    const size_t activeBytes=static_cast<size_t>(frame.shadowRows)*RHI::kShadowBins*4;
+    const bool sameDevice=g_shadowDevice==dev && g_shadowDeviceEpoch==dev->resourceEpoch();
+    if(cache && sameDevice && g_shadowTexture && g_uploadCacheValid &&
+       activeBytes<=frame.shadowPixels.size() && activeBytes<=g_uploadedPixels.size() &&
+       std::equal(frame.shadowPixels.begin(),frame.shadowPixels.begin()+activeBytes,g_uploadedPixels.begin())) {
+        ++g_shadowStats.uploadSkips;return g_shadowTexture;
+    }
+    if (g_shadowTexture == kInvalidTexture || !sameDevice) {
         TextureDesc desc;
         desc.pixels = frame.shadowPixels.data();
         desc.width = RHI::kShadowBins;
@@ -267,9 +324,14 @@ unsigned int uploadShadows(const Frame& frame) {
         desc.debugName = "light2d_shadows";
         g_shadowTexture = dev->createTexture(desc);
         g_shadowDevice = dev;
-        return g_shadowTexture;
+        g_shadowDeviceEpoch=dev->resourceEpoch();
+    } else dev->updateTexture(g_shadowTexture, frame.shadowPixels.data());
+    g_uploadCacheValid=false;
+    if(g_shadowTexture && !dev->hasDeviceError()) {
+        ++g_shadowStats.uploads;
+        if(cache) try {g_uploadedPixels=frame.shadowPixels;g_uploadCacheValid=true;}
+        catch(const std::bad_alloc&) {g_uploadCacheValid=false;}
     }
-    dev->updateTexture(g_shadowTexture, frame.shadowPixels.data());
     return g_shadowTexture;
 }
 
@@ -278,6 +340,8 @@ void shutdown() {
         g_shadowDevice->destroyTexture(g_shadowTexture);
     g_shadowTexture = kInvalidTexture;
     g_shadowDevice = nullptr;
+    g_shadowDeviceEpoch=0;g_uploadedPixels.clear();g_uploadCacheValid=false;
+    g_shadowCache=ShadowCache{};g_shadowStats={};
 }
 
 }  // namespace Lighting2D

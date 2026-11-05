@@ -1,0 +1,11 @@
+=== Native editor close menu ===
+  [PASS] native Close uses editor document handler
+  [PASS] Cmd-W shortcut is preserved
+  [PASS] native menu dispatches to editor without closing the window
+  [PASS] replacing the editor handler never invokes a stale callback
+  [PASS] shutdown restores native action and target
+  [PASS] shutdown detaches the editor callback
+  [PASS] repeated shutdown is safe
+  [PASS] missing native Close menu is handled safely
+
+=== Native editor close menu: 8 PASS / 0 FAIL ===

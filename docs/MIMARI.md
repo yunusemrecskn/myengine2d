@@ -102,7 +102,11 @@ sequenceDiagram
 Sahne güncellemesi kayıtlı sistemlerden oluşan bir boru hattıdır
 (`Scene/SystemPipeline`); sıra tek yerde, `Runtime/DefaultSystems.cpp`'de
 yazılıdır ve uygulama, editör önizlemesi ve testler aynı kurulumu kullanır.
-Her sistemin süresi ölçülür (Profiler paneli). Yeni bir script'in `onCreate`'i
+Her sistemin süresi ölçülür (Profiler paneli). `addPrepared` ile kaydedilen
+komşu sistemler okuma/yazma erişimleri çakışmıyorsa aynı dalgada çalışır.
+Hazırlık ve commit ana iş parçacığında, bağımsız hesaplar `JobSystem`
+havuzunda yürütülür. Sprite animasyonu ve CPU parçacıkları bu yolu kullanır;
+diğer sistemler sıra bariyeridir. [Sözleşme ve testler](SISTEM_ZAMANLAYICI.md). Yeni bir script'in `onCreate`'i
 fizikten **önce** çalışır: çarpışma dinleyicisi ilk temasları da duyar.
 
 **Yeni sistem eklemek:** `installDefaultSystems`'e bir satır

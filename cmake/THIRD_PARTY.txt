@@ -19,6 +19,8 @@ stb_image,
 stb_image_write,
 stb_truetype,
 stb_vorbis (OGG)   Kamu malı / MIT              https://github.com/nothings/stb
+  Yerel stb_image düzeltmesi: 8/16-bit dönüşümünde bellek ayrılamazsa
+  çözülen kaynak tampon da serbest bırakılır (tests/test_image_failure.cpp).
 miniaudio          Kamu malı / MIT-0            https://miniaud.io
 
 Editör fontları (yalnız editörde; oyunlara girmez):

@@ -37,11 +37,25 @@
 #include "Renderer/Font.h"
 #include "Renderer/Framebuffer.h"
 #include "Renderer/Renderer2D.h"
+#include "Renderer/Lighting2D.h"
 #include "RHI/GraphicsDevice.h"
+#if MYENGINE_HAS_METAL
+#include "RHI/MetalDevice.h"
+#endif
 #include "SceneRender/SceneRenderer.h"
 #include "Renderer/ScreenCapture.h"
 #include "Scene/Scene.h"
 #include "Scene/Hierarchy.h"
+#include "Scene/SceneSerializer.h"
+#include "Core/Random.h"
+#include "Core/Log.h"
+#include "nlohmann/json.hpp"
+#include "bench_thermal.h"
+#include <fstream>
+#include <iomanip>
+#include <stdexcept>
+#include <atomic>
+#include <unordered_map>
 #include "Physics/PhysicsWorld.h"
 #include "stb/stb_image.h"
 #include <glm/gtc/matrix_transform.hpp>
@@ -64,9 +78,15 @@ void benchBringWindowToFront(SDL_Window* window);   // tests/bench_front_mac.mm
 
 namespace {
 
-constexpr int kTargetW = 1280;
-constexpr int kTargetH = 720;
-constexpr int kWarmupFrames = 30;
+int kTargetW = 1280;
+int kTargetH = 720;
+int kWarmupFrames = 30;
+double g_warmupSeconds = 0, g_minSeconds = 0;
+std::string g_rawPath, g_scenePath, g_thermalPath;
+bool g_trackedUpdates=false;
+bool g_detailedMeasurements=true;
+RenderDeviceOptions g_renderOptions;
+std::atomic<bool> g_loggedError{false};
 // Sprite senaryolarının nesne sayısı (--count ile değişir; varsayılan 10k).
 int kSpriteCount = 10000;
 
@@ -160,9 +180,111 @@ struct Scenario {
 
 // hierarchy senaryosunun dönen ebeveynleri (bench tek iş parçacıklıdır).
 std::vector<entt::entity> g_parents;
+std::vector<Entity> g_dynamicSprites;
+std::vector<Entity> g_dynamicLights;
+TextureHandle g_dynamicTexture=0;
+int g_dynamicFrame=0;
 
 std::vector<Scenario> makeScenarios() {
     std::vector<Scenario> list;
+
+    auto dynamicBuild=[](Scene& scene,const Textures& tex) {
+        g_dynamicSprites.clear();g_dynamicFrame=0;g_dynamicTexture=tex.checkers[0];
+        const int side=gridSide(kSpriteCount);
+        for(int i=0;i<kSpriteCount;++i) {
+            auto e=scene.createEntity("bench_dynamic");e.getComponent<TransformComponent>().position=gridPos(i,side);
+            auto& sp=e.addComponent<SpriteComponent>();sp.size={40,40};sp.layer=1;
+            sp.textureID=g_dynamicTexture;sp.color=kPalette[i%6];sp.color.a=.65f;
+            g_dynamicSprites.push_back(e);
+        }
+        return gridBounds(kSpriteCount);
+    };
+    list.push_back({"ysort","moving transparent sprites crossing stable Y-sort order",
+        [dynamicBuild](Scene& scene,const Textures& tex) {
+            scene.settings().ySortLayers=1u<<1;return dynamicBuild(scene,tex);
+        },false,false,[](Scene& scene) {
+            ++g_dynamicFrame;const int side=gridSide(kSpriteCount);
+            for(int i=0;i<kSpriteCount;++i) {
+                auto& t=g_dynamicSprites[i].getComponent<TransformComponent>();
+                t.position.y=gridPos(i,side).y+float((g_dynamicFrame+i%31)%120-60)*.5f;
+            }
+            if(g_trackedUpdates) RenderChanges::markMatching<SpriteComponent>(scene.getRegistry(),RenderDirty::Transform);
+        }});
+    list.push_back({"churn","replace 1% of sprite entities each frame; generation and topology changes",
+        dynamicBuild,false,false,[](Scene& scene) {
+            const int changed=std::max(1,kSpriteCount/100),side=gridSide(kSpriteCount);
+            for(int j=0;j<changed;++j) {
+                const int i=(g_dynamicFrame*changed+j)%kSpriteCount;
+                scene.destroyEntity(g_dynamicSprites[i]);
+                auto e=scene.createEntity("bench_dynamic");e.getComponent<TransformComponent>().position=gridPos(i,side);
+                auto& sp=e.addComponent<SpriteComponent>();sp.size={40,40};sp.layer=1;
+                sp.textureID=g_dynamicTexture;sp.color=kPalette[i%6];sp.color.a=.65f;
+                g_dynamicSprites[i]=e;
+            }
+            ++g_dynamicFrame;
+        }});
+
+    list.push_back({ "pan", "kamera hareketi; kalıcı GPU verisi ve stable GPU culling",
+        [](Scene& scene, const Textures& tex) {
+            const int side = gridSide(kSpriteCount);
+            for (int i = 0; i < kSpriteCount; ++i) addSprite(scene, i, side).textureID = tex.checkers[0];
+            return gridBounds(kSpriteCount) * .85f;
+        } });
+    list.push_back({ "moving", "hareketli sprite'lar",
+        [](Scene& scene, const Textures& tex) {
+            const int side = gridSide(kSpriteCount);
+            for (int i = 0; i < kSpriteCount; ++i) addSprite(scene, i, side).textureID = tex.checkers[0];
+            return gridBounds(kSpriteCount);
+        }, false, false, [](Scene& scene) {
+            scene.getRegistry().view<TransformComponent, SpriteComponent>().each(
+                [&](entt::entity entity,TransformComponent& t, const SpriteComponent&) {
+                    t.rotation.z += 0.25f;
+                });
+            if(g_trackedUpdates) RenderChanges::markMatching<SpriteComponent>(scene.getRegistry(),RenderDirty::Transform);
+        } });
+    list.push_back({ "moving_multitex", "moving transparent sprites with 24 textures",
+        [](Scene& scene, const Textures& tex) {
+            const int side=gridSide(kSpriteCount);
+            for(int i=0;i<kSpriteCount;++i) {
+                auto& sprite=addSprite(scene,i,side);
+                sprite.textureID=tex.checkers[i%24];sprite.color.a=.65f;
+            }
+            return gridBounds(kSpriteCount);
+        },false,false,[](Scene& scene) {
+            scene.getRegistry().view<TransformComponent,SpriteComponent>().each(
+                [&](entt::entity entity,TransformComponent& transform,const SpriteComponent&) {
+                    transform.rotation.z+=.25f;
+                });
+            if(g_trackedUpdates) RenderChanges::markMatching<SpriteComponent>(scene.getRegistry(),RenderDirty::Transform);
+        } });
+    list.push_back({ "sparse", "100k adayın çoğu kamera dışında",
+        [](Scene& scene, const Textures& tex) {
+            const int side = gridSide(kSpriteCount);
+            for (int i = 0; i < kSpriteCount; ++i) addSprite(scene, i, side).textureID = tex.checkers[0];
+            return glm::vec4{-640.f, -360.f, 640.f, 360.f};
+        } });
+    list.push_back({ "tileedit", "her kare değişen tilemap parçaları",
+        [](Scene& scene, const Textures& tex) {
+            auto e = scene.createEntity("map");
+            auto& tm = e.addComponent<TilemapComponent>();
+            tm.width = tm.height = 128; tm.cellSize = 16;
+            tm.tilesetColumns = tm.tilesetRows = 4; tm.tilesetTexture = tex.tileset;
+            tm.tiles.assign(128 * 128, 1);
+            return glm::vec4{0, -2048, 2048, 0};
+        }, false, false, [](Scene& scene) {
+            scene.getRegistry().view<TilemapComponent>().each([](TilemapComponent& tm) {
+                for (int i = 0; i < 128; ++i) tm.tiles[i * 128 + i] = tm.tiles[i * 128 + i] % 16 + 1;
+            });
+        } });
+    if (!g_scenePath.empty()) {
+        list.clear();
+        list.push_back({ "scene", "gerçek proje sahnesi", [](Scene& scene, const Textures&) {
+            if (!SceneSerializer::deserialize(scene, g_scenePath))
+                throw std::runtime_error(SceneSerializer::lastError());
+            return glm::vec4{-640, -360, 640, 360};
+        } });
+        return list;
+    }
 
     list.push_back({ "empty", "boş sahne (motorun kare başına sabit maliyeti)",
         [](Scene&, const Textures&) { return glm::vec4{ -640.f, -360.f, 640.f, 360.f }; } });
@@ -220,6 +342,33 @@ std::vector<Scenario> makeScenarios() {
             scene.settings().environment.ambientLight = { 0.2f, 0.2f, 0.3f };
             return b;
         } });
+
+    // Fixed 32-light heavy cases expose both the favorable sparse grid and
+    // its all-overlapping worst case. Neither replaces the six-case main gate.
+    for(bool overlap:{false,true}) list.push_back({overlap?"lightoverlap":"lightgrid",
+        overlap?"32 overlapping lights, grid fallback, transparent overdraw":"32 moving local lights, tiled forward, transparent overdraw",
+        [overlap](Scene& scene,const Textures&) {
+            const int side=gridSide(kSpriteCount);const auto b=gridBounds(kSpriteCount);
+            g_dynamicLights.clear();g_dynamicFrame=0;
+            for(int i=0;i<4;++i) {
+                auto e=scene.createEntity("lit_background");auto& sp=e.addComponent<SpriteComponent>();
+                sp.size={b.z-b.x,b.w-b.y};sp.color={.45f,.5f,.6f,.35f};sp.layer=0;
+            }
+            for(int i=0;i<kSpriteCount;++i) addSprite(scene,i,side).textureID=Renderer2D::getWhiteTextureID();
+            for(int i=0;i<32;++i) {
+                auto e=scene.createEntity("local_light");
+                e.getComponent<TransformComponent>().position={b.x+(i%8+.5f)*(b.z-b.x)/8.f,b.y+(i/8+.5f)*(b.w-b.y)/4.f,0};
+                auto& l=e.addComponent<Light2DComponent>();l.radius=(b.z-b.x)*(overlap?2.f:.13f);
+                l.energy=overlap?.025f:.8f;l.color={.6f+.01f*i,.7f,1.f-.015f*i};l.shadows=false;
+                g_dynamicLights.push_back(e);
+            }
+            scene.settings().environment.ambientLight={.1f,.12f,.15f};return b;
+        },false,false,[](Scene&) {
+            ++g_dynamicFrame;
+            const auto b=gridBounds(kSpriteCount);
+            for(int i=0;i<32;++i) g_dynamicLights[i].getComponent<TransformComponent>().position.x=
+                b.x+(i%8+.5f)*(b.z-b.x)/8.f+float((g_dynamicFrame+i*3)%120-60)*(b.z-b.x)/2400.f;
+        }});
 
     list.push_back({ "scaled", "10k dönüşsüz, ölçekli, dokulu sprite",
         [](Scene& scene, const Textures& tex) {
@@ -564,125 +713,276 @@ glm::mat4 fitContain(const glm::vec4& b, float targetW, float targetH) {
 struct Result {
     std::string name;
     unsigned quads = 0, drawCalls = 0, flushQuad = 0, flushTex = 0;
-    // p50 = medyan. Metal/Vulkan'da sunum beklemesi ve CPU frekans değişimi
-    // ortalamayı oynatır; medyan ve min karşılaştırma için daha kararlıdır.
-    double cpuP50Ms = 0.0, cpuMinMs = 0.0;
-    double beginP50Ms = 0.0, endP50Ms = 0.0;
-    double frameP50Ms = 0.0, frameAvgMs = 0.0;
-    double updateP50Ms = 0.0;   // senaryonun update'i (fizikte Scene::onUpdate)
-    double gpuP50Ms = -1.0;     // backend ölçebiliyorsa karenin GPU süresi
+    double cpuP50Ms = 0, cpuMinMs = 0, beginP50Ms = 0, endP50Ms = 0;
+    double frameP50Ms = 0, frameAvgMs = 0, updateP50Ms = 0, gpuP50Ms = -1;
+    double p95 = 0, p99 = 0;
     int frames = 0;
+    nlohmann::json json;
 };
 
-double median(std::vector<double> v) {
-    if (v.empty()) return 0.0;
-    const size_t mid = v.size() / 2;
-    std::nth_element(v.begin(), v.begin() + static_cast<std::ptrdiff_t>(mid), v.end());
-    return v[mid];
+double percentile(std::vector<double> v, double p) {
+    if (v.empty()) return -1;
+    std::sort(v.begin(), v.end());
+    const double at = p * (v.size() - 1);
+    const size_t lo = static_cast<size_t>(at), hi = std::min(lo + 1, v.size() - 1);
+    return v[lo] + (v[hi] - v[lo]) * (at - lo);
 }
-
+double median(std::vector<double> v) { return percentile(std::move(v), 0.5); }
 double msSince(Clock::time_point t) {
     return std::chrono::duration<double, std::milli>(Clock::now() - t).count();
 }
-
-// beginMs: beginFrame (drawable edinme / uçuştaki kare fence'i bekleme)
-// endMs:   endFrame   (komut gönderimi + sunum)
-// --window: offscreen hedef yerine pencerenin kendisine çiz.
 bool g_windowMode = false;
+struct FrameRow {
+    std::uint64_t id = 0;
+    double frame = 0, cpu = 0, begin = 0, end = 0, update = 0, drawable = 0, gpu = -1, wallEnd = 0;
+    GraphicsDevice::FrameCounters counters;
+    std::uint64_t metalCompute=0,metalTransfers=0,textureUpload=0;
+    RenderMetrics metrics;
+};
 
-bool renderFrame(Window& window, Framebuffer& fbo, Scene& scene,
-                 const SceneRenderer::Options& options,
-                 const Scenario& sc,
-                 double* beginMs = nullptr, double* endMs = nullptr,
-                 double* updateMs = nullptr) {
-    SDL_PumpEvents();   // macOS pencere sunucusu yanıt bekler
+FrameRow renderFrame(Window& window, Framebuffer& fbo, Scene& scene,
+                     SceneRenderer::Options options, const Scenario& sc,
+                     int simulationFrame, bool advance = true) {
+    FrameRow row;
+    auto* dev = window.getDevice();
+    const auto frameStart = Clock::now();
+    SDL_PumpEvents();
     Renderer2D::resetStats();
     auto t = Clock::now();
-    if (sc.update) {
-        sc.update(scene);
-        if (updateMs) *updateMs += msSince(t);
-        t = Clock::now();
+    if (advance && sc.update) sc.update(scene);
+    row.update = msSince(t);
+    options.shaderTime = static_cast<float>(simulationFrame) / 60.f;
+    glm::mat4 movingView;
+    if (std::string(sc.name) == "pan" && options.overrideViewProj) {
+        const float radius = gridSide(kSpriteCount) * kSpacing * .08f;
+        const float time = static_cast<float>(simulationFrame) / 60.f;
+        movingView = *options.overrideViewProj * glm::translate(glm::mat4(1), glm::vec3(std::sin(time)*radius, std::cos(time)*radius, 0));
+        options.overrideViewProj = &movingView;
     }
-    if (!window.beginFrame()) return false;
-    if (beginMs) *beginMs += msSince(t);
+    const double waitBefore = dev->drawableWaitMs();
+    t = Clock::now();
+    if (!window.beginFrame(g_windowMode)) throw std::runtime_error("beginFrame failed; run invalid");
+    row.begin = msSince(t);
+    row.id = dev->frameNumber();
     if (!g_windowMode) fbo.bind();
     Renderer2D::clear(0.10f, 0.11f, 0.14f, 1.f);
-    SceneRenderer::render(scene, kTargetW, kTargetH, options);
+    options.metrics=g_detailedMeasurements?&row.metrics:nullptr;
+    if (!SceneRenderer::render(scene, kTargetW, kTargetH, options))
+        throw std::runtime_error("SceneRenderer did not render");
     if (!g_windowMode) fbo.unbind();
     t = Clock::now();
     window.endFrame();
-    if (endMs) *endMs += msSince(t);
-    return true;
+    row.end = msSince(t);
+    row.cpu = Renderer2D::getStats().sceneCpuMs;
+    row.drawable = dev->drawableWaitMs() - waitBefore;
+    row.counters = dev->frameCounters();
+#if MYENGINE_HAS_METAL
+    const auto native=metalFrameDiagnostics(*dev);
+    row.metalCompute=native.computeEncoders;row.metalTransfers=native.transferEncoders;row.textureUpload=native.textureUploadBytes;
+#endif
+    row.frame = msSince(frameStart);
+    if (dev->hasDeviceError() || g_loggedError.load()) throw std::runtime_error("render error; run invalid");
+    return row;
 }
 
 Result runScenario(Window& window, Framebuffer& fbo, const Scenario& sc,
                    const Textures& tex, int frames, const std::string& shotsDir) {
+    Random::seed(0x5EED);
     Scene scene(sc.name);
     const glm::vec4 b = sc.build(scene, tex);
-    const glm::mat4 vp = fitContain(b, static_cast<float>(kTargetW),
-                                    static_cast<float>(kTargetH));
+    if(g_trackedUpdates) for(auto entity:scene.getRegistry().view<TransformComponent,SpriteComponent>())
+        scene.setRenderUpdateMode(entity,RenderUpdateMode::Tracked);
+    const glm::mat4 vp = fitContain(b, static_cast<float>(kTargetW), static_cast<float>(kTargetH));
     SceneRenderer::Options options;
-    options.overrideViewProj = &vp;
+    options.overrideViewProj = g_scenePath.empty() ? &vp : nullptr;
     options.drawColliders = sc.drawColliders;
+    auto* dev = window.getDevice();
+    dev->enableFrameMeasurements(g_detailedMeasurements);
+    BenchThermalTrace thermal;thermal.enabled=!g_thermalPath.empty();
+    if(thermal.enabled) thermal.points.reserve(4096);
+    const auto thermalOrigin=Clock::now();
+    const auto writeThermal=[&](bool completed) {
+        if(!thermal.enabled) return;
+        nlohmann::json points=nlohmann::json::array();
+        for(const auto& point:thermal.points) points.push_back({{"elapsed_ms",point.elapsedMs},{"submitted_frame",point.frame},
+            {"state",point.state},{"phase",point.phase==0?"warmup":"measurement"}});
+        std::ofstream file(g_thermalPath);if(!file) throw std::runtime_error("cannot open thermal history");
+        file<<nlohmann::json{{"schema",1},{"source",
+#if defined(__APPLE__)
+            "NSProcessInfo.thermalState"
+#else
+            "unavailable"
+#endif
+            },{"scenario",sc.name},{"interval_target_ms",1000},{"completed",completed},{"samples",std::move(points)}}.dump(2)<<'\n';
+        if(!file) throw std::runtime_error("cannot write thermal history");
+    };
+    bool critical=thermal.sample(0,dev->frameNumber(),0,true);
+    int warmup = 0;
+    const auto warmStart = Clock::now();
+    while (!critical && (warmup < kWarmupFrames || msSince(warmStart) < g_warmupSeconds * 1000)) {
+        // Warmup does not advance simulation: timed trajectories always start identically.
+        renderFrame(window, fbo, scene, options, sc, 0, false);
+        ++warmup;
+        GraphicsDevice::GpuSample sample;
+        while (dev->pollGpuSample(sample)) {}
+        if(thermal.enabled) critical=thermal.sample(msSince(thermalOrigin),dev->frameNumber(),0);
+    }
+    if (!dev->waitIdle()) throw std::runtime_error("warmup drain failed");
+    if(critical) {writeThermal(false);throw std::runtime_error("critical thermal state during warmup; history preserved");}
+    GraphicsDevice::GpuSample sample;
+    while (dev->pollGpuSample(sample)) {}
 
-    for (int i = 0; i < kWarmupFrames; ++i) renderFrame(window, fbo, scene, options, sc);
-
-    Result r;
-    r.name = sc.name;
-    r.cpuMinMs = std::numeric_limits<double>::max();
-    std::vector<double> cpu, begin, end, frame, update, gpu;
-    cpu.reserve(static_cast<size_t>(frames));
-    begin.reserve(static_cast<size_t>(frames));
-    end.reserve(static_cast<size_t>(frames));
-    frame.reserve(static_cast<size_t>(frames));
-
-    std::vector<unsigned char> pixels;
-    int w = 0, h = 0;
+    std::vector<FrameRow> rows;
+    rows.reserve(std::max(frames, 4096));
+    std::unordered_map<std::uint64_t, double> gpuSamples;
+    auto collect = [&] {
+        while (dev->pollGpuSample(sample)) {
+            if (!gpuSamples.emplace(sample.frame, sample.milliseconds).second)
+                throw std::runtime_error("duplicate GPU sample");
+        }
+    };
+    const auto thermalMeasurementStart=thermal.enabled?msSince(thermalOrigin):0;
+    critical=thermal.sample(thermalMeasurementStart,dev->frameNumber(),1,true);
+    if(critical) {writeThermal(false);throw std::runtime_error("critical thermal state before measurement; history preserved");}
+    const auto firstMeasuredFrame=dev->frameNumber();
     const auto t0 = Clock::now();
-    for (int i = 0; i < frames; ++i) {
-        double beginMs = 0.0, endMs = 0.0, updateMs = 0.0;
-        const auto frameStart = Clock::now();
-        if (!renderFrame(window, fbo, scene, options, sc, &beginMs, &endMs, &updateMs))
-            continue;
-        frame.push_back(msSince(frameStart));
-        update.push_back(updateMs);
-        const float gpuMs = window.getDevice()->lastGpuFrameMs();
-        if (gpuMs >= 0.f) gpu.push_back(gpuMs);
-        begin.push_back(beginMs);
-        end.push_back(endMs);
-        const Renderer2D::Stats st = Renderer2D::getStats();
-        cpu.push_back(st.sceneCpuMs);
-        r.cpuMinMs = std::min(r.cpuMinMs, static_cast<double>(st.sceneCpuMs));
-        r.quads = st.quadCount;
-        r.drawCalls = st.drawCalls;
-        r.flushQuad = st.flushQuadFull;
-        r.flushTex = st.flushTextureFull;
-        ++r.frames;
+    const auto shadowStart=Lighting2D::shadowStats();
+    while (!critical && (static_cast<int>(rows.size()) < frames || msSince(t0) < g_minSeconds * 1000)) {
+        rows.push_back(renderFrame(window, fbo, scene, options, sc, static_cast<int>(rows.size())));
+        collect();
+        if(thermal.enabled) critical=thermal.sample(msSince(thermalOrigin),dev->frameNumber(),1);
+        if(!g_rawPath.empty()) rows.back().wallEnd=msSince(t0);
     }
-    // Geri okuma GPU'nun bütün kareleri bitirmesini bekler → kare süresine
-    // GPU işi de girer.
-    // Geri okuma kuyruktaki bütün işi bekler. Pencere modunda yüzey yalnız-çizim
-    // olabilir (okunamaz); boş offscreen hedefi okumak aynı eşitlemeyi sağlar.
-    window.getDevice()->readRenderTarget(fbo.getHandle(), pixels, w, h);
-    const auto t1 = Clock::now();
-
-    if (r.frames > 0) {
-        r.cpuP50Ms = median(cpu);
-        r.beginP50Ms = median(begin);
-        r.endP50Ms = median(end);
-        r.frameP50Ms = median(frame);
-        r.updateP50Ms = median(update);
-        if (!gpu.empty()) r.gpuP50Ms = median(gpu);
-        r.frameAvgMs =
-            std::chrono::duration<double, std::milli>(t1 - t0).count() / r.frames;
-    } else {
-        r.cpuMinMs = 0.0;
+    const auto loopElapsed=msSince(t0);
+    const auto stats = Renderer2D::getStats();
+    if (!dev->waitIdle()) throw std::runtime_error("measurement drain failed");
+    const double elapsed = msSince(t0);  // includes completion, excludes screenshots and serialization
+    collect();
+    if(thermal.enabled) critical=thermal.sample(msSince(thermalOrigin),dev->frameNumber(),1,true)||critical;
+    writeThermal(!critical);
+    if(rows.empty()) throw std::runtime_error("no measured frames");
+    dev->enableFrameMeasurements(false);
+    std::vector<double> cpu, begin, end, frame, update, gpu, drawable;
+    std::uint64_t bytes = 0, allocations = 0, writes = 0, hits = 0, culledDraws = 0, cullCandidates = 0;
+    for (auto& row : rows) {
+        const auto it = gpuSamples.find(row.id);
+        if (it != gpuSamples.end()) row.gpu = it->second;
+        if (row.gpu >= 0) gpu.push_back(row.gpu);
+        cpu.push_back(row.cpu); begin.push_back(row.begin); end.push_back(row.end);
+        frame.push_back(row.frame); update.push_back(row.update); drawable.push_back(row.drawable);
+        bytes += row.counters.uploadBytes; allocations += row.counters.bufferAllocations;
+        writes += row.counters.descriptorWrites; hits += row.counters.descriptorHits;
+        culledDraws += row.counters.gpuCullDraws; cullCandidates += row.counters.gpuCullCandidates;
     }
-
-    if (!shotsDir.empty() && !pixels.empty()) {
-        const std::string path = shotsDir + "/" + sc.name + ".png";
-        if (!ScreenCapture::writePNG(path, pixels, w, h))
-            std::fprintf(stderr, "PNG yazilamadi: %s\n", path.c_str());
+    Result r;
+    r.name = sc.name; r.frames = static_cast<int>(rows.size());
+    r.quads = stats.quadCount; r.drawCalls = stats.drawCalls;
+    r.flushQuad = stats.flushQuadFull; r.flushTex = stats.flushTextureFull;
+    r.cpuP50Ms = median(cpu); r.cpuMinMs = *std::min_element(cpu.begin(), cpu.end());
+    r.beginP50Ms = median(begin); r.endP50Ms = median(end);
+    r.frameP50Ms = median(frame); r.frameAvgMs = elapsed / r.frames;
+    r.updateP50Ms = median(update); r.gpuP50Ms = median(gpu);
+    r.p95 = percentile(frame, 0.95); r.p99 = percentile(frame, 0.99);
+    r.json = {{"schema", 2}, {"counter_scope", "geometry uploads; explicit buffer storage; Vulkan descriptor write operations"},
+              {"scenario", r.name}, {"backend", RHI::backendKey(dev->backend())},
+              {"device", dev->deviceName()}, {"presentation_mode", dev->presentationMode()}, {"present", g_windowMode}, {"width", kTargetW}, {"height", kTargetH},
+              {"count", kSpriteCount}, {"scene", g_scenePath}, {"frames", r.frames}, {"warmup_frames", warmup},
+              {"frame_avg_ms", r.frameAvgMs}, {"frame_p50_ms", r.frameP50Ms},
+              {"frame_p95_ms", r.p95}, {"frame_p99_ms", r.p99}, {"cpu_p50_ms", r.cpuP50Ms},
+              {"begin_p50_ms", r.beginP50Ms}, {"end_p50_ms", r.endP50Ms},
+              {"drawable_p50_ms", median(drawable)}, {"update_p50_ms", r.updateP50Ms},
+              {"gpu_p50_ms", r.gpuP50Ms >= 0 ? nlohmann::json(r.gpuP50Ms) : nlohmann::json(nullptr)},
+              {"gpu_samples", gpu.size()}, {"quads", r.quads}, {"draws", r.drawCalls},
+              {"upload_bytes", bytes}, {"buffer_allocations", allocations},
+              {"descriptor_writes", writes}, {"descriptor_hits", hits},
+              {"gpu_cull_draws", culledDraws}, {"gpu_cull_candidates", cullCandidates}};
+    r.json["frames_in_flight"]=dev->framesInFlight();
+    const auto shadowEnd=Lighting2D::shadowStats();
+    r.json["shadow_cache"]=Lighting2D::shadowCacheEnabled();
+    r.json["shadow_rows_built"]=shadowEnd.rowsBuilt-shadowStart.rowsBuilt;
+    r.json["shadow_rows_reused"]=shadowEnd.rowsReused-shadowStart.rowsReused;
+    r.json["shadow_uploads"]=shadowEnd.uploads-shadowStart.uploads;
+    r.json["shadow_upload_skips"]=shadowEnd.uploadSkips-shadowStart.uploadSkips;
+    r.json["gpu_timestamps"]=dev->gpuTimestampsEnabled();
+    r.json["instrumentation"]=g_detailedMeasurements?"full":"throughput";
+    r.json["completed"]=!critical;r.json["stop_reason"]=critical?"critical_thermal":"completed";
+    r.json["thermal_logging"]=thermal.enabled;r.json["thermal_sample_count"]=thermal.points.size();
+    r.json["thermal_measurement_start_ms"]=thermalMeasurementStart;
+    r.json["timed_start_frame"]=firstMeasuredFrame;r.json["elapsed_ms"]=elapsed;
+    r.json["frame_loop_ms"]=loopElapsed;r.json["drain_ms"]=elapsed-loopElapsed;
+    const auto resources=dev->resourceStats();
+    r.json["texture_bytes"]=resources.textureBytes;r.json["target_bytes"]=resources.targetBytes;
+    r.json["buffer_reserved_bytes"]=dev->bufferStorageBytes()?nlohmann::json(dev->bufferStorageBytes()):nlohmann::json(nullptr);
+    std::uint64_t deviceAllocations=0,poolHits=0;
+    for(const auto& row:rows) {deviceAllocations+=row.counters.deviceMemoryAllocations;poolHits+=row.counters.bufferPoolHits;}
+    r.json["device_memory_allocations"]=deviceAllocations;r.json["buffer_pool_hits"]=poolHits;
+    std::uint64_t passes=0,submits=0,pipelines=0,staging=0,metalCompute=0,metalTransfers=0,textureUploads=0;
+    for(const auto& row:rows) {
+        passes+=row.counters.renderPasses;submits+=row.counters.queueSubmits;pipelines+=row.counters.pipelineCreations;
+        staging=std::max(staging,row.counters.stagingBytes);
+        metalCompute+=row.metalCompute;metalTransfers+=row.metalTransfers;textureUploads+=row.textureUpload;
+    }
+    r.json["render_passes_per_frame"]=double(passes)/r.frames;r.json["queue_submits_per_frame"]=double(submits)/r.frames;
+    r.json["pipeline_creations"]=pipelines;r.json["max_staging_bytes"]=staging;
+    if(dev->backend()==RenderBackend::Metal) {
+        r.json["metal_compute_encoders_per_frame"]=double(metalCompute)/r.frames;
+        r.json["metal_transfer_encoders_per_frame"]=double(metalTransfers)/r.frames;
+        r.json["texture_upload_bytes"]=textureUploads;
+    }
+    std::uint64_t orderDraws=0;for(const auto& row:rows) orderDraws+=row.counters.gpuOrderDraws;
+    r.json["gpu_order_draws"]=orderDraws;
+    std::vector<double> slotTimes,submitTimes,presentTimes;
+    for(const auto& row:rows) {
+        slotTimes.push_back(row.counters.slotWaitMs);
+        submitTimes.push_back(row.counters.submitMs);
+        presentTimes.push_back(row.counters.presentMs);
+    }
+    r.json["slot_wait_p50_ms"]=median(slotTimes);r.json["slot_wait_p99_ms"]=percentile(slotTimes,.99);
+    r.json["submit_p50_ms"]=median(submitTimes);r.json["submit_p99_ms"]=percentile(submitTimes,.99);
+    r.json["present_p50_ms"]=median(presentTimes);
+    r.json["indexed_sprites_supported"]=dev->supportsIndexedSprites();
+    r.json["render_updates"]=g_trackedUpdates?"tracked":"compatibility";
+    r.json["workload_static"]=!sc.update && std::string(sc.name)!="pan" && g_scenePath.empty();
+    std::uint64_t transformBytes=0,appearanceBytes=0,scanned=0,changed=0,orders=0;
+    std::vector<double> gatherStage,cacheStage,orderStage,cullStage,packStage,uploadStage,encodeStage;
+    for(const auto& row:rows) {
+        transformBytes+=row.counters.transformBytes;appearanceBytes+=row.counters.appearanceBytes;
+        scanned+=row.metrics.scannedRecords;changed+=row.metrics.changedRecords;orders+=row.metrics.rebuiltOrders;
+        gatherStage.push_back(row.metrics.gatherMs);cacheStage.push_back(row.metrics.cacheMs);orderStage.push_back(row.metrics.orderMs);
+        cullStage.push_back(row.metrics.cullMs);packStage.push_back(row.metrics.packMs);uploadStage.push_back(row.metrics.uploadMs);encodeStage.push_back(row.metrics.encodeMs);
+    }
+    r.json["transform_bytes"]=transformBytes;r.json["appearance_bytes"]=appearanceBytes;
+    r.json["scanned_records"]=scanned;r.json["changed_records"]=changed;r.json["rebuilt_orders"]=orders;
+    r.json["gather_p50_ms"]=median(gatherStage);r.json["cache_p50_ms"]=median(cacheStage);r.json["order_p50_ms"]=median(orderStage);
+    r.json["cull_p50_ms"]=median(cullStage);r.json["pack_p50_ms"]=median(packStage);r.json["upload_p50_ms"]=median(uploadStage);r.json["encode_p50_ms"]=median(encodeStage);
+    r.json["phase_scope"]="cached ordinary root sprites; unsupported render paths are included in total CPU/GPU time";
+    if (!g_rawPath.empty()) {
+        std::ofstream out(g_rawPath, std::ios::app);
+        if (!out) throw std::runtime_error("cannot write raw frames");
+        out<<std::setprecision(17);
+        for (const auto& row : rows)
+            out << r.name << ',' << row.id << ',' << row.frame << ',' << row.cpu << ',' << row.begin << ','
+                << row.end << ',' << row.update << ',' << row.drawable << ',' << row.gpu << ','
+                << row.counters.uploadBytes << ',' << row.counters.bufferAllocations << ','
+                << row.counters.transformBytes << ',' << row.counters.appearanceBytes << ',' << row.metrics.scannedRecords << ','
+                << row.metrics.changedRecords << ',' << row.metrics.rebuiltOrders << ',' << row.metrics.gatherMs << ',' << row.metrics.cacheMs << ','
+                << row.metrics.orderMs << ',' << row.metrics.cullMs << ',' << row.metrics.packMs << ',' << row.metrics.uploadMs << ',' << row.metrics.encodeMs << ',' << row.counters.slotWaitMs << ',' << row.counters.submitMs << ',' << row.counters.presentMs << ',' << row.wallEnd << ','
+                << row.counters.renderPasses << ',' << row.counters.queueSubmits << ',' << row.counters.pipelineCreations << ','
+                << row.metalCompute << ',' << row.metalTransfers << ',' << row.textureUpload << '\n';
+        if (!out) throw std::runtime_error("raw frame write failed");
+    }
+    if (!critical && !shotsDir.empty()) {
+        std::vector<unsigned char> pixels;
+        int w = 0, h = 0;
+        bool captured;
+        if (g_windowMode) {
+            dev->requestBackbufferCapture();
+            renderFrame(window, fbo, scene, options, sc, r.frames - 1, false);
+            captured = dev->fetchCapture(pixels, w, h);
+        } else captured = dev->readRenderTarget(fbo.getHandle(), pixels, w, h);
+        if (!captured || w != kTargetW || h != kTargetH ||
+            !ScreenCapture::writePNG(shotsDir + "/" + sc.name + ".png", pixels, w, h))
+            throw std::runtime_error("capture failed or wrong dimensions");
     }
     return r;
 }
@@ -746,24 +1046,52 @@ int comparePngs(const char* pathA, const char* pathB, int tolerance,
     return ok ? 0 : 1;
 }
 
+int integerArg(const char* raw, int minimum = 1) {
+    size_t consumed = 0;
+    const std::string value(raw);
+    const int result = std::stoi(value, &consumed);
+    if (consumed != value.size() || result < minimum) throw std::runtime_error("invalid integer argument: " + value);
+    return result;
+}
+double secondsArg(const char* raw) {
+    size_t consumed = 0;
+    const std::string value(raw);
+    const double result = std::stod(value, &consumed);
+    if (consumed != value.size() || !std::isfinite(result) || result < 0) throw std::runtime_error("invalid duration: " + value);
+    return result;
+}
+
 void usage() {
     std::fprintf(stderr,
         "Kullanim:\n"
         "  MyEngineRenderBench <opengl|metal|vulkan> [--frames N] [--only ad]"
         " [--shots dizin] [--window] [--count N]\n"
+        "    [--warmup N] [--warmup-seconds S] [--seconds S] [--width W] [--height H]\n"
+        "    [--raw kareler.csv] [--thermal-log thermal.json --only scenario] [--scene sahne.json] [--frame-depth 0..3]\n"
+        "    [--instrumentation full|throughput] [--render-updates compatibility|tracked]\n"
+        "  MyEngineRenderBench --list-backends\n"
         "  MyEngineRenderBench compare a.png b.png [tolerans=0] [fark.png]\n");
 }
 
 }  // namespace
 
-int main(int argc, char** argv) {
+int runBench(int argc, char** argv) {
+    if (argc == 2 && std::strcmp(argv[1], "--list-backends") == 0) {
+        for (auto backend : RHI::availableBackends()) std::puts(RHI::backendKey(backend));
+        return 0;
+    }
+
+    Log::setSink([](Log::Level level, const std::string&) {
+        if (level == Log::Level::Error) g_loggedError.store(true);
+    });
     Runtime::useDefaultSystems();   // sahneler uygulamadaki sistem sırasıyla çalışır
     AssetManager::init();           // shader materyallerinin dokuları (uygulamadaki gibi)
     if (argc < 2) { usage(); return 2; }
 
     if (std::strcmp(argv[1], "compare") == 0) {
         if (argc < 4) { usage(); return 2; }
-        const int tolerance = argc > 4 ? std::atoi(argv[4]) : 0;
+        const int tolerance = argc > 4 ? integerArg(argv[4], 0) : 0;
+        if (tolerance > 255) throw std::runtime_error("PNG tolerance must be 0..255");
         return comparePngs(argv[2], argv[3], tolerance, argc > 5 ? argv[5] : nullptr);
     }
 
@@ -781,12 +1109,45 @@ int main(int argc, char** argv) {
     std::string only, shotsDir;
     for (int i = 2; i < argc; ++i) {
         const std::string arg = argv[i];
-        if (arg == "--frames" && i + 1 < argc)      frames = std::max(1, std::atoi(argv[++i]));
+        if (arg == "--frames" && i + 1 < argc)      frames = integerArg(argv[++i]);
         else if (arg == "--only" && i + 1 < argc)   only = argv[++i];
         else if (arg == "--shots" && i + 1 < argc)  shotsDir = argv[++i];
+        else if (arg == "--warmup" && i + 1 < argc) kWarmupFrames = integerArg(argv[++i], 0);
+        else if (arg == "--warmup-seconds" && i + 1 < argc) g_warmupSeconds = secondsArg(argv[++i]);
+        else if (arg == "--seconds" && i + 1 < argc) g_minSeconds = secondsArg(argv[++i]);
+        else if (arg == "--width" && i + 1 < argc) kTargetW = integerArg(argv[++i]);
+        else if (arg == "--height" && i + 1 < argc) kTargetH = integerArg(argv[++i]);
+        else if (arg == "--raw" && i + 1 < argc) g_rawPath = argv[++i];
+        else if (arg == "--thermal-log" && i + 1 < argc) g_thermalPath = argv[++i];
+        else if (arg == "--scene" && i + 1 < argc) g_scenePath = argv[++i];
+        else if(arg=="--render-updates" && i+1<argc) {
+            const std::string mode=argv[++i];
+            if(mode!="compatibility" && mode!="tracked") throw std::runtime_error("invalid render update mode");
+            g_trackedUpdates=mode=="tracked";
+        }
+        else if (arg == "--frame-depth" && i + 1 < argc) {
+            const int depth=integerArg(argv[++i],0);
+            if(depth>3) throw std::runtime_error("frame depth must be 0..3");
+            g_renderOptions.frameDepth=static_cast<FrameDepth>(depth);
+        }
+        else if(arg=="--instrumentation" && i+1<argc) {
+            const std::string mode=argv[++i];
+            if(mode!="full" && mode!="throughput") throw std::runtime_error("invalid instrumentation mode");
+            g_detailedMeasurements=mode=="full";
+            g_renderOptions.gpuTimestamps=g_detailedMeasurements;
+        }
         else if (arg == "--window")                 g_windowMode = true;
-        else if (arg == "--count" && i + 1 < argc)  kSpriteCount = std::max(1, std::atoi(argv[++i]));
+        else if (arg == "--count" && i + 1 < argc)  kSpriteCount = integerArg(argv[++i]);
         else { usage(); return 2; }
+    }
+    if(!g_thermalPath.empty() && only.empty()) throw std::runtime_error("--thermal-log requires a single --only scenario");
+    if(!g_thermalPath.empty() && !g_rawPath.empty() &&
+       std::filesystem::absolute(g_thermalPath).lexically_normal()==std::filesystem::absolute(g_rawPath).lexically_normal())
+        throw std::runtime_error("raw frames and thermal history require different output files");
+    if (!g_rawPath.empty()) {
+        std::ofstream out(g_rawPath);
+        if (!out) throw std::runtime_error("cannot create raw frame file");
+        out << "scenario,frame_id,frame_ms,cpu_ms,begin_ms,end_ms,update_ms,drawable_ms,gpu_ms,upload_bytes,allocations,transform_bytes,appearance_bytes,scanned_records,changed_records,rebuilt_orders,gather_ms,cache_ms,order_ms,cull_ms,pack_ms,upload_ms,encode_ms,slot_wait_ms,submit_ms,present_ms,wall_end_ms,render_passes,queue_submits,pipeline_creations,metal_compute_encoders,metal_transfer_encoders,texture_upload_bytes\n";
     }
     if (!shotsDir.empty()) {
         std::error_code ec;
@@ -796,7 +1157,7 @@ int main(int argc, char** argv) {
     Window window;
     if (!window.init("Render bench", g_windowMode ? kTargetW : 640,
                      g_windowMode ? kTargetH : 360, /*vsync*/ false, /*fullscreen*/ false,
-                     backend, /*allowFallback*/ false) ||
+                     backend, /*allowFallback*/ false, g_renderOptions) ||
         window.getBackend() != backend) {
         std::fprintf(stderr, "%s baslatilamadi\n", argv[1]);
         return 4;
@@ -815,9 +1176,7 @@ int main(int argc, char** argv) {
         benchBringWindowToFront(window.getSDLWindow());
 #endif
         if (window.getDrawableWidth() != kTargetW || window.getDrawableHeight() != kTargetH)
-            std::fprintf(stderr, "Uyari: cizim yuzeyi %dx%d (beklenen %dx%d)\n",
-                         window.getDrawableWidth(), window.getDrawableHeight(),
-                         kTargetW, kTargetH);
+            throw std::runtime_error("drawable size mismatch");
     }
     Renderer2D::init();
 
@@ -835,11 +1194,11 @@ int main(int argc, char** argv) {
     tex.tileset = makeTilesetTexture();
     Font font;
     for (const char* path : { "Assets/fonts/Inter.ttf", "fonts/Inter.ttf" })
-        if (!tex.font && font.loadFromFile(path, 32.f)) {
+        if (g_scenePath.empty() && !tex.font && std::filesystem::is_regular_file(path) && font.loadFromFile(path, 32.f)) {
             tex.font = &font;
             tex.fontPath = path;
         }
-    if (!tex.font)
+    if (g_scenePath.empty() && !tex.font)
         std::fprintf(stderr, "font (fonts/Inter.ttf) yuklenemedi (proje kokunden calistirin); "
                              "'text' ve 'ui' senaryolari atlanacak\n");
 
@@ -857,22 +1216,23 @@ int main(int argc, char** argv) {
                 "draw", "bolunme q/t", "CPU p50", "CPU min", "begin p50", "end p50",
                 "kare p50", "kare ort", "FPS");
 
-    bool any = false;
+    bool any = false,criticalThermal=false;
     for (const Scenario& sc : makeScenarios()) {
         if (!only.empty() && only != sc.name) continue;
-        if (sc.needsFont && !tex.font) continue;
+        if (sc.needsFont && !tex.font) throw std::runtime_error("required font missing");
         any = true;
         const Result r = runScenario(window, fbo, sc, tex, frames, shotsDir);
         std::printf("%-10s %6u %5u %6u/%-4u %8.3f %8.3f %9.3f %8.3f %9.3f %8.3f %6.0f\n",
                     r.name.c_str(), r.quads, r.drawCalls, r.flushQuad, r.flushTex,
                     r.cpuP50Ms, r.cpuMinMs, r.beginP50Ms, r.endP50Ms, r.frameP50Ms,
                     r.frameAvgMs, r.frameAvgMs > 0.0 ? 1000.0 / r.frameAvgMs : 0.0);
-        if (g_windowMode)
-            std::printf("RESULT %s %.4f %.4f %.1f %.4f %.4f %.4f\n", r.name.c_str(),
+        std::printf("RESULT %s %.4f %.4f %.1f %.4f %.4f %.4f\n", r.name.c_str(),
                         r.frameAvgMs, r.frameP50Ms,
                         r.frameAvgMs > 0.0 ? 1000.0 / r.frameAvgMs : 0.0,
                         r.cpuP50Ms, r.updateP50Ms, r.gpuP50Ms);
+        std::printf("JSON %s\n", r.json.dump().c_str());
         std::fflush(stdout);
+        if(!r.json.value("completed",true)) {criticalThermal=true;break;}
     }
     if (!any) std::fprintf(stderr, "Senaryo bulunamadi: %s\n", only.c_str());
 
@@ -881,5 +1241,10 @@ int main(int argc, char** argv) {
     fbo.destroy();
     Renderer2D::shutdown();
     window.shutdown();
-    return any ? 0 : 2;
+    return criticalThermal?3:any && !g_loggedError.load()?0:2;
+}
+
+int main(int argc, char** argv) {
+    try { return runBench(argc, argv); }
+    catch (const std::exception& e) { std::fprintf(stderr, "BENCH FAILED: %s\n", e.what()); return 10; }
 }

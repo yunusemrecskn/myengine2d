@@ -1,4 +1,6 @@
 #include <Engine.h>
+#include <chrono>
+#include <thread>
 // v5.0 yönlendiricileri: eski yolları include eden kullanıcı script'leri derlenmeli.
 #include "ECS/Script.h"
 #include "ECS/Components.h"
@@ -195,7 +197,15 @@ struct KitchenSink : Script {
             GameData::setInt("kitchen_sink", 1);
     }
 
-    void onDestroy() override { GameData::setInt("kitchen_sink_destroyed", 1); }
+    void onDestroy() override {
+        GameData::setInt("kitchen_sink_destroyed", 1);
+        // The queued function and its destructor live in this native module.
+        // Module unload must join it before releasing the library.
+        BackgroundTasks::run([] {
+            std::this_thread::sleep_for(std::chrono::milliseconds(40));
+            GameData::setBool("kitchen_async_finished", true);
+        }, [] { GameData::setBool("kitchen_async_callback", true); });
+    }
     // C1.1 / C1.2 yaşam döngüsü kancaları ve durum API'si
     void onReady() override { (void)isEnabled(); (void)isVisible(); (void)isGamePaused(); }
     void onFixedUpdate(float) override { applyForce({ 0.f, 0.f }); }

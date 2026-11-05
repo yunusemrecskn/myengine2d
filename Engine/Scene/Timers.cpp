@@ -75,7 +75,8 @@ float TimerManager::timeLeft(TimerHandle handle) const {
 size_t TimerManager::activeCount() const {
     size_t n = 0;
     for (const Timer& t : m_timers) if (t.alive) ++n;
-    return n + m_pending.size();
+    for (const Timer& t : m_pending) if (t.alive) ++n;
+    return n;
 }
 
 void TimerManager::update(float dt, const entt::registry* registry) {

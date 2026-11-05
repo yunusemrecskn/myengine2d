@@ -1,0 +1,7 @@
+metal correctness PASS
+metal batch PASS
+metal post PASS
+metal light PASS
+metal shapes PASS
+metal shader PASS
+metal viewport PASS

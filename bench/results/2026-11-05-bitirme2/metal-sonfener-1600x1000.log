@@ -1,0 +1,213 @@
+[INFO]  Content root: /Users/mehmet/Desktop/2D Game Engine/build/qa/bitirme2-20261105-native/projects/metal-sonfener-1600x1000/Örnek Proje
+2026-11-05 15:26:15.938 MyEngine[6541:80589] ApplePersistenceIgnoreState: Existing state will not be touched. New state will be written to /var/folders/bz/7zw_kzw54rl9c_91l81gmxfw0000gn/T/com.myengine.2d.savedState
+2026-11-05 15:26:15.940 MyEngine[6541:80589] Metal API Validation Enabled
+2026-11-05 15:26:15.940 MyEngine[6541:80589] Metal GPU Validation Enabled
+[INFO]  Metal pipeline compiler: legacy, archive=disabled(shader-validation)
+[INFO]  Metal sprite fetch: instanced
+[INFO]  Metal bloom path: compute
+[INFO]  Metal frame transfers: legacy
+[INFO]  RHI: Metal — Apple M4
+[INFO]  Metal runtime: api=legacy, requested=auto, depth=3, auto_promotion=pending-validation
+[INFO]  Metal sprite path: reference
+[INFO]  Pencere açıldı: 1249x815 (drawable 2498x1630) — Metal
+[INFO]  GPU: Apple M4
+[INFO]  Renderer2D (batch) hazır — Metal, batch başına en fazla 10000 quad
+[INFO]  AssetManager initialized.
+[INFO]  AudioEngine initialized (miniaudio).
+[INFO]  JobSystem: 4 işçi (ana iş parçacığı dahil)
+[INFO]  Girdi haritası yüklendi: input.json (13 eylem)
+[INFO]  Arayüz fontu: /Users/mehmet/Desktop/2D Game Engine/Assets/fonts/Inter.ttf
+[INFO]  Kod fontu: JetBrains Mono (+kalın)
+[INFO]  Konsol fontu: /Users/mehmet/Desktop/2D Game Engine/Assets/fonts/JetBrainsMono-Regular.ttf
+[INFO]  Texture loaded: art/bg_cave_far.png (1280x720)
+[INFO]  Texture loaded: art/bg_cave_near.png (1280x720)
+[INFO]  Texture loaded: art/tiles_cave.png (256x192)
+[INFO]  Texture loaded: art/torch.png (16x32)
+[INFO]  Texture loaded: art/flame.png (64x24)
+[INFO]  Texture loaded: art/glow.png (64x64)
+[INFO]  Texture loaded: art/player.png (720x48)
+[INFO]  Texture loaded: art/lantern.png (16x22)
+[INFO]  Texture loaded: art/shade_eyes.png (48x48)
+[INFO]  Texture loaded: art/shaft.png (64x256)
+[INFO]  Font loaded: fonts/PixelifySans.ttf (SDF, 330 glyph, atlas 1024x512)
+[INFO]  Scene deserialized: /Users/mehmet/Desktop/2D Game Engine/build/qa/bitirme2-20261105-native/projects/metal-sonfener-1600x1000/Örnek Proje/Menu.json (17 entities)
+[INFO]  Girdi haritası yüklendi: /Users/mehmet/Desktop/2D Game Engine/build/qa/bitirme2-20261105-native/projects/metal-sonfener-1600x1000/Örnek Proje/input.json (13 eylem)
+[INFO]  Editor started.
+[INFO]  Main loop started.
+[INFO]  [TARAMA] 1/75 belge aç: /Users/mehmet/Desktop/2D Game Engine/build/qa/bitirme2-20261105-native/projects/metal-sonfener-1600x1000/Örnek Proje/Ending.json
+[INFO]  Texture loaded: art/beacon_lit.png (64x96)
+[INFO]  Scene deserialized: /Users/mehmet/Desktop/2D Game Engine/build/qa/bitirme2-20261105-native/projects/metal-sonfener-1600x1000/Örnek Proje/Ending.json (11 entities)
+[INFO]  [TARAMA] 2/75 nesneleri seç
+[INFO]  [TARAMA] 27/99 belge aç: /Users/mehmet/Desktop/2D Game Engine/build/qa/bitirme2-20261105-native/projects/metal-sonfener-1600x1000/Örnek Proje/Level1.json
+[INFO]  Texture loaded: art/spark.png (64x16)
+[INFO]  Texture loaded: art/ember.png (80x24)
+[INFO]  Texture loaded: art/beetle.png (240x32)
+[INFO]  Texture loaded: art/shade.png (192x48)
+[INFO]  Texture loaded: art/spikes.png (32x16)
+[INFO]  Texture loaded: art/plank.png (32x8)
+[INFO]  Texture loaded: art/beacon.png (64x96)
+[INFO]  Texture loaded: art/ui_flame_empty.png (24x28)
+[INFO]  Texture loaded: art/ui_flame.png (24x28)
+[INFO]  Texture loaded: art/ui_spark.png (16x16)
+[INFO]  Scene deserialized: /Users/mehmet/Desktop/2D Game Engine/build/qa/bitirme2-20261105-native/projects/metal-sonfener-1600x1000/Örnek Proje/Level1.json (16 entities)
+[INFO]  Texture loaded: shaders/gurultu.png (128x128)
+[INFO]  [TARAMA] 28/99 nesneleri seç
+[INFO]  Ekran görüntüsü kaydedildi: /Users/mehmet/Desktop/2D Game Engine/build/qa/bitirme2-20261105-native/metal-sonfener-1600x1000.png (2498x1630)
+[INFO]  Script'ler derlendi: 8/8 dosya (3.1 sn)
+[INFO]  Kayıtlı scriptler (21): Beacon, Beetle, Camera, Door, Ember, Ending, FallingPlatform, Hazard, Hint, Level, Menu, Pause, Plate, Player, RisingLava, Rope, Shade, Spark, Spring, Torch, Trigger
+[INFO]  [TARAMA] 199/269 belge aç: /Users/mehmet/Desktop/2D Game Engine/build/qa/bitirme2-20261105-native/projects/metal-sonfener-1600x1000/Örnek Proje/Level2.json
+[INFO]  Texture loaded: art/bg_temple_far.png (1280x720)
+[INFO]  Texture loaded: art/bg_temple_near.png (1280x720)
+[INFO]  Texture loaded: art/tiles_temple.png (256x192)
+[INFO]  Texture loaded: art/backwall_temple.png (256x32)
+[INFO]  Texture loaded: art/water.png (16x64)
+[INFO]  Texture loaded: art/ball.png (32x32)
+[INFO]  Texture loaded: art/mover.png (96x16)
+[INFO]  Texture loaded: art/crate.png (32x32)
+[INFO]  Texture loaded: art/plate.png (64x8)
+[INFO]  Texture loaded: art/door.png (32x96)
+[INFO]  Scene deserialized: /Users/mehmet/Desktop/2D Game Engine/build/qa/bitirme2-20261105-native/projects/metal-sonfener-1600x1000/Örnek Proje/Level2.json (17 entities)
+[INFO]  [TARAMA] 200/269 nesneleri seç
+[INFO]  [TARAMA] 416/484 belge aç: /Users/mehmet/Desktop/2D Game Engine/build/qa/bitirme2-20261105-native/projects/metal-sonfener-1600x1000/Örnek Proje/Level3.json
+[INFO]  Texture loaded: art/bg_ember_far.png (1280x720)
+[INFO]  Texture loaded: art/bg_ember_near.png (1280x720)
+[INFO]  Texture loaded: art/tiles_ember.png (256x192)
+[INFO]  Texture loaded: art/lava.png (16x64)
+[INFO]  Texture loaded: art/spring.png (64x24)
+[INFO]  Texture loaded: art/falling.png (64x16)
+[INFO]  Scene deserialized: /Users/mehmet/Desktop/2D Game Engine/build/qa/bitirme2-20261105-native/projects/metal-sonfener-1600x1000/Örnek Proje/Level3.json (16 entities)
+[INFO]  [TARAMA] 417/484 nesneleri seç
+[INFO]  [TARAMA] 611/677 belge aç: /Users/mehmet/Desktop/2D Game Engine/build/qa/bitirme2-20261105-native/projects/metal-sonfener-1600x1000/Örnek Proje/Menu.json
+[INFO]  [TARAMA] 612/677 nesneleri seç
+[INFO]  [TARAMA] 650/714 belge aç: /Users/mehmet/Desktop/2D Game Engine/build/qa/bitirme2-20261105-native/projects/metal-sonfener-1600x1000/Örnek Proje/Pause.json
+[INFO]  Scene deserialized: /Users/mehmet/Desktop/2D Game Engine/build/qa/bitirme2-20261105-native/projects/metal-sonfener-1600x1000/Örnek Proje/Pause.json (4 entities)
+[INFO]  [TARAMA] 651/714 nesneleri seç
+[INFO]  [TARAMA] 661/723 belge aç: /Users/mehmet/Desktop/2D Game Engine/build/qa/bitirme2-20261105-native/projects/metal-sonfener-1600x1000/Örnek Proje/ornekler/shader_vitrini.json
+[INFO]  Scene deserialized: /Users/mehmet/Desktop/2D Game Engine/build/qa/bitirme2-20261105-native/projects/metal-sonfener-1600x1000/Örnek Proje/ornekler/shader_vitrini.json (21 entities)
+[INFO]  [TARAMA] 662/723 nesneleri seç
+[INFO]  [TARAMA] 684/744 belge aç: /Users/mehmet/Desktop/2D Game Engine/build/qa/bitirme2-20261105-native/projects/metal-sonfener-1600x1000/Örnek Proje/prefabs/shade.prefab.json
+[INFO]  Scene deserialized: /Users/mehmet/Desktop/2D Game Engine/build/qa/bitirme2-20261105-native/projects/metal-sonfener-1600x1000/Örnek Proje/prefabs/shade.prefab.json (1 entities)
+[INFO]  [TARAMA] 685/744 nesneleri seç
+[INFO]  [TARAMA] 689/747 belge aç: /Users/mehmet/Desktop/2D Game Engine/build/qa/bitirme2-20261105-native/projects/metal-sonfener-1600x1000/Örnek Proje/prefabs/beetle.prefab.json
+[INFO]  Scene deserialized: /Users/mehmet/Desktop/2D Game Engine/build/qa/bitirme2-20261105-native/projects/metal-sonfener-1600x1000/Örnek Proje/prefabs/beetle.prefab.json (1 entities)
+[INFO]  [TARAMA] 690/747 nesneleri seç
+[INFO]  [TARAMA] 692/748 belge aç: /Users/mehmet/Desktop/2D Game Engine/build/qa/bitirme2-20261105-native/projects/metal-sonfener-1600x1000/Örnek Proje/prefabs/ember.prefab.json
+[INFO]  Scene deserialized: /Users/mehmet/Desktop/2D Game Engine/build/qa/bitirme2-20261105-native/projects/metal-sonfener-1600x1000/Örnek Proje/prefabs/ember.prefab.json (1 entities)
+[INFO]  [TARAMA] 693/748 nesneleri seç
+[INFO]  [TARAMA] 696/750 belge aç: /Users/mehmet/Desktop/2D Game Engine/build/qa/bitirme2-20261105-native/projects/metal-sonfener-1600x1000/Örnek Proje/prefabs/torch.prefab.json
+[INFO]  Scene deserialized: /Users/mehmet/Desktop/2D Game Engine/build/qa/bitirme2-20261105-native/projects/metal-sonfener-1600x1000/Örnek Proje/prefabs/torch.prefab.json (1 entities)
+[INFO]  [TARAMA] 697/750 nesneleri seç
+[INFO]  [TARAMA] 702/754 belge aç: /Users/mehmet/Desktop/2D Game Engine/build/qa/bitirme2-20261105-native/projects/metal-sonfener-1600x1000/Örnek Proje/prefabs/spring.prefab.json
+[INFO]  Scene deserialized: /Users/mehmet/Desktop/2D Game Engine/build/qa/bitirme2-20261105-native/projects/metal-sonfener-1600x1000/Örnek Proje/prefabs/spring.prefab.json (1 entities)
+[INFO]  [TARAMA] 703/754 nesneleri seç
+[INFO]  [TARAMA] 705/755 belge aç: /Users/mehmet/Desktop/2D Game Engine/build/qa/bitirme2-20261105-native/projects/metal-sonfener-1600x1000/Örnek Proje/prefabs/falling.prefab.json
+[INFO]  Scene deserialized: /Users/mehmet/Desktop/2D Game Engine/build/qa/bitirme2-20261105-native/projects/metal-sonfener-1600x1000/Örnek Proje/prefabs/falling.prefab.json (1 entities)
+[INFO]  [TARAMA] 706/755 nesneleri seç
+[INFO]  [TARAMA] 709/757 belge aç: /Users/mehmet/Desktop/2D Game Engine/build/qa/bitirme2-20261105-native/projects/metal-sonfener-1600x1000/Örnek Proje/prefabs/crate.prefab.json
+[INFO]  Scene deserialized: /Users/mehmet/Desktop/2D Game Engine/build/qa/bitirme2-20261105-native/projects/metal-sonfener-1600x1000/Örnek Proje/prefabs/crate.prefab.json (1 entities)
+[INFO]  [TARAMA] 710/757 nesneleri seç
+[INFO]  [TARAMA] 712/758 belge aç: /Users/mehmet/Desktop/2D Game Engine/build/qa/bitirme2-20261105-native/projects/metal-sonfener-1600x1000/Örnek Proje/prefabs/player.prefab.json
+[INFO]  Scene deserialized: /Users/mehmet/Desktop/2D Game Engine/build/qa/bitirme2-20261105-native/projects/metal-sonfener-1600x1000/Örnek Proje/prefabs/player.prefab.json (1 entities)
+[INFO]  [TARAMA] 713/758 nesneleri seç
+[INFO]  [TARAMA] 721/765 belge aç: /Users/mehmet/Desktop/2D Game Engine/build/qa/bitirme2-20261105-native/projects/metal-sonfener-1600x1000/Örnek Proje/prefabs/spark.prefab.json
+[INFO]  Scene deserialized: /Users/mehmet/Desktop/2D Game Engine/build/qa/bitirme2-20261105-native/projects/metal-sonfener-1600x1000/Örnek Proje/prefabs/spark.prefab.json (1 entities)
+[INFO]  [TARAMA] 722/765 nesneleri seç
+[INFO]  [TARAMA] 725/767 bütün bileşenler
+[INFO]  [TARAMA] 726/767 bileşen ekle listesi
+[INFO]  [TARAMA] 727/767 bileşen ara
+[INFO]  [TARAMA] 728/767 çoklu seçim
+[INFO]  [TARAMA] 729/767 çoğalt / geri al / yinele
+[INFO]  [TARAMA] 730/767 ayarlar sayfası
+[INFO]  Texture loaded: art/icon.png (256x256)
+[INFO]  [TARAMA] 731/767 ayarlar sayfası
+[INFO]  [TARAMA] 732/767 ayarlar sayfası
+[INFO]  [TARAMA] 733/767 ayarlar sayfası
+[INFO]  [TARAMA] 734/767 ayarlar sayfası
+[INFO]  [TARAMA] 735/767 ayarlar sayfası
+[INFO]  [TARAMA] 736/767 ayarlar sayfası
+[INFO]  [TARAMA] 737/767 Ekle menüsü
+[INFO]  [TARAMA] 738/767 paneller
+[INFO]  [TARAMA] 739/767 hızlı aç
+[INFO]  [TARAMA] 740/767 komut paleti
+[INFO]  [TARAMA] 741/767 hakkında
+[INFO]  [TARAMA] 742/767 tema editörü
+[INFO]  [TARAMA] 743/767 kod editörü
+[INFO]  Kod editörü: açıldı /Users/mehmet/Desktop/2D Game Engine/build/qa/bitirme2-20261105-native/projects/metal-sonfener-1600x1000/Örnek Proje/Scripts/MenuScripts.cpp
+[INFO]  [TARAMA] 744/767 tile paleti ve animasyon
+[INFO]  [TARAMA] 745/767 animasyon paneli
+[INFO]  [TARAMA] 746/767 proje yöneticisi
+[INFO]  [TARAMA] 747/767 proje yöneticisinden dön
+[INFO]  [TARAMA] 748/767 oynat
+[INFO]  Scene serialized: /Users/mehmet/Desktop/2D Game Engine/build/qa/bitirme2-20261105-native/projects/metal-sonfener-1600x1000/Örnek Proje/.editor_play/spark.prefab.json (2 entities)
+[INFO]  Scene deserialized: /Users/mehmet/Desktop/2D Game Engine/build/qa/bitirme2-20261105-native/projects/metal-sonfener-1600x1000/Örnek Proje/.editor_play/spark.prefab.json (2 entities)
+[INFO]  PhysicsWorld (Box2D v3) created — 4 işçi.
+[INFO]  PhysicsWorld bound to scene: spark.prefab
+[INFO]  Editor: PLAY
+[INFO]  Scene pushed (existing) (stack size: 1)
+[INFO]  [TARAMA] 749/767 duraklat
+[INFO]  [TARAMA] 750/767 tek kare
+[INFO]  [TARAMA] 751/767 durdur
+[INFO]  PhysicsWorld destroyed.
+[INFO]  Editor: STOP
+[INFO]  [TARAMA] 752/767 QA başlangıç sahnesi ve script derlemesi
+[INFO]  [TARAMA] 753/767 QA oynat
+[INFO]  Scene serialized: /Users/mehmet/Desktop/2D Game Engine/build/qa/bitirme2-20261105-native/projects/metal-sonfener-1600x1000/Örnek Proje/.editor_play/Menu.json (17 entities)
+[INFO]  Scene deserialized: /Users/mehmet/Desktop/2D Game Engine/build/qa/bitirme2-20261105-native/projects/metal-sonfener-1600x1000/Örnek Proje/.editor_play/Menu.json (17 entities)
+[INFO]  PhysicsWorld (Box2D v3) created — 4 işçi.
+[INFO]  PhysicsWorld bound to scene: Menu
+[INFO]  Editor: PLAY
+[INFO]  Scene pushed (existing) (stack size: 1)
+[INFO]  [TARAMA] 754/767 QA duraklat / tek kare
+[INFO]  [TARAMA] 755/767 QA durdur
+[INFO]  PhysicsWorld destroyed.
+[INFO]  Editor: STOP
+[INFO]  [TARAMA] 756/767 QA oynat
+[INFO]  Scene serialized: /Users/mehmet/Desktop/2D Game Engine/build/qa/bitirme2-20261105-native/projects/metal-sonfener-1600x1000/Örnek Proje/.editor_play/Menu.json (17 entities)
+[INFO]  Scene deserialized: /Users/mehmet/Desktop/2D Game Engine/build/qa/bitirme2-20261105-native/projects/metal-sonfener-1600x1000/Örnek Proje/.editor_play/Menu.json (17 entities)
+[INFO]  PhysicsWorld (Box2D v3) created — 4 işçi.
+[INFO]  PhysicsWorld bound to scene: Menu
+[INFO]  Editor: PLAY
+[INFO]  Scene pushed (existing) (stack size: 1)
+[INFO]  [TARAMA] 757/767 QA duraklat / tek kare
+[INFO]  [TARAMA] 758/767 QA durdur
+[INFO]  PhysicsWorld destroyed.
+[INFO]  Editor: STOP
+[INFO]  [TARAMA] 759/767 QA oynat
+[INFO]  Scene serialized: /Users/mehmet/Desktop/2D Game Engine/build/qa/bitirme2-20261105-native/projects/metal-sonfener-1600x1000/Örnek Proje/.editor_play/Menu.json (17 entities)
+[INFO]  Scene deserialized: /Users/mehmet/Desktop/2D Game Engine/build/qa/bitirme2-20261105-native/projects/metal-sonfener-1600x1000/Örnek Proje/.editor_play/Menu.json (17 entities)
+[INFO]  PhysicsWorld (Box2D v3) created — 4 işçi.
+[INFO]  PhysicsWorld bound to scene: Menu
+[INFO]  Editor: PLAY
+[INFO]  Scene pushed (existing) (stack size: 1)
+[INFO]  [TARAMA] 760/767 QA duraklat / tek kare
+[INFO]  [TARAMA] 761/767 QA durdur
+[INFO]  PhysicsWorld destroyed.
+[INFO]  Editor: STOP
+[INFO]  [TARAMA] 762/767 QA oynat
+[INFO]  Scene serialized: /Users/mehmet/Desktop/2D Game Engine/build/qa/bitirme2-20261105-native/projects/metal-sonfener-1600x1000/Örnek Proje/.editor_play/Menu.json (17 entities)
+[INFO]  Scene deserialized: /Users/mehmet/Desktop/2D Game Engine/build/qa/bitirme2-20261105-native/projects/metal-sonfener-1600x1000/Örnek Proje/.editor_play/Menu.json (17 entities)
+[INFO]  PhysicsWorld (Box2D v3) created — 4 işçi.
+[INFO]  PhysicsWorld bound to scene: Menu
+[INFO]  Editor: PLAY
+[INFO]  Scene pushed (existing) (stack size: 1)
+[INFO]  [TARAMA] 763/767 QA duraklat / tek kare
+[INFO]  [TARAMA] 764/767 QA durdur
+[INFO]  PhysicsWorld destroyed.
+[INFO]  Editor: STOP
+[INFO]  [TARAMA] 765/767 QA oynat
+[INFO]  Scene serialized: /Users/mehmet/Desktop/2D Game Engine/build/qa/bitirme2-20261105-native/projects/metal-sonfener-1600x1000/Örnek Proje/.editor_play/Menu.json (17 entities)
+[INFO]  Scene deserialized: /Users/mehmet/Desktop/2D Game Engine/build/qa/bitirme2-20261105-native/projects/metal-sonfener-1600x1000/Örnek Proje/.editor_play/Menu.json (17 entities)
+[INFO]  PhysicsWorld (Box2D v3) created — 4 işçi.
+[INFO]  PhysicsWorld bound to scene: Menu
+[INFO]  Editor: PLAY
+[INFO]  Scene pushed (existing) (stack size: 1)
+[INFO]  [TARAMA] 766/767 QA duraklat / tek kare
+[INFO]  [TARAMA] 767/767 QA durdur
+[INFO]  PhysicsWorld destroyed.
+[INFO]  Editor: STOP
+[INFO]  [TARAMA] bitti: 767 adım, ImGui doğrulaması temiz
+[INFO]  Scene stack cleared
+[INFO]  AudioEngine shut down.
+[INFO]  AssetManager shut down.
+[INFO]  Metal pipeline cache: creations=100, legacy_hits=0, legacy_misses=0
+[INFO]  Engine shut down.

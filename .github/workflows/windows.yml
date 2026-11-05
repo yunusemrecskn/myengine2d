@@ -26,9 +26,15 @@ env:
 
 jobs:
   test:
-    name: Testler (Debug)
+    name: Testler (${{ matrix.config }})
     runs-on: windows-latest
     timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        config: [Debug, Release]
+    env:
+      MYENGINE_CONFIG: ${{ matrix.config }}
     steps:
       - uses: actions/checkout@v7
 
@@ -48,11 +54,91 @@ jobs:
         with:
           version: "v0.18.0"
 
-      - name: Derle ve test et (Debug)
+      - name: Derle ve test et
         shell: cmd
         run: |
           set "MYENGINE_SCCACHE=%SCCACHE_PATH%"
           powershell -NoProfile -ExecutionPolicy Bypass -File tools\windows\MyEngine.ps1 -Mode test -NoPause
+
+      - name: Tekrarlanabilir QA raporu
+        shell: pwsh
+        run: |
+          python tools/qa.py --build build/windows-ninja --config '${{ matrix.config }}' --profile smoke --stages headless --out 'build/qa/windows-${{ matrix.config }}'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ctest --test-dir build/windows-ninja -C '${{ matrix.config }}' --output-on-failure -R '^reliability$' --repeat until-fail:5
+
+      # Hosted runner graphics drivers may not expose desktop GL/Vulkan.
+      # Preserve that evidence separately; headless/package success must not
+      # be reported as real GPU validation.
+      - name: GPU kabiliyeti ve doğruluk raporu
+        continue-on-error: true
+        shell: pwsh
+        run: python tools/qa.py --build build/windows-ninja --config '${{ matrix.config }}' --profile smoke --stages gpu --backends opengl vulkan --out 'build/qa/gpu-${{ matrix.config }}'
+
+      # Hosted runners have no suitable physical graphics driver. Keep the
+      # native failure evidence above, then exercise both APIs with CPU drivers.
+      - name: Mesa yazılım sürücüleri (yalnız test klasörü)
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP 'mesa3d-26.2.4-release-msvc.7z'
+          Invoke-WebRequest 'https://github.com/pal1000/mesa-dist-win/releases/download/26.2.4/mesa3d-26.2.4-release-msvc.7z' -OutFile $archive
+          $digest = (Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($digest -ne '351fc8c8b695878ffb3eaa044b3ead08672a48b1a045e3c3e3975811df0f6695') { throw 'Mesa arşivi SHA256 eşleşmedi' }
+          $mesa = Join-Path $env:RUNNER_TEMP 'mesa-qa'
+          7z x $archive "-o$mesa" -y | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw 'Mesa arşivi açılamadı' }
+          $icd = Get-ChildItem $mesa -Recurse -File -Filter 'lvp_icd.x86_64.json' | Select-Object -First 1
+          if (-not $icd) { throw 'Mesa x64 lavapipe ICD yok' }
+          $bin = Join-Path $PWD 'build/windows-ninja/${{ matrix.config }}'
+          Copy-Item (Join-Path $icd.Directory.FullName '*.dll') $bin -Force
+          # Elevated processes ignore VK_DRIVER_FILES. Use the loader's normal
+          # machine driver registration only in this disposable CI runner.
+          $driverKey = 'HKLM:\SOFTWARE\Khronos\Vulkan\Drivers'
+          New-Item -Path $driverKey -Force | Out-Null
+          New-ItemProperty -Path $driverKey -Name $icd.FullName -Value 0 -PropertyType DWord -Force | Out-Null
+          "VK_DRIVER_FILES=$($icd.FullName)" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+          "VK_ICD_FILENAMES=$($icd.FullName)" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+          'GALLIUM_DRIVER=llvmpipe' | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+          New-Item -ItemType Directory -Force build/qa | Out-Null
+          @{version='26.2.4';sha256=$digest;icd=$icd.FullName;registry=$driverKey;opengl='llvmpipe';vulkan='lavapipe';physical_gpu=$false} |
+            ConvertTo-Json | Set-Content build/qa/software-drivers.json -Encoding utf8
+
+      # Keep validation mandatory. The SDK is copied into the disposable
+      # runner, then only the validation layer is registered for elevated apps.
+      # https://vulkan.lunarg.com/doc/view/1.4.350.0/windows/getting_started.html
+      - name: Vulkan doğrulama katmanı (yalnız test runner)
+        timeout-minutes: 10
+        shell: pwsh
+        run: |
+          $installer = Join-Path $env:RUNNER_TEMP 'vulkansdk-windows-X64-1.4.350.0.exe'
+          Invoke-WebRequest 'https://sdk.lunarg.com/sdk/download/1.4.350.0/windows/vulkansdk-windows-X64-1.4.350.0.exe' -OutFile $installer
+          $digest = (Get-FileHash $installer -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($digest -ne '855b27ba05d2d8119c5114c5d4ff870ca38f2c632b11e1bb9923b9b7e6ecfe7b') { throw 'Vulkan SDK SHA256 eşleşmedi' }
+          $sdk = Join-Path $env:RUNNER_TEMP 'vulkan-validation-qa'
+          $p = Start-Process $installer -Wait -PassThru -ArgumentList @('--root', "`"$sdk`"", '--accept-licenses', '--default-answer', '--confirm-command', 'install', 'copy_only=1')
+          if ($p.ExitCode -ne 0) { throw "Vulkan SDK kopyalama hatası: $($p.ExitCode)" }
+          $layer = Get-Item (Join-Path $sdk 'Bin/VkLayer_khronos_validation.json') -ErrorAction Stop
+          if (-not (Test-Path (Join-Path $layer.Directory.FullName 'VkLayer_khronos_validation.dll'))) { throw 'Vulkan doğrulama DLL yok' }
+          $layerKey = 'HKLM:\SOFTWARE\Khronos\Vulkan\ExplicitLayers'
+          New-Item -Path $layerKey -Force | Out-Null
+          New-ItemProperty -Path $layerKey -Name $layer.FullName -Value 0 -PropertyType DWord -Force | Out-Null
+          $layer.Directory.FullName | Out-File $env:GITHUB_PATH -Append -Encoding utf8
+          "VK_LAYER_PATH=$($layer.Directory.FullName)" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+          @{version='1.4.350.0';sha256=$digest;manifest=$layer.FullName;registry=$layerKey} |
+            ConvertTo-Json | Set-Content build/qa/validation-layer.json -Encoding utf8
+
+      - name: Windows OpenGL ve Vulkan (yazılım sürücüsü)
+        shell: pwsh
+        run: python tools/qa.py --build build/windows-ninja --config '${{ matrix.config }}' --profile smoke --stages gpu --backends opengl vulkan --out 'build/qa/software-gpu-${{ matrix.config }}'
+
+      - name: Test günlükleri
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: Windows-QA-${{ matrix.config }}
+          path: |
+            build/qa/
+            build/windows-ninja/Testing/Temporary/
 
       - name: vcpkg önbelleği (kaydet)
         if: always() && steps.vcpkg-cache.outputs.cache-hit != 'true'

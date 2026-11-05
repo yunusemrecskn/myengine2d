@@ -12,6 +12,7 @@
 #include <vector>
 #include <algorithm>
 #include <array>
+#include <memory>
 
 // ── Hafif rastgele üreteç (tek örnek, deterministik tohum gereksiz) ────────
 namespace {
@@ -44,10 +45,12 @@ namespace {
 }
 
 // ════════════════════════════════════════════════════════════════════════════
-void ParticleSystem::update(Scene& scene, float dt, bool onlyPreview) {
+SystemPipeline::Work ParticleSystem::prepare(Scene& scene, float dt, bool onlyPreview) {
     GPUParticles::update(scene, dt, onlyPreview);   // GPU yayıcılarının saati
     auto& reg = scene.getRegistry();
-    std::vector<entt::entity> toDestroy;   // autoDestroy: iterasyon SONRASI sil
+    struct Item { entt::entity entity; ParticleEmitterComponent* emitter; };
+    auto items=std::make_shared<std::vector<Item>>();
+    std::size_t particles=0;
 
     auto view = reg.view<ParticleEmitterComponent, TransformComponent>();
     for (auto e : view) {
@@ -75,31 +78,53 @@ void ParticleSystem::update(Scene& scene, float dt, bool onlyPreview) {
                 spawnOne(em, origin);
         }
 
-        // ── Entegrasyon + ölüm: yaşayanlar yerinde sıkıştırılır (tek geçiş).
-        //    Doğum sırası korunur: yeni parçacık üstte kalır; ölen parçacığın
-        //    yerine sondakini koymak yarı saydam parçacıkların çizim sırasını
-        //    her karede karıştırıp titretirdi.
-        size_t alive = 0;
-        for (size_t i = 0; i < em.pool.size(); ++i) {
-            auto p = em.pool[i];
-            p.life -= dt;
-            if (p.life <= 0.f) continue;
-            p.vel.y += em.gravity * dt;
-            p.pos += p.vel * dt;
-            em.pool[alive++] = p;
-        }
-        em.pool.resize(alive);
-
-        // ── Tek seferlik FX: havuz boşaldı → entity'yi topla ─────────────
-        // Yalnız oyunda: editörün önizlemesi düzenlenen sahneden nesne silmez
-        // (yayması kapalı bir efekt editörde kayboluyordu).
-        if (!onlyPreview && em.autoDestroy && em.hasEmitted && !em.emitting && em.pool.empty())
-            toDestroy.push_back(e);
+        items->push_back({e,&em});
+        particles+=em.pool.size();
     }
+    SystemPipeline::Work work;
+    work.items=items->size();
+    work.minGrain=particles>=4096 ? 1 : std::max<std::size_t>(1,items->size());
+    work.execute=[items,dt](std::size_t begin,std::size_t end) {
+        for (auto index=begin;index<end;++index) {
+            auto& em=*(*items)[index].emitter;
+            // ── Entegrasyon + ölüm: yaşayanlar yerinde sıkıştırılır (tek geçiş).
+            //    Doğum sırası korunur: yeni parçacık üstte kalır; ölen parçacığın
+            //    yerine sondakini koymak yarı saydam parçacıkların çizim sırasını
+            //    her karede karıştırıp titretirdi.
+            size_t alive = 0;
+            for (size_t i = 0; i < em.pool.size(); ++i) {
+                auto p = em.pool[i];
+                p.life -= dt;
+                if (p.life <= 0.f) continue;
+                p.vel.y += em.gravity * dt;
+                p.pos += p.vel * dt;
+                em.pool[alive++] = p;
+            }
+            em.pool.resize(alive);
 
-    // Script'lerden sonra çalışır: burada silmek güvenlidir.
-    for (auto e : toDestroy)
-        scene.destroyEntity(Entity(e, &scene));
+        }
+    };
+    work.complete=[items,&scene,onlyPreview] {
+        if (onlyPreview) return;
+        std::vector<entt::entity> toDestroy;
+        for (const auto& item : *items) {
+            const auto& reg=scene.getRegistry();
+            if (!reg.valid(item.entity)) continue;
+            const auto* em=reg.try_get<ParticleEmitterComponent>(item.entity);
+            if (em && em->autoDestroy && em->hasEmitted && !em->emitting && em->pool.empty())
+                toDestroy.push_back(item.entity);
+        }
+        // Gather first: destruction can run callbacks and invalidate pointers.
+        for (auto e : toDestroy)
+            if (scene.getRegistry().valid(e)) scene.destroyEntity(Entity(e,&scene));
+    };
+    return work;
+}
+
+void ParticleSystem::update(Scene& scene,float dt,bool onlyPreview) {
+    auto work=prepare(scene,dt,onlyPreview);
+    work.execute(0,work.items);
+    work.complete();
 }
 
 // ════════════════════════════════════════════════════════════════════════════

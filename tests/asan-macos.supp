@@ -1,0 +1,7 @@
+# Explicit opt-in for GUI sanitizer checks on this macOS installation.
+# CoreGraphics' PDF lexer calls strndup on a 128-byte system theme buffer;
+# ASan reports a 129-byte read while SDL/AppKit creates the window.
+# Original unsuppressed traces: build/render-checks-asan/*-correctness.log.
+# Only this external system function is exempt. Engine instrumentation remains on.
+# https://clang.llvm.org/docs/AddressSanitizer.html#suppressing-reports-in-external-libraries
+interceptor_via_fun:pdf_lexer_scan

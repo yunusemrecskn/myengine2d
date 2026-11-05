@@ -1,0 +1,12 @@
+Test project /Users/mehmet/Desktop/2D Game Engine/build/mac-asan
+    Start 3: system_scheduler
+1/2 Test #3: system_scheduler .................   Passed    0.67 sec
+    Start 4: system_scheduler_serial
+2/2 Test #4: system_scheduler_serial ..........   Passed    0.21 sec
+
+100% tests passed out of 2
+
+Label Time Summary:
+headless    =   0.88 sec*proc (2 tests)
+
+Total Test time (real) =   0.89 sec

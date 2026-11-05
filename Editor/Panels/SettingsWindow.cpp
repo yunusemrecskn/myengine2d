@@ -1076,12 +1076,11 @@ void SettingsWindow::drawEditorRendering() {
             ImGui::SameLine();
             ImGui::TextUnformatted(dev->deviceName());
         }
-        if (const char* forced = std::getenv("MYENGINE_RHI"); forced && *forced) {
-            ImGui::Dummy(ImVec2(0.f, 4.f));
-            ImGui::PushTextWrapPos(0.f);
-            ImGui::TextColored(pal.accent2, "MYENGINE_RHI=%s ortam değişkeni tanımlı: aşağıdaki seçim "
-                                            "değişken kaldırılana dek yok sayılır.", forced);
-            ImGui::PopTextWrapPos();
+        if (rendererSource == "--rhi" || rendererSource == "MYENGINE_RHI") {
+            ImGui::TextWrapped("%s seçimi etkin; kayıtlı tercih sonraki normal açılışta uygulanır.", rendererSource.c_str());
+        }
+        if (!rendererFallbackReason.empty()) {
+            ImGui::TextWrapped("Yedek backend kullanılıyor: %s", rendererFallbackReason.c_str());
         }
         endCard();
     }
