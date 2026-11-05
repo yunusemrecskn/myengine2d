@@ -1,0 +1,20 @@
+{
+  "regression_before_fix": {
+    "failed_checks": 7
+  },
+  "after_fix": {
+    "functional_suites_passed": 7,
+    "script_sdk_suite_passed": 1
+  },
+  "behaviors": [
+    "cancel automatic follow and unreachable-path retry",
+    "stop navigation-owned dynamic/character motion",
+    "preserve vertical gravity motion",
+    "preserve manual movement when autoMove is false",
+    "allow navigating again",
+    "safe unbound/dead-entity helpers"
+  ],
+  "renderer_changed": false,
+  "component_layout_changed": false,
+  "distribution_packages_rebuilt": false
+}

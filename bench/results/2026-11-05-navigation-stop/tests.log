@@ -1,0 +1,22 @@
+Test project /Users/mehmet/Desktop/2D Game Engine/build/mac-debug
+    Start  3: system_scheduler
+1/7 Test  #3: system_scheduler .................   Passed    0.58 sec
+    Start  4: system_scheduler_serial
+2/7 Test  #4: system_scheduler_serial ..........   Passed    0.13 sec
+    Start  5: runtime_lifecycle
+3/7 Test  #5: runtime_lifecycle ................   Passed    0.52 sec
+    Start 22: scene_correctness
+4/7 Test #22: scene_correctness ................   Passed    0.77 sec
+    Start 28: sonfener
+5/7 Test #28: sonfener .........................   Passed    6.52 sec
+    Start 37: architecture_layers
+6/7 Test #37: architecture_layers ..............   Passed    0.09 sec
+    Start 38: api_doc
+7/7 Test #38: api_doc ..........................   Passed    0.02 sec
+
+100% tests passed out of 7
+
+Label Time Summary:
+headless    =   8.62 sec*proc (7 tests)
+
+Total Test time (real) =   8.63 sec

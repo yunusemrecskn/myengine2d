@@ -1,0 +1,10 @@
+Test project /Users/mehmet/Desktop/2D Game Engine/build/mac-debug
+    Start 19: script_builder
+1/1 Test #19: script_builder ...................   Passed    9.13 sec
+
+100% tests passed out of 1
+
+Label Time Summary:
+headless    =   9.13 sec*proc (1 test)
+
+Total Test time (real) =   9.13 sec

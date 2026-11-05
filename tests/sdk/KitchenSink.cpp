@@ -127,6 +127,9 @@ struct KitchenSink : Script {
                                    { 1.f, 1.f, 1.f, 0.f });
         shakeCamera(2.f, 0.1f);
         (void)findPath({ 50.f, 0.f });
+        navigateTo({ 50.f, 0.f });
+        stopNavigation();
+        (void)navigationFinished();
 
         // Karo haritası ve otomatik karo (terrain); kendinde harita yok: 0 collider
         TilemapComponent harita;

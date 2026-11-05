@@ -1,0 +1,770 @@
+=== Scene correctness ===
+[INFO]  Script registered: CorrectnessLifecycleA
+[INFO]  Script registered: CorrectnessLifecycleB
+
+[1] NativeScript lifecycle
+  [PASS] registered script binds
+[INFO]  JobSystem: 4 işçi (ana iş parçacığı dahil)
+  [PASS] onCreate runs once before update
+  [PASS] rebind succeeds
+  [PASS] rebind destroys previous instance exactly once
+  [PASS] replacement instance is created
+  [PASS] direct component removal performs lifecycle cleanup
+  [PASS] entity destruction performs lifecycle cleanup
+  [PASS] scene destruction performs lifecycle cleanup once
+
+[2] Missing scripts survive round-trip and resolve late
+  [PASS] unknown script scene loads
+  [PASS] unknown script name is retained without a factory
+  [PASS] unknown script name survives save
+[INFO]  Script registered: CorrectnessLateScript
+  [PASS] late registration resolves and creates the pending script
+
+[3] AudioSource and particle options round-trip
+  [PASS] component snapshot round-trip succeeds
+  [PASS] AudioSource serialized fields are restored
+  [PASS] ParticleEmitter autoDestroy is restored
+
+[4] Invalid JSON is transactional
+[ERROR] deserializeFromString failed: entity.Transform.position: expected an array of exactly 3 numbers
+  [PASS] wrong vector length is rejected
+  [PASS] failed load adds no entities
+  [PASS] failed load preserves scene name
+[ERROR] deserializeFromString failed: entity.Sprite.flipX: expected a boolean
+  [PASS] wrong scalar type is rejected
+  [PASS] type error leaves the live scene untouched
+
+[5] Atomic scene save
+[INFO]  Scene serialized: /var/folders/bz/7zw_kzw54rl9c_91l81gmxfw0000gn/T/myengine_scene_correctness.json (1 entities)
+  [PASS] scene saves through temporary file
+  [PASS] atomic save produced the destination file
+
+[6] Scene settings and screen-space text
+  [PASS] scene with settings serializes
+  [PASS] scene with settings loads
+  [PASS] gravity, music and volume round-trip
+  [PASS] screen-space text and anchor round-trip
+  [PASS] scene file without settings uses defaults
+[ERROR] deserializeFromString failed: scene.settings.gravity: expected an array of exactly 2 numbers
+  [PASS] malformed settings are rejected
+
+[7] GameData
+  [PASS] missing key returns fallback
+  [PASS] addInt accumulates and returns the new value
+  [PASS] bool and string values persist
+  [PASS] type mismatch returns fallback
+  [PASS] clear empties the store
+
+[8] File-based scene transitions
+[INFO]  Scene serialized: /var/folders/bz/7zw_kzw54rl9c_91l81gmxfw0000gn/T/myengine_scene_transitions/first.json (1 entities)
+[INFO]  Scene serialized: /var/folders/bz/7zw_kzw54rl9c_91l81gmxfw0000gn/T/myengine_scene_transitions/second.json (1 entities)
+[INFO]  Scene stack cleared
+[INFO]  Scene deserialized: /var/folders/bz/7zw_kzw54rl9c_91l81gmxfw0000gn/T/myengine_scene_transitions/first.json (1 entities)
+[INFO]  PhysicsWorld (Box2D v3) created — 4 işçi.
+[INFO]  PhysicsWorld bound to scene: first
+[INFO]  Sahne açıldı: /var/folders/bz/7zw_kzw54rl9c_91l81gmxfw0000gn/T/myengine_scene_transitions/first.json
+  [PASS] loadScene opens the scene file
+  [PASS] current scene path is tracked
+  [PASS] runtime scene starts with physics
+[INFO]  Scene deserialized: /var/folders/bz/7zw_kzw54rl9c_91l81gmxfw0000gn/T/myengine_scene_transitions/second.json (1 entities)
+[INFO]  PhysicsWorld (Box2D v3) created — 4 işçi.
+[INFO]  PhysicsWorld bound to scene: second
+[INFO]  Sahne üstüne açıldı: /var/folders/bz/7zw_kzw54rl9c_91l81gmxfw0000gn/T/myengine_scene_transitions/second.json (stack size: 2)
+  [PASS] pushSceneFile opens a scene on top
+[INFO]  PhysicsWorld destroyed.
+[INFO]  Scene popped (stack size: 1)
+  [PASS] pop returns to the scene below
+[ERROR] Scene file not found: /var/folders/bz/7zw_kzw54rl9c_91l81gmxfw0000gn/T/myengine_scene_transitions/missing.json
+[ERROR] Sahne yüklenemedi: /var/folders/bz/7zw_kzw54rl9c_91l81gmxfw0000gn/T/myengine_scene_transitions/missing.json
+  [PASS] a missing scene file keeps the current scene
+  [PASS] fade darkens the screen before switching
+[INFO]  Scene deserialized: /var/folders/bz/7zw_kzw54rl9c_91l81gmxfw0000gn/T/myengine_scene_transitions/second.json (1 entities)
+[INFO]  PhysicsWorld (Box2D v3) created — 4 işçi.
+[INFO]  PhysicsWorld bound to scene: second
+[INFO]  PhysicsWorld destroyed.
+[INFO]  Sahne açıldı: /var/folders/bz/7zw_kzw54rl9c_91l81gmxfw0000gn/T/myengine_scene_transitions/second.json
+  [PASS] scene switches while the screen is fully dark
+  [PASS] fade-in finishes
+[INFO]  PhysicsWorld destroyed.
+[INFO]  Scene stack cleared
+  [PASS] clear cancels a running transition
+[INFO]  Scene deserialized: /var/folders/bz/7zw_kzw54rl9c_91l81gmxfw0000gn/T/myengine_scene_transitions/first.json (1 entities)
+[INFO]  PhysicsWorld (Box2D v3) created — 4 işçi.
+[INFO]  PhysicsWorld bound to scene: first
+[INFO]  Sahne açıldı: /var/folders/bz/7zw_kzw54rl9c_91l81gmxfw0000gn/T/myengine_scene_transitions/first.json
+[INFO]  Scene deserialized: /var/folders/bz/7zw_kzw54rl9c_91l81gmxfw0000gn/T/myengine_scene_transitions/first.json (1 entities)
+[INFO]  PhysicsWorld (Box2D v3) created — 4 işçi.
+[INFO]  PhysicsWorld bound to scene: first
+[INFO]  PhysicsWorld destroyed.
+[INFO]  Sahne açıldı: /var/folders/bz/7zw_kzw54rl9c_91l81gmxfw0000gn/T/myengine_scene_transitions/first.json
+  [PASS] reloadScene restores the scene from its file
+[INFO]  PhysicsWorld destroyed.
+[INFO]  Scene stack cleared
+
+[9] Project settings
+  [PASS] no project.json means no start scene
+  [PASS] scene discovery skips prefabs, non-scenes and broken files
+  [PASS] without a start scene the first scene is used
+  [PASS] start scene is stored relative to the project
+  [PASS] configured start scene wins
+  [PASS] project.json itself is not listed as a scene
+
+[10] Scene and object templates
+[INFO]  Scene serialized: /var/folders/bz/7zw_kzw54rl9c_91l81gmxfw0000gn/T/myengine_scene_templates/t0.json (1 entities)
+[INFO]  Scene deserialized: /var/folders/bz/7zw_kzw54rl9c_91l81gmxfw0000gn/T/myengine_scene_templates/t0.json (1 entities)
+[INFO]  Scene serialized: /var/folders/bz/7zw_kzw54rl9c_91l81gmxfw0000gn/T/myengine_scene_templates/t1.json (3 entities)
+[INFO]  Scene deserialized: /var/folders/bz/7zw_kzw54rl9c_91l81gmxfw0000gn/T/myengine_scene_templates/t1.json (3 entities)
+[INFO]  Scene serialized: /var/folders/bz/7zw_kzw54rl9c_91l81gmxfw0000gn/T/myengine_scene_templates/t2.json (2 entities)
+[INFO]  Scene deserialized: /var/folders/bz/7zw_kzw54rl9c_91l81gmxfw0000gn/T/myengine_scene_templates/t2.json (2 entities)
+[INFO]  Scene serialized: /var/folders/bz/7zw_kzw54rl9c_91l81gmxfw0000gn/T/myengine_scene_templates/t3.json (2 entities)
+[INFO]  Scene deserialized: /var/folders/bz/7zw_kzw54rl9c_91l81gmxfw0000gn/T/myengine_scene_templates/t3.json (2 entities)
+  [PASS] every scene template saves and loads with the same entities
+  [PASS] every scene template has a primary camera
+  [PASS] platformer template has downward gravity
+  [PASS] top-down template has no gravity
+  [PASS] physics box template has sprite, body and collider
+  [PASS] object template is placed at the requested point
+  [PASS] trigger template is an invisible sensor
+  [PASS] only the first camera template becomes primary
+
+[11] Scene tree (parent/child transforms)
+  [PASS] child world position = parent + local
+  [PASS] parent rotation and scale move the child
+  [PASS] child inherits parent rotation
+  [PASS] reparent succeeds
+  [PASS] reparent keeps the world position
+  [PASS] parenting to own descendant is rejected
+  [PASS] parenting to self is rejected
+  [PASS] setWorldPosition converts to local
+  [PASS] tree serializes
+  [PASS] tree deserializes
+  [PASS] tree round-trip is byte-stable
+  [PASS] children keep their order
+  [PASS] grandchild world position survives save/load
+  [PASS] only the root is top-level after load
+  [PASS] duplicate copies the subtree next to the source
+  [PASS] duplicate is placed right after the source
+  [PASS] destroying a parent destroys its subtree
+  [PASS] destroyed child leaves the parent's list
+  [PASS] raw registry destroy orphans children instead of dangling
+
+[12] Prefab instances (nested scenes)
+[INFO]  Prefab kaydedildi: /var/folders/bz/7zw_kzw54rl9c_91l81gmxfw0000gn/T/myengine_prefabs/enemy.prefab.json
+  [PASS] branch saves as prefab
+  [PASS] saved branch becomes an instance of the prefab
+  [PASS] scene stores the reference and only instance-added children
+[INFO]  Scene deserialized: /var/folders/bz/7zw_kzw54rl9c_91l81gmxfw0000gn/T/myengine_prefabs/enemy.prefab.json (1 entities)
+  [PASS] prefab opens like a scene
+[INFO]  Scene serialized: /var/folders/bz/7zw_kzw54rl9c_91l81gmxfw0000gn/T/myengine_prefabs/enemy.prefab.json (1 entities)
+  [PASS] edited prefab saves
+  [PASS] scene with instance loads
+  [PASS] instance picks up changes made to the prefab
+  [PASS] instance keeps its own placement
+  [PASS] instance-added child survives and is not a prefab part
+  [PASS] a part resolves to its instance root
+[INFO]  Prefab örneği oluşturuldu: /var/folders/bz/7zw_kzw54rl9c_91l81gmxfw0000gn/T/myengine_prefabs/enemy.prefab.json
+  [PASS] instantiatePrefab creates a linked instance
+[WARN]  Prefab kaynağı bulunamadı: /var/folders/bz/7zw_kzw54rl9c_91l81gmxfw0000gn/T/myengine_prefabs/yok.prefab.json
+[ERROR] Prefab açılamadı: /var/folders/bz/7zw_kzw54rl9c_91l81gmxfw0000gn/T/myengine_prefabs/yok.prefab.json
+  [PASS] instantiating a missing prefab fails cleanly
+[WARN]  Prefab kaynağı bulunamadı: yok/boyle.prefab.json
+[WARN]  Prefab kaynağı bulunamadı: yok/boyle.prefab.json
+[WARN]  Prefab kaynağı bulunamadı: yok/boyle.prefab.json
+[WARN]  Prefab kaynağı bulunamadı: yok/boyle.prefab.json
+  [PASS] missing source keeps a placeholder and its reference
+[ERROR] Prefab kendini içeriyor ya da çok derin: /var/folders/bz/7zw_kzw54rl9c_91l81gmxfw0000gn/T/myengine_prefabs/self.prefab.json
+[INFO]  Prefab örneği oluşturuldu: /var/folders/bz/7zw_kzw54rl9c_91l81gmxfw0000gn/T/myengine_prefabs/self.prefab.json
+  [PASS] self-referencing prefab stops at the cycle
+[INFO]  Prefab örneği oluşturuldu: /var/folders/bz/7zw_kzw54rl9c_91l81gmxfw0000gn/T/myengine_prefabs/enemy.prefab.json
+[INFO]  Prefab kaydedildi: /var/folders/bz/7zw_kzw54rl9c_91l81gmxfw0000gn/T/myengine_prefabs/squad.prefab.json
+  [PASS] prefab containing another prefab saves
+[INFO]  Prefab örneği oluşturuldu: /var/folders/bz/7zw_kzw54rl9c_91l81gmxfw0000gn/T/myengine_prefabs/squad.prefab.json
+  [PASS] nested prefab instantiates recursively
+  [PASS] unpack succeeds
+  [PASS] after unpack the inner instance is still a reference
+
+[13] Script hot reload bookkeeping
+  [PASS] module registration is tagged and closed
+  [PASS] module script instantiates
+  [PASS] release destroys instances and drops factories but keeps the name
+  [PASS] unregistering a module keeps static registrations
+  [PASS] scene rebinds the script by name after reload
+
+[14] Projects (templates, versions, migration, recent list)
+  [PASS] slug transliterates Turkish letters and collapses separators
+  [PASS] versions compare numerically
+  [PASS] project names are validated
+  [PASS] templates are listed in order with names
+  [PASS] new project from template gets its own identity and keeps the start scene
+  [PASS] template content is copied without the template descriptor
+  [PASS] creating into a non-empty folder is refused
+  [PASS] legacy project is backed up and migrated, unknown keys survive
+  [PASS] migrated project opens without changes
+  [PASS] project from a newer engine is reported and left untouched
+  [PASS] broken or missing project.json is invalid
+  [PASS] recent projects are most-recent-first, capped and persisted
+  [PASS] update: newer release is reported with its page
+  [PASS] update: same/older, draft and non-JSON responses are ignored
+
+[Tarama] Unique sibling names
+  [PASS] duplicate sibling names are detected
+  [PASS] unique name skips used numbers
+  [PASS] renumbering keeps the first name
+  [PASS] children of different parents may share names
+
+[Tarama] Project settings: renderer, collision layer names
+  [PASS] projects without the setting keep meter velocities
+  [PASS] defaults: auto renderer, named first layers
+  [PASS] settings are saved
+  [PASS] renderer and layer names round-trip; unknown fields kept
+  [PASS] available backends: default first, keys parse back, described
+
+[Tarama 3] Robustness: corrupt files, throwing callbacks, re-entrancy
+  [PASS] pack is written
+  [PASS] pack with overflowing index offset is rejected
+  [PASS] pack with absurd entry count is rejected
+  [PASS] valid pack still mounts
+[ERROR] Girdi haritası okunamadı (/var/folders/bz/7zw_kzw54rl9c_91l81gmxfw0000gn/T/myengine_tarama3/broken.json): [json.exception.parse_error.101] parse error at line 1, column 14: syntax error while parsing value - unexpected end of input; expected '[', '{', or a literal
+  [PASS] unparsable input map keeps the current bindings
+[INFO]  Girdi haritası yüklendi: /var/folders/bz/7zw_kzw54rl9c_91l81gmxfw0000gn/T/myengine_tarama3/types.json (1 eylem)
+  [PASS] wrongly typed bindings load without throwing
+[ERROR] Zamanlayıcı (after/every) hata verdi: script hatası
+[ERROR] Tween onComplete hata verdi: vector::at
+  [PASS] throwing timer/tween callbacks are contained
+  [PASS] timers keep working after a throwing callback
+  [PASS] clearing tweens from onComplete is safe
+  [PASS] huge fps stays inside the sheet
+  [PASS] non-looping animation advances by elapsed frames
+  [PASS] non-looping animation stops on the last frame
+[INFO]  Script registered: TaramaSceneSwitch
+[INFO]  Scene pushed (existing) (stack size: 1)
+[WARN]  Kapanan sahnenin istediği geçiş yok sayıldı (loadScene): sahne kapanırken onDestroy yeni sahne açamaz.
+[INFO]  Scene stack cleared
+  [PASS] scene switch requested from onDestroy is deferred safely
+  [PASS] save with invalid UTF-8 text succeeds
+  [PASS] non-finite numbers are not written as null
+  [PASS] scene with former NaN values reopens
+  [PASS] legacy null numbers fall back to defaults
+  [PASS] null components take the field's default
+[WARN]  Tilemap 'Harita': hücre sayısı 4, beklenen 6 — fazlası atıldı / eksiği boş
+  [PASS] out-of-range fields do not reject the scene
+  [PASS] sprite animation fields are clamped
+  [PASS] short tile array is padded
+  [PASS] particle ranges are repaired
+[ERROR] deserializeFromString failed: entity.Children: hierarchy is nested too deeply
+  [PASS] absurdly deep hierarchy is rejected
+  [PASS] view edges stop at the level bounds
+  [PASS] level shorter than the view is centered
+  [PASS] zoom shrinks the visible half-size
+  [PASS] zero zoom does not produce a broken projection
+[INFO]  PhysicsWorld (Box2D v3) created — 4 işçi.
+[INFO]  PhysicsWorld bound to scene: Physics
+  [PASS] scaled body standing on the ground is on floor
+  [PASS] wall blocks the ray
+  [PASS] removed collider no longer collides
+  [PASS] re-added collider collides again
+  [PASS] removed rigid body leaves no ghost body
+[INFO]  PhysicsWorld destroyed.
+  [PASS] OGG Vorbis decodes (duration ~0.3 s)
+  [PASS] missing audio file reports -1
+[INFO]  AudioEngine initialized (miniaudio).
+  [PASS] AudioSource with playOnStart plays when the scene runs
+  [PASS] AudioSource stops
+  [PASS] one-shot with volume is tracked
+[INFO]  AudioEngine shut down.
+  [PASS] audio shutdown with live one-shot is clean
+  [PASS] file dropped from outside is copied into the project
+  [PASS] dropped folders are refused
+  [PASS] one extension list: images/audio the editor accepts are exported
+  [PASS] Script API is read from Gameplay/Script.h
+  [PASS] member prefix suggests Script methods
+  [PASS] function inserts parens, cursor inside, signature shown
+  [PASS] Class:: scope lists its statics
+  [PASS] enum values after Tween::Ease::
+  [PASS] action("…") suggests input actions
+  [PASS] component fields after transform().
+  [PASS] component fields come from every Scene/Components header
+  [PASS] collision layer values are read from PhysicsComponents.h
+  [PASS] no suggestions inside comments
+  [PASS] single letter opens only on explicit request
+  [PASS] game title is sanitized for folders
+
+[A2] Script yasam dongusu ve olaylar
+[INFO]  Script registered: A2TriggerWatcher
+[INFO]  Script registered: A2BulletWatcher
+[INFO]  Script registered: A2Throwing
+[INFO]  Script registered: A2ReloadOnDestroy
+[INFO]  Script registered: A2LastWords
+[INFO]  PhysicsWorld (Box2D v3) created — 4 işçi.
+[INFO]  PhysicsWorld bound to scene: Tetik
+  [PASS] onCollision sees contacts present on the first frame
+[INFO]  PhysicsWorld destroyed.
+[INFO]  Prefab kaydedildi: /var/folders/bz/7zw_kzw54rl9c_91l81gmxfw0000gn/T/myengine_a2_spawn/mermi.prefab.json
+[INFO]  PhysicsWorld (Box2D v3) created — 4 işçi.
+[INFO]  PhysicsWorld bound to scene: Spawn
+  [PASS] spawn starts the new object's script immediately
+  [PASS] a bullet spawned touching an enemy gets its own onCollision
+[INFO]  PhysicsWorld destroyed.
+[INFO]  PhysicsWorld (Box2D v3) created — 4 işçi.
+[INFO]  PhysicsWorld bound to scene: Kinematik
+[INFO]  PhysicsWorld destroyed.
+[INFO]  PhysicsWorld (Box2D v3) created — 4 işçi.
+[INFO]  PhysicsWorld bound to scene: Kinematik
+[INFO]  PhysicsWorld destroyed.
+[INFO]  PhysicsWorld (Box2D v3) created — 4 işçi.
+[INFO]  PhysicsWorld bound to scene: Kinematik
+[INFO]  PhysicsWorld destroyed.
+    kinematik temas: kati=0, kinematik tetik=1, statik tetik=1
+  [PASS] two kinematic solids produce no contact (Box2D rule, documented)
+  [PASS] a kinematic body entering a trigger gets onCollision
+[ERROR] Script onCreate failed (A2Throwing): bozuk script — script bu oyunda yeniden başlatılmayacak
+  [PASS] a script whose onCreate throws is not re-created every frame
+  [PASS] binding another script clears the failure
+  [PASS] every(0.01) fires about 100 times per second at 30 FPS
+[INFO]  PhysicsWorld (Box2D v3) created — 4 işçi.
+[INFO]  PhysicsWorld bound to scene: Dagitim
+  [PASS] collisions reach only the touching objects' listeners
+  [PASS] a listener removed during dispatch is not called
+[INFO]  PhysicsWorld destroyed.
+  [PASS] signal: removed during emit is skipped, added waits for the next emit
+  [PASS] signal: added listener runs on the next emit
+[INFO]  Scene serialized: /var/folders/bz/7zw_kzw54rl9c_91l81gmxfw0000gn/T/myengine_a2_teardown/level.json (1 entities)
+[INFO]  Scene stack cleared
+[INFO]  Scene deserialized: /var/folders/bz/7zw_kzw54rl9c_91l81gmxfw0000gn/T/myengine_a2_teardown/level.json (1 entities)
+[INFO]  PhysicsWorld (Box2D v3) created — 4 işçi.
+[INFO]  PhysicsWorld bound to scene: level
+[INFO]  Sahne açıldı: /var/folders/bz/7zw_kzw54rl9c_91l81gmxfw0000gn/T/myengine_a2_teardown/level.json
+[WARN]  SceneManager::reloadScene: açık sahne bir dosyadan gelmiyor
+[WARN]  SceneManager::reloadScene: açık sahne bir dosyadan gelmiyor
+[WARN]  Kapanan sahnenin istediği geçiş yok sayıldı (pushSceneFile): sahne kapanırken onDestroy yeni sahne açamaz.
+[INFO]  PhysicsWorld destroyed.
+[INFO]  Scene stack cleared
+  [PASS] after Stop, a closing scene's onDestroy cannot open a scene
+  [PASS] a waiting autoDestroy emitter is kept
+  [PASS] a burst autoDestroy emitter is collected
+  [PASS] onDestroy still sees the object's components
+  [PASS] an orphaned child keeps its world pose
+
+[A3] Oynat oturumu yalitimi
+  [PASS] InputMap snapshot restores actions, order and bindings
+  [PASS] input bindings changed during Play are restored on Stop
+  [PASS] a fixed seed set during Play does not leak past Stop
+  [PASS] every Play starts with a fresh seed
+  [PASS] a game session starts with empty GameData
+  [PASS] a game session sets its save directory
+  [PASS] ending a session restores the previous values and save directory
+  [PASS] GameData set during Play does not leak past Stop
+  [PASS] a game session starts with the current language
+  [PASS] a language chosen during Play is restored on Stop
+[INFO]  Scene pushed (existing) (stack size: 1)
+  [PASS] a game session starts with an empty scene stack
+[INFO]  Scene pushed (existing) (stack size: 1)
+  [PASS] ending a session destroys its scenes immediately
+  [PASS] ending a session restores the previous scene stack without its pending loads
+[INFO]  Scene stack cleared
+[INFO]  Scene registered: A3ModulSahnesi
+[INFO]  Scene registered: A3StatikSahne
+  [PASS] scene factories register
+  [PASS] unloading a module drops only its scene factories
+[INFO]  Scene pushed (existing) (stack size: 1)
+[INFO]  Scene pushed (existing) (stack size: 2)
+  [PASS] a scene under a pushed scene is covered
+[INFO]  Scene popped (stack size: 1)
+  [PASS] popping the top scene uncovers the one below
+[INFO]  Scene stack cleared
+[INFO]  AudioEngine initialized (miniaudio).
+  [PASS] a full-volume one-shot is tracked too
+  [PASS] covering a scene pauses its playing sources
+  [PASS] uncovering resumes only the sources it paused
+  [PASS] pausing freezes sounds without dropping them
+  [PASS] resuming continues sounds
+  [PASS] Stop silences every sound, unpauses and restores the master volume
+[INFO]  AudioEngine shut down.
+
+[A5] Serializer, prefab, hiyerarsi
+[INFO]  Prefab kaydedildi: /var/folders/bz/7zw_kzw54rl9c_91l81gmxfw0000gn/T/myengine_a5/orc.prefab.json
+[INFO]  Prefab örneği oluşturuldu: /var/folders/bz/7zw_kzw54rl9c_91l81gmxfw0000gn/T/myengine_a5/orc.prefab.json
+  [PASS] instance inherits the prefab's groups
+  [PASS] clearing every group of an instance survives a save
+[ERROR] Prefab kurulamadı: /var/folders/bz/7zw_kzw54rl9c_91l81gmxfw0000gn/T/myengine_a5/broken.prefab.json (entity.Sprite.size: expected an array of exactly 2 numbers)
+[ERROR] Prefab açılamadı: /var/folders/bz/7zw_kzw54rl9c_91l81gmxfw0000gn/T/myengine_a5/broken.prefab.json
+  [PASS] a broken prefab rolls back only what it created
+  spawn: 0.028 ms / spawn (10k entity scene)
+  [PASS] spawn in a 10k-entity scene stays under 1 ms
+  [PASS] moving under a zero-scale parent keeps the child's local transform
+  [PASS] world moves under a zero-scale parent keep the local position
+
+[C0-1] Autotile
+  [PASS] a painted block picks inner (15), corner (E|S) and edge (E|S|W) tiles
+  [PASS] erasing a cell re-picks its neighbours (top edge loses south)
+  [PASS] painting it back restores the block
+  [PASS] variants are chosen from the cell position and stay stable
+  [PASS] 47 blob masks, 16 side masks
+  [PASS] blob: corners count only with both sides; a plus shape has no corners
+  [PASS] blob: a missing corner variant falls back to its side-only tile
+  [PASS] a line covers both ends with one cell per column
+  [PASS] a zero-length line is a single cell
+  [PASS] flood fill stays inside a region of the same tile
+  [PASS] filling with a terrain paints only the reached cells
+  [PASS] with a terrain, all of its edge tiles are one region
+  [PASS] erasing the region empties it again
+  [PASS] world points map to cells (row 0 at the top, outside is negative)
+[INFO]  Tilemap: 1 birlesik statik collider uretildi (greedy mesh).
+  [PASS] a full row becomes one collider
+  [PASS] rebuilding after digging splits the row and drops the old collider
+  [PASS] old colliders are gone after the frame
+  [PASS] extra full tiles count as terrain and stay while full
+  [PASS] an extra full tile is re-picked once a neighbour is gone (E|W|N)
+  [PASS] terrains round-trip through the tileset sidecar file
+
+[C0-2] Named sprite frames
+  [PASS] the start clip shows its first frame (top row)
+  [PASS] playFrames switches to the clip's first frame
+  [PASS] a clip runs at its own speed (bottom row)
+  [PASS] playing the same clip again does not restart it
+  [PASS] an unknown clip is refused and nothing changes
+  [PASS] a non-looping clip stops on its last frame and reports finished
+  [PASS] a finished clip restarts when played
+  [PASS] a scene with clips reloads
+  [PASS] clips and the start clip round-trip through the scene file
+  [PASS] clips are written
+  [PASS] a clip-less animation writes no clip keys
+[ERROR] deserializeFromString failed: entity.SpriteAnimation.clips.frames: expected an array
+  [PASS] malformed clip frames are rejected
+
+[C0-3] Prefab instance overrides
+[INFO]  Prefab kaydedildi: plaka.prefab.json
+  [PASS] prefab is saved
+  [PASS] a fresh instance overrides nothing
+  [PASS] changed script settings and added components are overrides
+  [PASS] only the difference is written (the changed property, the added component)
+[INFO]  Prefab kaydedildi: plaka.prefab.json
+  [PASS] prefab is edited
+  [PASS] the scene with overrides reloads
+  [PASS] overrides come back on reload, per instance
+  [PASS] unchanged fields follow the edited prefab
+  [PASS] a removed component is an override
+  [PASS] removed components are listed
+  [PASS] reverting brings the prefab's component back
+  [PASS] reverting everything restores the prefab's settings and drops added components
+[INFO]  Prefab kaydedildi: plaka.prefab.json
+[WARN]  Prefab örneğinin geçersiz kılması uygulanamadı (Script): entity.Script: missing script name
+  [PASS] a partial override of a removed component is skipped
+[WARN]  Prefab kaynağı bulunamadı: plaka.prefab.json
+[WARN]  Prefab kaynağı bulunamadı: plaka.prefab.json
+[WARN]  Prefab kaynağı bulunamadı: plaka.prefab.json
+[WARN]  Prefab kaynağı bulunamadı: plaka.prefab.json
+[WARN]  Prefab kaynağı bulunamadı: plaka.prefab.json
+[WARN]  Prefab kaynağı bulunamadı: plaka.prefab.json
+  [PASS] a scene whose prefab is gone still loads
+[WARN]  Prefab kaynağı bulunamadı: plaka.prefab.json
+[WARN]  Prefab kaynağı bulunamadı: plaka.prefab.json
+  [PASS] overrides of a missing prefab are kept on save
+
+[C0-4] Cross-script access
+[INFO]  Script registered: CorrectnessDoor
+[INFO]  Script registered: CorrectnessPlate
+  [PASS] a script reaches another object's script, starting it first if needed
+  [PASS] wrong type or missing object gives nullptr
+  [PASS] the started script is not created twice
+
+[C0-5] Tween any property
+  [PASS] light energy and colour tween
+  [PASS] camera zoom and offset tween
+  [PASS] ui colour tweens (fade a label)
+  [PASS] property tweens land exactly on the target
+[WARN]  Tween: nesnede 'yok.alan' özelliği yok
+  [PASS] an unknown property ends the tween instead of hanging
+
+[C0-6] Overlay scenes
+[INFO]  Scene stack cleared
+[INFO]  Scene pushed (existing) (stack size: 1)
+[INFO]  Scene pushed (existing) (stack size: 2)
+  [PASS] a normal pushed scene hides the one below
+  [PASS] an overlay scene shows the scene below, bottom first
+[INFO]  Scene pushed (existing) (stack size: 3)
+  [PASS] overlays stack down to the first opaque scene
+  [PASS] the overlay setting round-trips
+  [PASS] a normal scene writes no overlay key
+[INFO]  Scene stack cleared
+
+[C0-7] Joint chain
+[INFO]  PhysicsWorld (Box2D v3) created — 4 işçi.
+[INFO]  PhysicsWorld bound to scene: Kopru
+  [PASS] a chain builds its links, two end anchors and a line
+  [PASS] both ends stay pinned
+  [PASS] the middle sags
+  [PASS] a box dropped on the bridge rests on it
+  [PASS] neighbouring links stay joined
+  [PASS] a free-ended chain falls and swings from its fixed start
+  [PASS] the line follows the links
+[INFO]  PhysicsWorld destroyed.
+
+[C0-8] Camera look-ahead and dead zone
+  [PASS] at full speed the camera looks ahead by the set amount
+  [PASS] the look-ahead goes away when the target stops
+  [PASS] moving inside the dead zone keeps the camera still
+  [PASS] leaving the dead zone drags the camera by the overshoot
+
+[C0-9] Settings store
+  [PASS] settings are written to their own file in the save folder
+  [PASS] loading a save does not touch the settings
+  [PASS] the settings file is not a save slot
+  [PASS] another save folder has its own settings
+  [PASS] settings come back from disk (as on the next launch)
+  [PASS] a corrupt settings file starts from defaults
+
+[C0-10] Burst style
+  [PASS] a styled burst uses the given blend, lighting, gravity, layer and spread
+  [PASS] the old spawnBurst looks the same as before
+[INFO]  Prefab kaydedildi: kivilcim.prefab.json
+  [PASS] a burst from an emitter prefab fires once at the given place
+  [PASS] bursts remove themselves when done
+
+[C0-14] Parallax origin
+  [PASS] relative: with the camera over the layer it sits where it was placed
+  [PASS] relative: half-speed layer moves half of the camera's travel from it
+  [PASS] world origin keeps the old formula
+  [PASS] the origin round-trips and the old default is not written
+
+[C1.1] Enabled, visible, process mode
+[INFO]  Script registered: CorrectnessCounting
+[INFO]  PhysicsWorld (Box2D v3) created — 4 işçi.
+[INFO]  PhysicsWorld bound to scene: Durum
+  [PASS] by default everything runs and is visible
+  [PASS] disabling a parent disables (and hides) its children
+  [PASS] a disabled script gets onDisable and no updates
+  [PASS] re-enabling resumes with onEnable; back to defaults removes the state component
+  [PASS] a hidden object keeps running, it is only not drawn
+  [PASS] a disabled body does not fall
+  [PASS] re-enabled, it falls again
+  [PASS] a 'when paused' object waits while the game runs
+  [PASS] paused: the pause menu runs, pausable objects and physics wait
+  [PASS] 'always' runs during the pause
+  [PASS] states round-trip through the scene file
+[INFO]  PhysicsWorld destroyed.
+
+[C1.2] Fixed update, interpolation, ready/late
+[INFO]  Script registered: CorrectnessLifecycleHooks
+[INFO]  PhysicsWorld (Box2D v3) created — 4 işçi.
+[INFO]  PhysicsWorld bound to scene: Dongu
+  [PASS] onReady runs once, after every script that started this frame was created
+  [PASS] onLateUpdate runs after onUpdate
+  [PASS] onFixedUpdate runs once per fixed physics step (twice at 30 FPS)
+  [PASS] a force applied in onFixedUpdate acts in that step
+[INFO]  PhysicsWorld (Box2D v3) created — 4 işçi.
+[INFO]  PhysicsWorld bound to scene: Dusme
+  [PASS] the drawn pose lies between the last two physics poses
+  [PASS] rendering uses the drawn pose, game code keeps the real one
+  [PASS] a teleported body is not interpolated
+  [PASS] the project setting turns interpolation off
+[INFO]  PhysicsWorld destroyed.
+[INFO]  PhysicsWorld destroyed.
+
+[C1.3] Asset meta and import settings
+  [PASS] without a side file everything is default
+  [PASS] a non-default setting writes image.png.meta
+  [PASS] the setting and a v4 UUID come back
+  [PASS] the UUID stays when the setting goes back to default
+  [PASS] pixel art: nearest filtering, no mipmaps
+  [PASS] UUIDs are unique
+[WARN]  Varlık yan dosyası okunamadı (varsayılanlar kullanılıyor): /var/folders/bz/7zw_kzw54rl9c_91l81gmxfw0000gn/T/myengine_asset_meta/oyuncu.png.meta ([json.exception.parse_error.101] parse error at line 1, column 2: syntax error while parsing object key - invalid literal; last read: '{b'; expected string literal)
+  [PASS] a corrupt side file falls back to defaults
+
+[C1.3] Async loading and texture release
+  [PASS] a scene's images include those inside its prefabs
+[ERROR] Texture load failed: yok/olmayan.png (can't fopen)
+  [PASS] a missing image does not hang the prefetch
+[INFO]  Scene stack cleared
+  [PASS] no load: progress is -1
+[INFO]  Asenkron yükleme başladı: Bolum.json
+  [PASS] async load starts and reports progress
+[ERROR] Doku yüklenemedi (cihaz yok): art/a.png
+[ERROR] Doku yüklenemedi (cihaz yok): art/b.png
+[ERROR] Doku yüklenemedi (cihaz yok): art/b.png
+[ERROR] Doku yüklenemedi (cihaz yok): art/a.png
+[ERROR] Doku yüklenemedi (cihaz yok): art/b.png
+[INFO]  Scene deserialized: Bolum.json (3 entities)
+[INFO]  PhysicsWorld (Box2D v3) created — 4 işçi.
+[INFO]  PhysicsWorld bound to scene: Bolum
+[INFO]  Sahne açıldı: Bolum.json
+  [PASS] the scene opens once its images are ready
+[INFO]  PhysicsWorld destroyed.
+[INFO]  Scene stack cleared
+
+[C1.4] Audio buses and 2D positional audio
+  [PASS] attenuation: full inside min, linear to silent at max
+  [PASS] pan follows the horizontal offset over half the view width
+  [PASS] a solo bus silences the other buses but not Master
+  [PASS] mute wins over solo
+  [PASS] bus settings are sanitized (NaN, runaway feedback, tiny cutoff)
+  [PASS] default mix writes no audio section
+  [PASS] audio mix round-trips through project.json
+  [PASS] boot-file audio JSON round-trips
+  [PASS] default bus and non-positional source write no extra keys
+  [PASS] AudioSource bus and positional range round-trip
+  [PASS] ending a play session restores the mix and the listener
+[INFO]  AudioEngine initialized (miniaudio).
+  [PASS] positional source halves at mid range from the camera listener
+  [PASS] beyond max distance the source is silent
+  [PASS] turning positional off restores full volume
+  [PASS] effects and bus moves apply while playing
+  [PASS] a one-shot out of hearing range never starts
+  [PASS] a one-shot in range plays
+[INFO]  AudioEngine shut down.
+
+[C1.6] Screen scaling
+  [PASS] disabled: the camera sees the whole window (old behaviour)
+  [PASS] canvas keep: base view, letterbox bars, target at output resolution
+  [PASS] canvas keep with the base aspect draws directly
+  [PASS] canvas expand: the long side shows more world
+  [PASS] canvas ignore: stretched to the window
+  [PASS] viewport keep + integer: 4x, centered, base-size target
+  [PASS] viewport expand: the target grows along the long side
+  [PASS] Retina: layout in points, target in pixels
+  [PASS] default scaling writes no extra keys
+  [PASS] scaling settings and a small pixel-art base round-trip
+  [PASS] the camera sees the logical resolution
+  [PASS] a scaled standalone window reports its logical size
+
+[C1.8a] UI scroll container and tooltip
+  [PASS] content grows past the box; the bar takes its width; the first row starts at the top
+  [PASS] a scroll box does not grow to its content
+  [PASS] rows outside the view are clipped and cannot be clicked
+  [PASS] scrolling moves the content up and reveals lower rows
+  [PASS] scroll is clamped to the content
+  [PASS] focus follow scrolls the last row into view
+  [PASS] vertical bar only; at the end the thumb sits at the bottom
+  [PASS] no font anywhere: no tooltip font
+  [PASS] scroll box and tooltip are saved
+
+[C1.8b] UI line edit and keyboard capture
+  [PASS] Enter on a focused line edit starts typing and captures the keyboard
+  [PASS] typed text is inserted; game actions stay silent while typing
+  [PASS] backspace, arrows and multi-byte letters edit at the caret
+  [PASS] max length counts letters, not bytes
+  [PASS] home and delete
+  [PASS] Enter submits and stops typing; the held Enter does not leak into game actions
+  [PASS] after Enter the box lets go of focus: Space jumps instead of reopening it
+  [PASS] a password shows one dot per letter
+  [PASS] setLineEditText moves the caret to the end
+  [PASS] text shortened by a script while typing: the caret stays inside
+  [PASS] deleting the box gives the keyboard back
+
+[C1.8c] UI dropdown and tabs
+  [PASS] tabs take their titles from the pages; only the current page is shown
+  [PASS] clicking a tab switches the page; pages sit below the tab bar
+  [PASS] arrow keys switch tabs when the tab bar has focus
+  [PASS] clicking the dropdown opens its list
+  [PASS] a row is picked with the mouse; the button under the list is not pressed
+  [PASS] keyboard: Enter opens, arrows move, Enter picks
+  [PASS] Esc closes without picking
+  [PASS] dropdown and tabs are saved
+
+[C1.8d] UI theme
+  [PASS] a theme file round-trips (missing sections stay unset)
+  [PASS] a child label in its default state takes the theme's font, size and color
+  [PASS] untouched button styles come from the theme; a changed text color is kept
+  [PASS] outside the themed branch nothing changes; the component itself is not modified
+[ERROR] Font file not found: fonts/Tema.ttf
+[ERROR] Font load failed: fonts/Tema.ttf
+  [PASS] layout measures with the theme's font size
+  [PASS] the theme reference is saved
+
+[C1.9] Navigation obstacles and local avoidance
+  [PASS] a movable obstacle blocks the grid and the path goes around it
+  [PASS] moving the obstacle updates only its cells (nothing to do the second time)
+  [PASS] after it moves away the path is straight again
+  [PASS] the agent starts on the straight path
+  [PASS] an obstacle moved onto its path makes the agent re-path
+  [PASS] head-on: the chosen velocity steers to the right
+  [PASS] with no neighbours the preferred velocity is kept
+  [PASS] without avoidance two head-on agents walk through each other
+  [PASS] with avoidance they keep apart and both arrive
+    (en yakın: kaçınmasız 0.0 px, kaçınmalı 24.2 px)
+
+[Navigation stop] cancellation and body motion
+[INFO]  PhysicsWorld (Box2D v3) created — 4 işçi.
+[INFO]  PhysicsWorld bound to scene: Stop moving agent
+  [PASS] navigation gives the dynamic body a velocity
+  [FAIL] stopNavigation immediately stops a freely moving dynamic body  (satir 3111)
+  [FAIL] a stopped dynamic agent does not drift on the next physics step  (satir 3114)
+  [FAIL] stopped agent no longer advertises motion to avoidance  (satir 3115)
+  [PASS] a stopped agent can navigate again
+  [FAIL] stopping a platform body preserves its physical fall velocity  (satir 3121)
+  [PASS] manual movement is not overwritten when autoMove is disabled
+[INFO]  PhysicsWorld destroyed.
+  [PASS] follow target starts navigation
+  [FAIL] explicit stop cancels automatic target following  (satir 3133)
+  [PASS] cancelled navigation is not retried as an unreachable finished path
+  [FAIL] a freely moving character stops both axes  (satir 3137)
+  [FAIL] a platform character retains vertical physics velocity  (satir 3139)
+  [PASS] stopping a manual character only cancels its path
+
+[C1.10a] Y-sort, light layer masks, 32 lights
+  [PASS] two lights build a frame
+  [PASS] a layer every light reaches uses the frame's own uniforms
+  [PASS] a masked-out light is dropped for that layer (the other keeps its shadow row)
+  [PASS] up to 32 lights reach the shader (was 16)
+  [PASS] y-sorted layers, sprite sort offset and light layer mask round-trip
+
+[C1.10b] Canvas layer
+  [PASS] a canvas layer and its children round-trip
+
+[C1.10c] Path2D
+  [PASS] a straight path has the right length, point and tangent
+  [PASS] a closed path adds the closing segment; a smooth one passes through every point
+  [PASS] a follower walks along its parent's path in local space
+  [PASS] ping-pong turns back at the end
+  [PASS] stop mode halts at the end and reports finished
+  [PASS] loop mode wraps past the end
+  [PASS] a follower can use a path by name (world space), with side offset and rotation
+  [PASS] a script-driven follower is clamped to the path
+  [PASS] a path and its follower round-trip
+[INFO]  PhysicsWorld (Box2D v3) created — 4 işçi.
+[INFO]  PhysicsWorld bound to scene: Platform
+  [PASS] a kinematic platform following a path carries what stands on it
+[INFO]  PhysicsWorld destroyed.
+
+[C1.10d] SubViewport
+  [PASS] virtual texture paths are told apart from files (Windows drives too)
+  [PASS] an unregistered virtual texture resolves to 0 without loading a file
+  [PASS] a virtual texture is registered and removed only by its owner
+  [PASS] a sub-viewport round-trips
+  [PASS] a copied sub-viewport does not share the target
+
+[C1.11] Input
+  [PASS] rebind replaces the keyboard binding, keeps the pad one and frees the key elsewhere
+  [PASS] only changed actions are written as overrides
+  [PASS] reset returns to the defaults; overrides apply back
+  [PASS] the player's bindings persist in the save folder; back to defaults removes the file
+  [PASS] pressedBinding reports the key pressed this frame only
+  [PASS] a virtual action has pressed/held/released edges
+  [PASS] a finger is reported in window and game coordinates
+  [PASS] a button with an input action holds it while a finger is on it
+  [PASS] a lifted finger leaves the list after one frame
+
+[C1.12] Save v2
+  [PASS] a save carries the game's save version; loading bumps the store generation
+  [PASS] an old save without a version loads as version 0
+  [PASS] closing the scene writes persistent objects (ids are tree paths); a destroyed one is marked removed
+  [PASS] reopening the scene restores moved objects, chosen components and script values; removed ones stay gone
+  [PASS] after loading, the closing scene does not overwrite the loaded state
+  [PASS] a new game (GameData::clear) starts persistent objects fresh
+
+[B6] SystemPipeline
+  [PASS] a new scene gets the default systems
+  [PASS] systems can be inserted next to a named system
+  [PASS] an inserted system runs at its place every frame
+  [PASS] a system removing itself during the run is safe
+  [PASS] every system records its last duration for the profiler
+
+[A9] Son Fener'den çıkan hatalar
+  [PASS] sprite sheet frame 1 is the top-right cell
+  [PASS] frame 2 is the bottom-left cell
+[INFO]  Scene deserialized: /var/folders/bz/7zw_kzw54rl9c_91l81gmxfw0000gn/T/myengine_a9/harfler.json (1 entities)
+  [PASS] enum names in scene files are case-insensitive
+[ERROR] Scene deserialization failed: entity.Sprite.blend: unknown blend mode 'parlak'
+  [PASS] an unknown name still fails and the reason is kept for the editor
+
+=== Scene correctness: 461 PASS / 7 FAIL ===

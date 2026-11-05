@@ -3096,6 +3096,60 @@ int main() {
         std::printf("    (en yakın: kaçınmasız %.1f px, kaçınmalı %.1f px)\n", off.first, on.first);
     }
 
+    std::printf("\n[Navigation stop] cancellation and body motion\n");
+    {
+        Script unbound;unbound.stopNavigation();
+        CHECK(unbound.navigationFinished(),"navigation helpers tolerate an unbound script");
+    }
+    {
+        Scene scene("Stop moving agent");
+        Entity e=scene.createEntity("Agent");
+        auto& rb=e.addComponent<RigidBodyComponent>();rb.gravityScale=0.f;
+        e.addComponent<BoxColliderComponent>();
+        auto& agent=e.addComponent<NavigationAgentComponent>();agent.navigateTo({300.f,0.f});
+        scene.enablePhysics({0.f,0.f});scene.onUpdate(1.f/60.f);
+        CHECK(Physics::getLinearVelocity(rb).x>0.f,"navigation gives the dynamic body a velocity");
+        Script script;script.scene=&scene;script.registry=&scene.getRegistry();script.entity=e.getHandle();
+        const auto before=Hierarchy::world(scene.getRegistry(),e.getHandle()).position;
+        script.stopNavigation();
+        CHECK(Physics::getLinearVelocity(rb)==glm::vec2(0.f),"stopNavigation immediately stops a freely moving dynamic body");
+        scene.onUpdate(1.f/60.f);
+        CHECK(glm::distance(before,Hierarchy::world(scene.getRegistry(),e.getHandle()).position)<1e-4f,
+              "a stopped dynamic agent does not drift on the next physics step");
+        CHECK(!agent.active && agent.velocity==glm::vec2(0.f),"stopped agent no longer advertises motion to avoidance");
+        script.navigateTo({300.f,0.f});scene.onUpdate(1.f/60.f);
+        CHECK(Physics::getLinearVelocity(rb).x>0.f,"a stopped agent can navigate again");
+        Physics::setLinearVelocity(rb,{2.f,-3.f});rb.gravityScale=1.f;
+        scene.getPhysicsWorld()->setGravity({0.f,-800.f});
+        script.stopNavigation();
+        CHECK(Physics::getLinearVelocity(rb)==glm::vec2(0.f,-3.f),"stopping a platform body preserves its physical fall velocity");
+        agent.autoMove=false;Physics::setLinearVelocity(rb,{2.f,-3.f});
+        script.stopNavigation();
+        CHECK(Physics::getLinearVelocity(rb)==glm::vec2(2.f,-3.f),"manual movement is not overwritten when autoMove is disabled");
+        scene.getRegistry().remove<NavigationAgentComponent>(e.getHandle());
+        script.stopNavigation();
+        CHECK(Physics::getLinearVelocity(rb)==glm::vec2(2.f,-3.f),"stopNavigation without an agent leaves unrelated body movement alone");
+        scene.destroyEntity(e);script.stopNavigation();
+        CHECK(script.navigationFinished(),"navigation helpers tolerate a destroyed entity");
+    }
+    {
+        Scene scene("Stop following agent");
+        auto target=scene.createEntity("Target");target.getComponent<TransformComponent>().position.x=200.f;
+        auto e=scene.createEntity("Follower");auto& agent=e.addComponent<NavigationAgentComponent>();
+        agent.followTarget="Target";Navigation::updateAgents(scene,1.f/60.f);
+        CHECK(agent.active,"follow target starts navigation");
+        agent.finished=true;agent.stop();Navigation::updateAgents(scene,1.f);
+        CHECK(!agent.active && agent.path.empty() && agent.followTarget.empty(),"explicit stop cancels automatic target following");
+        CHECK(!agent.finished && !agent.pathDirty,"cancelled navigation is not retried as an unreachable finished path");
+        auto& cb=e.addComponent<CharacterBodyComponent>();cb.gravityScale=0.f;cb.velocity={90.f,40.f};
+        Script script;script.scene=&scene;script.registry=&scene.getRegistry();script.entity=e.getHandle();
+        script.stopNavigation();CHECK(cb.velocity==glm::vec2(0.f),"a freely moving character stops both axes");
+        cb.gravityScale=1.f;cb.velocity={90.f,-40.f};script.stopNavigation();
+        CHECK(cb.velocity==glm::vec2(0.f,-40.f),"a platform character retains vertical physics velocity");
+        agent.autoMove=false;cb.velocity={90.f,-40.f};script.stopNavigation();
+        CHECK(cb.velocity==glm::vec2(90.f,-40.f),"stopping a manual character only cancels its path");
+    }
+
     std::printf("\n[C1.10a] Y-sort, light layer masks, 32 lights\n");
     {
         std::vector<Lighting2D::Light> lights(2);

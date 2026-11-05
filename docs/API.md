@@ -297,6 +297,8 @@ std::vector<glm::vec2> findPath(const glm::vec2& target) const;
 // Yol Bulma Ajanı varsa hedefe yürütür (ajan yoksa eklenir).
 void navigateTo(const glm::vec2& target);
 void navigateTo(Entity other);
+// Yolu ve otomatik takibi iptal eder. autoMove açıksa yürüyüş hızını
+// durdurur; platform karakterinin/gövdesinin düşüş hızını korur.
 void stopNavigation();
 bool navigationFinished() const;
 // Izgarayı hemen yeniden kurdurur. Statik fizik engelleri değişince

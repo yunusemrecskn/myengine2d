@@ -470,11 +470,28 @@ struct Script : NativeScriptComponent::ScriptBase {
         if (registry && other.isValid())
             navigateTo(Hierarchy::world(*registry, other.getHandle()).position);
     }
+    // Yolu ve otomatik takibi iptal eder. autoMove açıksa yürüyüş hızını
+    // durdurur; platform karakterinin/gövdesinin düşüş hızını korur.
     void stopNavigation() {
-        if (auto* a = registry->try_get<NavigationAgentComponent>(entity)) a->stop();
+        if (!registry || !registry->valid(entity)) return;
+        auto* agent = registry->try_get<NavigationAgentComponent>(entity);
+        if (!agent) return;
+        agent->stop();
+        if (!agent->autoMove) return;
+        if (auto* cb = registry->try_get<CharacterBodyComponent>(entity)) {
+            cb->velocity = cb->gravityScale != 0.f ? glm::vec2{ 0.f, cb->velocity.y } : glm::vec2{ 0.f };
+        } else if (auto* rb = registry->try_get<RigidBodyComponent>(entity);
+                   rb && rb->type == RigidBodyComponent::BodyType::Dynamic && Physics::isValid(*rb)) {
+            const auto body = Physics::getBodyId(*rb);
+            const bool falling = rb->gravityScale != 0.f &&
+                std::abs(b2World_GetGravity(b2Body_GetWorld(body)).y) > 1e-4f;
+            const auto velocity = Physics::getLinearVelocity(*rb);
+            Physics::setLinearVelocity(*rb, falling ? glm::vec2{ 0.f, velocity.y } : glm::vec2{ 0.f });
+        }
     }
     bool navigationFinished() const {
-        const auto* a = registry->try_get<NavigationAgentComponent>(entity);
+        const auto* a = registry && registry->valid(entity)
+            ? registry->try_get<NavigationAgentComponent>(entity) : nullptr;
         return !a || a->finished || !a->active;
     }
     // Izgarayı hemen yeniden kurdurur. Statik fizik engelleri değişince

@@ -39,7 +39,18 @@ struct NavigationAgentComponent {
         finished = false;
         pathDirty = true;
     }
-    void stop() { active = false; path.clear(); }
+    // Explicit cancellation also ends automatic following. Keep finished false:
+    // obstacle changes retry unreachable finished paths, not cancelled ones.
+    void stop() {
+        active = false;
+        finished = false;
+        pathDirty = false;
+        path.clear();
+        index = 0;
+        timer = 0.f;
+        velocity = { 0.f, 0.f };
+        followTarget.clear();
+    }
 };
 
 // ─── Taşınabilir engel (Godot NavigationObstacle2D) ─────────────────────
