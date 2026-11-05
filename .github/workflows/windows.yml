@@ -20,6 +20,10 @@ on:
         description: "Kurulum paketini de üret (Release + Setup.exe denemesi)"
         type: boolean
         default: false
+      sampling_diag:
+        description: "Release üzerinde örnekleme sınırı A/B tanısı (normal kabul testlerini değiştirmez)"
+        type: boolean
+        default: false
 
 env:
   SCCACHE_GHA_ENABLED: "true"
@@ -32,7 +36,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        config: [Debug, Release]
+        config: ${{ inputs.sampling_diag && fromJSON('["Release"]') || fromJSON('["Debug","Release"]') }}
     env:
       MYENGINE_CONFIG: ${{ matrix.config }}
     steps:
@@ -130,6 +134,22 @@ jobs:
       - name: Windows OpenGL ve Vulkan (yazılım sürücüsü)
         shell: pwsh
         run: python tools/qa.py --build build/windows-ninja --config '${{ matrix.config }}' --profile smoke --stages gpu --backends opengl vulkan --out 'build/qa/software-gpu-${{ matrix.config }}'
+
+      # The original strict test above remains mandatory and may fail. These
+      # extra fixtures isolate sampling ties; they cannot turn that run green.
+      - name: Örnekleme sınırı pozitif ve negatif UV fazı
+        if: ${{ always() && inputs.sampling_diag }}
+        shell: pwsh
+        run: |
+          $failed = $false
+          foreach ($phase in @('0.0009765625', '-0.0009765625')) {
+            $env:MYENGINE_PARITY_UV_PHASE = $phase
+            $tag = if ($phase.StartsWith('-')) { 'negative' } else { 'positive' }
+            python tools/render_checks.py --build 'build/windows-ninja/${{ matrix.config }}' --out "build/qa/sampling-$tag" --backends opengl vulkan --validation
+            if ($LASTEXITCODE -ne 0) { $failed = $true }
+          }
+          Remove-Item Env:MYENGINE_PARITY_UV_PHASE
+          if ($failed) { exit 1 }
 
       - name: Test günlükleri
         if: always()

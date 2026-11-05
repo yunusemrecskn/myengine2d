@@ -26,6 +26,16 @@ class NativeResultTests(unittest.TestCase):
         for error in ('ERROR: AddressSanitizer: heap-use-after-free','AddressSanitizer:DEADLYSIGNAL','runtime error: signed integer overflow'):
             self.assertFalse(checks.process_passed(self.result(stderr=error)))
 
+    def test_sampling_diagnostic_requires_actual_binary_marker(self):
+        phase = '0.0009765625'
+        self.assertTrue(checks.sampling_phase_matches(phase, 'RHI parity UV phase: '+phase))
+        self.assertFalse(checks.sampling_phase_matches(phase, 'PASS'))
+        self.assertFalse(checks.sampling_phase_matches(phase, 'RHI parity UV phase: 0'))
+        self.assertFalse(checks.sampling_phase_matches('nan', 'RHI parity UV phase: nan'))
+        self.assertFalse(checks.sampling_phase_matches('bad', 'RHI parity UV phase: bad'))
+        self.assertFalse(checks.sampling_phase_matches('1', 'RHI parity UV phase: 1'))
+        self.assertTrue(checks.sampling_phase_matches('-'+phase, 'RHI parity UV phase: -'+phase))
+
     def test_effective_sync2_comes_from_runtime_not_requested_label(self):
         log='Vulkan runtime: api=1.3.334, driver=MoltenVK 1.4.1, synchronization2=0, indexed=off\nVulkan frames in flight: 2\nVulkan present completion: KHR maintenance1 fences\n'
         actual=checks.vulkan_configuration(log)

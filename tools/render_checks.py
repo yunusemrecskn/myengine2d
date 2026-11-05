@@ -2,6 +2,7 @@
 """Strict GPU correctness/parity runner; never treats a failing backend as a skip."""
 import argparse
 import json
+import math
 import os
 import re
 from pathlib import Path
@@ -16,6 +17,17 @@ def process_passed(result):
             r'ERROR: AddressSanitizer',r'AddressSanitizer:DEADLYSIGNAL',r'runtime error:',
             r'failed assertion',r'(?:Metal|Shader) (?:API |GPU )?Validation [Ee]rror')
     return result.returncode==0 and not any(re.search(marker,log) for marker in errors)
+
+
+def sampling_phase_matches(requested, log):
+    """A diagnostic must prove the binary applied the requested fixture change."""
+    marker = re.search(r"RHI parity UV phase: ([^\s]+)", log)
+    try:
+        expected = float(requested)
+        actual = float(marker.group(1)) if marker else float('nan')
+        return math.isfinite(expected) and math.isfinite(actual) and abs(expected) <= .01 and actual == expected
+    except (ValueError, OverflowError):
+        return False
 
 
 def vulkan_configuration(log):
@@ -128,6 +140,9 @@ def main():
             result = execute([parity, backend, image, mode], env=env)
             (out / (backend + "-" + mode + ".log")).write_text(result.stdout + "\nSTDERR\n" + result.stderr)
             passed = process_passed(result) and image.is_file()
+            phase = env.get("MYENGINE_PARITY_UV_PHASE")
+            if phase is not None:
+                passed = passed and sampling_phase_matches(phase, result.stdout + result.stderr)
             records.append({"backend": backend, "test": mode, "passed": passed})
             print(backend, mode, "PASS" if passed else "FAIL", flush=True)
     if not args.correctness_only and all(r["passed"] for r in records) and len(backends) > 1:
@@ -138,7 +153,7 @@ def main():
                                   out / (other + "-" + mode + "-diff.png")])
                 records.append({"backend": other, "reference": backends[0], "test": mode + "-parity", "passed": result.returncode == 0, "detail": result.stdout})
                 print(other, mode, "parity", "PASS" if result.returncode == 0 else "FAIL", flush=True)
-    options = {key: os.environ[key] for key in ("ASAN_OPTIONS", "UBSAN_OPTIONS", "MYENGINE_METAL_API", "MYENGINE_METAL_SPRITE_PATH", "MYENGINE_METAL_SPRITE_FETCH", "MYENGINE_METAL_BLOOM", "MYENGINE_METAL_TRANSFERS", "MYENGINE_METAL_BARRIER", "MYENGINE_METAL_EAGER_EVENTS", "MYENGINE_VK_FLOAT16", "MYENGINE_VK_NO_FLOAT16", "MYENGINE_VK_FRAMES_IN_FLIGHT", "MYENGINE_FRAMES_IN_FLIGHT", "MYENGINE_GPU_TIMESTAMPS", "MYENGINE_VK_BUFFER_POOL", "MYENGINE_VK_DEVICE_LOCAL_STREAMS", "MYENGINE_GL_RANGE_UPLOADS", "MYENGINE_GPU_ORDER", "MYENGINE_FUSED_BLOOM","MYENGINE_VK_DESCRIPTOR_MODE","MYENGINE_VK_SPRITE_COLOR","MYENGINE_VK_SOLID_SPRITES","MYENGINE_VK_INDEXED_MODE","MYENGINE_VK_RETAINED_PACKET_CAP","MYENGINE_VK_NO_SYNC2","MYENGINE_VK_NO_PRESENT_FENCES","MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS","MVK_CONFIG_PREFILL_METAL_COMMAND_BUFFERS","MVK_CONFIG_SYNCHRONOUS_QUEUE_SUBMITS") if key in os.environ}
+    options = {key: os.environ[key] for key in ("MYENGINE_PARITY_UV_PHASE", "ASAN_OPTIONS", "UBSAN_OPTIONS", "MYENGINE_METAL_API", "MYENGINE_METAL_SPRITE_PATH", "MYENGINE_METAL_SPRITE_FETCH", "MYENGINE_METAL_BLOOM", "MYENGINE_METAL_TRANSFERS", "MYENGINE_METAL_BARRIER", "MYENGINE_METAL_EAGER_EVENTS", "MYENGINE_VK_FLOAT16", "MYENGINE_VK_NO_FLOAT16", "MYENGINE_VK_FRAMES_IN_FLIGHT", "MYENGINE_FRAMES_IN_FLIGHT", "MYENGINE_GPU_TIMESTAMPS", "MYENGINE_VK_BUFFER_POOL", "MYENGINE_VK_DEVICE_LOCAL_STREAMS", "MYENGINE_GL_RANGE_UPLOADS", "MYENGINE_GPU_ORDER", "MYENGINE_FUSED_BLOOM","MYENGINE_VK_DESCRIPTOR_MODE","MYENGINE_VK_SPRITE_COLOR","MYENGINE_VK_SOLID_SPRITES","MYENGINE_VK_INDEXED_MODE","MYENGINE_VK_RETAINED_PACKET_CAP","MYENGINE_VK_NO_SYNC2","MYENGINE_VK_NO_PRESENT_FENCES","MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS","MVK_CONFIG_PREFILL_METAL_COMMAND_BUFFERS","MVK_CONFIG_SYNCHRONOUS_QUEUE_SUBMITS") if key in os.environ}
     unchanged=all(binary.is_file() and sha256(binary)==hashes[str(binary)] for binary in (bench,parity,correctness))
     if not unchanged:
         records.append({"backend":"all","test":"binary-provenance","passed":False,

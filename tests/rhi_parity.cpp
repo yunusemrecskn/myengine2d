@@ -36,6 +36,7 @@
 #include "SceneRender/SceneRenderer.h"
 #include "Renderer/ShaderLibrary.h"
 #include <cmath>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include "Scene/Scene.h"
@@ -50,6 +51,9 @@
 
 namespace {
 
+// Diagnostic only: never changes the production renderer or default fixture.
+// Move selected nearest-filtered samples away from exact texel boundaries.
+float s_samplingPhase = 0.f;
 constexpr int kSize = 256;
 constexpr int kHeight = 336;   // üstte karışım/örnekleme sırası için +80
 
@@ -160,6 +164,7 @@ void drawShapes() {
     auto& ss = strip.addComponent<SpriteComponent>();
     ss.textureID = texA;
     ss.size = { 24.f, 12.f };
+    ss.uvOffset = { s_samplingPhase, s_samplingPhase };
     auto& px = strip.addComponent<ParallaxComponent>();
     px.scrollScale = { 0.5f, 1.f };
     px.repeatSize = { 40.f, 0.f };
@@ -302,7 +307,7 @@ void drawScene(const Lighting2D::Frame* lighting = nullptr,
     // 11) Aydınlatma: normal map'li iki sprite ve ışıktan etkilenmeyen bir quad
     if (lighting) {
         Renderer2D::setNormalMap(normalMap);
-        Renderer2D::drawSpriteFast({ 40.f, 200.f, 0.f }, { 40.f, 40.f }, 0, { 0.9f, 0.9f, 0.9f, 1.f });
+        Renderer2D::drawSpriteFast({ 40.f, 200.f, 0.f }, { 40.f, 40.f }, 0, { 0.9f, 0.9f, 0.9f, 1.f }, { s_samplingPhase, s_samplingPhase });
         Renderer2D::drawSpriteRotated({ 180.f, 160.f, 0.f }, { 36.f, -36.f }, 0.7f, 0,
                                       { 0.8f, 0.9f, 1.f, 1.f });
         Renderer2D::setNormalMap(0);
@@ -474,6 +479,7 @@ void drawShaders() {
     for (int i = 0; i < 3; ++i) {
         Entity e = sprite("Renk", { 40.f + i * 60.f, 290.f, 0.f }, { 52.f, 52.f },
                           i == 1 ? texB : texA, i == 2 ? 20.f : 0.f);
+        e.getComponent<SpriteComponent>().uvOffset = { s_samplingPhase, s_samplingPhase };
         auto& m = e.addComponent<ShaderMaterialComponent>();
         m.setShader(tintPath);
         m.setParam("renk", glm::vec4(1.f, 0.9f, 0.8f, 1.f));
@@ -678,6 +684,15 @@ bool lifetimeChecks(GraphicsDevice& dev, RenderBackend backend) {
 }
 
 int main(int argc, char** argv) {
+    if (const char* phase = std::getenv("MYENGINE_PARITY_UV_PHASE")) {
+        char* end = nullptr;
+        s_samplingPhase = std::strtof(phase, &end);
+        if (end == phase || *end || !std::isfinite(s_samplingPhase) || std::abs(s_samplingPhase) > .01f) {
+            std::fprintf(stderr, "Invalid diagnostic UV phase\n");
+            return 2;
+        }
+        std::printf("RHI parity UV phase: %.9g\n", s_samplingPhase);
+    }
     std::atomic<bool> loggedError{false};
     struct ResetSink { ~ResetSink() { Log::setSink(nullptr); } } resetSink;
     Log::setSink([&](Log::Level level, const std::string&) { if (level == Log::Level::Error) loggedError.store(true); });
