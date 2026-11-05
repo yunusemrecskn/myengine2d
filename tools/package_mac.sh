@@ -79,6 +79,10 @@ cp "$ROOT"/cmake/licenses/*-LICENSE.txt "$ENGINE/LICENSES/"
 # "Yine de Aç" gerekir).
 if [[ -n "${MYENGINE_SIGN_ID:-}" ]]; then
     step "İmzalanıyor (Developer ID)"
+    for TPL in "${SCRIPTED_TEMPLATES[@]}"; do
+        codesign --force --timestamp --sign "$MYENGINE_SIGN_ID" \
+            "$TPL/.myengine/build/debug/GameScripts.dylib"
+    done
     PLAYER="$ENGINE/player/MyEnginePlayer.app"
     codesign --force --options runtime --timestamp --sign "$MYENGINE_SIGN_ID" \
         --entitlements cmake/MyEngine.entitlements "$PLAYER"
@@ -86,6 +90,14 @@ if [[ -n "${MYENGINE_SIGN_ID:-}" ]]; then
         --entitlements cmake/MyEngine.entitlements "$APP"
 else
     step "İmzalanıyor (ad-hoc)"
+    for TPL in "${SCRIPTED_TEMPLATES[@]}"; do
+        codesign --force --sign - --timestamp=none \
+            "$TPL/.myengine/build/debug/GameScripts.dylib"
+    done
+    # Resources içindeki çalıştırıcı --deep tarafından iç içe kod olarak
+    # bulunmaz; ana bundle mühürlenmeden önce ayrıca imzalanır.
+    codesign --force --deep --sign - --timestamp=none \
+        "$ENGINE/player/MyEnginePlayer.app"
     # (derleme bağlayıcısının ad-hoc imzası değiştirilir; "replacing existing
     # signature" bilgisi gizlenir)
     codesign --force --deep --sign - --timestamp=none "$APP" 2>&1 | grep -v "replacing existing signature" || true
@@ -191,5 +203,31 @@ if [[ -n "${MYENGINE_SIGN_ID:-}" ]]; then
         xcrun stapler staple "$DMG"
     fi
 fi
+step "Son disk görüntüsü doğrulaması"
+hdiutil_quiet hdiutil verify "$DMG" > /dev/null
+VERIFY_MOUNT=$(mktemp -d)
+verify_mounted_app() {
+    local mounted_app="$1/MyEngine.app"
+    codesign --verify --deep --strict "$mounted_app" || return 1
+    codesign --verify --deep --strict \
+        "$mounted_app/Contents/Resources/engine/player/MyEnginePlayer.app" || return 1
+    local tpl
+    for tpl in "${SCRIPTED_TEMPLATES[@]}"; do
+        codesign --verify --strict \
+            "$mounted_app/Contents/Resources/engine/templates/${tpl:t}/.myengine/build/debug/GameScripts.dylib" \
+            || return 1
+    done
+}
+if ! hdiutil_quiet hdiutil attach -readonly -nobrowse -mountpoint "$VERIFY_MOUNT" "$DMG" > /dev/null; then
+    rmdir "$VERIFY_MOUNT"
+    exit 1
+fi
+if ! verify_mounted_app "$VERIFY_MOUNT"; then
+    hdiutil_quiet hdiutil detach "$VERIFY_MOUNT" > /dev/null || true
+    rmdir "$VERIFY_MOUNT" 2>/dev/null || true
+    exit 1
+fi
+hdiutil_quiet hdiutil detach "$VERIFY_MOUNT" > /dev/null
+rmdir "$VERIFY_MOUNT" 2>/dev/null || true
 print ""
 print "Hazır: $DMG ($(du -h "$DMG" | cut -f1))"

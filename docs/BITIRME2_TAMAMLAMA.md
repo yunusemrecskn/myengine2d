@@ -44,7 +44,7 @@ Bu bir kod/kanıt karşılaştırmasıdır. Tarihsel bir test sonucu güncel sü
 - [x] Editörde boş proje ve Son Fener: aç, düzenle, kaydet/yeniden aç, Oynat/Durdur; screenshot ve hata günlükleri.
 - [ ] Güncel ABI17 ile script derleme/hot reload ve eski modül reddi.
 - [x] Boş proje ve Son Fener'i dışa aktar; çıkan oyunu editörden bağımsız başlat.
-- [ ] Teslim edilecek macOS/Windows kapsamı için güncel Release kurulum/paket ve açılış doğrulaması. Mevcut `dist/` çıktıları 4.0.x tarihli; güncel 5.1/ABI17 teslimi yerine kullanılmamalı.
+- [ ] Teslim edilecek macOS/Windows kapsamı için güncel Release kurulum/paket ve açılış doğrulaması. macOS 5.1.0/ABI17 paketi üretildi ve DMG içeriği/imza/açılışı doğrulandı. Eski 4.0.x dosyaları `dist/history/` altına taşındı. Güncel Windows paketi/testi GitHub Actions'ta çalışıyor; sonucu bekleniyor.
 - [ ] Son değişiklikleri kapsayan sanitizer koşusunun ve platform sonuçlarının sınırlarını kaydet. Windows sonucu yerel macOS testinden çıkarılmamalı.
 
 ### P1 — Teslim belgesi ve sunum
@@ -102,3 +102,10 @@ Yerel çalışma dizinindeki ayrıntılar:
 - [Makine tarafından okunabilir sonuç](../build/qa/bitirme2-20261105-native/results.json)
 - [İlk kısıtlı headless koşusu](../build/qa/bitirme2-20261105-headless/report.md)
 - [İlk kısıtlı grafik koşusu](../build/qa/bitirme2-20261105-metal/report.md)
+
+### Güncel paketleme ilerlemesi
+
+5.1.0 macOS DMG ve staging app hazır. Evrensel editör/Player/modül,
+derleyicisiz örnek oyun dışa aktarımı, 552 dosyalık DMG içerik karşılaştırması
+ve DMG'den açılış geçti. Windows ve Intel/macOS 12 gerçek cihaz doğrulaması
+bu yerel sonuçtan çıkarılmaz. [Paket doğrulama kaydı](../bench/results/2026-11-05-packages/README.md).

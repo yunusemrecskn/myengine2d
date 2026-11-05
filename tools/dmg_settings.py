@@ -32,4 +32,6 @@ icon_locations = {
     app_name: (160, 205),
     "Uygulamalar": (480, 205),
 }
-hide_extensions = [app_name]
+# Finder'ın uygulama klasörüne com.apple.FinderInfo yazması, imzalanmış
+# bundle'ı bozuyor. Yerleşim yalnız DMG'nin .DS_Store dosyasında tutulmalı.
+hide_extensions = []

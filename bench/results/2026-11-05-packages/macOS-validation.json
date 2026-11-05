@@ -1,0 +1,10 @@
+{
+  "files_verified": 552,
+  "app_matches_staging": true,
+  "architectures": {
+    "editor": "x86_64 arm64",
+    "player": "x86_64 arm64",
+    "scripts": "x86_64 arm64"
+  },
+  "sdk_abi_revision": 17
+}

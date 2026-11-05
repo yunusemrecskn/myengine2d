@@ -1,0 +1,18 @@
+[36m==>[39m Bağımlılıklar
+Bağımlılıklar hazır: /Users/mehmet/Desktop/2D Game Engine/build/deps-mac/prefix
+[36m==>[39m Derleme (mac-dist, evrensel, macOS 12+)
+[0/2] Re-checking globbed directories...
+ninja: no work to do.
+[36m==>[39m Uygulama hazırlanıyor
+script SDK: 442 başlık → /Users/mehmet/Desktop/2D Game Engine/dist/mac/MyEngine.app/Contents/Resources/engine/sdk
+[36m==>[39m İmzalanıyor (ad-hoc)
+/Users/mehmet/Desktop/2D Game Engine/dist/mac/MyEngine.app/Contents/Resources/engine/templates/sonfener/.myengine/build/debug/GameScripts.dylib: replacing existing signature
+/Users/mehmet/Desktop/2D Game Engine/dist/mac/MyEngine.app/Contents/Resources/engine/player/MyEnginePlayer.app: replacing existing signature
+[36m==>[39m Doğrulama
+   şablon: sonfener (21 script)
+   editör açıldı, 1 şablon dışa aktarıldı, oyunlar çalıştı
+[36m==>[39m Disk görüntüsü
+[36m==>[39m Son disk görüntüsü doğrulaması
+hdiutil: verify: checksum of "/Users/mehmet/Desktop/2D Game Engine/dist/MyEngine2D-5.1.0-macOS.dmg" is VALID
+
+Hazır: /Users/mehmet/Desktop/2D Game Engine/dist/MyEngine2D-5.1.0-macOS.dmg ( 31M)
