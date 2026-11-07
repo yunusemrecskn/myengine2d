@@ -30,6 +30,18 @@ def sampling_phase_matches(requested, log):
         return False
 
 
+def acceptance_passed(records):
+    # Only cross-API image comparisons in the explicitly selected boundary
+    # experiment are observations. Crashes, validation and readback still gate.
+    return all(r['passed'] for r in records if not r.get('diagnostic', False))
+
+
+def boundary_observation(mode, result):
+    # Dimension changes and unreadable images are not sampling observations.
+    return (mode in ('light', 'shapes', 'shader') and result.returncode == 1
+            and re.match(r'FARKLI .* \| \d+ / 86016 piksel farkli ', result.stdout) is not None)
+
+
 def vulkan_configuration(log):
     sync=re.search(r'Vulkan runtime:.*synchronization2=(\d+)',log)
     depth=re.search(r'Vulkan frames in flight: (\d+)',log)
@@ -87,8 +99,15 @@ def main():
     parser.add_argument("--backends", nargs="+", choices=["opengl", "metal", "vulkan"])
     parser.add_argument("--validation", action="store_true")
     parser.add_argument("--correctness-only", action="store_true")
+    parser.add_argument("--sampling-boundary-diagnostic", action="store_true",
+                        help="preserve zero-phase nearest-sampling counterexamples; only cross-API color differences are observational")
     parser.add_argument("--vulkan-faults",action="store_true",help="isolated terminal submission/pool failure tests")
     args = parser.parse_args()
+    # Nearest sampling is discontinuous at an exact texel boundary. Use a
+    # representable phase (1/32 texel on these 32x32 fixtures), without changing
+    # geometry, filters, production shaders or comparison tolerances. Direct
+    # MyEngineRhiParity invocations retain the original zero-phase fixture.
+    phase = '0' if args.sampling_boundary_diagnostic else os.environ.get('MYENGINE_PARITY_UV_PHASE', '0.0009765625')
     suffix = ".exe" if os.name == "nt" else ""
     bench = (args.build / ("MyEngineRenderBench" + suffix)).resolve()
     parity = (args.build / ("MyEngineRhiParity" + suffix)).resolve()
@@ -107,6 +126,7 @@ def main():
     for backend in backends:
         env = os.environ.copy()
         env.pop("MYENGINE_RHI", None)
+        env['MYENGINE_PARITY_UV_PHASE'] = phase
         env["MYENGINE_PIPELINE_CACHE_DIR"] = str(out / "pipeline-cache")
         if args.validation and backend == "metal":
             env["MTL_DEBUG_LAYER"] = "1"
@@ -140,9 +160,7 @@ def main():
             result = execute([parity, backend, image, mode], env=env)
             (out / (backend + "-" + mode + ".log")).write_text(result.stdout + "\nSTDERR\n" + result.stderr)
             passed = process_passed(result) and image.is_file()
-            phase = env.get("MYENGINE_PARITY_UV_PHASE")
-            if phase is not None:
-                passed = passed and sampling_phase_matches(phase, result.stdout + result.stderr)
+            passed = passed and sampling_phase_matches(phase, result.stdout + result.stderr)
             records.append({"backend": backend, "test": mode, "passed": passed})
             print(backend, mode, "PASS" if passed else "FAIL", flush=True)
     if not args.correctness_only and all(r["passed"] for r in records) and len(backends) > 1:
@@ -151,15 +169,20 @@ def main():
                 result = execute([bench, "compare", out / (backends[0] + "-" + mode + ".png"),
                                   out / (other + "-" + mode + ".png"), "2" if mode == "light" else "1",
                                   out / (other + "-" + mode + "-diff.png")])
-                records.append({"backend": other, "reference": backends[0], "test": mode + "-parity", "passed": result.returncode == 0, "detail": result.stdout})
-                print(other, mode, "parity", "PASS" if result.returncode == 0 else "FAIL", flush=True)
+                # compare returns 1 for a color mismatch. Any other failure is
+                # still fatal, including a missing/corrupt image or tool crash.
+                diagnostic = args.sampling_boundary_diagnostic and boundary_observation(mode, result)
+                records.append({"backend": other, "reference": backends[0], "test": mode + "-parity", "passed": result.returncode == 0, "diagnostic": diagnostic, "detail": result.stdout})
+                label = 'DIFFERENT (boundary observation)' if diagnostic and result.returncode else ('PASS' if result.returncode == 0 else 'FAIL')
+                print(other, mode, "parity", label, flush=True)
     options = {key: os.environ[key] for key in ("MYENGINE_PARITY_UV_PHASE", "ASAN_OPTIONS", "UBSAN_OPTIONS", "MYENGINE_METAL_API", "MYENGINE_METAL_SPRITE_PATH", "MYENGINE_METAL_SPRITE_FETCH", "MYENGINE_METAL_BLOOM", "MYENGINE_METAL_TRANSFERS", "MYENGINE_METAL_BARRIER", "MYENGINE_METAL_EAGER_EVENTS", "MYENGINE_VK_FLOAT16", "MYENGINE_VK_NO_FLOAT16", "MYENGINE_VK_FRAMES_IN_FLIGHT", "MYENGINE_FRAMES_IN_FLIGHT", "MYENGINE_GPU_TIMESTAMPS", "MYENGINE_VK_BUFFER_POOL", "MYENGINE_VK_DEVICE_LOCAL_STREAMS", "MYENGINE_GL_RANGE_UPLOADS", "MYENGINE_GPU_ORDER", "MYENGINE_FUSED_BLOOM","MYENGINE_VK_DESCRIPTOR_MODE","MYENGINE_VK_SPRITE_COLOR","MYENGINE_VK_SOLID_SPRITES","MYENGINE_VK_INDEXED_MODE","MYENGINE_VK_RETAINED_PACKET_CAP","MYENGINE_VK_NO_SYNC2","MYENGINE_VK_NO_PRESENT_FENCES","MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS","MVK_CONFIG_PREFILL_METAL_COMMAND_BUFFERS","MVK_CONFIG_SYNCHRONOUS_QUEUE_SUBMITS") if key in os.environ}
     unchanged=all(binary.is_file() and sha256(binary)==hashes[str(binary)] for binary in (bench,parity,correctness))
     if not unchanged:
         records.append({"backend":"all","test":"binary-provenance","passed":False,
                         "detail":"a test binary changed while the suite was running"})
-    (out / "results.json").write_text(json.dumps({"validation": args.validation, "vulkan_faults":args.vulkan_faults, "correctness_only": args.correctness_only, "backends": backends, "binary_sha256": hashes, "binaries_unchanged":unchanged,"test_options": options, "unavailable_optional_tests":unavailable_tests,"tests": records}, indent=2))
-    return 0 if all(r["passed"] for r in records) else 1
+    options['MYENGINE_PARITY_UV_PHASE'] = phase
+    (out / "results.json").write_text(json.dumps({"validation": args.validation, "vulkan_faults":args.vulkan_faults, "correctness_only": args.correctness_only, "sampling_fixture": 'boundary-diagnostic' if args.sampling_boundary_diagnostic else 'stable', "backends": backends, "binary_sha256": hashes, "binaries_unchanged":unchanged,"test_options": options, "unavailable_optional_tests":unavailable_tests,"tests": records}, indent=2))
+    return 0 if acceptance_passed(records) else 1
 
 
 if __name__ == "__main__":

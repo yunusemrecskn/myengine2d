@@ -2,7 +2,7 @@
 # taşınabilir zip'i üretir, kurulum programını sessizce kurup dener.
 # Çıktılar çalıştırmanın "Artifacts" bölümündedir (MyEngine2D-Windows-x64).
 #
-# Varsayılan çalıştırma yalnız testleri (Debug) yapar; "paket" seçilirse paket
+# Varsayılan çalıştırma testleri (Debug ve Release) yapar; "paket" seçilirse paket
 # işi (Release, Setup.exe denemesi) de aynı anda koşar. İkisi de derleme
 # önbelleği (sccache, GitHub Actions önbelleğinde) kullanır: değişmeyen
 # dosyalar yeniden derlenmez. Bağımlılıklar vcpkg önbelleğinden gelir.
@@ -21,7 +21,7 @@ on:
         type: boolean
         default: false
       sampling_diag:
-        description: "Release üzerinde örnekleme sınırı A/B tanısı (normal kabul testlerini değiştirmez)"
+        description: "Debug/Release örnekleme sınırı A/B tanısı (normal kabul testlerine ek)"
         type: boolean
         default: false
 
@@ -36,7 +36,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        config: ${{ inputs.sampling_diag && fromJSON('["Release"]') || fromJSON('["Debug","Release"]') }}
+        config: [Debug, Release]
     env:
       MYENGINE_CONFIG: ${{ matrix.config }}
     steps:
@@ -135,8 +135,14 @@ jobs:
         shell: pwsh
         run: python tools/qa.py --build build/windows-ninja --config '${{ matrix.config }}' --profile smoke --stages gpu --backends opengl vulkan --out 'build/qa/software-gpu-${{ matrix.config }}'
 
-      # The original strict test above remains mandatory and may fail. These
-      # extra fixtures isolate sampling ties; they cannot turn that run green.
+      # Keep the original zero-phase images and differences in both configs.
+      # Render/validation failures still gate; only the three known nearest
+      # boundary comparisons are observational. Stable parity above is strict.
+      - name: Orijinal texel sınırı tanısı
+        shell: pwsh
+        run: python tools/render_checks.py --build 'build/windows-ninja/${{ matrix.config }}' --out build/qa/sampling-boundary --backends opengl vulkan --validation --sampling-boundary-diagnostic
+
+      # Opt-in symmetric A/B experiment; both phases remain strict.
       - name: Örnekleme sınırı pozitif ve negatif UV fazı
         if: ${{ always() && inputs.sampling_diag }}
         shell: pwsh

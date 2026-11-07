@@ -51,8 +51,9 @@
 
 namespace {
 
-// Diagnostic only: never changes the production renderer or default fixture.
-// Move selected nearest-filtered samples away from exact texel boundaries.
+// Direct invocations preserve the original boundary fixture. render_checks.py
+// explicitly selects a stable phase for cross-API acceptance and zero for the
+// boundary experiment. This never changes the production renderer.
 float s_samplingPhase = 0.f;
 constexpr int kSize = 256;
 constexpr int kHeight = 336;   // üstte karışım/örnekleme sırası için +80

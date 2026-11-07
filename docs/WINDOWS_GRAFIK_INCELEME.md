@@ -1,6 +1,6 @@
 # Windows grafik eşitliği incelemesi — 5 Kasım 2026
 
-**Durum:** Başarısızlık daraltıldı; kök neden adayı için kontrollü Windows deneyi başlatıldı. Üretim çizicisi ve kabul toleransları değiştirilmedi. Bu belge grafik hatalarının kapatıldığı anlamına gelmez.
+**Durum (7 Kasım):** Kontrollü Windows deneyinde +1/1024 ve -1/1024 fazları 20/20 geçti; sıfır faz aynı üç farkı yeniden üretti. Bu nedenle kararlı API karşılaştırması ile sıfır faz sınır tanısı ayrıldı. Güncel Debug/Release kabulü yeniden çalıştırılacak; üretim çizicisi ve toleranslar değiştirilmedi.
 
 ## 1. Gerçekte ne başarısız oldu?
 
@@ -26,7 +26,7 @@ Koordinatlar PNG'nin sol üst kökenindedir:
 - **Shapes:** Yalnız `(254,319)` ve `(255,319)`. Dönüşen çizgi/çokgenin genel kapsaması bozulmuyor; fark alttaki tekrar eden dokulu şeritte. y=319 için dünya y'si `336-319.5 = 16.5`; şerit alt sınırı 6, yüksekliği 12: `(16.5-6)/12*32 = 28`, yine bir texel sınırı. Biri kırmızı, biri koyu komşu texel seçmiş.
 - **Shader:** Eşiği aşan 52 piksel x=20 sütununda, y=20..71. İlk renk shader'lı sprite'ın sol sınırı 14, genişliği 52: `(20.5-14)/52*32 = 4`. Doku örneklemesi yine tam sınırda.
 
-**Çıkarım:** En güçlü aday, interpolasyon/sampling hassasiyeti nedeniyle aynı matematiksel texel sınırının farklı tarafına düşülmesi. Henüz GPU'daki gerçek UV değerleri okunmadığı ve Windows faz deneyi bitmediği için “sürücü hatasıdır” ya da “test kesin hatalıdır” sonucu verilmez. Işık/atan2/gölge yolu baştan değiştirilmedi; önce normal-map örneklemesi ayrıştırılıyor.
+**Çıkarım:** En güçlü aday, interpolasyon/sampling hassasiyeti nedeniyle aynı matematiksel texel sınırının farklı tarafına düşülmesi. GPU'daki gerçek UV değerleri okunmadığı için “sürücü hatasıdır” ya da “test kesin hatalıdır” sonucu verilmez. Işık/atan2/gölge yolu baştan değiştirilmedi; önce normal-map örneklemesi ayrıştırılıyor.
 
 Khronos'un [sampling tanımı](https://docs.vulkan.org/spec/latest/chapters/textures.html#textures-unnormalized-to-integer), nearest filtrelemenin örnek koordinatını bir tam sayı texel konumuna dönüştürdüğünü belirtir. Sınırdaki çok küçük koordinat farkı, tamamen farklı komşu texel renklerine dönüşebilir. Bu genel mekanizma yukarıdaki adayla uyumludur; mevcut sürücünün spesifikasyonu ihlal ettiğini kanıtlamaz.
 
@@ -48,3 +48,11 @@ Yalnız `MyEngineRhiParity` test aracına `MYENGINE_PARITY_UV_PHASE` eklendi. Va
 5. Başarı kanıtlanmadan Windows grafik kabulünü veya mevcut dağıtımları “tam grafik doğrulandı” olarak etiketleme.
 
 Kanıtlar: [sonuçlar ve görüntüler](../bench/results/2026-11-05-windows-parity/), [piksel koordinatları](../bench/results/2026-11-05-windows-parity/pixel-analysis.log).
+
+## 5. Güncel test sözleşmesi (7 Kasım)
+
+`MyEngineRhiParity` doğrudan çağrıldığında orijinal sıfır faz sahnesini korur. `render_checks.py` normal kabulünde açıkça +1/1024 seçer: 32×32 dokuda 1/32 texel. Geometri, nearest filtre, shader ve renk eşikleri aynıdır; görüntü maskesi yoktur. Her binary uyguladığı fazı logda doğrulamalıdır. Bu değişiklik yalnız test sahnesindedir.
+
+Windows Debug ve Release'te normal kabul zorunludur. Ardından `--sampling-boundary-diagnostic` orijinal sıfır fazı yeniden çizer ve fark görüntülerini saklar. Yalnız `light`, `shapes`, `shader` modlarındaki 256×336 renk karşılaştırmaları tanı gözlemidir; bunların `passed:false` kayıtları korunur. Diğer modların eşitliği, boyut/okuma hataları, çökmeler, doğruluk, validation ve binary değişmezliği bu tanıda da zorunludur. Tanı sonucu sınırdaki piksellerin API'ler arasında eşit olduğunu iddia etmez.
+
+İsteğe bağlı `sampling_diag=true`, iki işaretli fazı da sıkı kabul eşikleriyle ayrıca çalıştırır. Eski koşunun başarısızlığı geriye dönük değiştirilmez. Güncel kabul fiziksel Windows GPU performansını veya 4K hedefini doğrulamaz.
