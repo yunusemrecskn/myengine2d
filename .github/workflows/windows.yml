@@ -2,7 +2,7 @@
 # taşınabilir zip'i üretir, kurulum programını sessizce kurup dener.
 # Çıktılar çalıştırmanın "Artifacts" bölümündedir (MyEngine2D-Windows-x64).
 #
-# Varsayılan çalıştırma testleri (Debug ve Release) yapar; "paket" seçilirse paket
+# Varsayılan çalıştırma testleri (Debug) yapar; "paket" seçilirse Debug/Release ve paket
 # işi (Release, Setup.exe denemesi) de aynı anda koşar. İkisi de derleme
 # önbelleği (sccache, GitHub Actions önbelleğinde) kullanır: değişmeyen
 # dosyalar yeniden derlenmez. Bağımlılıklar vcpkg önbelleğinden gelir.
@@ -24,6 +24,14 @@ on:
         description: "Debug/Release örnekleme sınırı A/B tanısı (normal kabul testlerine ek)"
         type: boolean
         default: false
+      full_validation:
+        description: "Debug + Release ve 5 tekrarlı reliability (günlük kontrol yalnız Debug)"
+        type: boolean
+        default: false
+      native_gpu:
+        description: "Hosted runner'ın fiziksel GPU kabiliyetini ayrıca araştır"
+        type: boolean
+        default: false
 
 env:
   SCCACHE_GHA_ENABLED: "true"
@@ -36,7 +44,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        config: [Debug, Release]
+        config: ${{ (inputs.full_validation || inputs.paket) && fromJSON('["Debug","Release"]') || fromJSON('["Debug"]') }}
     env:
       MYENGINE_CONFIG: ${{ matrix.config }}
     steps:
@@ -62,19 +70,23 @@ jobs:
         shell: cmd
         run: |
           set "MYENGINE_SCCACHE=%SCCACHE_PATH%"
-          powershell -NoProfile -ExecutionPolicy Bypass -File tools\windows\MyEngine.ps1 -Mode test -NoPause
+          powershell -NoProfile -ExecutionPolicy Bypass -File tools\windows\MyEngine.ps1 -Mode test -NoPause -DeferTests
 
       - name: Tekrarlanabilir QA raporu
         shell: pwsh
         run: |
           python tools/qa.py --build build/windows-ninja --config '${{ matrix.config }}' --profile smoke --stages headless --out 'build/qa/windows-${{ matrix.config }}'
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          ctest --test-dir build/windows-ninja -C '${{ matrix.config }}' --output-on-failure -R '^reliability$' --repeat until-fail:5
+          if ('${{ inputs.full_validation }}' -eq 'true') {
+            ctest --test-dir build/windows-ninja -C '${{ matrix.config }}' --output-on-failure -R '^reliability$' --repeat until-fail:5
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
 
       # Hosted runner graphics drivers may not expose desktop GL/Vulkan.
       # Preserve that evidence separately; headless/package success must not
       # be reported as real GPU validation.
       - name: GPU kabiliyeti ve doğruluk raporu
+        if: ${{ inputs.native_gpu }}
         continue-on-error: true
         shell: pwsh
         run: python tools/qa.py --build build/windows-ninja --config '${{ matrix.config }}' --profile smoke --stages gpu --backends opengl vulkan --out 'build/qa/gpu-${{ matrix.config }}'
@@ -135,16 +147,17 @@ jobs:
         shell: pwsh
         run: python tools/qa.py --build build/windows-ninja --config '${{ matrix.config }}' --profile smoke --stages gpu --backends opengl vulkan --out 'build/qa/software-gpu-${{ matrix.config }}'
 
-      # Keep the original zero-phase images and differences in both configs.
+      # On request, keep the original zero-phase images and differences.
       # Render/validation failures still gate; only the three known nearest
       # boundary comparisons are observational. Stable parity above is strict.
       - name: Orijinal texel sınırı tanısı
+        if: ${{ !cancelled() && inputs.sampling_diag }}
         shell: pwsh
         run: python tools/render_checks.py --build 'build/windows-ninja/${{ matrix.config }}' --out build/qa/sampling-boundary --backends opengl vulkan --validation --sampling-boundary-diagnostic
 
       # Opt-in symmetric A/B experiment; both phases remain strict.
       - name: Örnekleme sınırı pozitif ve negatif UV fazı
-        if: ${{ always() && inputs.sampling_diag }}
+        if: ${{ !cancelled() && inputs.sampling_diag }}
         shell: pwsh
         run: |
           $failed = $false

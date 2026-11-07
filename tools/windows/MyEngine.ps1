@@ -32,7 +32,11 @@ param(
     [string]$Config = '',
 
     # Pencere sonunda Enter beklemez ve soru sormaz (CI, otomasyon).
-    [switch]$NoPause
+    [switch]$NoPause,
+
+    # CI testi kaynak/binary kimliğiyle tools/qa.py üzerinden bir kez yürütür.
+    # Yalnız test modunda: test hedeflerini derle, CTest'i sonraki aşamaya bırak.
+    [switch]$DeferTests
 )
 
 $ErrorActionPreference = 'Stop'
@@ -527,6 +531,11 @@ switch ($Mode) {
     }
 
     'test' {
+        if ($DeferTests) {
+            Write-Host 'Test hedefleri derlendi; CTest QA aşamasında çalıştırılacak.'
+            Wait-ForUser
+            break
+        }
         Write-Step 'Testler çalıştırılıyor'
         $ctest = Join-Path (Split-Path $cmake) 'ctest.exe'
         Invoke-Native $ctest @('--test-dir', $BuildDir, '-C', $Config, '--output-on-failure') 'Testler'

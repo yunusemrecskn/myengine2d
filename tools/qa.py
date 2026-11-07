@@ -277,8 +277,12 @@ def main(argv=None):
                 if layers.is_dir():
                     graphics_env.setdefault("VK_LAYER_PATH", str(layers))
             if "gpu" in stages:
-                run.command(backend + "-correctness", [executable(binary_dir, "MyEngineRenderTests"), backend],
-                            env=graphics_env, timeout=300)
+                # The unsanitized parity runner below already executes strict
+                # correctness with validation. Sanitizer builds use this path
+                # instead, since they intentionally omit that parity runner.
+                if sanitized:
+                    run.command(backend + "-correctness", [executable(binary_dir, "MyEngineRenderTests"), backend],
+                                env=graphics_env, timeout=300)
                 run.command(backend + "-window", [executable(binary_dir, "MyEngineRuntimeWindowChecks")], env=graphics_env)
             if "editor" in stages:
                 for template in ("empty", "sonfener"):
