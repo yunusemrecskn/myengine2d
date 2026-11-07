@@ -72,7 +72,7 @@ Kaynakta `RenderWorldAdapter::Unsupported` ve `SnapshotRenderer` materyal reddi 
 
 ## 4. İnceleme sırasında bulunan ek bakım maddeleri
 
-- `Script::stopNavigation()` yalnız ajanın `active/path` durumunu temizliyor; gövdenin mevcut hızını sıfırlamıyor. Eski `BUYUK_PLAN.md` kaydıyla kod eşleşiyor. Davranış; dinamik gövde, CharacterBody, yerçekimi ve followTarget için ayrı bir regresyonla kararlaştırılıp düzeltilmeli. Bu, PDF'deki eksik çekirdek modül değil, mevcut oyun API'sinin bakım işi.
+- `Script::stopNavigation()` bakım işi `a38801a` ile kapandı: navigation hareketi ve otomatik takip iptal edilir, yerçekimi düşüşü ve manuel hareket korunur. Regresyon ve gerçek SDK derleme/yükleme testleri geçti; 7 Kasım Windows paketlerine dahil edildi.
 - Eski yol haritalarındaki bütün “kalan” satırlar güncel açık hata sayılmamalı; sonraki düzeltmeler ve test kanıtlarıyla karşılaştırılmalı.
 
 ## 5. Güncel doğrulama kaydı
@@ -109,3 +109,5 @@ Yerel çalışma dizinindeki ayrıntılar:
 derleyicisiz örnek oyun dışa aktarımı, 552 dosyalık DMG içerik karşılaştırması
 ve DMG'den açılış geçti. Windows ve Intel/macOS 12 gerçek cihaz doğrulaması
 bu yerel sonuçtan çıkarılmaz. [Paket doğrulama kaydı](../bench/results/2026-11-05-packages/README.md).
+
+7 Kasım Windows güncellemesi: zorunlu Debug/Release ve paket adımları geçti; ek tanı ayrıştırıcısı düzeltildi, gereksiz tekrarlar durduruldu. Genel koşu yeşil değildir; [kanıt ve kapsam](../bench/results/2026-11-07-windows/README.md). Test akışı CTest/GPU tekrarlarını kaldırır; günlük Debug, paket kabulünde Debug/Release kullanır.

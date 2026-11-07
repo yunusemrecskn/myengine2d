@@ -1,0 +1,37 @@
+{
+  "original_workflow_not_relabelled": true,
+  "original_failed_step": "Orijinal texel s\u0131n\u0131r\u0131 tan\u0131s\u0131",
+  "original_failures": [
+    "light-parity",
+    "shapes-parity",
+    "shader-parity"
+  ],
+  "corrected_parser_accepts_observations": true,
+  "input_results": "build/qa/windows-42373777158-early-Release/qa/sampling-boundary/results.json",
+  "observations": [
+    {
+      "backend": "vulkan",
+      "reference": "opengl",
+      "test": "light-parity",
+      "passed": false,
+      "diagnostic": true,
+      "detail": "[INFO]  AssetManager initialized.\nFARKLI D:\\a\\MyEngine2D\\MyEngine2D\\build\\qa\\sampling-boundary\\vulkan-light.png | 170 / 86016 piksel farkli (0.1976%), en buyuk kanal farki 31 (tolerans 2)\n"
+    },
+    {
+      "backend": "vulkan",
+      "reference": "opengl",
+      "test": "shapes-parity",
+      "passed": false,
+      "diagnostic": true,
+      "detail": "[INFO]  AssetManager initialized.\nFARKLI D:\\a\\MyEngine2D\\MyEngine2D\\build\\qa\\sampling-boundary\\vulkan-shapes.png | 2 / 86016 piksel farkli (0.0023%), en buyuk kanal farki 206 (tolerans 1)\n"
+    },
+    {
+      "backend": "vulkan",
+      "reference": "opengl",
+      "test": "shader-parity",
+      "passed": false,
+      "diagnostic": true,
+      "detail": "[INFO]  AssetManager initialized.\nFARKLI D:\\a\\MyEngine2D\\MyEngine2D\\build\\qa\\sampling-boundary\\vulkan-shader.png | 90 / 86016 piksel farkli (0.1046%), en buyuk kanal farki 46 (tolerans 1)\n"
+    }
+  ]
+}

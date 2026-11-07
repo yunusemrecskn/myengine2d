@@ -1,0 +1,64 @@
+{
+  "zip_crc": "passed",
+  "zip_safe_paths": true,
+  "test_software_drivers_absent": true,
+  "zip_files": 1037,
+  "required_files": [
+    "MyEngine.exe",
+    "MyEngineCore.dll",
+    "SDL2.dll",
+    "box2d.dll",
+    "vulkan-1.dll",
+    "vcruntime140.dll",
+    "vcruntime140_1.dll",
+    "msvcp140.dll",
+    "engine/player/box2d.dll",
+    "engine/player/vulkan-1.dll",
+    "engine/sdk/lib/box2d.lib",
+    "engine/player/MyEnginePlayer.exe",
+    "engine/sdk/script_sdk.txt",
+    "engine/sdk/include/engine/Gameplay/ModuleAbi.h",
+    "engine/templates/sonfener/.myengine/build/debug/GameScripts.dll",
+    "engine/LICENSES/THIRD_PARTY.txt"
+  ],
+  "sdk_version": "5.1.0",
+  "script_abi": 17,
+  "pe_machine": {
+    "MyEngine.exe": "0x8664",
+    "MyEngineCore.dll": "0x8664",
+    "engine/player/MyEnginePlayer.exe": "0x8664",
+    "engine/templates/sonfener/.myengine/build/debug/GameScripts.dll": "0x8664"
+  },
+  "current_sdk_headers": [
+    "Gameplay/Script.h",
+    "Gameplay/ModuleAbi.h",
+    "Scene/Components/NavigationComponents.h"
+  ],
+  "sdk_header_comparison": "exact after CRLF/LF normalization",
+  "original_workflow_conclusion": "cancelled",
+  "package_job": "success",
+  "packages": [
+    {
+      "file": "MyEngine2D-5.1.0-Windows-x64-Setup.exe",
+      "bytes": 23876175,
+      "sha256": "ccb0f9a07360ba51ffc643df72ad9406dece6dc57718c016176ac33dded482e1",
+      "platform": "Windows",
+      "architectures": [
+        "x86_64"
+      ],
+      "workflow": "https://github.com/MemoryHearth/MyEngine2D/actions/runs/42373777158",
+      "runtime_commit": "9977fa6bd65246388d5f954f3721dda8cee49e77"
+    },
+    {
+      "file": "MyEngine2D-5.1.0-Windows-x64.zip",
+      "bytes": 32375902,
+      "sha256": "7f5e445c7d7dd2dd2cccab7bf69a6002acd13c47a11793c1229b7ce1e5b29f00",
+      "platform": "Windows",
+      "architectures": [
+        "x86_64"
+      ],
+      "workflow": "https://github.com/MemoryHearth/MyEngine2D/actions/runs/42373777158",
+      "runtime_commit": "9977fa6bd65246388d5f954f3721dda8cee49e77"
+    }
+  ]
+}

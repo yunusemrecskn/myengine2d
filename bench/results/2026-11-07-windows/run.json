@@ -1,0 +1,409 @@
+{
+  "conclusion": "cancelled",
+  "headSha": "9977fa6bd65246388d5f954f3721dda8cee49e77",
+  "jobs": [
+    {
+      "completedAt": "2026-11-07T13:10:20Z",
+      "conclusion": "cancelled",
+      "databaseId": 128407099533,
+      "name": "Testler (Debug)",
+      "startedAt": "2026-11-07T12:44:04Z",
+      "status": "completed",
+      "steps": [
+        {
+          "completedAt": "2026-11-07T12:44:06Z",
+          "conclusion": "success",
+          "name": "Set up job",
+          "number": 1,
+          "startedAt": "2026-11-07T12:44:05Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-11-07T12:44:14Z",
+          "conclusion": "success",
+          "name": "Run actions/checkout@v7",
+          "number": 2,
+          "startedAt": "2026-11-07T12:44:06Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-11-07T12:44:20Z",
+          "conclusion": "success",
+          "name": "vcpkg \u00f6nbelle\u011fi (geri y\u00fckle)",
+          "number": 3,
+          "startedAt": "2026-11-07T12:44:14Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-11-07T12:44:21Z",
+          "conclusion": "success",
+          "name": "Derleme \u00f6nbelle\u011fi (sccache)",
+          "number": 4,
+          "startedAt": "2026-11-07T12:44:20Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-11-07T12:59:13Z",
+          "conclusion": "success",
+          "name": "Derle ve test et",
+          "number": 5,
+          "startedAt": "2026-11-07T12:44:21Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-11-07T13:03:04Z",
+          "conclusion": "success",
+          "name": "Tekrarlanabilir QA raporu",
+          "number": 6,
+          "startedAt": "2026-11-07T12:59:13Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-11-07T13:03:12Z",
+          "conclusion": "success",
+          "name": "GPU kabiliyeti ve do\u011fruluk raporu",
+          "number": 7,
+          "startedAt": "2026-11-07T13:03:04Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-11-07T13:03:27Z",
+          "conclusion": "success",
+          "name": "Mesa yaz\u0131l\u0131m s\u00fcr\u00fcc\u00fcleri (yaln\u0131z test klas\u00f6r\u00fc)",
+          "number": 8,
+          "startedAt": "2026-11-07T13:03:12Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-11-07T13:03:53Z",
+          "conclusion": "success",
+          "name": "Vulkan do\u011frulama katman\u0131 (yaln\u0131z test runner)",
+          "number": 9,
+          "startedAt": "2026-11-07T13:03:27Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-11-07T13:07:42Z",
+          "conclusion": "success",
+          "name": "Windows OpenGL ve Vulkan (yaz\u0131l\u0131m s\u00fcr\u00fcc\u00fcs\u00fc)",
+          "number": 10,
+          "startedAt": "2026-11-07T13:03:53Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-11-07T13:09:42Z",
+          "conclusion": "failure",
+          "name": "Orijinal texel s\u0131n\u0131r\u0131 tan\u0131s\u0131",
+          "number": 11,
+          "startedAt": "2026-11-07T13:07:42Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "0001-01-01T00:00:00Z",
+          "conclusion": "",
+          "name": "\u00d6rnekleme s\u0131n\u0131r\u0131 pozitif ve negatif UV faz\u0131",
+          "number": 12,
+          "startedAt": "2026-11-07T13:09:42Z",
+          "status": "in_progress"
+        },
+        {
+          "completedAt": "0001-01-01T00:00:00Z",
+          "conclusion": "",
+          "name": "Test g\u00fcnl\u00fckleri",
+          "number": 13,
+          "startedAt": "0001-01-01T00:00:00Z",
+          "status": "pending"
+        },
+        {
+          "completedAt": "0001-01-01T00:00:00Z",
+          "conclusion": "",
+          "name": "vcpkg \u00f6nbelle\u011fi (kaydet)",
+          "number": 14,
+          "startedAt": "0001-01-01T00:00:00Z",
+          "status": "pending"
+        },
+        {
+          "completedAt": "0001-01-01T00:00:00Z",
+          "conclusion": "",
+          "name": "Post Derleme \u00f6nbelle\u011fi (sccache)",
+          "number": 27,
+          "startedAt": "0001-01-01T00:00:00Z",
+          "status": "pending"
+        },
+        {
+          "completedAt": "0001-01-01T00:00:00Z",
+          "conclusion": "",
+          "name": "Post Run actions/checkout@v7",
+          "number": 28,
+          "startedAt": "0001-01-01T00:00:00Z",
+          "status": "pending"
+        }
+      ],
+      "url": "https://github.com/MemoryHearth/MyEngine2D/actions/runs/42373777158/job/128407099533"
+    },
+    {
+      "completedAt": "2026-11-07T12:55:10Z",
+      "conclusion": "success",
+      "databaseId": 128407099764,
+      "name": "Paket (Release)",
+      "startedAt": "2026-11-07T12:44:03Z",
+      "status": "completed",
+      "steps": [
+        {
+          "completedAt": "2026-11-07T12:44:05Z",
+          "conclusion": "success",
+          "name": "Set up job",
+          "number": 1,
+          "startedAt": "2026-11-07T12:44:04Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-11-07T12:44:13Z",
+          "conclusion": "success",
+          "name": "Run actions/checkout@v7",
+          "number": 2,
+          "startedAt": "2026-11-07T12:44:05Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-11-07T12:44:15Z",
+          "conclusion": "success",
+          "name": "vcpkg \u00f6nbelle\u011fi (geri y\u00fckle)",
+          "number": 3,
+          "startedAt": "2026-11-07T12:44:13Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-11-07T12:44:17Z",
+          "conclusion": "success",
+          "name": "Derleme \u00f6nbelle\u011fi (sccache)",
+          "number": 4,
+          "startedAt": "2026-11-07T12:44:15Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-11-07T12:44:17Z",
+          "conclusion": "success",
+          "name": "Inno Setup",
+          "number": 5,
+          "startedAt": "2026-11-07T12:44:17Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-11-07T12:54:02Z",
+          "conclusion": "success",
+          "name": "Paketle (Release)",
+          "number": 6,
+          "startedAt": "2026-11-07T12:44:17Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-11-07T12:54:56Z",
+          "conclusion": "success",
+          "name": "Kurulum program\u0131n\u0131 dene",
+          "number": 7,
+          "startedAt": "2026-11-07T12:54:02Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-11-07T12:54:59Z",
+          "conclusion": "success",
+          "name": "Ta\u015f\u0131nabilir zip'i dene",
+          "number": 8,
+          "startedAt": "2026-11-07T12:54:56Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-11-07T12:55:02Z",
+          "conclusion": "success",
+          "name": "Kurulum program\u0131n\u0131 y\u00fckle",
+          "number": 9,
+          "startedAt": "2026-11-07T12:54:59Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-11-07T12:55:05Z",
+          "conclusion": "success",
+          "name": "Ta\u015f\u0131nabilir zip'i y\u00fckle",
+          "number": 10,
+          "startedAt": "2026-11-07T12:55:02Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-11-07T12:55:05Z",
+          "conclusion": "success",
+          "name": "Post Derleme \u00f6nbelle\u011fi (sccache)",
+          "number": 19,
+          "startedAt": "2026-11-07T12:55:05Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-11-07T12:55:08Z",
+          "conclusion": "success",
+          "name": "Post Run actions/checkout@v7",
+          "number": 20,
+          "startedAt": "2026-11-07T12:55:05Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-11-07T12:55:08Z",
+          "conclusion": "success",
+          "name": "Complete job",
+          "number": 21,
+          "startedAt": "2026-11-07T12:55:08Z",
+          "status": "completed"
+        }
+      ],
+      "url": "https://github.com/MemoryHearth/MyEngine2D/actions/runs/42373777158/job/128407099764"
+    },
+    {
+      "completedAt": "2026-11-07T13:03:41Z",
+      "conclusion": "failure",
+      "databaseId": 128407099784,
+      "name": "Testler (Release)",
+      "startedAt": "2026-11-07T12:44:03Z",
+      "status": "completed",
+      "steps": [
+        {
+          "completedAt": "2026-11-07T12:44:05Z",
+          "conclusion": "success",
+          "name": "Set up job",
+          "number": 1,
+          "startedAt": "2026-11-07T12:44:04Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-11-07T12:44:13Z",
+          "conclusion": "success",
+          "name": "Run actions/checkout@v7",
+          "number": 2,
+          "startedAt": "2026-11-07T12:44:05Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-11-07T12:44:15Z",
+          "conclusion": "success",
+          "name": "vcpkg \u00f6nbelle\u011fi (geri y\u00fckle)",
+          "number": 3,
+          "startedAt": "2026-11-07T12:44:13Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-11-07T12:44:17Z",
+          "conclusion": "success",
+          "name": "Derleme \u00f6nbelle\u011fi (sccache)",
+          "number": 4,
+          "startedAt": "2026-11-07T12:44:15Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-11-07T12:57:09Z",
+          "conclusion": "success",
+          "name": "Derle ve test et",
+          "number": 5,
+          "startedAt": "2026-11-07T12:44:17Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-11-07T12:58:26Z",
+          "conclusion": "success",
+          "name": "Tekrarlanabilir QA raporu",
+          "number": 6,
+          "startedAt": "2026-11-07T12:57:09Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-11-07T12:58:30Z",
+          "conclusion": "success",
+          "name": "GPU kabiliyeti ve do\u011fruluk raporu",
+          "number": 7,
+          "startedAt": "2026-11-07T12:58:26Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-11-07T12:58:35Z",
+          "conclusion": "success",
+          "name": "Mesa yaz\u0131l\u0131m s\u00fcr\u00fcc\u00fcleri (yaln\u0131z test klas\u00f6r\u00fc)",
+          "number": 8,
+          "startedAt": "2026-11-07T12:58:30Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-11-07T12:59:05Z",
+          "conclusion": "success",
+          "name": "Vulkan do\u011frulama katman\u0131 (yaln\u0131z test runner)",
+          "number": 9,
+          "startedAt": "2026-11-07T12:58:35Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-11-07T13:00:51Z",
+          "conclusion": "success",
+          "name": "Windows OpenGL ve Vulkan (yaz\u0131l\u0131m s\u00fcr\u00fcc\u00fcs\u00fc)",
+          "number": 10,
+          "startedAt": "2026-11-07T12:59:05Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-11-07T13:01:45Z",
+          "conclusion": "failure",
+          "name": "Orijinal texel s\u0131n\u0131r\u0131 tan\u0131s\u0131",
+          "number": 11,
+          "startedAt": "2026-11-07T13:00:51Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-11-07T13:03:30Z",
+          "conclusion": "success",
+          "name": "\u00d6rnekleme s\u0131n\u0131r\u0131 pozitif ve negatif UV faz\u0131",
+          "number": 12,
+          "startedAt": "2026-11-07T13:01:45Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-11-07T13:03:33Z",
+          "conclusion": "success",
+          "name": "Test g\u00fcnl\u00fckleri",
+          "number": 13,
+          "startedAt": "2026-11-07T13:03:30Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-11-07T13:03:33Z",
+          "conclusion": "skipped",
+          "name": "vcpkg \u00f6nbelle\u011fi (kaydet)",
+          "number": 14,
+          "startedAt": "2026-11-07T13:03:33Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-11-07T13:03:37Z",
+          "conclusion": "success",
+          "name": "Post Derleme \u00f6nbelle\u011fi (sccache)",
+          "number": 27,
+          "startedAt": "2026-11-07T13:03:33Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-11-07T13:03:39Z",
+          "conclusion": "success",
+          "name": "Post Run actions/checkout@v7",
+          "number": 28,
+          "startedAt": "2026-11-07T13:03:37Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-11-07T13:03:39Z",
+          "conclusion": "success",
+          "name": "Complete job",
+          "number": 29,
+          "startedAt": "2026-11-07T13:03:39Z",
+          "status": "completed"
+        }
+      ],
+      "url": "https://github.com/MemoryHearth/MyEngine2D/actions/runs/42373777158/job/128407099784"
+    }
+  ],
+  "status": "completed",
+  "url": "https://github.com/MemoryHearth/MyEngine2D/actions/runs/42373777158"
+}

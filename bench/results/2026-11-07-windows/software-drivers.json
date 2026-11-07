@@ -1,0 +1,9 @@
+{
+  "vulkan": "lavapipe",
+  "opengl": "llvmpipe",
+  "icd": "D:\\a\\_temp\\mesa-qa\\x64\\lvp_icd.x86_64.json",
+  "physical_gpu": false,
+  "version": "26.2.4",
+  "sha256": "351fc8c8b695878ffb3eaa044b3ead08672a48b1a045e3c3e3975811df0f6695",
+  "registry": "HKLM:\\SOFTWARE\\Khronos\\Vulkan\\Drivers"
+}

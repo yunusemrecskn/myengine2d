@@ -1,0 +1,126 @@
+{
+  "workflow": "https://github.com/MemoryHearth/MyEngine2D/actions/runs/42373777158",
+  "source_commit": "9977fa6bd65246388d5f954f3721dda8cee49e77",
+  "workflow_conclusion": "cancelled",
+  "original_workflow_not_relabelled": true,
+  "configurations": {
+    "Debug": {
+      "required_steps": {
+        "Derle ve test et": "success",
+        "Tekrarlanabilir QA raporu": "success",
+        "Windows OpenGL ve Vulkan (yazılım sürücüsü)": "success"
+      },
+      "ctest": {
+        "passed": true,
+        "count": "not collected; QA artifact upload was skipped after optional diagnostics were cancelled"
+      },
+      "artifact_available": false,
+      "evidence": "GitHub job/step conclusions in run.json; full Debug log/artifact unavailable after force-cancel"
+    },
+    "Release": {
+      "required_steps": {
+        "Derle ve test et": "success",
+        "Tekrarlanabilir QA raporu": "success",
+        "Windows OpenGL ve Vulkan (yazılım sürücüsü)": "success"
+      },
+      "ctest": {
+        "passed": 38,
+        "total": 38
+      },
+      "artifact_available": true,
+      "render": {
+        "stable": {
+          "tests": 29,
+          "passed": 29,
+          "original_failure_records": [],
+          "parser_replay_passed": false,
+          "binary_sha256": {
+            "D:\\a\\MyEngine2D\\MyEngine2D\\build\\windows-ninja\\Release\\MyEngineRenderBench.exe": "8362ddf5b0b6f0019ff0141ed6730e90aa48cc2eac742c01ce9eab90a33fed85",
+            "D:\\a\\MyEngine2D\\MyEngine2D\\build\\windows-ninja\\Release\\MyEngineRhiParity.exe": "da2f961e6102207bba533acf99a2eadcab989cc154662b12253458d43d52f901",
+            "D:\\a\\MyEngine2D\\MyEngine2D\\build\\windows-ninja\\Release\\MyEngineRenderTests.exe": "e346aa255a53c99f59d48277719b2a20e2cfbbe0d72ccb1baa86128e5493ed8b"
+          },
+          "test_options": {
+            "MYENGINE_PARITY_UV_PHASE": "0.0009765625"
+          }
+        },
+        "boundary": {
+          "tests": 20,
+          "passed": 17,
+          "original_failure_records": [
+            {
+              "backend": "vulkan",
+              "reference": "opengl",
+              "test": "light-parity",
+              "passed": false,
+              "diagnostic": false,
+              "detail": "[INFO]  AssetManager initialized.\nFARKLI D:\\a\\MyEngine2D\\MyEngine2D\\build\\qa\\sampling-boundary\\vulkan-light.png | 170 / 86016 piksel farkli (0.1976%), en buyuk kanal farki 31 (tolerans 2)\n"
+            },
+            {
+              "backend": "vulkan",
+              "reference": "opengl",
+              "test": "shapes-parity",
+              "passed": false,
+              "diagnostic": false,
+              "detail": "[INFO]  AssetManager initialized.\nFARKLI D:\\a\\MyEngine2D\\MyEngine2D\\build\\qa\\sampling-boundary\\vulkan-shapes.png | 2 / 86016 piksel farkli (0.0023%), en buyuk kanal farki 206 (tolerans 1)\n"
+            },
+            {
+              "backend": "vulkan",
+              "reference": "opengl",
+              "test": "shader-parity",
+              "passed": false,
+              "diagnostic": false,
+              "detail": "[INFO]  AssetManager initialized.\nFARKLI D:\\a\\MyEngine2D\\MyEngine2D\\build\\qa\\sampling-boundary\\vulkan-shader.png | 90 / 86016 piksel farkli (0.1046%), en buyuk kanal farki 46 (tolerans 1)\n"
+            }
+          ],
+          "parser_replay_passed": true,
+          "binary_sha256": {
+            "D:\\a\\MyEngine2D\\MyEngine2D\\build\\windows-ninja\\Release\\MyEngineRenderBench.exe": "8362ddf5b0b6f0019ff0141ed6730e90aa48cc2eac742c01ce9eab90a33fed85",
+            "D:\\a\\MyEngine2D\\MyEngine2D\\build\\windows-ninja\\Release\\MyEngineRhiParity.exe": "da2f961e6102207bba533acf99a2eadcab989cc154662b12253458d43d52f901",
+            "D:\\a\\MyEngine2D\\MyEngine2D\\build\\windows-ninja\\Release\\MyEngineRenderTests.exe": "e346aa255a53c99f59d48277719b2a20e2cfbbe0d72ccb1baa86128e5493ed8b"
+          },
+          "test_options": {
+            "MYENGINE_PARITY_UV_PHASE": "0"
+          }
+        },
+        "positive": {
+          "tests": 20,
+          "passed": 20,
+          "original_failure_records": [],
+          "parser_replay_passed": false,
+          "binary_sha256": {
+            "D:\\a\\MyEngine2D\\MyEngine2D\\build\\windows-ninja\\Release\\MyEngineRenderBench.exe": "8362ddf5b0b6f0019ff0141ed6730e90aa48cc2eac742c01ce9eab90a33fed85",
+            "D:\\a\\MyEngine2D\\MyEngine2D\\build\\windows-ninja\\Release\\MyEngineRhiParity.exe": "da2f961e6102207bba533acf99a2eadcab989cc154662b12253458d43d52f901",
+            "D:\\a\\MyEngine2D\\MyEngine2D\\build\\windows-ninja\\Release\\MyEngineRenderTests.exe": "e346aa255a53c99f59d48277719b2a20e2cfbbe0d72ccb1baa86128e5493ed8b"
+          },
+          "test_options": {
+            "MYENGINE_PARITY_UV_PHASE": "0.0009765625"
+          }
+        },
+        "negative": {
+          "tests": 20,
+          "passed": 20,
+          "original_failure_records": [],
+          "parser_replay_passed": false,
+          "binary_sha256": {
+            "D:\\a\\MyEngine2D\\MyEngine2D\\build\\windows-ninja\\Release\\MyEngineRenderBench.exe": "8362ddf5b0b6f0019ff0141ed6730e90aa48cc2eac742c01ce9eab90a33fed85",
+            "D:\\a\\MyEngine2D\\MyEngine2D\\build\\windows-ninja\\Release\\MyEngineRhiParity.exe": "da2f961e6102207bba533acf99a2eadcab989cc154662b12253458d43d52f901",
+            "D:\\a\\MyEngine2D\\MyEngine2D\\build\\windows-ninja\\Release\\MyEngineRenderTests.exe": "e346aa255a53c99f59d48277719b2a20e2cfbbe0d72ccb1baa86128e5493ed8b"
+          },
+          "test_options": {
+            "MYENGINE_PARITY_UV_PHASE": "-0.0009765625"
+          }
+        }
+      }
+    }
+  },
+  "scope": "Windows hosted runner; Mesa software drivers. No physical GPU/4K acceptance.",
+  "runtime_required_checks_passed": true,
+  "package_job": "success",
+  "diagnostic_parser_fix": "c02bacd; actual Windows log replay and 9 unit tests passed; original failed records preserved",
+  "tooling_optimization": "50955cb; 8 QA and 9 render-report unit tests passed; no repeated C++ build",
+  "stopped_runs": [
+    "42375329559 redundant rerun cancelled",
+    "42373777158 remaining optional Debug diagnostics force-cancelled after required gates passed"
+  ],
+  "production_sources_unchanged_since_package_build": true
+}

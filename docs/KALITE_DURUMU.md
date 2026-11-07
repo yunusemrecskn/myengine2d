@@ -1,5 +1,7 @@
 # Kalite doğrulaması — 29–30 Ekim 2026
 
+> Güncel Windows notu (7 Kasım): `9977fa6` üzerinde Debug/Release zorunlu adımları ve paket işi geçti. Ek tanı ayrıştırıcısı `c02bacd` ile düzeltildi; kalan isteğe bağlı tekrarlar süreyi kısaltma isteğiyle durduruldu. Tam koşu yeşil olarak işaretlenmez. [Güncel kanıt/kapsam](../bench/results/2026-11-07-windows/README.md). Aşağıdaki bölüm 29–30 Ekim'in tarihsel kaydıdır; ABI güncelde 17'dir.
+
 Yerel doğrulamalar tamamlandı ve oturum güvenli biçimde kapatıldı.
 Son Windows çalışması `e0149ab` üzerinde GitHub Actions'ta devam ediyor;
 bu sonuç gelmediği için platformlar arası planın tamamı bitmiş sayılmıyor.

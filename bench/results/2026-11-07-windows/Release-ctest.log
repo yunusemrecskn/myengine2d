@@ -1,0 +1,84 @@
+Test project D:/a/MyEngine2D/MyEngine2D/build/windows-ninja
+      Start  1: image_allocation_failures
+ 1/38 Test  #1: image_allocation_failures ........   Passed    0.08 sec
+      Start  2: reliability
+ 2/38 Test  #2: reliability ......................   Passed    3.54 sec
+      Start  3: system_scheduler
+ 3/38 Test  #3: system_scheduler .................   Passed    0.07 sec
+      Start  4: system_scheduler_serial
+ 4/38 Test  #4: system_scheduler_serial ..........   Passed    0.11 sec
+      Start  5: runtime_lifecycle
+ 5/38 Test  #5: runtime_lifecycle ................   Passed    0.07 sec
+      Start  6: render_graph
+ 6/38 Test  #6: render_graph .....................   Passed    0.07 sec
+      Start  7: render_extract
+ 7/38 Test  #7: render_extract ...................   Passed    0.08 sec
+      Start  8: render_world
+ 8/38 Test  #8: render_world .....................   Passed    0.16 sec
+      Start  9: render_v2_resources
+ 9/38 Test  #9: render_v2_resources ..............   Passed    0.08 sec
+      Start 10: render_async_readback
+10/38 Test #10: render_async_readback ............   Passed    0.07 sec
+      Start 11: render_lifetime
+11/38 Test #11: render_lifetime ..................   Passed    0.08 sec
+      Start 12: render_light_grid
+12/38 Test #12: render_light_grid ................   Passed    0.01 sec
+      Start 13: render_bench_thermal
+13/38 Test #13: render_bench_thermal .............   Passed    0.00 sec
+      Start 14: render_buffer_ranges
+14/38 Test #14: render_buffer_ranges .............   Passed    0.01 sec
+      Start 15: render_vulkan_state
+15/38 Test #15: render_vulkan_state ..............   Passed    0.00 sec
+      Start 16: render_y_sort
+16/38 Test #16: render_y_sort ....................   Passed    0.12 sec
+      Start 17: engine_core
+17/38 Test #17: engine_core ......................   Passed    1.55 sec
+      Start 18: game_exporter
+18/38 Test #18: game_exporter ....................   Passed    2.06 sec
+      Start 19: script_builder
+19/38 Test #19: script_builder ...................   Passed   31.42 sec
+      Start 20: gameplay_layer
+20/38 Test #20: gameplay_layer ...................   Passed    0.16 sec
+      Start 21: baseline
+21/38 Test #21: baseline .........................   Passed    0.90 sec
+      Start 22: scene_correctness
+22/38 Test #22: scene_correctness ................   Passed    1.84 sec
+      Start 23: editor_tools
+23/38 Test #23: editor_tools .....................   Passed    0.55 sec
+      Start 24: editor_documents
+24/38 Test #24: editor_documents .................   Passed    0.25 sec
+      Start 25: fuzz_scene
+25/38 Test #25: fuzz_scene .......................   Passed    1.47 sec
+      Start 26: fuzz_pak
+26/38 Test #26: fuzz_pak .........................   Passed    0.65 sec
+      Start 27: fuzz_project
+27/38 Test #27: fuzz_project .....................   Passed    1.19 sec
+      Start 28: sonfener
+28/38 Test #28: sonfener .........................   Passed    1.02 sec
+      Start 29: qa_runner
+29/38 Test #29: qa_runner ........................   Passed    0.89 sec
+      Start 30: render_report
+30/38 Test #30: render_report ....................   Passed    4.21 sec
+      Start 31: render_performance_report
+31/38 Test #31: render_performance_report ........   Passed    0.32 sec
+      Start 32: vulkan_scene_selection_report
+32/38 Test #32: vulkan_scene_selection_report ....   Passed    0.09 sec
+      Start 33: metal_scene_comparison_report
+33/38 Test #33: metal_scene_comparison_report ....   Passed    0.17 sec
+      Start 34: render_frontier_report
+34/38 Test #34: render_frontier_report ...........   Passed    1.17 sec
+      Start 35: vulkan_comparison_report
+35/38 Test #35: vulkan_comparison_report .........   Passed    0.45 sec
+      Start 36: render_checks_report
+36/38 Test #36: render_checks_report .............   Passed    0.08 sec
+      Start 37: architecture_layers
+37/38 Test #37: architecture_layers ..............   Passed    0.09 sec
+      Start 38: api_doc
+38/38 Test #38: api_doc ..........................   Passed    0.04 sec
+
+100% tests passed out of 38
+
+Label Time Summary:
+headless    =  54.98 sec*proc (36 tests)
+
+Total Test time (real) =  55.18 sec
