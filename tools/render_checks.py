@@ -39,7 +39,7 @@ def acceptance_passed(records):
 def boundary_observation(mode, result):
     # Dimension changes and unreadable images are not sampling observations.
     return (mode in ('light', 'shapes', 'shader') and result.returncode == 1
-            and re.match(r'FARKLI .* \| \d+ / 86016 piksel farkli ', result.stdout) is not None)
+            and re.search(r'^FARKLI .* \| \d+ / 86016 piksel farkli ', result.stdout, re.MULTILINE) is not None)
 
 
 def vulkan_configuration(log):

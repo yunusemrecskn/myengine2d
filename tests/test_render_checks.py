@@ -45,7 +45,8 @@ class NativeResultTests(unittest.TestCase):
         self.assertTrue(checks.vulkan_configuration(log.replace('synchronization2=0','synchronization2=1'))['synchronization2'])
 
     def test_boundary_observation_does_not_excuse_other_failures(self):
-        different=self.result(returncode=1,stdout='FARKLI test.png | 52 / 86016 piksel farkli (0.0605%), en buyuk kanal farki 46 (tolerans 1)\n')
+        # Actual Windows compare output includes the AssetManager preamble.
+        different=self.result(returncode=1,stdout='[INFO]  AssetManager initialized.\nFARKLI test.png | 52 / 86016 piksel farkli (0.0605%), en buyuk kanal farki 46 (tolerans 1)\n')
         self.assertTrue(checks.boundary_observation('shader',different))
         self.assertFalse(checks.boundary_observation('batch',different))
         for result in (self.result(returncode=1,stdout='BOYUT FARKLI: 256x336 vs 1x1'),

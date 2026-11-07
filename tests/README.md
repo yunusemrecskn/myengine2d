@@ -47,7 +47,7 @@ regresyonlarını denetler. `qa_runner` eksik binary/çıktı, zaman aşımı ve
 çıkış koduna rağmen hata günlüğü bulunan koşuların yeşile dönmesini önler.
 `image_allocation_failures` gerçek 16-bit PNG çözümünün her tahsisini sırayla
 başarısız kılar; 8/16-bit dönüşümünde tamponların sızmadığını denetler.
-Script arayüzü kaynak uyumludur; ABI 16 öncesi hazır native modüller yeni SDK
+Script arayüzü kaynak uyumludur; ABI17 öncesi hazır native modüller yeni SDK
 ile yeniden derlenmelidir.
 
 `editor_documents` gerçek editörün ImGui modal kodunu pencere açmadan
@@ -203,6 +203,8 @@ python3 tools/render_checks.py --validation --out build/render-checks
 ```
 
 Bu kontrolün geçerli olması için karşılaştırılan arka uçların derlenmiş ve o sistemde çalışabilir olması gerekir. Çalışmayan backend başarısızdır; atlanmaz. `MyEngineRenderTests` kalıcı ve GPU indirect çıktısını aynı backend'in referans yoluyla karşılaştırır; uçuştaki kaynak ömrü ve pencere yaşam döngüsünü de denetler. PNG'ler, günlükler ve `results.json` saklanır. Sanitizer, platform sınırları ve performans protokolü: [docs/RENDER.md](../docs/RENDER.md).
+
+API'ler arası nearest örnekleme kabulünde `render_checks.py`, seçili 32×32 dokulara +1/1024 UV fazını açıkça uygular; bu 1/32 texel kaydırmadır. Piksel toleransları değişmez (`light`: 2, diğerleri: 1); maske yoktur. Binary'nin uyguladığı faz logdan doğrulanır. `MyEngineRhiParity` doğrudan çağrıldığında eski sıfır fazı korur. `--sampling-boundary-diagnostic`, sıfır fazdaki `light/shapes/shader` renk farklarını `passed:false, diagnostic:true` gözlemleri olarak kaydeder. Diğer eşitlikler, boyut/okuma hataları, çökmeler ve validation bu tanıda da başarısızlıktır. Windows CI her iki yapılandırmada sıkı kabulü ve sınır tanısını ayrı çalıştırır; `sampling_diag=true` ayrıca ± fazları sıkı eşiklerle doğrular. [Deney ve sözleşme](../docs/WINDOWS_GRAFIK_INCELEME.md).
 
 `ctest --test-dir build/mac-debug -R render_y_sort --output-on-failure` GPU gerektirmeden kararlı radix sıralamasını bağımsız referansla denetler. `MyEngineYSortTests --bench`, 10k/50k/100k girdide yalnız sıralama süresini ölçer; toplam FPS için `render_suite.py --profile coverage --scenarios ysort --count 50000` kullanılır. Sanitizer preset’inde bu bağımsız hedef de ASan/UBSan ile derlenir.
 
