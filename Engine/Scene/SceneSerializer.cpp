@@ -613,14 +613,17 @@ void markInstance(entt::registry& reg, entt::entity root, const std::string& sou
 
 // Ayrıştırılmış prefab önbellekte: oyunda aynı prefab sık örneklenir
 // (mermi, efekt). Paketli oyunda dosya değişmez; editörde checkStamp ise
-// değişiklik zamanı farklıysa yeniden okunur. Okunamazsa nullptr.
-// rootBase: örnek farkının tabanı (kökün bileşenleri), gerekince kurulur;
-// dosya yeniden okununca kaydıyla birlikte düşer.
+// dosya yeniden okunur ve içerik (boyut + özet) farklıysa yeniden ayrıştırılır.
+// Yalnız değişiklik zamanına bakmak yetmiyordu: Windows'ta aynı saat
+// diliminde iki kez yazılan dosyanın damgası değişmeyebiliyor ve eski
+// içerik dönüyordu (scene_correctness prefab testi aralıklı FAIL).
+// Okunamazsa nullptr. rootBase: örnek farkının tabanı (kökün bileşenleri),
+// gerekince kurulur; içerik değişince kaydıyla birlikte düşer.
 namespace {
 struct CachedSource {
     json doc;
-    std::filesystem::file_time_type stamp{};
-    bool stamped = false;
+    std::size_t size = 0;
+    std::size_t digest = 0;
     std::shared_ptr<const json> rootBase;
 };
 } // namespace
@@ -628,19 +631,17 @@ struct CachedSource {
 static CachedSource* prefabEntry(const std::string& source, bool checkStamp) {
     static std::unordered_map<std::string, CachedSource> cache;
     auto cached = cache.find(source);
-    std::error_code stampEc;
     const bool packed = VirtualFS::mounted();
     if (cached != cache.end() && (packed || !checkStamp)) return &cached->second;
-    const auto stamp = packed ? std::filesystem::file_time_type{}
-                              : std::filesystem::last_write_time(std::filesystem::u8path(source), stampEc);
-    if (cached != cache.end() && !stampEc && cached->second.stamped && cached->second.stamp == stamp)
-        return &cached->second;
     std::string text;
     if (!VirtualFS::readFile(source, text)) {
         LOG_WARN("Prefab kaynağı bulunamadı: " << source);
         if (cached != cache.end()) cache.erase(cached);
         return nullptr;
     }
+    const std::size_t digest = std::hash<std::string>{}(text);
+    if (cached != cache.end() && cached->second.size == text.size() && cached->second.digest == digest)
+        return &cached->second;
     CachedSource entry;
     try { entry.doc = json::parse(text); }
     catch (const std::exception& ex) {
@@ -648,8 +649,8 @@ static CachedSource* prefabEntry(const std::string& source, bool checkStamp) {
         if (cached != cache.end()) cache.erase(cached);
         return nullptr;
     }
-    entry.stamp = stamp;
-    entry.stamped = !packed && !stampEc;
+    entry.size = text.size();
+    entry.digest = digest;
     return &cache.insert_or_assign(source, std::move(entry)).first->second;
 }
 
