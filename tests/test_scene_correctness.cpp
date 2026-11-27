@@ -58,6 +58,11 @@
 #include "Gameplay/Script.h"
 #include "Core/Signal.h"
 #include "Systems/ParticleSystem.h"
+#include "Scene/SystemPipeline.h"
+#include "Core/JobSystem.h"
+#include <atomic>
+#include <stdexcept>
+#include <thread>
 #include "Systems/UISystem.h"
 #include "Systems/UITheme.h"
 #include "Systems/Navigation.h"
@@ -3521,6 +3526,78 @@ int main() {
         bool timed = true;
         for (const auto& stage : scene.systems().stages()) timed = timed && stage.lastMs >= 0.f;
         CHECK(timed, "every system records its last duration for the profiler");
+    }
+
+    std::puts("\n[IP-13] Paralel sistem zamanlaması");
+    {
+        using Access = SystemPipeline::Access;
+        // Dalga planı: çakışmayanlar aynı dalgada, çakışanlar kayıt sırasıyla.
+        const std::vector<Access> plan = {
+            Access::shared({}, { "X" }),          // 0
+            Access::shared({ "Y" }, { "Z" }),     // 0: X'e dokunmaz
+            Access::shared({ "X" }, {}),          // 1: X'i okur, ilki yazıyor
+            Access::shared({ "Z" }, { "W" }),     // 1: Z'yi okur, ikinci yazıyor
+            Access::shared({ "Q" }, {}),          // 0: kimseyle çakışmaz
+        };
+        CHECK(SystemPipeline::planWaves(plan) == std::vector<int>({ 0, 0, 1, 1, 0 }),
+              "non-conflicting systems share a wave, conflicting ones keep their order");
+        CHECK(Access{}.conflictsWith(Access::shared({}, {})) && !Access::shared({ "A" }, {}).conflictsWith(Access::shared({ "A" }, {})),
+              "an undeclared system is exclusive; two readers of the same data do not conflict");
+
+        const bool wasParallel = SystemPipeline::parallelEnabled();
+        SystemPipeline::setParallel(true);
+        SystemPipeline pipe;
+        const std::thread::id mainId = std::this_thread::get_id();
+        std::thread::id mainStageThread{};
+        std::atomic<int> ran{ 0 };
+        int serialAfter = -1;
+        pipe.add("once", [&](Scene&, float) { serialAfter = 0; });
+        pipe.add("a", [&](Scene&, float) { ++ran; }, Access::shared({ "T" }, { "A" }));
+        pipe.add("b", [&](Scene&, float) { ++ran; }, Access::shared({ "T" }, { "B" }));
+        pipe.add("ana", [&](Scene&, float) { ++ran; mainStageThread = std::this_thread::get_id(); },
+                 Access::shared({ "T" }, { "C" }, /*mainThread=*/true));
+        pipe.add("sonra", [&](Scene&, float) { serialAfter = ran.load(); });
+        Scene dummy("Paralel");
+        std::vector<std::string> trace;
+        pipe.run(dummy, 1.f / 60.f, &trace);
+        CHECK(ran == 3 && serialAfter == 3, "a parallel wave finishes before the next exclusive system");
+        CHECK(trace == std::vector<std::string>({ "once", "a", "b", "ana", "sonra" }),
+              "the trace keeps registration order in a parallel wave");
+        CHECK(mainStageThread == mainId, "a main-thread system runs on the calling thread");
+        if (JobSystem::get().workerCount() > 1)
+            CHECK(pipe.stages()[1].lastWave == 0 && pipe.stages()[3].lastWave == 0 && pipe.stages()[0].lastWave == -1,
+                  "declared systems are reported in their wave for the profiler");
+
+        // Havuzda atılan istisna dalga bittikten sonra çağırana ulaşır.
+        SystemPipeline failing;
+        failing.add("ok", [](Scene&, float) {}, Access::shared({}, { "A" }));
+        failing.add("patla", [](Scene&, float) { throw std::runtime_error("x"); }, Access::shared({}, { "B" }));
+        bool caught = false;
+        try { failing.run(dummy, 0.f, nullptr); } catch (const std::runtime_error&) { caught = true; }
+        CHECK(caught, "an exception thrown in a parallel wave reaches the caller");
+
+        // Varsayılan boru hattında sprite/parçacık/ses aynı dalgada; sonuç seri ile aynı.
+        auto runScene = [](bool parallel) {
+            SystemPipeline::setParallel(parallel);
+            Scene scene("Dalga");
+            for (int i = 0; i < 64; ++i) {
+                Entity e = scene.createEntity("Kare " + std::to_string(i));
+                e.addComponent<SpriteComponent>();
+                auto& anim = e.addComponent<SpriteAnimationComponent>();
+                anim.columns = 4; anim.rows = 1; anim.frameCount = 4; anim.fps = 10.f + i; anim.playing = true;
+            }
+            const entt::entity fx = ParticleSystem::spawnBurst(scene, { 0.f, 0.f }, 10, glm::vec4(1.f), glm::vec4(0.f));
+            for (int f = 0; f < 90; ++f) scene.onUpdate(1.f / 30.f);
+            std::vector<int> frames;
+            scene.getRegistry().view<SpriteAnimationComponent>().each(
+                [&](const SpriteAnimationComponent& a) { frames.push_back(a.currentFrame); });
+            return std::make_pair(frames, scene.getRegistry().valid(fx));
+        };
+        const auto serial = runScene(false);
+        const auto parallel = runScene(true);
+        CHECK(serial == parallel && !parallel.second,
+              "the default pipeline gives the same result serial and parallel; bursts are still collected");
+        SystemPipeline::setParallel(wasParallel);
     }
 
     std::puts("\n[A9] Son Fener'den çıkan hatalar");

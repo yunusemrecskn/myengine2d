@@ -44,7 +44,7 @@ namespace {
 }
 
 // ════════════════════════════════════════════════════════════════════════════
-void ParticleSystem::update(Scene& scene, float dt, bool onlyPreview) {
+void ParticleSystem::update(Scene& scene, float dt, bool onlyPreview, bool deferDestroy) {
     GPUParticles::update(scene, dt, onlyPreview);   // GPU yayıcılarının saati
     auto& reg = scene.getRegistry();
     std::vector<entt::entity> toDestroy;   // autoDestroy: iterasyon SONRASI sil
@@ -97,8 +97,10 @@ void ParticleSystem::update(Scene& scene, float dt, bool onlyPreview) {
     }
 
     // Script'lerden sonra çalışır: burada silmek güvenlidir.
-    for (auto e : toDestroy)
-        scene.destroyEntity(Entity(e, &scene));
+    for (auto e : toDestroy) {
+        if (deferDestroy) scene.queueDestroy(e);
+        else scene.destroyEntity(Entity(e, &scene));
+    }
 }
 
 // ════════════════════════════════════════════════════════════════════════════

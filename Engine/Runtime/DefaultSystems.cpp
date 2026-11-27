@@ -45,10 +45,48 @@ void installDefaultSystems(Scene& scene) {
     // Animasyon durum makineleri: script'lerin bu karede yazdığı parametrelerle
     // geçişler; yeni durumun animasyonu aşağıdaki sistemlerde aynı karede oynar.
     systems.add("animation_tree", &AnimationTree::update);
-    systems.add("sprite_animation", &SpriteAnimationSystem::update);
-    systems.add("particles", [](Scene& s, float dt) { ParticleSystem::update(s, dt, /*onlyPreview=*/false); });
+    // ── Paralel dalga (İP-13) ───────────────────────────────────────────────
+    // Aşağıdaki üç sistem birbirinin verisine yazmaz: aynı dalgada birlikte
+    // çalışır. Sprite karesi GL'den doku boyu sorabildiği, ses de miniaudio
+    // sesini açabildiği için ana iş parçacığında; CPU parçacıkları havuzda.
+    // Kullandıkları bileşen havuzları dalgadan önce kurulur (prepare).
+    using Access = SystemPipeline::Access;
+    const auto commonPools = [](entt::registry& r) {
+        (void)r.storage<TransformComponent>();
+        (void)r.storage<RelationshipComponent>();
+        (void)r.storage<DisabledTag>();
+        (void)r.storage<FrozenTag>();
+    };
+    systems.add("sprite_animation", &SpriteAnimationSystem::update,
+        Access::shared({ "State", "Assets" }, { "SpriteAnimation", "Sprite" }, /*mainThread=*/true,
+            [commonPools](Scene& s) {
+                auto& r = s.getRegistry();
+                commonPools(r);
+                (void)r.storage<SpriteAnimationComponent>();
+                (void)r.storage<SpriteComponent>();
+            }));
+    // Paralelde kayıt defterinin yapısı değişmesin: biten efektler kare sonu
+    // silme kuyruğuna (destroy_queue) gider.
+    systems.add("particles",
+        [](Scene& s, float dt) { ParticleSystem::update(s, dt, /*onlyPreview=*/false, /*deferDestroy=*/true); },
+        Access::shared({ "State", "Transform", "Hierarchy" }, { "ParticleEmitter", "GPUParticles", "DestroyQueue" },
+            /*mainThread=*/false,
+            [commonPools](Scene& s) {
+                auto& r = s.getRegistry();
+                commonPools(r);
+                (void)r.storage<ParticleEmitterComponent>();
+                (void)r.storage<GPUParticlesComponent>();
+            }));
     // Ses kaynakları: "başlangıçta çal", ses düzeyi, veri yolu, konum; dinleyici = kamera.
-    systems.add("audio_sources", [](Scene& s, float) { AudioSource::updateScene(s); });
+    systems.add("audio_sources", [](Scene& s, float) { AudioSource::updateScene(s); },
+        Access::shared({ "State", "Transform", "Hierarchy", "Camera", "Input" }, { "AudioSource", "Audio" },
+            /*mainThread=*/true,
+            [commonPools](Scene& s) {
+                auto& r = s.getRegistry();
+                commonPools(r);
+                (void)r.storage<AudioSourceComponent>();
+                (void)r.storage<CameraComponent>();
+            }));
     // Sahne servisleri script'lerden SONRA: aynı karede kurulan bir
     // zamanlayıcı/tween hemen bir kare ilerlemiş olmasın.
     systems.add("timers", [](Scene& s, float dt) { s.timers().update(dt, &s.getRegistry()); });

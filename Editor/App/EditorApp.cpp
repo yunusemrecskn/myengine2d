@@ -1778,7 +1778,11 @@ void EditorApp::onRender() {
         std::vector<std::pair<std::string, float>> systems;
         if (Scene* playing = m_playing ? SceneManager::getCurrent() : nullptr)
             for (const auto& stage : playing->systems().stages())
-                systems.emplace_back(stage.name, stage.lastMs);
+                // Paralel dalgada çalışan sistem adının yanında dalgası görünür (İP-13).
+                systems.emplace_back(stage.lastWave >= 0
+                                         ? stage.name + "  [paralel " + std::to_string(stage.lastWave + 1) + "]"
+                                         : stage.name,
+                                     stage.lastMs);
         m_profiler.setSystems(systems);
     }
 

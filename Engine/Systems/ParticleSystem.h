@@ -40,7 +40,10 @@ class ParticleSystem {
 public:
     // Tüm emitter'ları dt kadar ilerletir. onlyPreview=true → yalnız
     // preview bayrağı açık emitter'lar (editör EDIT modu önizlemesi).
-    static void update(Scene& scene, float dt, bool onlyPreview = false);
+    // deferDestroy=true: biten tek seferlik efektler hemen silinmez, sahnenin
+    // kare sonu silme kuyruğuna konur (boru hattında paralel çalışırken
+    // kayıt defterinin yapısı değişmesin diye).
+    static void update(Scene& scene, float dt, bool onlyPreview = false, bool deferDestroy = false);
 
     // Verilen katmandaki tüm canlı parçacıkları çizer.
     // Renderer2D::beginScene ↔ endScene ARASINDA çağrılmalıdır.
