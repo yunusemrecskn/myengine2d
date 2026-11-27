@@ -393,6 +393,15 @@ bool GLDevice::init(SDL_Window* window, bool vsync) {
         shutdown();
         return false;
     }
+    // Eski (legacy) bağlamda GLEW başarıyla açılır ama modern giriş noktaları
+    // boş kalır; kaynak oluşturmadan önce reddedilir ki arka uç seçici
+    // Vulkan'a geçebilsin (ekip dalı b0fe883'ten).
+    if (!GLEW_VERSION_3_3) {
+        const auto* version = reinterpret_cast<const char*>(glGetString(GL_VERSION));
+        LOG_ERROR("OpenGL 3.3 veya üstü gerekli; sürücü: " << (version ? version : "bilinmiyor"));
+        shutdown();
+        return false;
+    }
     // GLEW Core profilde destek sorgularken benign GL_INVALID_ENUM bırakabilir.
     while (glGetError() != GL_NO_ERROR) {}
 
