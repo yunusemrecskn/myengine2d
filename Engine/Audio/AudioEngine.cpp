@@ -31,6 +31,7 @@
 #endif
 
 #include "Core/VirtualFS.h"
+#include "Audio/Reverb.h"
 #include <string>
 #include <algorithm>
 #include <cmath>
@@ -148,6 +149,42 @@ static bool      s_muted = false;            // MYENGINE_MUTE (otomasyon)
 // yol aygıta akar. Efekt düğümleri yalnız açıkken kurulur ve zincire girer
 // (kapalı bir süzgeç de işlemci harcar, kapatılan yankının eski kuyruğu da
 // yeniden açılınca duyulmamalı).
+// Oda yankısı (Audio/Reverb.h) özel bir miniaudio düğümü olarak: ma_node_base
+// ilk alan olmalı (miniaudio düğümü ma_node* olarak kullanır).
+struct ReverbNode {
+    ma_node_base            base{};
+    std::unique_ptr<Reverb> fx;
+};
+
+static void reverbProcess(ma_node* node, const float** framesIn, ma_uint32* frameCountIn,
+                          float** framesOut, ma_uint32* frameCountOut) {
+    auto* self = reinterpret_cast<ReverbNode*>(node);
+    const ma_uint32 frames = std::min(*frameCountIn, *frameCountOut);
+    if (self->fx) self->fx->process(framesIn[0], framesOut[0], frames);
+    *frameCountIn = frames;
+    *frameCountOut = frames;
+}
+
+static ma_node_vtable s_reverbVtable = { reverbProcess, nullptr, 1, 1, 0 };
+
+static bool initReverbNode(ma_node_graph* graph, ma_uint32 channels, ma_uint32 rate, ReverbNode& out) {
+    out.fx = std::make_unique<Reverb>(rate, channels);
+    ma_node_config cfg = ma_node_config_init();
+    cfg.vtable = &s_reverbVtable;
+    cfg.pInputChannels = &channels;
+    cfg.pOutputChannels = &channels;
+    if (ma_node_init(graph, &cfg, nullptr, &out.base) != MA_SUCCESS) {
+        out.fx.reset();
+        return false;
+    }
+    return true;
+}
+
+static void uninitReverbNode(ReverbNode& node) {
+    ma_node_uninit(&node.base, nullptr);
+    node.fx.reset();
+}
+
 struct BusNodes {
     ma_sound_group group{};
     ma_lpf_node    lowPass{};
@@ -156,6 +193,8 @@ struct BusNodes {
     ma_delay_node  echo{};
     bool           echoReady = false;
     float          echoDelay = 0.f;          // kurulu yankının gecikmesi (yalnız kurulurken verilir)
+    ReverbNode     reverb{};
+    bool           reverbReady = false;
 };
 static AudioMix s_mix{};                     // istenen ayarlar (aygıt yokken de saklanır)
 static BusNodes s_buses[kAudioBusCount];
@@ -211,13 +250,18 @@ static void applyBusEffects(int i) {
         b.echoDelay = s.echoDelay;
     }
     if (echoOn && b.echoReady) ma_delay_node_set_decay(&b.echo, s.echoAmount);
+    const bool reverbOn = s.reverbAmount > 0.f;
+    if (reverbOn && !b.reverbReady) b.reverbReady = initReverbNode(graph, channels, rate, b.reverb);
+    if (reverbOn && b.reverbReady) b.reverb.fx->setParams(s.reverbRoom, 0.5f, s.reverbAmount);
 
-    // 2) Zincir: grup → açık efektler → üst yol (Ana yol aygıta).
-    ma_node* chain[3];
+    // 2) Zincir: grup → açık efektler → üst yol (Ana yol aygıta). Oda yankısı
+    // en sonda: yankının tekrarları da odada yansır.
+    ma_node* chain[4];
     int count = 0;
     chain[count++] = &b.group;
     if (lowPassOn && b.lowPassReady) chain[count++] = &b.lowPass;
     if (echoOn && b.echoReady) chain[count++] = &b.echo;
+    if (reverbOn && b.reverbReady) chain[count++] = &b.reverb.base;
     ma_node* target = i == 0 ? ma_engine_get_endpoint(&s_engine) : static_cast<ma_node*>(&s_buses[0].group);
     for (int k = 0; k < count; ++k)
         ma_node_attach_output_bus(chain[k], 0, k + 1 < count ? chain[k + 1] : target, 0);
@@ -232,6 +276,10 @@ static void applyBusEffects(int i) {
         ma_delay_node_uninit(&b.echo, nullptr);
         b.echoReady = false;
     }
+    if (!reverbOn && b.reverbReady) {
+        uninitReverbNode(b.reverb);
+        b.reverbReady = false;
+    }
 }
 
 static void shutdownBuses() {
@@ -241,7 +289,8 @@ static void shutdownBuses() {
         ma_sound_group_uninit(&b.group);
         if (b.lowPassReady) ma_lpf_node_uninit(&b.lowPass, nullptr);
         if (b.echoReady) ma_delay_node_uninit(&b.echo, nullptr);
-        b.lowPassReady = b.echoReady = false;
+        if (b.reverbReady) uninitReverbNode(b.reverb);
+        b.lowPassReady = b.echoReady = b.reverbReady = false;
         b.lowPassHz = b.echoDelay = 0.f;
     }
     s_busesReady = false;
@@ -708,6 +757,13 @@ void AudioEngine::setBusEcho(AudioBus bus, float delaySeconds, float amount) {
     AudioBusSettings s = busSettings(bus);
     s.echoDelay = delaySeconds;
     s.echoAmount = amount;
+    setBusSettings(bus, s);
+}
+
+void AudioEngine::setBusReverb(AudioBus bus, float room, float amount) {
+    AudioBusSettings s = busSettings(bus);
+    s.reverbRoom = room;
+    s.reverbAmount = amount;
     setBusSettings(bus, s);
 }
 

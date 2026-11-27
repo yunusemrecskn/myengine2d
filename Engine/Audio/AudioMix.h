@@ -11,8 +11,10 @@
 //  yola akar. Her yolun ses düzeyi, sessiz ve solo düğmesi, iki de efekti var:
 //    · alçak geçiren süzgeç — tizleri keser, ses boğuklaşır (su altı, duvar arkası)
 //    · yankı — gecikmeli tekrar + geri besleme (mağara, koridor, kuyu)
-//  Gerçek oda yankısı (reverb) yoktur: miniaudio'nun tek başlıklı sürümünde
-//  böyle bir düğüm bulunmuyor; geri beslemeli yankı çoğu oyunda yeterli.
+//    · oda yankısı (reverb) — Freeverb (Audio/Reverb.h): sesin duvarlardan
+//      sayısız yansıması; oda boyu kuyruğun uzunluğunu, miktar düzeyini verir
+//      (salon, kilise, mağara). miniaudio'da böyle bir düğüm olmadığı için
+//      motorun kendi DSP'si özel bir miniaudio düğümü olarak çalışır.
 //
 //  Ayarlar project.json'un "audio" bölümünde durur (Ayarlar > Ses); oyun
 //  içinde AudioEngine::setBusVolume / setBusMuted ... ile değiştirilir.
@@ -27,10 +29,13 @@ struct AudioBusSettings {
     float lowPassHz = 0.f;       // alçak geçiren süzgecin kesim frekansı (Hz); 0 = kapalı
     float echoDelay = 0.25f;     // yankının gecikmesi (sn; 0.02..2)
     float echoAmount = 0.f;      // yankının geri beslemesi; 0 = kapalı, en çok 0.9
+    float reverbRoom = 0.6f;     // oda yankısının oda boyu (0 küçük oda … 1 mağara)
+    float reverbAmount = 0.f;    // oda yankısının düzeyi; 0 = kapalı, en çok 1
 
     bool operator==(const AudioBusSettings& o) const {
         return volume == o.volume && muted == o.muted && solo == o.solo &&
-               lowPassHz == o.lowPassHz && echoDelay == o.echoDelay && echoAmount == o.echoAmount;
+               lowPassHz == o.lowPassHz && echoDelay == o.echoDelay && echoAmount == o.echoAmount &&
+               reverbRoom == o.reverbRoom && reverbAmount == o.reverbAmount;
     }
     bool operator!=(const AudioBusSettings& o) const { return !(*this == o); }
 };

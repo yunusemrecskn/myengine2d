@@ -13,6 +13,7 @@
 #include "Systems/ChainSystem.h"
 #include "Systems/PathFollow.h"
 #include "Systems/Persist.h"
+#include "Systems/TwoBoneIK.h"
 
 namespace Runtime {
 
@@ -95,6 +96,9 @@ void installDefaultSystems(Scene& scene) {
     systems.add("animation", &Animation::update);
     // Çapraz geçiş ve 1D karışım: uygulanmış değerlerin üstüne ikinci animasyon.
     systems.add("animation_tree.blend", &AnimationTree::blend);
+    // İki kemikli IK: animasyonun verdiği pozun üstüne (weight ile karışarak);
+    // onLateUpdate IK'lı pozu görür, kamera da onu izler.
+    systems.add("ik", &TwoBoneIK::update);
     // Script'lerin onLateUpdate'i: hareket ve animasyon bitti, kamera henüz değil.
     systems.add("scripts.late", &ScriptSystem::lateUpdate);
     // Kamera takibi/sınırları/sarsıntısı.

@@ -858,6 +858,18 @@ std::vector<ComponentInfo> builtins() {
         }).menu("Davranış", "Yol Takipçisi", "move", "path follow yol takip rota devriye platform ilerle")
           .animation("path", "Yol"));
     }
+    // İki kemikli IK: üst kemik nesnesine eklenir, zincir sahne ağacından okunur.
+    out.push_back(describe<TwoBoneIKComponent>("TwoBoneIK", order += 10, {
+        MYENGINE_FIELD(TwoBoneIKComponent, target, "target").ifNotDefault(),
+        MYENGINE_FIELD(TwoBoneIKComponent, targetPosition, "targetPosition").animatable("IK hedefi"),
+        MYENGINE_FIELD(TwoBoneIKComponent, joint, "joint").ifNotDefault(),
+        MYENGINE_FIELD(TwoBoneIKComponent, tip, "tip").ifNotDefault(),
+        MYENGINE_FIELD(TwoBoneIKComponent, flip, "flip").ifNotDefault(),
+        MYENGINE_FIELD(TwoBoneIKComponent, weight, "weight").clampOnLoad(0.f, 1.f).animatable("IK ağırlığı"),
+        MYENGINE_FIELD(TwoBoneIKComponent, enabled, "enabled").ifNotDefault(),
+    }).menu("Davranış", "İki kemikli IK (kol/bacak)", "joint",
+            "ik inverse kinematics ters kinematik kol bacak kemik iskelet uzan hedef skeleton bone")
+      .animation("ik", "IK"));
     out.push_back(describe<CharacterBodyComponent>("CharacterBody", order += 10, {
         MYENGINE_FIELD(CharacterBodyComponent, gravityScale, "gravityScale"),
         MYENGINE_FIELD(CharacterBodyComponent, floorMaxAngle, "floorMaxAngle"),

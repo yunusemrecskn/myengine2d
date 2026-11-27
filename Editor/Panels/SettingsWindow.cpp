@@ -148,7 +148,8 @@ void SettingsWindow::loadProject() {
     // Ses sayfası efektli ilk yolla açılır (yoksa Efekt yolu).
     m_audioBus = static_cast<int>(AudioBus::SFX);
     for (int i = 0; i < kAudioBusCount; ++i)
-        if (m_info.audio[static_cast<std::size_t>(i)].lowPassHz > 0.f || m_info.audio[static_cast<std::size_t>(i)].echoAmount > 0.f) {
+        if (const AudioBusSettings& b = m_info.audio[static_cast<std::size_t>(i)];
+            b.lowPassHz > 0.f || b.echoAmount > 0.f || b.reverbAmount > 0.f) {
             m_audioBus = i;
             break;
         }
@@ -992,7 +993,7 @@ void SettingsWindow::drawAudio() {
                 ImGui::TableSetColumnIndex(0);
                 ImGui::AlignTextToFramePadding();
                 ImGui::TextColored(audible ? pal.text : pal.textDim, "%s", AudioBuses::label(bus));
-                if (s.lowPassHz > 0.f || s.echoAmount > 0.f) {
+                if (s.lowPassHz > 0.f || s.echoAmount > 0.f || s.reverbAmount > 0.f) {
                     ImGui::SameLine(0.f, 4.f);
                     ImGui::TextColored(pal.accent, "%s", "fx");
                     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Bu yolda efekt açık (aşağıdaki Efektler kartı).");
@@ -1021,8 +1022,9 @@ void SettingsWindow::drawAudio() {
 
     if (beginCard("##bus_fx", "Efektler",
                   "Seçilen yoldan geçen bütün seslere uygulanır. Alçak geçiren süzgeç tizleri keser "
-                  "(su altı, duvar arkası); yankı sesi gecikmeyle tekrarlar (mağara, koridor). "
-                  "Oyun içinde: AudioEngine::setBusLowPass / setBusEcho.")) {
+                  "(su altı, duvar arkası); yankı sesi gecikmeyle tekrarlar (mağara, koridor); "
+                  "oda yankısı duvarlardan yansıyan sönümlü bir kuyruk ekler (salon, kilise). "
+                  "Oyun içinde: AudioEngine::setBusLowPass / setBusEcho / setBusReverb.")) {
         const char* labels[kAudioBusCount];
         for (int i = 0; i < kAudioBusCount; ++i) labels[i] = AudioBuses::label(static_cast<AudioBus>(i));
         if (const int picked = EditorUI::Segmented("##fx_bus", labels, kAudioBusCount, m_audioBus); picked >= 0)
@@ -1053,6 +1055,18 @@ void SettingsWindow::drawAudio() {
                 m_dirty |= EditorUI::SliderFloat("##echo_delay", &s.echoDelay, 0.02f, 2.f, "%.2f sn");
                 Property("Geri besleme", "Her tekrarın bir öncekine göre gücü (büyüdükçe yankı uzar).");
                 m_dirty |= EditorUI::SliderFloat("##echo_amount", &s.echoAmount, 0.05f, 0.9f, "%.2f");
+            }
+            bool reverb = s.reverbAmount > 0.f;
+            Property("Oda yankısı (reverb)");
+            if (ImGui::Checkbox("##reverb_on", &reverb)) {
+                s.reverbAmount = reverb ? 0.3f : 0.f;
+                m_dirty = true;
+            }
+            if (reverb) {
+                Property("Oda boyu", "Küçük oda kısa, salon/kilise/mağara uzun bir kuyruk bırakır.");
+                m_dirty |= EditorUI::SliderFloat("##reverb_room", &s.reverbRoom, 0.f, 1.f, "%.2f");
+                Property("Miktar", "Yankının kuru sese göre düzeyi.");
+                m_dirty |= EditorUI::SliderFloat("##reverb_amount", &s.reverbAmount, 0.02f, 1.f, "%.2f");
             }
             EditorUI::EndProperties();
         }

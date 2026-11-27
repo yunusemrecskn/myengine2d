@@ -47,6 +47,8 @@ AudioBusSettings sanitized(const AudioBusSettings& in) {
     if (s.lowPassHz > 0.f) s.lowPassHz = std::max(s.lowPassHz, 20.f);
     s.echoDelay  = std::clamp(finiteOr(s.echoDelay, def.echoDelay), 0.02f, 2.f);
     s.echoAmount = std::clamp(finiteOr(s.echoAmount, 0.f), 0.f, 0.9f);
+    s.reverbRoom   = std::clamp(finiteOr(s.reverbRoom, def.reverbRoom), 0.f, 1.f);
+    s.reverbAmount = std::clamp(finiteOr(s.reverbAmount, 0.f), 0.f, 1.f);
     return s;
 }
 

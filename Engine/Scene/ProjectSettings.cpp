@@ -77,7 +77,8 @@ std::string folderName(const std::string& projectRoot) {
     return name.empty() ? std::string("Oyun") : name;
 }
 
-// "audio": { "<yol>": { "volume", "muted", "solo", "lowPass", "echoDelay", "echoAmount" } }
+// "audio": { "<yol>": { "volume", "muted", "solo", "lowPass", "echoDelay", "echoAmount",
+//                      "reverbAmount", "reverbRoom" } }
 // Yalnız varsayılandan farklı alanlar yazılır; tamamen varsayılan yol yazılmaz.
 nlohmann::json mixToJson(const AudioMix& mix) {
     nlohmann::json out = nlohmann::json::object();
@@ -91,6 +92,8 @@ nlohmann::json mixToJson(const AudioMix& mix) {
         if (s.lowPassHz != def.lowPassHz) bus["lowPass"] = s.lowPassHz;
         if (s.echoAmount != def.echoAmount) bus["echoAmount"] = s.echoAmount;
         if (s.echoDelay != def.echoDelay) bus["echoDelay"] = s.echoDelay;
+        if (s.reverbAmount != def.reverbAmount) bus["reverbAmount"] = s.reverbAmount;
+        if (s.reverbRoom != def.reverbRoom) bus["reverbRoom"] = s.reverbRoom;
         if (!bus.empty()) out[AudioBuses::key(static_cast<AudioBus>(i))] = std::move(bus);
     }
     return out;
@@ -117,6 +120,8 @@ void mixFromJson(const nlohmann::json& j, AudioMix& mix) {
         s.lowPassHz  = number(*it, "lowPass", s.lowPassHz);
         s.echoDelay  = number(*it, "echoDelay", s.echoDelay);
         s.echoAmount = number(*it, "echoAmount", s.echoAmount);
+        s.reverbRoom   = number(*it, "reverbRoom", s.reverbRoom);
+        s.reverbAmount = number(*it, "reverbAmount", s.reverbAmount);
         mix[static_cast<std::size_t>(bus)] = AudioBuses::sanitized(s);
     }
 }

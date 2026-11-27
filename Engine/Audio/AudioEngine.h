@@ -63,6 +63,8 @@ public:
     static void  setBusLowPass(AudioBus bus, float cutoffHz);
     // Yankı: gecikme (sn) ve geri besleme (0 kapatır, en çok 0.9).
     static void  setBusEcho(AudioBus bus, float delaySeconds, float amount);
+    // Oda yankısı (reverb): oda boyu 0..1 ve düzey (0 kapatır, en çok 1).
+    static void  setBusReverb(AudioBus bus, float room, float amount);
     static AudioBusSettings busSettings(AudioBus bus);
     static void  setBusSettings(AudioBus bus, const AudioBusSettings& settings);
     // Bütün yollar birden (proje ayarı, oturum geri yüklemesi).

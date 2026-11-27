@@ -60,6 +60,8 @@
 #include "Systems/ParticleSystem.h"
 #include "Scene/SystemPipeline.h"
 #include "Core/JobSystem.h"
+#include "Systems/TwoBoneIK.h"
+#include "Audio/Reverb.h"
 #include <atomic>
 #include <stdexcept>
 #include <thread>
@@ -2526,6 +2528,45 @@ int main() {
         const AudioBusSettings clean = AudioBuses::sanitized(wild);
         CHECK(clean.volume == 1.f && clean.echoAmount == 0.9f && clean.lowPassHz == 20.f,
               "bus settings are sanitized (NaN, runaway feedback, tiny cutoff)");
+        AudioBusSettings wildRoom;
+        wildRoom.reverbAmount = 7.f;
+        wildRoom.reverbRoom = std::nanf("");
+        const AudioBusSettings cleanRoom = AudioBuses::sanitized(wildRoom);
+        CHECK(cleanRoom.reverbAmount == 1.f && cleanRoom.reverbRoom == AudioBusSettings{}.reverbRoom,
+              "reverb settings are sanitized");
+
+        // Oda yankısı DSP'si (aygıtsız): dürtüye sönümlü bir kuyruk.
+        {
+            const std::uint32_t rate = 48000, ch = 2, frames = rate;   // 1 sn
+            auto impulse = [&](float room, float wet) {
+                Reverb fx(rate, ch);
+                fx.setParams(room, 0.5f, wet);
+                std::vector<float> buf(static_cast<std::size_t>(frames) * ch, 0.f);
+                buf[0] = buf[1] = 1.f;
+                fx.process(buf.data(), buf.data(), frames);
+                return buf;
+            };
+            auto energy = [&](const std::vector<float>& b, double from, double to) {
+                double e = 0.0;
+                for (std::size_t i = std::size_t(from * rate) * ch; i < std::size_t(to * rate) * ch && i < b.size(); ++i)
+                    e += double(b[i]) * b[i];
+                return e;
+            };
+            const auto dry = impulse(0.6f, 0.f);
+            bool silent = dry[0] == 1.f && dry[1] == 1.f;
+            for (std::size_t i = 2; i < dry.size(); ++i) silent = silent && dry[i] == 0.f;
+            CHECK(silent, "reverb with amount 0 passes the dry signal unchanged");
+            const auto hall = impulse(0.9f, 0.5f);
+            const double early = energy(hall, 0.03, 0.2), late = energy(hall, 0.6, 1.0);
+            CHECK(early > 1e-6 && late > 0.0 && late < early, "an impulse leaves a tail that decays");
+            const auto small = impulse(0.1f, 0.5f);
+            CHECK(energy(small, 0.6, 1.0) < late, "a bigger room rings longer");
+            bool finite = true;
+            for (const float v : hall) finite = finite && std::isfinite(v) && std::fabs(v) < 4.f;
+            CHECK(finite, "the reverb output stays finite and bounded");
+            CHECK(std::fabs(hall[2 * 1200] - hall[2 * 1200 + 1]) > 0.f || std::fabs(hall[2 * 2000] - hall[2 * 2000 + 1]) > 0.f,
+                  "left and right tails differ (stereo spread)");
+        }
 
         // project.json: yalnız varsayılandan farklılar yazılır, geri okunur.
         namespace fs = std::filesystem;
@@ -2541,6 +2582,8 @@ int main() {
         info.audio[size_t(AudioBus::Music)].volume = 0.5f;
         info.audio[size_t(AudioBus::Ambient)].lowPassHz = 900.f;
         info.audio[size_t(AudioBus::Ambient)].echoAmount = 0.3f;
+        info.audio[size_t(AudioBus::Ambient)].reverbAmount = 0.4f;
+        info.audio[size_t(AudioBus::Ambient)].reverbRoom = 0.9f;
         info.audio[size_t(AudioBus::UI)].muted = true;
         ProjectSettings::save(dir.string(), info);
         ProjectInfo loaded;
@@ -2623,6 +2666,15 @@ int main() {
             AudioEngine::setBusLowPass(AudioBus::Ambient, 0.f);
             AudioEngine::setBusEcho(AudioBus::Ambient, 0.35f, 0.f);
             CHECK(AudioSource::isPlaying(src), "effects and bus moves apply while playing");
+            // Oda yankısı özel düğümü çalarken kurulur, ayarlanır ve sökülür.
+            AudioEngine::setBusReverb(AudioBus::SFX, 0.8f, 0.4f);
+            scene.onUpdate(1.f / 60.f);
+            AudioEngine::setBusReverb(AudioBus::SFX, 0.3f, 0.6f);
+            scene.onUpdate(1.f / 60.f);
+            const bool reverbOn = AudioEngine::busSettings(AudioBus::SFX).reverbAmount == 0.6f;
+            AudioEngine::setBusReverb(AudioBus::SFX, 0.3f, 0.f);
+            scene.onUpdate(1.f / 60.f);
+            CHECK(reverbOn && AudioSource::isPlaying(src), "the reverb node joins and leaves a playing bus");
             AudioEngine::playSoundAt(ogg, { 99999.f, 0.f });
             CHECK(AudioEngine::activeOneShots() == 0, "a one-shot out of hearing range never starts");
             AudioEngine::playSoundAt(ogg, { 0.f, 0.f }, 0.5f);
@@ -3504,7 +3556,7 @@ int main() {
     std::puts("\n[B6] SystemPipeline");
     {
         Scene scene("Boru");
-        CHECK(scene.systems().stages().size() == 22 && scene.systems().contains("scripts.update"),
+        CHECK(scene.systems().stages().size() == 23 && scene.systems().contains("scripts.update"),
               "a new scene gets the default systems");
         std::vector<std::string> trace;
         int custom = 0;
@@ -3598,6 +3650,66 @@ int main() {
         CHECK(serial == parallel && !parallel.second,
               "the default pipeline gives the same result serial and parallel; bursts are still collected");
         SystemPipeline::setParallel(wasParallel);
+    }
+
+    std::puts("\n[IK] İki kemikli ters kinematik");
+    {
+        // Saf çözüm: 3-4-5 üçgeni. Omuz (0,0), kemikler 3 ve 4, hedef (5,0).
+        const auto sol = TwoBoneIK::solve({ 0.f, 0.f }, 3.f, 4.f, { 5.f, 0.f }, false);
+        CHECK(sol.reached && std::fabs(glm::length(sol.elbow) - 3.f) < 1e-3f &&
+              std::fabs(glm::length(sol.tip - sol.elbow) - 4.f) < 1e-3f && glm::length(sol.tip - glm::vec2(5.f, 0.f)) < 1e-3f,
+              "the solver keeps both bone lengths and touches a reachable target");
+        const auto flipped = TwoBoneIK::solve({ 0.f, 0.f }, 3.f, 4.f, { 5.f, 0.f }, true);
+        CHECK(sol.elbow.y * flipped.elbow.y < 0.f, "flip bends the joint the other way");
+        const auto far = TwoBoneIK::solve({ 0.f, 0.f }, 3.f, 4.f, { 0.f, 100.f }, false);
+        CHECK(!far.reached && glm::length(far.tip - glm::vec2(0.f, 7.f)) < 1e-3f,
+              "an unreachable target stretches the arm straight towards it");
+
+        // Sahnede: Omuz → Dirsek → El; ebeveyn döndürülmüş ve ölçeklenmiş.
+        Scene scene("Kol");
+        auto& reg = scene.getRegistry();
+        Entity body = scene.createEntity("Govde");
+        body.getComponent<TransformComponent>().position = { 100.f, 50.f, 0.f };
+        body.getComponent<TransformComponent>().rotation.z = 30.f;
+        body.getComponent<TransformComponent>().scale = { 2.f, 2.f, 1.f };
+        Entity shoulder = scene.createEntity("Omuz");
+        Entity elbow = scene.createEntity("Dirsek");
+        Entity hand = scene.createEntity("El");
+        Hierarchy::setParent(reg, shoulder.getHandle(), body.getHandle(), /*keepWorld=*/false);
+        Hierarchy::setParent(reg, elbow.getHandle(), shoulder.getHandle(), false);
+        Hierarchy::setParent(reg, hand.getHandle(), elbow.getHandle(), false);
+        elbow.getComponent<TransformComponent>().position = { 30.f, 0.f, 0.f };   // dünyada 60 px
+        hand.getComponent<TransformComponent>().position = { 25.f, 0.f, 0.f };    // dünyada 50 px
+        Entity target = scene.createEntity("Hedef");
+        target.getComponent<TransformComponent>().position = { 150.f, 120.f, 0.f };
+        auto& ik = shoulder.addComponent<TwoBoneIKComponent>();
+        ik.target = "Hedef";
+        scene.onUpdate(1.f / 60.f);
+        const glm::vec2 tipWorld = Hierarchy::world(reg, hand.getHandle()).position;
+        CHECK(ik.reached && glm::length(tipWorld - glm::vec2(150.f, 120.f)) < 0.05f,
+              "the hand reaches the named target through a rotated, scaled parent");
+        CHECK(std::fabs(ik.reach - 110.f) < 0.05f, "bone lengths come from the child offsets in world space");
+
+        // weight 0: animasyonun pozu kalır; enabled kapalı: dokunulmaz.
+        shoulder.getComponent<TransformComponent>().rotation.z = 0.f;
+        elbow.getComponent<TransformComponent>().rotation.z = 0.f;
+        ik.weight = 0.f;
+        scene.onUpdate(1.f / 60.f);
+        CHECK(shoulder.getComponent<TransformComponent>().rotation.z == 0.f &&
+              elbow.getComponent<TransformComponent>().rotation.z == 0.f, "weight 0 leaves the pose alone");
+
+        // Kaydet/yükle: alanlar korunur, çalışma durumu yazılmaz.
+        ik.weight = 0.5f;
+        ik.flip = true;
+        std::string text;
+        CHECK(SceneSerializer::serializeToString(scene, text) && text.find("\"TwoBoneIK\"") != std::string::npos &&
+              text.find("\"reached\"") == std::string::npos, "TwoBoneIK is saved without its runtime state");
+        Scene back("Geri");
+        CHECK(SceneSerializer::deserializeFromString(back, text), "a scene with TwoBoneIK loads");
+        const entt::entity s2 = back.findByTag("Omuz");
+        const auto* ik2 = s2 == entt::null ? nullptr : back.getRegistry().try_get<TwoBoneIKComponent>(s2);
+        CHECK(ik2 && ik2->target == "Hedef" && ik2->flip && std::fabs(ik2->weight - 0.5f) < 1e-6f,
+              "TwoBoneIK fields round-trip");
     }
 
     std::puts("\n[A9] Son Fener'den çıkan hatalar");
